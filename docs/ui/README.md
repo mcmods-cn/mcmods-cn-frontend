@@ -1,6 +1,6 @@
 # 前端截图与界面验收
 
-## 光影项目投稿的人机验证
+## 项目投稿的人机验证
 
 同一条合成光影项目在创建和编辑时收到 HTTP 428 `challenge_required`。`45a8b79` 的页面只显示错误提示，`2c5772c` 打开站点共用验证窗口并保留表单内容和编辑基准。取消后可以继续编辑。下次点击保存才发出新请求。未输入验证码时，“验证并继续”不可操作。[回归用例](../../browser-tests/oct02-forms.browser.mts)
 
@@ -9,10 +9,19 @@
 | 英文浅色，1366 × 768 | [保存失败提示](simple-project-challenge-before-desktop.png) | [人机验证窗口](simple-project-challenge-after-desktop.png) |
 | 英文深色，390 × 844 | [保存失败提示](simple-project-challenge-before-mobile.png) | [人机验证窗口](simple-project-challenge-after-mobile.png) |
 
-对照使用 Next standalone 生产构建与 Chromium 151.0.7922.34。受控 API 签发测试挑战，截图和定向用例覆盖显示、空输入、取消及手动重试。真人验证和供应商 Worker 完整链路另行验收。完成生产构建后运行以下命令。[构建与验证](../../README.md#验证与发布)
+对照使用 Next standalone 生产构建与 Chromium 151.0.7922.34。受控 API 返回测试挑战，截图和定向用例覆盖显示、空输入、取消及手动重试。真人验证和供应商 Worker 完整链路另行验收。[构建与验证](../../README.md#验证与发布)
+
+整合包编辑器在 `2c5772c` 也只显示 428 错误提示。`99f6d7f` 让整合包和简单项目共用验证状态，创建与编辑两类入口都能显示验证窗口。四个浏览器用例均核对取消后保留草稿，编辑场景同时核对原基准修订。[共用回归用例](../../browser-tests/oct02-forms.browser.mts)
+
+| 相同输入的整合包截图 | 改前 `2c5772c` | 改后 `99f6d7f` |
+| --- | --- | --- |
+| 英文浅色，1366 × 768 | [保存失败提示](modpack-challenge-before-desktop.png) | [人机验证窗口](modpack-challenge-after-desktop.png) |
+| 英文深色，390 × 844 | [保存失败提示](modpack-challenge-before-mobile.png) | [人机验证窗口](modpack-challenge-after-mobile.png) |
+
+完成生产构建后运行同一组回归。
 
 ```sh
-node --test --test-name-pattern='simple project .* preserves the draft' browser-tests/oct02-forms.browser.mts
+node --test --test-name-pattern='^(simple project|modpack) .* preserves the draft' browser-tests/oct02-forms.browser.mts
 ```
 
 ## 战利品保存、举报附件与 Markdown 编辑
