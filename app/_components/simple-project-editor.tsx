@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { challengeFromDetails, type AntiAbuseChallenge } from "../_lib/anti-abuse-api";
 import { ApiError, apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import type { CatalogResourceRef } from "../_lib/editor-types";
@@ -14,6 +15,7 @@ import { normalizeProjectSiteIdInput } from "../_lib/project-identifiers";
 import { waitForPolledJob } from "../_lib/job-polling.mts";
 import { normalizeSimpleProjectCollections } from "../_lib/simple-project-normalization.mts";
 import { emptySimpleProject, simpleProjectConfig, simpleProjectIconURL, simpleProjectImportProviders, type SimpleProjectImportJob, type SimpleProjectImportProvider, type SimpleProjectLocalization, type SimpleProjectParent, type SimpleProjectPayload, type SimpleProjectRecord, type SimpleProjectType } from "../_lib/simple-project-api";
+import { AntiAbuseChallengeDialog } from "./anti-abuse-challenge";
 import { CreatorPicker } from "./creator-picker";
 import { ModResourceSelectionField, type ProjectResourceType } from "./editor/mod-resource-picker";
 import { FileDropZone } from "./file-drop-zone";
@@ -29,6 +31,8 @@ import { DraftAutosaveStatus } from "./draft-autosave-status";
 import { Field, FormSection, SelectField } from "./project-editor-fields";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
 import { OSSUploadBatchStatus } from "./oss-upload-batch-status";
+
+type SimpleProjectSubmission = { snapshot: SimpleProjectPayload; baseRevisionId: string; changeReason: string };
 
 export function SimpleProjectEditor({ projectType, siteId, importMethod = "manual", importURL = "" }: { projectType: SimpleProjectType; siteId?: string; importMethod?: string; importURL?: string }) {
   const { token, user } = useAuthSnapshot();
@@ -52,6 +56,7 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
   const [loading, setLoading] = useState(Boolean(siteId));
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
+  const [challenge, setChallenge] = useState<{ value: AntiAbuseChallenge; attempt: SimpleProjectSubmission }>();
   const [importing, setImporting] = useState(false);
   const [importProgress, setImportProgress] = useState(0);
   const automaticImportRef = useRef(false);
@@ -166,16 +171,26 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (challenge) return;
+    const snapshot = { ...draft, searchKeywords: splitValues(keywordsInput), projectType };
+    await persistSubmission({ snapshot, baseRevisionId, changeReason });
+  }
+
+  async function persistSubmission(attempt: SimpleProjectSubmission, proof?: string) {
     if (submitting || !recordLoaded || iconUploading || galleryUploading || markdownUploading) return;
     if (!token) return;
     const request = submission.beginWrite();
     if (!request) return;
     setSubmitting(true);
     setMessage("");
-    const snapshot = { ...draft, searchKeywords: splitValues(keywordsInput), projectType };
+    const { snapshot } = attempt;
+    const headers = proof ? { "X-Anti-Abuse-Challenge": proof } : undefined;
     try {
       if (siteId) {
-        const result = await apiRequest<{ siteId: string; status: "pending" | "approved"; changeRequestId: string }>(`/api/v1/content-projects/${projectType}/${encodeURIComponent(siteId)}`, { method: "PUT", signal: request.signal, body: JSON.stringify({ snapshot, baseRevisionId, changeReason }) }, token);
+        const result = await apiRequest<{ siteId: string; status: "pending" | "approved"; changeRequestId: string }>(
+          `/api/v1/content-projects/${projectType}/${encodeURIComponent(siteId)}`,
+          { method: "PUT", signal: request.signal, headers, body: JSON.stringify(attempt) }, token,
+        );
         const targetSiteId = result.siteId || snapshot.siteId;
         if (request.signal.aborted) return;
         await autoDraft.completeDraft({
@@ -186,7 +201,10 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
         }).catch(() => { if (!request.signal.aborted) window.alert(t("drafts.completionFailed")); });
         if (!request.signal.aborted) router.push(`${config.path}/${targetSiteId}`);
       } else {
-        const result = await apiRequest<SimpleProjectRecord>(`/api/v1/content-projects/${projectType}`, { method: "POST", signal: request.signal, body: JSON.stringify(snapshot) }, token);
+        const result = await apiRequest<SimpleProjectRecord>(
+          `/api/v1/content-projects/${projectType}`,
+          { method: "POST", signal: request.signal, headers, body: JSON.stringify(snapshot) }, token,
+        );
         if (request.signal.aborted) return;
         await autoDraft.completeDraft({
           projectKey: `simple-project:${projectType}:${result.siteId}`,
@@ -197,7 +215,17 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
         if (!request.signal.aborted) router.push(`${config.path}/${result.siteId}`);
       }
     } catch (error) {
-      if (!request.signal.aborted) setMessage(error instanceof ApiError ? error.message : t("largeProjects.editor.saveFailed"));
+      if (request.signal.aborted) return;
+      if (error instanceof ApiError && error.code === "challenge_required") {
+        const value = challengeFromDetails(error.details);
+        if (value) {
+          setChallenge({ value, attempt });
+          setMessage(t("antiAbuse.challengeRequired"));
+          return;
+        }
+      }
+      setChallenge(undefined);
+      setMessage(error instanceof ApiError ? error.message : t("largeProjects.editor.saveFailed"));
     } finally {
       if (submission.finishWrite(request)) setSubmitting(false);
     }
@@ -207,7 +235,7 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
   if (!token) return <LoginRequiredState nextPath={siteId ? `${config.path}/${siteId}/edit` : `${config.path}/new`} />;
   if (!recordLoaded) return <PageFeedback title={message || t("common.loadFailed")} tone="danger" action={<button className="button-secondary focus-ring" type="button" onClick={() => { setLoading(true); setMessage(""); setLoadAttempt((attempt) => attempt + 1); }}>{t("common.retry")}</button>} />;
 
-  const editor = <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]"><form className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6" onSubmit={submit}><fieldset disabled={submitting} className="min-w-0">
+  const editor = <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]"><form className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6" onSubmit={submit}><fieldset disabled={submitting || Boolean(challenge)} className="min-w-0">
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="text-sm font-bold text-[var(--accent)] hover:underline" href={siteId ? `${config.path}/${siteId}` : config.path}>← {t("largeProjects.detail.back")}</Link><h1 className="mt-2 text-3xl font-black">{t(siteId ? "largeProjects.editor.editTitle" : "largeProjects.editor.createTitle", { type: t(`largeProjects.types.${projectType}`) })}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} /><button className="button-primary focus-ring" disabled={submitting || iconUploading || galleryUploading || markdownUploading} type="submit">{submitting ? t("mods.submission.actions.submitting") : t("common.save")}</button></div></header>
 
     <FormSection title={t("mods.submission.sections.identity")}><div className="grid gap-4 md:grid-cols-2"><Field label={t("mods.submission.fields.siteId")}><input className="field font-mono" required value={draft.siteId} onChange={(event) => setDraft({ ...draft, siteId: normalizeProjectSiteIdInput(event.target.value) })} /></Field>{publicId ? <Field label={t("mods.submission.fields.uniqueId")}><input className="field font-mono" readOnly value={publicId} /></Field> : null}<Field label={t("mods.submission.fields.abbreviation")}><input className="field" maxLength={32} value={draft.abbreviation} onChange={(event) => setDraft({ ...draft, abbreviation: event.target.value })} /></Field><Field label={t("mods.submission.defaultLocale")}><select className="field" value={draft.defaultLocale} onChange={(event) => { const locale = event.target.value as Locale; setDraft({ ...draft, defaultLocale: locale }); selectLocale(locale); }}>{supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></Field></div><div className="mt-4 flex items-center gap-4"><div className="grid h-28 w-28 place-items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]">{draft.iconUrl ? <Image unoptimized alt="" className="h-full w-full object-contain" height={128} src={iconPreviewUrl || draft.iconUrl} width={128} /> : "?"}</div><label className="button-secondary focus-ring cursor-pointer">{iconUploading ? t("mods.submission.actions.uploadingIcon") : t("mods.submission.actions.uploadIcon")}<input accept="image/*" className="sr-only" type="file" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) setIconCropFile(file); }} /></label></div></FormSection>
@@ -225,7 +253,15 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
     {siteId ? <FormSection title={t("mods.submission.changeReason")}><textarea className="field min-h-24" value={changeReason} onChange={(event) => setChangeReason(event.target.value)} /></FormSection> : null}
     {message ? <p className="mb-5 rounded-xl border border-[var(--red)] p-4 font-bold text-[var(--red)]" role="alert">{message}</p> : null}<div className="flex justify-end"><button className="button-primary focus-ring" disabled={submitting || iconUploading || galleryUploading || markdownUploading} type="submit">{t("common.save")}</button></div>
     <SquareImageCropDialog file={iconCropFile} minimumSize={128} outputSizes={[128]} onCancel={() => setIconCropFile(undefined)} onConfirm={(output) => { setIconCropFile(undefined); void uploadIcon(output); }} />
-  </fieldset></form></main>;
+  </fieldset></form>
+    {challenge ? <AntiAbuseChallengeDialog
+      key={challenge.value.id}
+      challenge={challenge.value}
+      busy={submitting}
+      onCancel={() => { setChallenge(undefined); setMessage(""); }}
+      onSubmit={(proof) => void persistSubmission(challenge.attempt, proof)}
+    /> : null}
+  </main>;
   return siteId && publicId ? <ReviewLockGate entityType={projectType} publicId={publicId} returnHref={`${config.path}/${siteId}`}>{editor}</ReviewLockGate> : editor;
 }
 

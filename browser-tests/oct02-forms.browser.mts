@@ -146,6 +146,65 @@ test("OCT02 project edits survive UI language changes without refetching the dra
   }
 });
 
+for (const editing of [false, true]) {
+  test(`simple project ${editing ? "revision" : "creation"} preserves the draft when verification is cancelled`, { timeout: 30_000 }, async () => {
+    const siteId = "shader-verification";
+    const publicId = "shader42801";
+    const collection = "/api/v1/content-projects/shader_pack";
+    const endpoint = editing ? `${collection}/${siteId}` : collection;
+    const method = editing ? "PUT" : "POST";
+    const writes: Array<{ body: string; proof?: string }> = [];
+    const browser = await formPage(({ path, method: requestMethod, body, headers }) => {
+      if (path === `${endpoint}/editor`) return { data: {
+        id: publicId, projectType: "shader_pack", siteId, defaultLocale: "zh-CN", publishedRevisionId: "revision428",
+        localizations: [{ locale: "zh-CN", name: "Original shader", summary: "", bodyMarkdown: "" }],
+      } };
+      if (path === `/api/v1/review-locks/shader_pack/${publicId}`) return { data: { locked: false } };
+      if (path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
+      if (path === "/api/v1/creator-roles") return { data: { items: [] } };
+      if (path === "/api/v1/markdown/config") return { data: {} };
+      if (path === "/api/v1/users/me/drafts" && requestMethod === "POST") return { data: { updatedAt: "2026-11-30T00:00:00Z" } };
+      if (path === endpoint && requestMethod === method) {
+        writes.push({ body, proof: headers["x-anti-abuse-challenge"] });
+        return {
+          status: 428, code: "challenge_required", error: "Verification required by the test API",
+          details: { challenge: { id: `fixture-${writes.length}`, provider: "proof", prompt: "Fixture verification prompt", expiresAt: "2099-01-01T00:00:00Z" } },
+        };
+      }
+    });
+    try {
+      const { page } = browser;
+      await page.goto(`${fixture.origin}${editing ? `/shaders/${siteId}/edit` : "/shaders/new"}`);
+      const form = page.locator("main > form");
+      await form.getByLabel("Mod site ID", { exact: true }).fill(siteId);
+      const name = form.getByLabel("Name", { exact: true });
+      await name.fill("Unsaved shader draft");
+      const save = form.getByRole("button", { name: "Save", exact: true }).first();
+      const dialog = page.getByRole("dialog", { name: "Complete human verification" });
+      for (const expectedWrites of [1, 2]) {
+        const response = page.waitForResponse(result => new URL(result.url()).pathname === endpoint && result.request().method() === method);
+        await save.click();
+        assert.equal((await response).status(), 428);
+        assert.equal(writes.length, expectedWrites);
+        await dialog.waitFor();
+        assert.equal(await dialog.getByRole("textbox").inputValue(), "");
+        assert.equal(await dialog.getByRole("button", { name: "Verify and continue" }).isDisabled(), true);
+        assert.equal(await save.isDisabled(), true);
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(await save.isEnabled(), true);
+        assert.equal(await name.inputValue(), "Unsaved shader draft");
+        assert.equal(writes.length, expectedWrites, "cancelling verification must not submit again");
+      }
+      assert.equal(writes[1].body, writes[0].body);
+      assert(writes.every(({ proof }) => proof === undefined), "the UI sent no challenge proof");
+      const payload = JSON.parse(writes[0].body);
+      assert.equal((editing ? payload.snapshot : payload).localizations[0].name, "Unsaved shader draft");
+      if (editing) assert.equal(payload.baseRevisionId, "revision428");
+    } finally { await browser.close(); }
+  });
+}
+
 
 test("OCT02 catalog keeps the newest search result and nested keyboard actions", { timeout: 30_000 }, async () => {
   let releaseSlow: () => void = () => {};
