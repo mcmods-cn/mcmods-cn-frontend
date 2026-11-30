@@ -156,7 +156,7 @@ const challengedProjects = [
   {
     kind: "modpack", pagePath: "/modpacks", collection: "/api/v1/modpacks",
     reviewType: "modpack", nameLabel: "Primary name (original English name)", editor: {
-      primaryName: "Original pack", bodyMarkdown: "", searchKeywords: [],
+      primaryName: "Original pack", secondaryName: "", abbreviation: "", summary: "", bodyMarkdown: "", searchKeywords: [],
     },
   },
 ] as const;
