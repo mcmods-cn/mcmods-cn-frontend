@@ -70,8 +70,6 @@ export function CommentMarkdownEditor({
   const [uploads, setUploads] = useState<PendingUpload[]>([]);
   const uploading = uploads.some((item) => !item.error && item.progress < 100);
 
-  useEffect(() => onUploadingChange?.(uploading), [onUploadingChange, uploading]);
-
   function updateText(next: string, selectionStart: number, selectionEnd = selectionStart) {
     if (next.length > maxCommentDraftUnits || exceedsCommentTextLimit(next)) {
       setRejectedInsertion(true);
@@ -127,8 +125,10 @@ export function CommentMarkdownEditor({
     const available = Math.max(0, maxCommentAttachments - attachments.length - uploads.filter((item) => !item.error).length);
     const accepted = files.slice(0, available);
     if (accepted.length !== files.length) onError(t("mods.comments.editor.attachmentLimit", { count: maxCommentAttachments }));
+    if (!accepted.length) return;
     const request = new AbortController();
     uploadInFlight.current = request;
+    onUploadingChange?.(true);
     try {
       for (const file of accepted) {
         if (request.signal.aborted) break;
@@ -157,7 +157,10 @@ export function CommentMarkdownEditor({
           onError(`${file.name}: ${message}`);
         }
       }
-    } finally { uploadInFlight.current = null; }
+    } finally {
+      uploadInFlight.current = null;
+      if (!request.signal.aborted) onUploadingChange?.(false);
+    }
   }
 
   function chooseFiles(event: ChangeEvent<HTMLInputElement>) {

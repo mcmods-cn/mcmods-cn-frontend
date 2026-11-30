@@ -51,7 +51,8 @@ type CommentSectionProps = {
 };
 
 type CommentFormAction = "comment.create" | "comment.reply";
-type ReplyDraft = { target: CommentItem; body: string; attachments: CommentEditorAttachment[] };
+type ReplyDraft = { target: CommentItem; body: string; attachments: CommentEditorAttachment[]; uploading: boolean };
+type ReplyDraftChanges = Partial<Pick<ReplyDraft, "body" | "attachments" | "uploading">>;
 type CommentAttempt = { content: string; parentId?: string; attachmentFileIds: string[]; replyDraft?: ReplyDraft };
 
 export function CommentSection(props: CommentSectionProps) {
@@ -308,7 +309,7 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
         submitting={submitting}
         onItemsChange={setItems}
         onMessage={setMessage}
-        onReply={(comment) => setReplyDraft((current) => current?.target.id === comment.id ? current : { target: comment, body: "", attachments: [] })}
+        onReply={(comment) => setReplyDraft((current) => current?.target.id === comment.id ? current : { target: comment, body: "", attachments: [], uploading: false })}
         onReplyDraftChange={(id, change) => setReplyDraft((current) => current?.target.id === id ? { ...current, ...change } : current)}
         onReplyCancel={() => setReplyDraft(null)}
         onReplySubmit={(event, draft) => void publish(event, {
@@ -334,7 +335,7 @@ type CommentTreeProps = {
   onItemsChange: Dispatch<SetStateAction<CommentItem[]>>;
   onMessage: (message: string) => void;
   onReply: (comment: CommentItem) => void;
-  onReplyDraftChange: (id: string, change: Partial<Pick<ReplyDraft, "body" | "attachments">>) => void;
+  onReplyDraftChange: (id: string, change: ReplyDraftChanges) => void;
   onReplyCancel: () => void;
   onReplySubmit: (event: FormEvent, draft: ReplyDraft) => void;
   acceptedCommentId: string;
@@ -353,7 +354,6 @@ function CommentTree(props: CommentTreeProps) {
   const [returnTo, setReturnTo] = useState("");
   const [replyCursors, setReplyCursors] = useState<Record<string, string>>({});
   const { replyDraft } = props;
-  const [uploadingReplyAttachments, setUploadingReplyAttachments] = useState(false);
   const mutationsInFlight = useRef(new Set<string>());
   const tree = useMemo(() => buildTree(props.items, props.sort), [props.items, props.sort]);
   const visible = useMemo(() => flattenTree(tree, collapsed), [collapsed, tree]);
@@ -560,10 +560,7 @@ function CommentTree(props: CommentTreeProps) {
               onDelete={() => void remove(item)}
               onJumpParent={(id) => jumpTo(id)}
               onReact={(reaction) => void react(item, reaction)}
-              onReply={() => {
-                if (replyDraft?.target.id !== item.id) setUploadingReplyAttachments(false);
-                props.onReply(item);
-              }}
+              onReply={() => props.onReply(item)}
               onPin={() => void pin(item)}
               onShare={() => void copyBranch(item)}
               onToggleCollapse={hasChildren ? () => setCollapsed((current) => toggleSet(current, item.id)) : undefined}
@@ -574,13 +571,13 @@ function CommentTree(props: CommentTreeProps) {
             {item.canReply && replyDraft?.target.id === item.id ? (
               <form className="mt-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4" onSubmit={(event) => props.onReplySubmit(event, replyDraft)}>
                 <p className="mb-2 text-sm font-bold text-[var(--muted)]">{t("mods.comments.replyingTo", { name: item.author.username })}</p>
-                <CommentMarkdownEditor attachments={replyDraft.attachments} inputRef={replyInput} onAttachmentsChange={(attachments) => props.onReplyDraftChange(item.id, { attachments })} onChange={(body) => props.onReplyDraftChange(item.id, { body })} onError={props.onMessage} onUploadingChange={setUploadingReplyAttachments} placeholder={t("mods.comments.placeholder")} token={token} value={replyDraft.body} />
+                <CommentMarkdownEditor attachments={replyDraft.attachments} inputRef={replyInput} onAttachmentsChange={(attachments) => props.onReplyDraftChange(item.id, { attachments })} onChange={(body) => props.onReplyDraftChange(item.id, { body })} onError={props.onMessage} onUploadingChange={(uploading) => props.onReplyDraftChange(item.id, { uploading })} placeholder={t("mods.comments.placeholder")} token={token} value={replyDraft.body} />
                 <p className="mt-2 text-xs text-[var(--muted)]">{t("mods.comments.cyHint")}</p>
                 <div className="mt-2 flex justify-between gap-2">
                   <span className="text-xs text-[var(--muted)]">{t("mods.comments.markdownHint")}</span>
                   <div className="flex gap-2">
-                  <button className="button-secondary focus-ring" type="button" onClick={() => { setUploadingReplyAttachments(false); props.onReplyCancel(); }}>{t("common.cancel")}</button>
-                  <button className="button-primary focus-ring" disabled={!trimCommentBody(replyDraft.body) || exceedsCommentTextLimit(replyDraft.body) || props.submitting || uploadingReplyAttachments} type="submit">{uploadingReplyAttachments ? t("mods.comments.editor.uploading") : t("mods.comments.reply")}</button>
+                  <button className="button-secondary focus-ring" type="button" onClick={props.onReplyCancel}>{t("common.cancel")}</button>
+                  <button className="button-primary focus-ring" disabled={!trimCommentBody(replyDraft.body) || exceedsCommentTextLimit(replyDraft.body) || props.submitting || replyDraft.uploading} type="submit">{replyDraft.uploading ? t("mods.comments.editor.uploading") : t("mods.comments.reply")}</button>
                   </div>
                 </div>
               </form>

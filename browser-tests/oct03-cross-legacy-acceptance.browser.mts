@@ -335,6 +335,10 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
   const replied = Promise.withResolvers<void>();
   const delayedReply = Promise.withResolvers<APIReply>();
   const delayedReplyStarted = Promise.withResolvers<void>();
+  const attachmentReply = Promise.withResolvers<APIReply>();
+  const attachmentReplyStarted = Promise.withResolvers<void>();
+  const draftUpload = Promise.withResolvers<APIReply>();
+  const draftUploadStarted = Promise.withResolvers<void>();
   const watch = Promise.withResolvers<APIReply>();
   const watched = Promise.withResolvers<void>();
   const oldSort = Promise.withResolvers<APIReply>();
@@ -355,6 +359,10 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
             delayedReplyStarted.resolve();
             return delayedReply.promise;
           }
+          if (request.body === "Keep the next pending attachment") {
+            attachmentReplyStarted.resolve();
+            return attachmentReply.promise;
+          }
           replied.resolve();
           return reply.promise;
         }
@@ -370,6 +378,10 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
     if (path === "/api/v1/comments/comment01/watch") { watchWrites++; watched.resolve(); return watch.promise; }
     if (path === "/api/v1/users/me/oss/uploads/presign") {
       const upload = JSON.parse(body) as { originalName: string };
+      if (upload.originalName === "pending-reply.txt") {
+        draftUploadStarted.resolve();
+        return draftUpload.promise;
+      }
       return { data: { uploadRequired: false, file: { id: upload.originalName, originalName: upload.originalName, sizeBytes: 8, contentType: "text/plain" } } };
     }
     return postReads(request);
@@ -419,6 +431,19 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
     await page.locator('[data-comment-id="comment07"]').waitFor();
     assert.equal(await nextInput.inputValue(), "Matching text for separate replies");
     await nextParent.getByRole("button", { name: "Cancel", exact: true }).click();
+    await parent.getByRole("button", { name: "Reply", exact: true }).click();
+    await replyInput.fill("Keep the next pending attachment");
+    await replyForm.getByRole("button", { name: "Reply", exact: true }).click();
+    await attachmentReplyStarted.promise;
+    await replyForm.locator('input[type="file"]').setInputFiles({ name: "pending-reply.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic") });
+    await draftUploadStarted.promise;
+    attachmentReply.resolve({ data: { ...comment("comment08", "Keep the next pending attachment"), parentId: "comment01", rootId: "comment01", depth: 1 } });
+    await page.locator('[data-comment-id="comment08"]').waitFor();
+    assert.equal(await replyInput.inputValue(), "Keep the next pending attachment");
+    draftUpload.resolve({ data: { uploadRequired: false, file: { id: "pending-reply.txt", originalName: "pending-reply.txt", sizeBytes: 9, contentType: "text/plain" } } });
+    await replyForm.getByRole("button", { name: "Reply", exact: true }).waitFor();
+    await replyForm.getByText("pending-reply.txt", { exact: true }).waitFor();
+    await replyForm.getByRole("button", { name: "Cancel", exact: true }).click();
     const thumb = page.getByRole("button", { name: "👍 1", exact: true });
     await thumb.evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
     await reacted.promise;
@@ -446,7 +471,7 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
     oldSort.resolve({ data: comments([comment("comment05", "Late old ordering")]) });
     await settle(page);
     assert.equal(await page.getByText("Late old ordering", { exact: true }).count(), 0);
-  } finally { submitted.resolve({ data: comment("comment02", "Submitted snapshot") }); reply.resolve({ data: comment("comment03", "Submitted reply snapshot") }); delayedReply.resolve({ data: comment("comment07", "Matching text for separate replies") }); reaction.resolve({ data: {} }); watch.resolve({ data: {} }); oldSort.resolve({ data: comments([]) }); await browser.close(); }
+  } finally { submitted.resolve({ data: comment("comment02", "Submitted snapshot") }); reply.resolve({ data: comment("comment03", "Submitted reply snapshot") }); delayedReply.resolve({ data: comment("comment07", "Matching text for separate replies") }); attachmentReply.resolve({ data: comment("comment08", "Keep the next pending attachment") }); draftUpload.resolve({ status: 503, error: "Fixture closed" }); reaction.resolve({ data: {} }); watch.resolve({ data: {} }); oldSort.resolve({ data: comments([]) }); await browser.close(); }
 });
 
 const publicProfile = (name: string) => ({ id: "actor0001", username: name, status: "active", createdAt: stamp, followers: 1, following: 0, blocked: 0, isOwn: false, isFollowing: false, isBlocked: false, canBlock: false, canFollow: false, canMessage: false, avatarUrl: "", signature: "Synthetic public signature", profileBackgroundUrl: "", onlineStatus: "hidden" });
