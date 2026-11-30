@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, DragEvent, ReactNode, RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ChangeEvent, DragEvent, ReactNode, RefObject, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 import { exceedsCommentTextLimit, maxCommentCharacters, maxCommentDraftUnits } from "../_lib/comment-text-limit.mts";
 import { useTextareaSelection } from "../_lib/use-textarea-selection";
@@ -58,7 +58,11 @@ export function CommentMarkdownEditor({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeAttachments = useRef(attachments);
   const uploadInFlight = useRef<AbortController | null>(null);
-  useEffect(() => () => uploadInFlight.current?.abort(), []);
+  const resetUploadState = useEffectEvent(() => onUploadingChange?.(false));
+  useEffect(() => {
+    resetUploadState();
+    return () => uploadInFlight.current?.abort();
+  }, []);
   useLayoutEffect(() => { activeAttachments.current = attachments; }, [attachments]);
   const [mode, setMode] = useState<"edit" | "preview">("edit");
   const [rejectedInsertion, setRejectedInsertion] = useState(false);

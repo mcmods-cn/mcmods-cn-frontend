@@ -326,6 +326,52 @@ test("OCT03 LEGACY018 FP047 canonical multi-folder retry and cookie actor clear 
   } finally { newActorSummary.resolve({ data: { entityPublicIds: [], collectionIdsByEntity: {} } }); await browser.close(); }
 });
 
+test("a restored comment editor can submit after its earlier upload was cancelled", { timeout: 30_000 }, async () => {
+  const uploadStarted = Promise.withResolvers<void>();
+  const upload = Promise.withResolvers<APIReply>();
+  const writes: string[] = [];
+  const browser = await controlled(request => {
+    const { path, method, url, body } = request;
+    if (path === "/api/v1/comment-targets/community_post/post00001/comments") {
+      if (method === "POST") {
+        const content = JSON.parse(body).body;
+        writes.push(content);
+        return { data: comment("comment02", content) };
+      }
+      return { data: { ...comments(), capabilities: { canCreate: url.searchParams.get("sort") !== "oldest" } } };
+    }
+    if (path === "/api/v1/users/me/oss/uploads/presign") {
+      uploadStarted.resolve();
+      return upload.promise;
+    }
+    return postReads(request);
+  });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/discussions/post00001`);
+    const input = page.getByPlaceholder("Write a comment. Markdown is supported.");
+    const draft = "Keep this draft through the permission refresh";
+    await input.fill(draft);
+    await page.locator('input[type="file"]').first().setInputFiles({ name: "cancelled.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic") });
+    await uploadStarted.promise;
+    const sort = page.getByRole("combobox", { name: "Sort", exact: true });
+    await sort.selectOption("oldest");
+    await page.getByText("This account does not have permission to comment.", { exact: true }).waitFor();
+    await sort.selectOption("latest");
+    await input.waitFor();
+    assert.equal(await input.inputValue(), draft);
+    upload.resolve({ data: { uploadRequired: false, file: { id: "cancelled.txt", originalName: "cancelled.txt", sizeBytes: 9, contentType: "text/plain" } } });
+    assert.deepEqual(writes, []);
+    await page.getByRole("button", { name: "Comment", exact: true }).click();
+    await page.locator('[data-comment-id="comment02"]').waitFor();
+    assert.deepEqual(writes, [draft]);
+    assert.equal(await page.getByText("cancelled.txt", { exact: true }).count(), 0);
+  } finally {
+    upload.resolve({ status: 503, error: "Fixture closed" });
+    await browser.close();
+  }
+});
+
 test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction guards same tick and actor scope", { timeout: 30_000 }, async () => {
   const submitted = Promise.withResolvers<APIReply>();
   const started = Promise.withResolvers<void>();
