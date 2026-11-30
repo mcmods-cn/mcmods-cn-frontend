@@ -4,7 +4,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { challengeFromDetails, type AntiAbuseChallenge } from "../_lib/anti-abuse-api";
 import { ApiError, apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import type { CatalogResourceRef } from "../_lib/editor-types";
@@ -27,12 +26,11 @@ import { ToolsPlayground } from "./tools-playground";
 import { useAutoDraft } from "../_lib/use-auto-draft";
 import { useProjectImages } from "./editor/use-project-images";
 import { useEditorWrite } from "./editor/use-editor-write";
+import { useProjectSubmissionChallenge, type ProjectSubmission } from "./editor/use-project-submission-challenge";
 import { DraftAutosaveStatus } from "./draft-autosave-status";
 import { Field, FormSection, SelectField } from "./project-editor-fields";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
 import { OSSUploadBatchStatus } from "./oss-upload-batch-status";
-
-type SimpleProjectSubmission = { snapshot: SimpleProjectPayload; baseRevisionId: string; changeReason: string };
 
 export function SimpleProjectEditor({ projectType, siteId, importMethod = "manual", importURL = "" }: { projectType: SimpleProjectType; siteId?: string; importMethod?: string; importURL?: string }) {
   const { token, user } = useAuthSnapshot();
@@ -56,7 +54,7 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
   const [loading, setLoading] = useState(Boolean(siteId));
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
-  const [challenge, setChallenge] = useState<{ value: AntiAbuseChallenge; attempt: SimpleProjectSubmission }>();
+  const { challenge, rememberChallenge, dismissChallenge } = useProjectSubmissionChallenge<SimpleProjectPayload>();
   const [importing, setImporting] = useState(false);
   const [importProgress, setImportProgress] = useState(0);
   const automaticImportRef = useRef(false);
@@ -176,7 +174,7 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
     await persistSubmission({ snapshot, baseRevisionId, changeReason });
   }
 
-  async function persistSubmission(attempt: SimpleProjectSubmission, proof?: string) {
+  async function persistSubmission(attempt: ProjectSubmission<SimpleProjectPayload>, proof?: string) {
     if (submitting || !recordLoaded || iconUploading || galleryUploading || markdownUploading) return;
     if (!token) return;
     const request = submission.beginWrite();
@@ -214,17 +212,13 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
         }).catch(() => { if (!request.signal.aborted) window.alert(t("drafts.completionFailed")); });
         if (!request.signal.aborted) router.push(`${config.path}/${result.siteId}`);
       }
+      if (!request.signal.aborted) dismissChallenge();
     } catch (error) {
       if (request.signal.aborted) return;
-      if (error instanceof ApiError && error.code === "challenge_required") {
-        const value = challengeFromDetails(error.details);
-        if (value) {
-          setChallenge({ value, attempt });
-          setMessage(t("antiAbuse.challengeRequired"));
-          return;
-        }
+      if (rememberChallenge(error, attempt)) {
+        setMessage(t("antiAbuse.challengeRequired"));
+        return;
       }
-      setChallenge(undefined);
       setMessage(error instanceof ApiError ? error.message : t("largeProjects.editor.saveFailed"));
     } finally {
       if (submission.finishWrite(request)) setSubmitting(false);
@@ -258,7 +252,7 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
       key={challenge.value.id}
       challenge={challenge.value}
       busy={submitting}
-      onCancel={() => { setChallenge(undefined); setMessage(""); }}
+      onCancel={() => { dismissChallenge(); setMessage(""); }}
       onSubmit={(proof) => void persistSubmission(challenge.attempt, proof)}
     /> : null}
   </main>;

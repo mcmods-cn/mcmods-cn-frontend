@@ -146,20 +146,33 @@ test("OCT02 project edits survive UI language changes without refetching the dra
   }
 });
 
-for (const editing of [false, true]) {
-  test(`simple project ${editing ? "revision" : "creation"} preserves the draft when verification is cancelled`, { timeout: 30_000 }, async () => {
-    const siteId = "shader-verification";
-    const publicId = "shader42801";
-    const collection = "/api/v1/content-projects/shader_pack";
-    const endpoint = editing ? `${collection}/${siteId}` : collection;
+const challengedProjects = [
+  {
+    kind: "simple project", pagePath: "/shaders", collection: "/api/v1/content-projects/shader_pack",
+    reviewType: "shader_pack", nameLabel: "Name", editor: {
+      projectType: "shader_pack", localizations: [{ locale: "zh-CN", name: "Original shader", summary: "", bodyMarkdown: "" }],
+    },
+  },
+  {
+    kind: "modpack", pagePath: "/modpacks", collection: "/api/v1/modpacks",
+    reviewType: "modpack", nameLabel: "Primary name", editor: {
+      primaryName: "Original pack", bodyMarkdown: "", searchKeywords: [],
+    },
+  },
+] as const;
+
+for (const project of challengedProjects) for (const editing of [false, true]) {
+  test(`${project.kind} ${editing ? "revision" : "creation"} preserves the draft when verification is cancelled`, { timeout: 30_000 }, async () => {
+    const siteId = "verification-project";
+    const publicId = "project42801";
+    const endpoint = editing ? `${project.collection}/${siteId}` : project.collection;
     const method = editing ? "PUT" : "POST";
     const writes: Array<{ body: string; proof?: string }> = [];
     const browser = await formPage(({ path, method: requestMethod, body, headers }) => {
       if (path === `${endpoint}/editor`) return { data: {
-        id: publicId, projectType: "shader_pack", siteId, defaultLocale: "zh-CN", publishedRevisionId: "revision428",
-        localizations: [{ locale: "zh-CN", name: "Original shader", summary: "", bodyMarkdown: "" }],
+        ...project.editor, id: publicId, siteId, defaultLocale: "zh-CN", publishedRevisionId: "revision428",
       } };
-      if (path === `/api/v1/review-locks/shader_pack/${publicId}`) return { data: { locked: false } };
+      if (path === `/api/v1/review-locks/${project.reviewType}/${publicId}`) return { data: { locked: false } };
       if (path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
       if (path === "/api/v1/creator-roles") return { data: { items: [] } };
       if (path === "/api/v1/markdown/config") return { data: {} };
@@ -174,11 +187,11 @@ for (const editing of [false, true]) {
     });
     try {
       const { page } = browser;
-      await page.goto(`${fixture.origin}${editing ? `/shaders/${siteId}/edit` : "/shaders/new"}`);
+      await page.goto(`${fixture.origin}${project.pagePath}${editing ? `/${siteId}/edit` : "/new"}`);
       const form = page.locator("main > form");
       await form.getByLabel("Mod site ID", { exact: true }).fill(siteId);
-      const name = form.getByLabel("Name", { exact: true });
-      await name.fill("Unsaved shader draft");
+      const name = form.getByLabel(project.nameLabel, { exact: true });
+      await name.fill("Unsaved project draft");
       const save = form.getByRole("button", { name: "Save", exact: true }).first();
       const dialog = page.getByRole("dialog", { name: "Complete human verification" });
       for (const expectedWrites of [1, 2]) {
@@ -193,13 +206,15 @@ for (const editing of [false, true]) {
         await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await dialog.waitFor({ state: "hidden" });
         assert.equal(await save.isEnabled(), true);
-        assert.equal(await name.inputValue(), "Unsaved shader draft");
+        assert.equal(await name.inputValue(), "Unsaved project draft");
         assert.equal(writes.length, expectedWrites, "cancelling verification must not submit again");
       }
       assert.equal(writes[1].body, writes[0].body);
       assert(writes.every(({ proof }) => proof === undefined), "the UI sent no challenge proof");
       const payload = JSON.parse(writes[0].body);
-      assert.equal((editing ? payload.snapshot : payload).localizations[0].name, "Unsaved shader draft");
+      const snapshot = editing ? payload.snapshot : payload;
+      const submittedName = project.kind === "modpack" ? snapshot.primaryName : snapshot.localizations[0].name;
+      assert.equal(submittedName, "Unsaved project draft");
       if (editing) assert.equal(payload.baseRevisionId, "revision428");
     } finally { await browser.close(); }
   });
