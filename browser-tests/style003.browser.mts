@@ -29,19 +29,26 @@ test("STYLE003 actual comment challenge localizes copy and preserves proof and d
   ]) {
     const bodies:Array<Record<string,unknown>>=[];
     const proofs:string[]=[];
+    const formTokens:string[]=[];
+    let issuedForms=0;
     const browser=await fixture.page(({path,method,body,headers})=>{
       if(path==="/api/v1/community/posts/style003")return{data:{id:"style003",kind:"tutorial",title:"STYLE003 article",sourceLocale:"en-US",bodyMarkdown:"Test article",category:"",minecraftVersions:[],authorId:"author003",authorName:"Author",reviewStatus:"approved",projects:[],resources:[],createdAt:"2026-10-01T00:00:00Z",updatedAt:"2026-10-01T00:00:00Z",canEdit:false,canResolve:false}};
       if(path==="/api/v1/users/me/content-languages")return{data:{primaryLocale:"en-US",secondaryLocale:"zh-CN",editableLocales:["en-US","zh-CN"]}};
       if(path==="/api/v1/location")return{data:{isMainlandChina:false}};
       if(path==="/api/v1/projects/style003/follow")return{data:{followed:false,notificationsEnabled:true}};
       if(path==="/api/v1/review-locks/community_post/style003")return{data:{locked:false,subscribed:false,canSubscribe:false}};
-      if(path==="/api/v1/anti-abuse/form-token")return{data:{token:"form003",fieldName:"contact_reference",expiresAt:"2099-10-01T00:00:00Z"}};
+      if(path==="/api/v1/anti-abuse/form-token"){
+        issuedForms++;
+        return{data:{token:`form-${issuedForms}`,fieldName:`fixture_form_${issuedForms}`,expiresAt:"2099-10-01T00:00:00Z"}};
+      }
       if(path==="/api/v1/stickers")return{data:{packs:[]}};
       if(path==="/api/v1/comment-targets/community_post/style003/comments") {
         if(method==="GET")return{data:{items:[],total:0,nextCursor:"",capabilities:{canCreate:true}}};
         bodies.push(JSON.parse(body));
         proofs.push(headers["x-anti-abuse-challenge"]||"");
-        if(bodies.length===1)return{status:403,code:"challenge_required",error:"private-risk-engine-diagnostic",details:{challenge:{id:"proof003",provider:"proof",prompt:"7 + 2",expiresAt:"2099-10-01T00:00:00Z"}}};
+        formTokens.push(headers["x-anti-abuse-form"]||"");
+        if(bodies.length===2)return{status:403,code:"request_denied",error:"private-risk-engine-diagnostic"};
+        if(bodies.length===1||bodies.length===3)return{status:428,code:"challenge_required",error:"private-risk-engine-diagnostic",details:{challenge:{id:`fixture-${bodies.length}`,provider:"proof",prompt:"Fixture prompt",expiresAt:"2099-10-01T00:00:00Z"}}};
         return{status:202,data:{id:"c00000001",status:"pending",moderation:true}};
       }
     });
@@ -51,21 +58,31 @@ test("STYLE003 actual comment challenge localizes copy and preserves proof and d
       await page.goto(`${fixture.origin}/tutorials/style003`);
       const editor=page.locator("textarea").first();
       await editor.fill("STYLE003 preserved comment");
+      await page.locator('input[name="fixture_form_1"]').waitFor({state:"attached"});
       await page.getByRole("button",{name:publish,exact:true}).click();
       const dialog=page.getByRole("dialog");
       await dialog.getByRole("heading",{name:heading,exact:true}).waitFor();
       assert.equal(await editor.inputValue(),"STYLE003 preserved comment");
+      await dialog.getByRole("textbox").fill("4");
+      await dialog.getByRole("button",{name:proceed,exact:true}).click();
+      await dialog.waitFor({state:"hidden"});
+      assert.equal(bodies.length,2);
+      assert.equal(await editor.inputValue(),"STYLE003 preserved comment");
+      await page.locator('input[name="fixture_form_2"]').waitFor({state:"attached"});
+      await page.getByRole("button",{name:publish,exact:true}).click();
+      await dialog.getByRole("heading",{name:heading,exact:true}).waitFor();
+      assert.equal(await dialog.getByRole("textbox").inputValue(),"");
       await dialog.getByRole("textbox").fill("9");
       await dialog.getByRole("button",{name:proceed,exact:true}).click();
       await page.getByText(moderation,{exact:true}).waitFor();
       assert.equal(await dialog.count(),0);
       assert.equal(await editor.inputValue(),"");
-      assert.equal(bodies.length,2);
-      assert.equal(bodies[0].body,"STYLE003 preserved comment");
-      assert.equal(bodies[1].body,bodies[0].body);
-      assert.equal(bodies[1].idempotencyKey,bodies[0].idempotencyKey);
-      assert.equal(proofs[0],"");
-      assert.equal(proofs[1],"proof003:9");
+      assert.equal(bodies.length,4);
+      assert(bodies.every(body=>body.body==="STYLE003 preserved comment"));
+      assert(bodies[0].idempotencyKey);
+      assert(bodies.every(body=>body.idempotencyKey===bodies[0].idempotencyKey));
+      assert.deepEqual(proofs,["","fixture-1:4","","fixture-3:9"]);
+      assert.deepEqual(formTokens,["form-1","","form-2",""]);
       assert.equal(await page.getByText(/private-risk-engine-diagnostic/).count(),0);
     } finally {await browser.close();}
   }

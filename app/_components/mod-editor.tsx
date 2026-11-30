@@ -321,6 +321,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
           token,
         );
         if (request.signal.aborted) return;
+        setChallenge(undefined);
         await autoDraft.completeDraft({
           projectKey: `mod:${snapshot.siteId}`,
           projectTitle: snapshot.primaryName,
@@ -331,6 +332,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
       } else {
         const created = await apiRequest<BackendModRecord>("/api/v1/mods", { method: "POST", headers, signal: request.signal, body: JSON.stringify(snapshot) }, token);
         if (request.signal.aborted) return;
+        setChallenge(undefined);
         await autoDraft.completeDraft({
           projectKey: `mod:${created.siteId}`,
           projectTitle: created.primaryName,
@@ -349,6 +351,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
           return;
         }
       }
+      setChallenge(undefined);
       setMessage(error instanceof ApiError ? error.message : t("mods.submission.createFailed"));
     } finally {
       // Start the single-use replacement before releasing this write. The next
@@ -530,7 +533,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
           }}
         />
       </fieldset></form>
-      {challenge ? <AntiAbuseChallengeDialog key={challenge.value.id} challenge={challenge.value} busy={submitting} onCancel={() => setChallenge(undefined)} onSubmit={(proof) => void persistSubmission(challenge.snapshot, challenge.reason, proof, challenge.idempotencyKey)} /> : null}
+      {challenge ? <AntiAbuseChallengeDialog key={challenge.value.id} challenge={challenge.value} busy={submitting} onCancel={() => { setChallenge(undefined); setMessage(""); }} onSubmit={(proof) => void persistSubmission(challenge.snapshot, challenge.reason, proof, challenge.idempotencyKey)} /> : null}
     </main>
   );
   return siteId && uniqueId

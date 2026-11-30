@@ -31,6 +31,7 @@ import { formatBytes } from "../_lib/oss-upload";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { UserCardAvatar } from "./user-avatar";
 import { AntiAbuseChallengeDialog } from "./anti-abuse-challenge";
+import { useEditorWrite } from "./editor/use-editor-write";
 import { UnifiedReportButton } from "./unified-report-dialog";
 import { CommentMarkdownEditor, type CommentEditorAttachment } from "./comment-markdown-editor";
 
@@ -49,6 +50,10 @@ type CommentSectionProps = {
   onAcceptAnswer?: (commentId: string) => Promise<void>;
 };
 
+type CommentFormAction = "comment.create" | "comment.reply";
+type ReplyDraft = { target: CommentItem; body: string; attachments: CommentEditorAttachment[] };
+type CommentAttempt = { content: string; parentId?: string; attachmentFileIds: string[]; replyDraft?: ReplyDraft };
+
 export function CommentSection(props: CommentSectionProps) {
   const auth = useAuthSnapshot();
   const { token, user } = auth;
@@ -65,18 +70,18 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
   const activeSort = useRef(sort);
   useLayoutEffect(() => { activeSort.current = sort; }, [sort]);
   const [body, setBody] = useState("");
-  const [replyTo, setReplyTo] = useState<CommentItem | null>(null);
-  const [replyBody, setReplyBody] = useState("");
-  const activeReplyBody = useRef(replyBody);
-  useLayoutEffect(() => { activeReplyBody.current = replyBody; }, [replyBody]);
+  const [replyDraft, setReplyDraft] = useState<ReplyDraft | null>(null);
+  const replyTo = replyDraft?.target ?? null;
   const [submitting, setSubmitting] = useState(false);
-  const submissions = useRef<Partial<Record<"comment.create" | "comment.reply", { payload: string; key: string }>>>({});
+  const writes = useEditorWrite();
+  const submissions = useRef<Partial<Record<CommentFormAction, { payload: string; key: string }>>>({});
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [canCreate, setCanCreate] = useState(false);
-  const [formTokens, setFormTokens] = useState<Partial<Record<"comment.create" | "comment.reply", AntiAbuseFormToken>>>({});
+  const [formTokens, setFormTokens] = useState<Partial<Record<CommentFormAction, AntiAbuseFormToken>>>({});
+  const usedFormTokens = useRef<Partial<Record<CommentFormAction, string>>>({});
   const [honeypot, setHoneypot] = useState("");
-  const [challenge, setChallenge] = useState<{ value: AntiAbuseChallenge; content: string; parentId?: string; idempotencyKey: string; attachmentFileIds: string[] } | null>(null);
+  const [challenge, setChallenge] = useState<{ value: AntiAbuseChallenge; attempt: CommentAttempt; idempotencyKey: string } | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const [floorInput, setFloorInput] = useState("");
   const [attachments, setAttachments] = useState<CommentEditorAttachment[]>([]);
@@ -84,7 +89,7 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
   const commentInput = useRef<HTMLTextAreaElement>(null);
   const commentsPath = useMemo(() => targetCommentsPath(targetType, targetKey), [targetKey, targetType]);
 
-  const refreshFormToken = useCallback(async (action: "comment.create" | "comment.reply") => {
+  const refreshFormToken = useCallback(async (action: CommentFormAction) => {
     if (!token) return;
     try {
       const value = await loadAntiAbuseFormToken(action, commentsPath, token);
@@ -137,7 +142,8 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
     return () => window.clearTimeout(timer);
   }, [load, ready]);
 
-  async function submitComment(content: string, parentId?: string, challengeProof = "", challengeKey?: string, attachmentFileIds: string[] = []) {
+  async function submitComment(attempt: CommentAttempt, challengeProof = "", challengeKey?: string) {
+    const { content, parentId, attachmentFileIds, replyDraft: submittedReply } = attempt;
     if (submitting || !trimCommentBody(content)) return;
     if (exceedsCommentTextLimit(content)) {
       setMessage(t("commentFeedback.bodyLimit", { count: maxCommentCharacters }));
@@ -147,6 +153,8 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
       setMessage(t("mods.comments.loginRequired"));
       return;
     }
+    const request = writes.beginWrite();
+    if (!request) return;
     setSubmitting(true);
     setMessage("");
     const action = parentId ? "comment.reply" : "comment.create";
@@ -155,13 +163,18 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
     const idempotencyKey = challengeKey || (previous?.payload === payload ? previous.key : undefined) ||
       globalThis.crypto?.randomUUID?.() || `comment-${Date.now()}-${Math.random()}`;
     submissions.current[action] = { payload, key: idempotencyKey };
+    const metadata = formTokens[action];
+    const formToken = !challengeProof && metadata && metadata.token !== usedFormTokens.current[action] && Date.parse(metadata.expiresAt) > Date.now()
+      ? metadata.token : undefined;
+    if (formToken) usedFormTokens.current[action] = formToken;
     try {
       const result = await createComment(targetType, targetKey, content, parentId, token, {
         idempotencyKey,
-        formToken: challengeProof ? undefined : formTokens[action]?.token,
+        formToken,
         honeypot,
         challengeProof,
-      }, attachmentFileIds);
+      }, attachmentFileIds, request.signal);
+      if (request.signal.aborted) return;
       if (!result) {
         setChallenge(null);
         setMessage(t("commentFeedback.unconfirmed"));
@@ -179,16 +192,15 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
         setTotal((current) => current + 1);
       }
       if (parentId) {
-        if (activeReplyBody.current === content) setReplyTo(null);
-        setReplyBody((current) => current === content ? "" : current);
+        setReplyDraft((current) => current === submittedReply ? null : current);
       } else {
         setBody((current) => current === content ? "" : current);
         setAttachments((current) => current.filter((item) => !attachmentFileIds.includes(item.id)));
       }
       setChallenge(null);
       setHoneypot("");
-      void refreshFormToken(action);
     } catch (error) {
+      if (request.signal.aborted) return;
       if (error instanceof ApiError && error.code === "API_RESPONSE_EMPTY") {
         setChallenge(null);
         setMessage(t("commentFeedback.unconfirmed"));
@@ -197,21 +209,26 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
       if (error instanceof ApiError && error.code === "challenge_required") {
         const value = challengeFromDetails(error.details);
         if (value) {
-          setChallenge({ value, content, parentId, idempotencyKey, attachmentFileIds });
+          setChallenge({ value, attempt, idempotencyKey });
           setMessage(t("antiAbuse.challengeRequired"));
           return;
         }
       }
+      setChallenge(null);
       if (error instanceof ApiError && error.retryAfter > 0) setCooldown(error.retryAfter);
       setMessage(apiErrorMessage(error, t, t("mods.comments.publishFailed")));
     } finally {
-      setSubmitting(false);
+      if (writes.finishWrite(request)) {
+        if (!challengeProof) void refreshFormToken(action);
+        setSubmitting(false);
+      }
     }
   }
 
-  async function publish(event: FormEvent, content: string, parentId?: string, attachmentFileIds: string[] = []) {
+  async function publish(event: FormEvent, attempt: CommentAttempt) {
     event.preventDefault();
-    await submitComment(content, parentId, "", undefined, attachmentFileIds);
+    if (challenge) return;
+    await submitComment(attempt);
   }
 
   const jumpToFloor = useCallback(async (rawFloor: string) => {
@@ -268,7 +285,7 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
       </div>
 
       {user && canCreate ? (
-        <form className="mt-5 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4" onSubmit={(event) => void publish(event, body, undefined, attachments.map((item) => item.id))}>
+        <form className="mt-5 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4" onSubmit={(event) => void publish(event, { content: body, attachmentFileIds: attachments.map((item) => item.id) })}>
           <CommentMarkdownEditor attachments={attachments} inputRef={commentInput} onAttachmentsChange={setAttachments} onChange={setBody} onError={setMessage} onUploadingChange={setUploadingAttachments} placeholder={t("mods.comments.placeholder")} token={token} value={body} />
           <input aria-hidden="true" autoComplete="off" className="absolute -left-[10000px] h-px w-px opacity-0" name={formTokens["comment.create"]?.fieldName || "contact_reference"} tabIndex={-1} value={honeypot} onChange={(event) => setHoneypot(event.target.value)} />
           <div className="mt-3 flex items-center justify-between gap-3">
@@ -281,21 +298,22 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
       ) : <p className="mt-5 text-sm font-bold text-[var(--muted)]">{t("mods.comments.noCreatePermission")}</p>}
 
       {message ? <p className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold">{message}</p> : null}
-      {challenge ? <AntiAbuseChallengeDialog challenge={challenge.value} busy={submitting} onCancel={() => setChallenge(null)} onSubmit={(proof) => void submitComment(challenge.content, challenge.parentId, proof, challenge.idempotencyKey, challenge.attachmentFileIds)} /> : null}
+      {challenge ? <AntiAbuseChallengeDialog key={challenge.value.id} challenge={challenge.value} busy={submitting} onCancel={() => { setChallenge(null); setMessage(""); }} onSubmit={(proof) => void submitComment(challenge.attempt, proof, challenge.idempotencyKey)} /> : null}
       <CommentTree
         items={items}
         loading={loading}
         auth={auth}
         sort={sort}
-        replyTo={replyTo}
-        replyBody={replyBody}
+        replyDraft={replyDraft}
         submitting={submitting}
         onItemsChange={setItems}
         onMessage={setMessage}
-        onReply={(comment) => { setReplyTo(comment); setReplyBody(""); }}
-        onReplyBodyChange={setReplyBody}
-        onReplyCancel={() => setReplyTo(null)}
-        onReplySubmit={(event, comment, attachmentFileIds) => void publish(event, replyBody, comment.id, attachmentFileIds)}
+        onReply={(comment) => setReplyDraft((current) => current?.target.id === comment.id ? current : { target: comment, body: "", attachments: [] })}
+        onReplyDraftChange={(id, change) => setReplyDraft((current) => current?.target.id === id ? { ...current, ...change } : current)}
+        onReplyCancel={() => setReplyDraft(null)}
+        onReplySubmit={(event, draft) => void publish(event, {
+          content: draft.body, parentId: draft.target.id, attachmentFileIds: draft.attachments.map((item) => item.id), replyDraft: draft,
+        })}
         acceptedCommentId={acceptedCommentId}
         canAcceptAnswer={canAcceptAnswer}
         onAcceptAnswer={onAcceptAnswer}
@@ -311,15 +329,14 @@ type CommentTreeProps = {
   loading: boolean;
   auth: AuthSnapshot;
   sort: string;
-  replyTo: CommentItem | null;
-  replyBody: string;
+  replyDraft: ReplyDraft | null;
   submitting: boolean;
   onItemsChange: Dispatch<SetStateAction<CommentItem[]>>;
   onMessage: (message: string) => void;
   onReply: (comment: CommentItem) => void;
-  onReplyBodyChange: (body: string) => void;
+  onReplyDraftChange: (id: string, change: Partial<Pick<ReplyDraft, "body" | "attachments">>) => void;
   onReplyCancel: () => void;
-  onReplySubmit: (event: FormEvent, comment: CommentItem, attachmentFileIds: string[]) => void;
+  onReplySubmit: (event: FormEvent, draft: ReplyDraft) => void;
   acceptedCommentId: string;
   canAcceptAnswer: boolean;
   onAcceptAnswer?: (commentId: string) => Promise<void>;
@@ -335,7 +352,7 @@ function CommentTree(props: CommentTreeProps) {
   const [highlighted, setHighlighted] = useState("");
   const [returnTo, setReturnTo] = useState("");
   const [replyCursors, setReplyCursors] = useState<Record<string, string>>({});
-  const [replyAttachments, setReplyAttachments] = useState<CommentEditorAttachment[]>([]);
+  const { replyDraft } = props;
   const [uploadingReplyAttachments, setUploadingReplyAttachments] = useState(false);
   const mutationsInFlight = useRef(new Set<string>());
   const tree = useMemo(() => buildTree(props.items, props.sort), [props.items, props.sort]);
@@ -544,8 +561,7 @@ function CommentTree(props: CommentTreeProps) {
               onJumpParent={(id) => jumpTo(id)}
               onReact={(reaction) => void react(item, reaction)}
               onReply={() => {
-                setReplyAttachments([]);
-                setUploadingReplyAttachments(false);
+                if (replyDraft?.target.id !== item.id) setUploadingReplyAttachments(false);
                 props.onReply(item);
               }}
               onPin={() => void pin(item)}
@@ -555,16 +571,16 @@ function CommentTree(props: CommentTreeProps) {
               onAcceptAnswer={props.onAcceptAnswer ? () => void props.onAcceptAnswer?.(item.id) : undefined}
             />
             {item.hasMoreReplies ? <button className="mt-2 text-sm font-bold text-[var(--accent)] hover:underline" type="button" onClick={() => void loadChildren(item)}>{t("mods.comments.loadReplies", { count: item.childCount })}</button> : null}
-            {item.canReply && props.replyTo?.id === item.id ? (
-              <form className="mt-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4" onSubmit={(event) => props.onReplySubmit(event, item, replyAttachments.map((attachment) => attachment.id))}>
+            {item.canReply && replyDraft?.target.id === item.id ? (
+              <form className="mt-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4" onSubmit={(event) => props.onReplySubmit(event, replyDraft)}>
                 <p className="mb-2 text-sm font-bold text-[var(--muted)]">{t("mods.comments.replyingTo", { name: item.author.username })}</p>
-                <CommentMarkdownEditor attachments={replyAttachments} inputRef={replyInput} onAttachmentsChange={setReplyAttachments} onChange={props.onReplyBodyChange} onError={props.onMessage} onUploadingChange={setUploadingReplyAttachments} placeholder={t("mods.comments.placeholder")} token={token} value={props.replyBody} />
+                <CommentMarkdownEditor attachments={replyDraft.attachments} inputRef={replyInput} onAttachmentsChange={(attachments) => props.onReplyDraftChange(item.id, { attachments })} onChange={(body) => props.onReplyDraftChange(item.id, { body })} onError={props.onMessage} onUploadingChange={setUploadingReplyAttachments} placeholder={t("mods.comments.placeholder")} token={token} value={replyDraft.body} />
                 <p className="mt-2 text-xs text-[var(--muted)]">{t("mods.comments.cyHint")}</p>
                 <div className="mt-2 flex justify-between gap-2">
                   <span className="text-xs text-[var(--muted)]">{t("mods.comments.markdownHint")}</span>
                   <div className="flex gap-2">
-                  <button className="button-secondary focus-ring" type="button" onClick={() => { setReplyAttachments([]); setUploadingReplyAttachments(false); props.onReplyCancel(); }}>{t("common.cancel")}</button>
-                  <button className="button-primary focus-ring" disabled={!trimCommentBody(props.replyBody) || exceedsCommentTextLimit(props.replyBody) || props.submitting || uploadingReplyAttachments} type="submit">{uploadingReplyAttachments ? t("mods.comments.editor.uploading") : t("mods.comments.reply")}</button>
+                  <button className="button-secondary focus-ring" type="button" onClick={() => { setUploadingReplyAttachments(false); props.onReplyCancel(); }}>{t("common.cancel")}</button>
+                  <button className="button-primary focus-ring" disabled={!trimCommentBody(replyDraft.body) || exceedsCommentTextLimit(replyDraft.body) || props.submitting || uploadingReplyAttachments} type="submit">{uploadingReplyAttachments ? t("mods.comments.editor.uploading") : t("mods.comments.reply")}</button>
                   </div>
                 </div>
               </form>
@@ -728,7 +744,7 @@ export function CommentThread({ commentId }: { commentId: string }) {
     {visibleTarget ? <><Link className="font-bold text-[var(--accent)] hover:underline" href={visibleTarget.url}>← {visibleTarget.title}</Link><h1 className="mt-4 text-3xl font-black">{t("mods.comments.branchTitle")}</h1></> : null}
     {threadLoaded && pathTruncated ? <p className="mt-4 text-sm text-[var(--muted)]">{t("mods.comments.pathTruncated")}</p> : null}
     {visibleError ? <p className="surface mt-5 p-5">{visibleError}</p> : null}
-    {visibleItems.length ? <CommentTree items={visibleItems} loading={false} auth={auth} sort="oldest" replyTo={null} replyBody="" submitting={false} acceptedCommentId="" canAcceptAnswer={false} onItemsChange={setItems} onMessage={setError} onReply={() => setError(t("mods.comments.replyOnOriginal"))} onReplyBodyChange={() => undefined} onReplyCancel={() => undefined} onReplySubmit={() => undefined} /> : !visibleError ? <p className="mt-5 text-[var(--muted)]">{t("common.loading")}</p> : null}
+    {visibleItems.length ? <CommentTree items={visibleItems} loading={false} auth={auth} sort="oldest" replyDraft={null} submitting={false} acceptedCommentId="" canAcceptAnswer={false} onItemsChange={setItems} onMessage={setError} onReply={() => setError(t("mods.comments.replyOnOriginal"))} onReplyDraftChange={() => undefined} onReplyCancel={() => undefined} onReplySubmit={() => undefined} /> : !visibleError ? <p className="mt-5 text-[var(--muted)]">{t("common.loading")}</p> : null}
     {visibleNextCursor ? <button className="button-secondary focus-ring mt-5" disabled={loadingMore} type="button" onClick={() => void loadMoreThread()}>{loadingMore ? t("common.loading") : t("mods.comments.loadMore")}</button> : null}
   </section></main>;
 }

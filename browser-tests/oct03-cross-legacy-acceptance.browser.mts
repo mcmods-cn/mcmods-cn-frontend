@@ -333,6 +333,8 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
   const reacted = Promise.withResolvers<void>();
   const reply = Promise.withResolvers<APIReply>();
   const replied = Promise.withResolvers<void>();
+  const delayedReply = Promise.withResolvers<APIReply>();
+  const delayedReplyStarted = Promise.withResolvers<void>();
   const watch = Promise.withResolvers<APIReply>();
   const watched = Promise.withResolvers<void>();
   const oldSort = Promise.withResolvers<APIReply>();
@@ -348,7 +350,14 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
       if (method === "POST") {
         const request = JSON.parse(body) as { body: string; parentId?: string; attachmentFileIds: string[] };
         writes.push(request);
-        if (request.parentId) { replied.resolve(); return reply.promise; }
+        if (request.parentId) {
+          if (request.body === "Matching text for separate replies") {
+            delayedReplyStarted.resolve();
+            return delayedReply.promise;
+          }
+          replied.resolve();
+          return reply.promise;
+        }
         if (writes.length > 2) return { data: comment("comment06", request.body) };
         started.resolve(); return submitted.promise;
       }
@@ -398,6 +407,18 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
     assert.equal(await replyInput.inputValue(), "New unsent reply");
     assert.equal(writes[1].parentId, "comment01");
     await replyForm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await parent.getByRole("button", { name: "Reply", exact: true }).click();
+    await replyInput.fill("Matching text for separate replies");
+    await replyForm.getByRole("button", { name: "Reply", exact: true }).click();
+    await delayedReplyStarted.promise;
+    const nextParent = page.locator('[data-comment-id="comment02"]');
+    await nextParent.getByRole("button", { name: "Reply", exact: true }).click();
+    const nextInput = nextParent.getByPlaceholder("Write a comment. Markdown is supported.");
+    await nextInput.fill("Matching text for separate replies");
+    delayedReply.resolve({ data: { ...comment("comment07", "Matching text for separate replies"), parentId: "comment01", rootId: "comment01", depth: 1 } });
+    await page.locator('[data-comment-id="comment07"]').waitFor();
+    assert.equal(await nextInput.inputValue(), "Matching text for separate replies");
+    await nextParent.getByRole("button", { name: "Cancel", exact: true }).click();
     const thumb = page.getByRole("button", { name: "👍 1", exact: true });
     await thumb.evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
     await reacted.promise;
@@ -425,7 +446,7 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
     oldSort.resolve({ data: comments([comment("comment05", "Late old ordering")]) });
     await settle(page);
     assert.equal(await page.getByText("Late old ordering", { exact: true }).count(), 0);
-  } finally { submitted.resolve({ data: comment("comment02", "Submitted snapshot") }); reply.resolve({ data: comment("comment03", "Submitted reply snapshot") }); reaction.resolve({ data: {} }); watch.resolve({ data: {} }); oldSort.resolve({ data: comments([]) }); await browser.close(); }
+  } finally { submitted.resolve({ data: comment("comment02", "Submitted snapshot") }); reply.resolve({ data: comment("comment03", "Submitted reply snapshot") }); delayedReply.resolve({ data: comment("comment07", "Matching text for separate replies") }); reaction.resolve({ data: {} }); watch.resolve({ data: {} }); oldSort.resolve({ data: comments([]) }); await browser.close(); }
 });
 
 const publicProfile = (name: string) => ({ id: "actor0001", username: name, status: "active", createdAt: stamp, followers: 1, following: 0, blocked: 0, isOwn: false, isFollowing: false, isBlocked: false, canBlock: false, canFollow: false, canMessage: false, avatarUrl: "", signature: "Synthetic public signature", profileBackgroundUrl: "", onlineStatus: "hidden" });

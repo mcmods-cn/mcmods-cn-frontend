@@ -129,11 +129,13 @@ export async function createComment(
   token: string,
   antiAbuse: { idempotencyKey: string; formToken?: string; honeypot?: string; challengeProof?: string },
   attachmentFileIds: string[] = [],
+  signal?: AbortSignal,
 ) {
   const result = await apiRequest<CommentSubmission | null>(
     targetCommentsPath(targetType, targetKey),
     {
       method: "POST",
+      signal,
       headers: {
         "Idempotency-Key": antiAbuse.idempotencyKey,
         ...(antiAbuse.formToken ? { "X-Anti-Abuse-Form": antiAbuse.formToken } : {}),

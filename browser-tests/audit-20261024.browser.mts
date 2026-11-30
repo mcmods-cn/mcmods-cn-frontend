@@ -128,7 +128,7 @@ test("REM-004 transient auth 429 offers explicit recovery using the existing coo
   } finally { await browser.close(); }
 });
 
-test("REM-002 Mod challenge preserves input and the same submission key through rejection and retry", { timeout: 30_000 }, async () => {
+test("REM-002 Mod verification closes a rejected one-use challenge and preserves the draft", { timeout: 30_000 }, async () => {
   const writes: Array<{ key?: string; proof?: string; form?: string; body: unknown }> = [];
   const metadataRequests: string[] = [];
   const browser = await fixture.page(request => {
@@ -141,9 +141,8 @@ test("REM-002 Mod challenge preserves input and the same submission key through 
     }
     if (request.path === "/api/v1/mods" && request.method === "POST") {
       writes.push({ form: request.headers["x-anti-abuse-form"], key: request.headers["idempotency-key"], proof: request.headers["x-anti-abuse-challenge"], body: JSON.parse(request.body) });
-      if (writes.length === 1) return { status: 403, code: "challenge_required", error: "Synthetic verification required", details: { challenge: { id: "challenge1", provider: "proof", prompt: "2 + 3", expiresAt: "2099-01-01T00:00:00Z" } } };
-      if (writes.at(-1)?.proof !== "challenge1:5") return { status: 403, code: "challenge_invalid", error: "Synthetic wrong answer" };
-      return { status: 503, error: "Synthetic persistence barrier after correct proof" };
+      if (writes.length === 2) return { status: 403, code: "request_denied", error: "Synthetic verification was rejected" };
+      return { status: 428, code: "challenge_required", error: "Synthetic verification required", details: { challenge: { id: `challenge${writes.length}`, provider: "proof", prompt: "Fixture prompt", expiresAt: "2099-01-01T00:00:00Z" } } };
     }
     return common(request);
   });
@@ -154,24 +153,71 @@ test("REM-002 Mod challenge preserves input and the same submission key through 
     const primaryName = page.getByRole("textbox", { name: /^Primary name/ });
     await primaryName.fill("Challenge Mod");
     await page.getByRole("textbox", { name: "Mod ID", exact: true }).fill("challenge_mod");
-    await page.locator('main form').first().locator('button[type="submit"]').first().click();
+    const save = page.locator('main form').first().locator('button[type="submit"]').first();
+    await save.click();
     const dialog = page.getByRole("dialog", { name: "Complete human verification", exact: true });
     await dialog.waitFor();
-    await dialog.locator("input").fill("4");
-    await dialog.getByRole("button", { name: "Verify and continue", exact: true }).click();
-    await page.getByText("Synthetic wrong answer", { exact: true }).waitFor();
-    await dialog.locator("input").fill("5");
-    await dialog.getByRole("button", { name: "Verify and continue", exact: true }).click();
-    await page.getByText("Synthetic persistence barrier after correct proof", { exact: true }).waitFor();
+    const verify = dialog.getByRole("button", { name: "Verify and continue", exact: true });
+    await dialog.getByRole("textbox").fill("4");
+    await verify.click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.getByText("Synthetic verification was rejected", { exact: true }).waitFor();
+    assert.equal(writes.length, 2);
+    assert.equal(await primaryName.inputValue(), "Challenge Mod");
+    await save.click();
+    await dialog.waitFor();
+    assert.equal(await dialog.getByRole("textbox").inputValue(), "");
+    assert.equal(await verify.isDisabled(), true);
+    assert.equal(await verify.evaluate(button => getComputedStyle(button).opacity), "0.5");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await dialog.getByRole("button", { name: "Cancel", exact: true }).evaluate(button => document.activeElement === button), true);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
     assert.equal(writes.length, 3);
     assert(metadataRequests.length >= 3);
     assert.deepEqual(writes.map(write => write.form), metadataRequests.slice(0, 3));
     assert(writes[0].key);
     assert.equal(writes[0].key, writes[1].key);
-    assert.equal(writes[0].key, writes[2].key);
+    assert.deepEqual(writes.map(write => write.proof), [undefined, "challenge1:4", undefined]);
     assert.deepEqual(writes[0].body, writes[2].body);
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.equal(await primaryName.inputValue(), "Challenge Mod");
+  } finally { await browser.close(); }
+});
+
+test("Mod verification can reopen after the Turnstile script cannot load", { timeout: 30_000 }, async () => {
+  let writes = 0;
+  let scriptRequests = 0;
+  const browser = await fixture.page(request => {
+    if (request.path === "/api/v1/mods" && request.method === "POST") {
+      writes++;
+      assert.equal(request.headers["x-anti-abuse-challenge"], undefined);
+      return { status: 428, code: "challenge_required", error: "Fixture requires verification", details: {
+        challenge: { id: `fixture-${writes}`, provider: "turnstile", siteKey: "fixture-site", expiresAt: "2099-01-01T00:00:00Z" },
+      } };
+    }
+    return common(request);
+  });
+  try {
+    const { page } = browser;
+    await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit", route => {
+      scriptRequests++;
+      return route.abort("connectionfailed");
+    });
+    await page.goto(`${fixture.origin}/mods/new`);
+    await page.getByRole("textbox", { name: /^Mod site ID/ }).fill("widget-mod");
+    await page.getByRole("textbox", { name: /^Primary name/ }).fill("Widget Fixture");
+    await page.getByRole("textbox", { name: "Mod ID", exact: true }).fill("widget_mod");
+    const save = page.locator('main form').first().locator('button[type="submit"]').first();
+    const dialog = page.getByRole("dialog", { name: "Complete human verification", exact: true });
+    for (const expected of [1, 2]) {
+      await save.click();
+      await dialog.getByRole("alert").waitFor();
+      assert.equal(scriptRequests, expected);
+      assert.equal(writes, expected);
+      assert.equal(await dialog.getByRole("button", { name: "Verify and continue" }).isDisabled(), true);
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await dialog.waitFor({ state: "hidden" });
+    }
   } finally { await browser.close(); }
 });
 
