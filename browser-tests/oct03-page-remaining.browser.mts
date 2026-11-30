@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import { after, before, test } from "node:test";
 import { ProductionBrowserFixture, type APIHandler, type APIReply } from "./fixture.mts";
 
@@ -81,7 +82,7 @@ test("the mod content workspace reuses its original editor read when loading com
   } finally { await browser.close(); }
 });
 
-test("changing the catalog importer account cancels the old ticket before any import submission", async () => {
+test("changing the catalog importer account cancels the old ticket before any import submission", { timeout: 30_000 }, async () => {
   let actorId = "editor001";
   const ticket = Promise.withResolvers<APIReply>();
   const started = Promise.withResolvers<void>();
@@ -99,14 +100,24 @@ test("changing the catalog importer account cancels the old ticket before any im
   try {
     const { page } = browser;
     await page.goto(fixture.origin + "/mods/fixture-mod/data/edit?version=version01&import=letmeseesee");
-    const input = page.locator('input[accept*="application/x-ndjson"]').nth(1);
-    await input.locator("..").waitFor({ state: "visible" });
+    const picker = page.locator('label[aria-disabled="false"]').filter({
+      has: page.getByText("Drop LetMeSeeSee (YourCode) export files here, or click to choose", { exact: true }),
+    });
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser", { timeout: 8000 }),
+      picker.click({ timeout: 8000 }),
+    ]);
+    await chooser.setFiles({ name: "catalog.json", mimeType: "application/json", buffer: Buffer.from('[{"id":"fixture:icon"}]') });
+    const wait = new AbortController();
+    try {
+      const ticketStarted = await Promise.race([started.promise.then(() => true), delay(8000, false, { signal: wait.signal })]);
+      assert.ok(ticketStarted, "the selected importer did not request a ticket");
+    } finally { wait.abort(); }
     const aborted = page.waitForEvent("requestfailed", { predicate: request => new URL(request.url()).pathname === root + "/uploads/presign", timeout: 8000 });
     void aborted.catch(() => {});
-    await input.setInputFiles({ name: "catalog.json", mimeType: "application/json", buffer: Buffer.from('[{"id":"fixture:icon"}]') });
-    await started.promise;
     actorId = "editor002";
-    const identity = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/auth/me");
+    const identity = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/auth/me", { timeout: 8000 });
+    void identity.catch(() => {});
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:synthetic-catalog-editor" })));
     assert.equal((await (await identity).json()).data.username, actorId);
     assert.equal((await aborted).failure()?.errorText, "net::ERR_ABORTED");
