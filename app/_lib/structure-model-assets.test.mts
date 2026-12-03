@@ -154,3 +154,63 @@ test("cover texture readiness waits for the material map and rejects failed or d
     }
   }
 });
+
+test("a stationary block draws once, wakes for a late material texture and releases its frame", async t => {
+  const key = `block-render-${crypto.randomUUID()}`;
+  const texture = new THREE.Texture();
+  const group = new THREE.Group();
+  group.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ map: texture })));
+  const loaded = Promise.withResolvers<boolean>();
+  const effects: Array<() => () => void> = [];
+  const pending = new Map<number, FrameRequestCallback>();
+  const state = { draws: 0, host: { clientWidth: 320, clientHeight: 320, appendChild() {} }, group, loaded, effects };
+  const moduleURL = (code: string) => `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+  const fixture = `const f = globalThis[${JSON.stringify(key)}];`;
+  Reflect.set(globalThis, key, state);
+  t.after(() => { Reflect.deleteProperty(globalThis, key); });
+  let sequence = 0;
+  const globals = {
+    window: { devicePixelRatio: 1 },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: (fn: FrameRequestCallback) => { pending.set(++sequence, fn); return sequence; },
+    cancelAnimationFrame: (frame: number) => pending.delete(frame),
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => { if (old) Object.defineProperty(globalThis, name, old); else Reflect.deleteProperty(globalThis, name); });
+  }
+  const assets = `export { meshTextures, disposeMeshResources as disposeStructureGroup } from ${JSON.stringify(new URL("meshResources.mts", rendererDirectory).href)};
+    ${fixture} export const buildMinecraftBlockModel = async () => f.group; export const modelTextureReady = () => f.loaded.promise;`;
+  const modules: Record<string, string> = {
+    react: moduleURL(`${fixture} export const useEffect=fn=>f.effects.push(fn), useRef=()=>({current:f.host}), useState=x=>[x,()=>{}];`),
+    three: moduleURL(`export * from ${JSON.stringify(import.meta.resolve("three"))}; ${fixture}
+      export class WebGLRenderer { domElement={remove(){}}; setPixelRatio(){} setClearColor(){} setSize(){} render(){ f.draws++; } dispose(){} }`),
+    "three/examples/jsm/controls/OrbitControls.js": moduleURL(`import {EventDispatcher} from ${JSON.stringify(import.meta.resolve("three"))}; export class OrbitControls extends EventDispatcher { target={set(){}}; update(){return false;} dispose(){} }`),
+    "@/app/_lib/i18n-provider": moduleURL('export const useI18n=()=>({t:key=>key});'),
+    "@/lib/mcmods-exporter/renderer": moduleURL(assets),
+    "@/lib/mcmods-exporter/renderer/renderFrames.mts": new URL("renderFrames.mts", rendererDirectory).href,
+    "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
+  };
+  const source = await readFile(new URL("../../components/mcmods-exporter/BlockModelCanvas.tsx", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const { BlockModelCanvas } = await import(moduleURL(compiled.replace(/from "([^"]+)"/g, (_, name: string) => `from ${JSON.stringify(modules[name])}`)));
+  BlockModelCanvas({ blockId: "minecraft:stone", assetSource: {} });
+  const close = effects[0]();
+  const draw = () => {
+    const frames = [...pending.values()];
+    pending.clear();
+    frames.forEach(callback => callback(0));
+  };
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    for (let frame = 0; frame < 120; frame++) draw();
+    assert.equal(state.draws, 1);
+    assert.equal(pending.size, 0);
+    loaded.resolve(true);
+    await loaded.promise;
+    draw();
+    assert.equal(state.draws, 2);
+    assert.equal(pending.size, 0);
+  } finally { close(); }
+});

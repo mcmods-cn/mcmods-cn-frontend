@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { NumericResourceIcons } from "./resource-icons";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -1024,7 +1025,7 @@ function DefinitionFieldEditor({
         if (event.key === "Enter") event.preventDefault();
       }}
     />
-    {field.kind === "number" && (field.format === "health" || field.format === "armor") && Number.isFinite(Number(draft)) ? <NumericIconPreview format={field.format} value={Number(draft)} /> : null}
+    {field.kind === "number" && (field.format === "health" || field.format === "armor") && Number.isFinite(Number(draft)) ? <NumericResourceIcons display="preview" kind={field.format} size={16} value={Number(draft)} /> : null}
     {numberInvalid ? <small className="font-medium text-[var(--red)]">{t("resourceEditor.invalidNumber")}</small> : null}
   </label>;
 }
@@ -1054,14 +1055,6 @@ function RangeFieldEditor({ label, minimum, maximum, readOnly, onChange, onValid
       <input aria-label={`${label} maximum`} className="field" inputMode="decimal" readOnly={readOnly} type="number" value={draft.maximum} onChange={(event) => update({ ...draft, maximum: event.target.value })} />
     </div>
   </fieldset>;
-}
-
-function NumericIconPreview({ format, value }: { format: "health" | "armor"; value: number }) {
-  const normalized = Math.max(0, Math.trunc(value));
-  const fullCount = Math.floor(normalized / 2);
-  const half = normalized % 2 === 1;
-  if (fullCount > 10) return <span className="flex items-center gap-1 text-xs font-medium text-[var(--muted)]"><Image unoptimized alt="" height={16} src={`/mc-icons/icon-${format}-full.svg`} width={16} /> × {normalized / 2}</span>;
-  return <span className="flex flex-wrap gap-0.5">{Array.from({ length: fullCount }, (_, index) => <Image unoptimized alt="" height={16} key={index} src={`/mc-icons/icon-${format}-full.svg`} width={16} />)}{half ? <Image unoptimized alt="" height={16} src={`/mc-icons/icon-${format}-half.svg`} width={16} /> : null}</span>;
 }
 
 function ReferenceListFieldEditor({

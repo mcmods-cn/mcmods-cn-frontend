@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { apiRecord as record } from "../_lib/api-normalizers.ts";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -17,11 +17,12 @@ import {
   type ModContentTemplate,
 } from "../_lib/mod-content-api";
 import { modExportAssetURL } from "../_lib/mod-export-api";
+import { groupSectionResources } from "../_lib/mod-content-layout-groups.mts";
 import { clusterSimilarResources } from "../_lib/similar-resource-groups";
 import { useI18n } from "../_lib/i18n-provider";
 import { ModContentSectionActions } from "./mod-content-section-actions";
 import { AdvancementResourceIndex, CompactResourceIndex, type CompactResourceGroup, type ResourceIndexEntry } from "./mod-resource-indexes";
-import { useRotatingValue } from "./rotating-resource";
+import { SectionResourceIcon } from "./resource-icons";
 import { CustomContentTemplateSettings } from "./custom-content-template-settings";
 
 export function ModContentSectionPage(props: { siteId: string; sectionId: string }) {
@@ -100,12 +101,10 @@ function ModContentSectionSession({ siteId, sectionId }: { siteId: string; secti
   const hasDisplayedResources = section?.templateCode === "advancement"
     ? advancementResources.length > 0
     : displayedResources.length > 0;
-  const indexedResources = useMemo(
-    () => !section ? [] : section.templateCode === "advancement"
-      ? advancementResources.map((resource) => layoutSummaryIndexEntry(siteId, section, resource))
-      : displayedResources.map((resource) => sectionResourceIndexEntry(siteId, section, resource, locale)),
-    [advancementResources, displayedResources, locale, section, siteId],
-  );
+  const indexedAdvancements = useMemo(() => section?.templateCode === "advancement"
+    ? advancementResources.map((resource) => layoutSummaryIndexEntry(siteId, section, resource))
+    : [], [advancementResources, section, siteId]);
+  const resourcesBySection = useMemo(() => groupSectionResources(displayedResources), [displayedResources]);
   const capabilities = capabilityState?.key === capabilityRequestKey ? capabilityState.value : NO_MOD_CONTENT_CAPABILITIES;
   if (!section) return <main className="grid min-h-[65vh] place-items-center p-6"><div>{error ? <><p role="alert">{error}</p><button className="button-secondary focus-ring mt-3" type="button" onClick={() => setRefreshKey(value => value + 1)}>{t("common.retry")}</button></> : t("common.loading")}</div></main>;
   const title = localizedSectionName(section, locale, t);
@@ -141,11 +140,11 @@ function ModContentSectionSession({ siteId, sectionId }: { siteId: string; secti
     {statusMessage ? <p className="mt-4 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] p-3 font-bold text-[var(--accent)]" role="status">{statusMessage}</p> : null}
     {error ? <p className="mt-4 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]">{error}</p> : null}
     {!hasDisplayedResources ? <div className="mt-6 rounded-xl border border-dashed border-[var(--line)] bg-[var(--panel)] p-10 text-center text-[var(--muted)]"><p>{query ? t("modContent.sectionPage.noMatches") : t("modContent.sectionPage.empty")}</p>{!query && capabilities.createResource ? <Link className="button-primary focus-ring mt-5 inline-flex" href={addHref}>{t("modContent.sectionActions.add")}</Link> : null}</div> : section.templateCode === "advancement"
-      ? <AdvancementResourceIndex entries={indexedResources} />
+      ? <AdvancementResourceIndex entries={indexedAdvancements} />
       : section.displayMode === "compact"
-      ? <CompactResourceIndex groups={compactResourceGroups(section, categories, displayedResources, indexedResources, locale, t)} />
+      ? <CompactResourceIndex groups={compactResourceGroups(siteId, section, categories, resourcesBySection, locale, t)} />
       : categories.length
-      ? <CategorizedSectionResources categories={categories} locale={locale} resources={displayedResources} root={section} siteId={siteId} />
+      ? <CategorizedSectionResources categories={categories} locale={locale} resourcesBySection={resourcesBySection} root={section} siteId={siteId} />
       : <div className="mt-6 grid gap-px overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--line)] sm:grid-cols-2 xl:grid-cols-3"><SectionResourceCollection locale={locale} resources={displayedResources} section={section} siteId={siteId} /></div>}
     {section.templateCode === "advancement" ? <div className="mt-6 flex justify-center gap-2">
       <button className="button-secondary focus-ring" disabled={loadingMore || !cursorHistory.length} type="button" onClick={() => navigateAdvancementPage(cursorHistory.at(-1) || "", "previous")}>{t("common.previous")}</button>
@@ -185,32 +184,22 @@ function layoutSummaryIndexEntry(siteId: string, section: ModContentSection, res
 }
 
 function compactResourceGroups(
+  siteId: string,
   root: ModContentSection,
   categories: ModContentSection[],
-  resources: ModContentSectionResource[],
-  entries: ResourceIndexEntry[],
+  resourcesBySection: ReadonlyMap<string, ModContentSectionResource[]>,
   locale: string,
   t: (key: string) => string,
 ): CompactResourceGroup[] {
   const orderedSections = [root, ...categories];
   const sectionsByPublicId = new Map(orderedSections.map((section) => [section.publicId, section]));
-  const entriesBySection = new Map<string, ResourceIndexEntry[]>();
-
-  resources.forEach((resource, index) => {
-    const entry = entries[index];
-    if (!entry) return;
-    const sectionEntries = entriesBySection.get(resource.sectionPublicId);
-    if (sectionEntries) sectionEntries.push(entry);
-    else entriesBySection.set(resource.sectionPublicId, [entry]);
-  });
-
   return orderedSections.flatMap((section) => {
-    const sectionEntries = entriesBySection.get(section.publicId);
+    const sectionEntries = resourcesBySection.get(section.publicId);
     if (!sectionEntries?.length) return [];
     return [{
       key: section.publicId,
       label: localizedSectionName(section, locale, t),
-      entries: sectionEntries,
+      entries: sectionEntries.map((resource) => sectionResourceIndexEntry(siteId, root, resource, locale)),
       depth: sectionDepth(section, root.publicId, sectionsByPublicId),
     }];
   });
@@ -228,14 +217,14 @@ function sectionDepth(section: ModContentSection, rootPublicId: string, sections
   return result;
 }
 
-function CategorizedSectionResources({ siteId, root, categories, resources, locale }: { siteId: string; root: ModContentSection; categories: ModContentSection[]; resources: ModContentSectionResource[]; locale: string }) {
+function CategorizedSectionResources({ siteId, root, categories, resourcesBySection, locale }: { siteId: string; root: ModContentSection; categories: ModContentSection[]; resourcesBySection: ReadonlyMap<string, ModContentSectionResource[]>; locale: string }) {
   const { t } = useI18n();
   const ordered = [root, ...categories];
   const categoryMap = new Map(ordered.map((category) => [category.publicId, category]));
   return <div className="mt-6 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)]">
     {ordered.map((category) => {
-      const entries = resources.filter((resource) => resource.sectionPublicId === category.publicId);
-      if (!entries.length) return null;
+      const entries = resourcesBySection.get(category.publicId);
+      if (!entries?.length) return null;
       const categoryName = category.publicId === root.publicId ? "" : localizedSectionName(category, locale, t);
       return <section className="grid border-b border-[var(--line)] last:border-b-0 md:grid-cols-[180px_minmax(0,1fr)]" key={category.publicId}>
         <h2 className="self-start px-4 py-5 text-sm font-black text-[var(--muted)]" style={{ paddingInlineStart: `${16 + sectionDepth(category, root.publicId, categoryMap) * 18}px` }}>{categoryName || "—"}</h2>
@@ -261,26 +250,6 @@ function SectionResourceLink({ siteId, section, resource, locale, compact = fals
     <SectionResourceIcon compact={compact} sources={iconURLs} />
     <span className="min-w-0"><strong className={`block truncate ${resource.hasDetailDescription ? "text-[var(--accent)]" : "text-[var(--red)]"}`}>{name}</strong>{detailState ? <span className="mt-0.5 block text-[10px] font-bold text-[var(--red)]">{t("modContent.sectionPage.missingDetailBadge")}</span> : null}<code className="mt-1 block truncate text-xs text-[var(--muted)]">{resource.canonicalId}</code></span>
   </Link>;
-}
-
-function SectionResourceIcon({ compact, sources }: { compact: boolean; sources: string[] }) {
-  const [failedSources, setFailedSources] = useState<string[]>([]);
-  const availableSources = useMemo(() => sources.filter((source) => !failedSources.includes(source)), [failedSources, sources]);
-  const src = useRotatingValue(availableSources, 1000) || "";
-  const className = compact ? "h-8 w-8 text-[10px]" : "h-14 w-14 text-sm";
-  if (!src) {
-    return <span className={`${className} grid shrink-0 place-items-center rounded bg-[var(--panel-subtle)] font-black text-[var(--muted)]`} aria-hidden="true">?</span>;
-  }
-  const size = compact ? 32 : 56;
-  return <Image
-    unoptimized
-    alt=""
-    className={`${className} shrink-0 object-contain [image-rendering:pixelated]`}
-    height={size}
-    onError={() => setFailedSources((current) => current.includes(src) ? current : [...current, src])}
-    src={src}
-    width={size}
-  />;
 }
 
 function sectionResourceIndexEntry(siteId: string, section: ModContentSection, resource: ModContentSectionResource, locale: string): ResourceIndexEntry {
@@ -343,10 +312,6 @@ function localizedSectionName(section: ModContentSection, locale: string, t: (ke
     || values.find((item) => normalizeContentLanguage(item.locale) === "en-US")?.name
     || values[0]?.name
     || t(`modContent.templates.${section.templateCode}`);
-}
-
-function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
 function finiteNumber(value: unknown) {

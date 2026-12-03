@@ -1,3 +1,4 @@
+import { disposeMeshResources } from './meshResources.mts'
 import * as THREE from 'three'
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
@@ -183,7 +184,7 @@ export async function buildMinecraftBlockModel(
     }
     return result
   } catch (error) {
-    disposeModelObject(result)
+    disposeMeshResources(result)
     throw error
   }
 }
@@ -428,8 +429,12 @@ class ModelTextureLoader extends THREE.TextureLoader {
   }
 }
 
+export function modelTextureReady(texture: THREE.Texture) {
+  return textureCompletion.get(texture) ?? Promise.resolve(true)
+}
+
 export async function modelTexturesReady(textures: Iterable<THREE.Texture>) {
-  const results = await Promise.all(Array.from(textures, texture => textureCompletion.get(texture) ?? true))
+  const results = await Promise.all(Array.from(textures, modelTextureReady))
   return results.every(Boolean)
 }
 
@@ -506,7 +511,7 @@ async function createModelGroup(
     }
   }
   if (!group.children.length) {
-    disposeModelObject(group)
+    disposeMeshResources(group)
     if (model.loader) {
       throw new Error(`模型使用自定义 loader：${model.loader}；该 loader 不是标准 Minecraft elements/faces 模型`)
     }
@@ -583,7 +588,7 @@ async function createForgeCompositeGroup(
       group.add(childGroup)
     } catch (error) {
       if (isAbortError(error)) {
-        disposeModelObject(group)
+        disposeMeshResources(group)
         throw error
       }
       failures.push(`${child.name}: ${error instanceof Error ? error.message : String(error)}`)
@@ -622,7 +627,7 @@ async function createForgeObjGroup(bundle: AssetSource, model: ResolvedModel, si
   throwIfAborted(signal)
   const object = loader.parse(objText)
   if (signal?.aborted) {
-    disposeModelObject(object)
+    disposeMeshResources(object)
     throw abortReason(signal, 'OBJ model parsing was cancelled')
   }
   object.traverse((child) => {
@@ -947,24 +952,6 @@ function loadTexture(url: string, signal?: AbortSignal): Promise<THREE.Texture> 
       },
     )
   })
-}
-
-function disposeModelObject(root: THREE.Object3D) {
-  const geometries = new Set<THREE.BufferGeometry>()
-  const materials = new Set<THREE.Material>()
-  const textures = new Set<THREE.Texture>()
-  root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return
-    geometries.add(object.geometry)
-    const entries = Array.isArray(object.material) ? object.material : [object.material]
-    for (const material of entries) {
-      materials.add(material)
-      for (const value of Object.values(material)) if (value instanceof THREE.Texture) textures.add(value)
-    }
-  })
-  textures.forEach((texture) => texture.dispose())
-  materials.forEach((material) => material.dispose())
-  geometries.forEach((geometry) => geometry.dispose())
 }
 
 function abortCheckpoint(signal: AbortSignal | undefined, position: number) {

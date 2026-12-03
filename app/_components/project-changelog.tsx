@@ -32,7 +32,7 @@ export function ProjectChangelog({ targetId, targetType }: { targetId: string; t
     router.push(pathname + (params.size ? "?" + params : "") + window.location.hash, { scroll: false });
   }
 
-  return <div id="changelog"><ChangelogTimeline key={JSON.stringify([targetType, targetId, auth.generation, locale, activeGroup])}
+  return <div id="changelog"><ChangelogTimeline key={JSON.stringify([targetType, targetId, auth.generation, auth.user?.permissionVersion, auth.user?.rbacVersion, auth.user?.projectAclVersion, locale, activeGroup])}
     activeGroup={activeGroup} categoryId={categoryId} onSelectGroup={selectGroup} ready={auth.ready}
     targetId={targetId} targetType={targetType} token={auth.token} /></div>;
 }

@@ -1,5 +1,5 @@
-import { messagesWithFallback } from "./messages-with-fallback";
-import zhCN from "./zh-CN";
+import { messagesWithFallback } from "./messages-with-fallback.ts";
+import zhCN from "./zh-CN.ts";
 export const ownMessages = {
   importReceipt: { statusUnavailable: "匯入工作 {id} 已受理，暫時無法讀取狀態。", refresh: "查看匯入狀態" },
   commentFeedback: {
@@ -137,6 +137,16 @@ export const ownMessages = {
     submission: { autoPending: "匯入後可檢查並補充資料，再提交審核。", defaultLocale: "預設內容語言", galleryUploadFailed: "畫廊圖片上傳失敗。", modIds: { title: "Mod ID", hint: "可為不同 Minecraft 版本登記目前或歷史 ID；主要 ID 用於標準顯示，所有 ID 都解析到同一個全域資源身分。", add: "新增 ID", identifier: "Mod ID", minecraftVersions: "適用 Minecraft 版本", allSupportedVersions: "所有支援的 Minecraft 版本", primary: "主要 ID" }, sections: { gallery: "畫廊", galleryHint: "圖片會先直接上傳至私有 OSS，並隨本次完整模組修訂一起進入審核。" }, actions: { uploadGallery: "上傳畫廊圖片", uploadingGallery: "上傳中……" } } },
   modContent: { managerBack: "返回{name}", templates: { loot_table: "戰利品表", game_setting: "遊戲設定" } },
   resourceEditor: {
+    bindingsTitle: "已綁定的一般資源",
+    bindingsVisibility: "共 {count} 筆綁定，僅具備技術關聯檢視權限的管理員可見。",
+    bindingsSearch: "搜尋所屬模組或資料版本",
+    bindingActive: "有效",
+    bindingMod: "所屬模組",
+    bindingsEmpty: "尚未綁定一般資源",
+    bindingFilter: "綁定關係",
+    hasBindings: "已有綁定",
+    noBindings: "尚未綁定",
+    bindingCount: "{count} 筆綁定",
     lootEditor: { clearQuantity: "移除此數量規則" },
     catalogShort: "資源", catalogTitle: "全域資源目錄", catalogDescription: "依名稱、ID 或類型尋找可重複使用的遊戲資源。",
     versionedDefinition: "請在關聯的模組資料版本中編輯資源定義。",

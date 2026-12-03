@@ -26,7 +26,8 @@ import {
   patchModContentLayout,
   updateModContentVersion,
 } from "../_lib/mod-content-api";
-import { formatBytes, uploadUserFileToOSS } from "../_lib/oss-upload";
+import { ImportProgress } from "./import-progress";
+import { uploadUserFileToOSS } from "../_lib/oss-upload";
 import { ModExportImportModal } from "./mod-catalog-data";
 import {
   cancelModExportJob,
@@ -565,7 +566,7 @@ function IconExportPanel({ siteId, token, version, blocked, onBusyChange }: { si
     hint={t("modContent.iconImport.hint")}
     title={busy ? t("modContent.iconImport.uploading") : t("modContent.iconImport.choose")}
     onFiles={(files) => void uploadFile(files[0])}
-  />{upload && busy ? <UploadProgressDetails progress={upload} /> : null}{message ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm font-bold">{message}</p> : null}</section>;
+  />{upload && busy ? <ImportProgress label={t(`mods.exportImport.uploadPhases.${upload.phase}`)} percent={upload.percent} upload={upload} /> : null}{message ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm font-bold">{message}</p> : null}</section>;
 }
 
 function EmbeddedIconImportPanel({ siteId, subjectId, token, version, source, blocked, onImported, onBusyChange }: { siteId: string; subjectId: string; token: string; version: ModContentVersion; source: CatalogImportSource; blocked: boolean; onImported: () => Promise<unknown>; onBusyChange: (source: ImportSource, busy: boolean) => void }) {
@@ -734,7 +735,8 @@ function EmbeddedIconImportPanel({ siteId, subjectId, token, version, source, bl
       title={busy ? t("modContent.catalogImport.processing") : t("modContent.catalogImport.choose", { importer: importerName })}
       onFiles={(files) => void uploadFile(files)}
     />
-    {job ? <div className="mt-4"><div className="flex justify-between text-sm font-bold"><span>{phase}</span><span>{progress}%</span></div><div className="mt-2 h-2 overflow-hidden rounded bg-[var(--panel-subtle)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${progress}%` }} /></div>{job.status === "confirmation_required" ? <MODIDConfirmationCard busy={busy} job={job} onCancel={() => void cancelMODIDMismatch()} onConfirm={() => void confirmMODIDMismatch()} /> : null}</div> : upload ? <UploadProgressDetails progress={upload} /> : null}
+    {job || upload ? <ImportProgress label={phase} percent={progress} upload={job ? undefined : upload ?? undefined} /> : null}
+    {job?.status === "confirmation_required" ? <MODIDConfirmationCard busy={busy} job={job} onCancel={() => void cancelMODIDMismatch()} onConfirm={() => void confirmMODIDMismatch()} /> : null}
     {(message || (acceptedId && !busy && !job)) ? <div className="mt-4 flex items-center gap-3 rounded-lg border border-[var(--line)] p-3 text-sm font-bold"><p className="min-w-0 flex-1">{message || t("importReceipt.statusUnavailable", { id: acceptedId })}</p>{acceptedId || job?.status === "failed" ? <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={() => void retry()}>{t(acceptedId ? "importReceipt.refresh" : "mods.exportImport.retry")}</button> : null}</div> : null}
   </section>;
 }
@@ -742,31 +744,6 @@ function EmbeddedIconImportPanel({ siteId, subjectId, token, version, source, bl
 function ImportOverwriteChoice({ checked, onChange, disabled = false }: { checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
   const { t } = useI18n();
   return <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4"><input className="mt-1 h-4 w-4 accent-[var(--accent)]" type="checkbox" disabled={disabled} checked={checked} onChange={(event) => onChange(event.target.checked)} /><span><strong className="block">{t("mods.exportImport.overwriteExisting")}</strong><small className="mt-1 block leading-5 text-[var(--muted)]">{t("mods.exportImport.overwriteExistingHint")}</small></span></label>;
-}
-
-function UploadProgressDetails({ progress }: { progress: ModExportUploadProgress }) {
-  const { t } = useI18n();
-  const label = t(`mods.exportImport.uploadPhases.${progress.phase}`);
-  const stats = progress.phase === "uploading" && progress.totalBytes
-    ? t("mods.exportImport.uploadStats", {
-      loaded: formatBytes(progress.loadedBytes || 0),
-      total: formatBytes(progress.totalBytes),
-      speed: formatBytes(progress.bytesPerSecond || 0),
-      eta: formatUploadETA(progress.etaSeconds || 0),
-    })
-    : "";
-  const flags = [
-    progress.multipart ? t("mods.exportImport.multipartMode") : "",
-    progress.retryCount ? t("mods.exportImport.retrying", { count: progress.retryCount }) : "",
-    progress.stalled ? t("mods.exportImport.stalled") : "",
-  ].filter(Boolean).join(" · ");
-  return (
-    <div className="mt-4">
-      <div className="flex justify-between text-sm font-bold"><span>{label}</span><span>{progress.percent}%</span></div>
-      {stats ? <p className="mt-1 text-xs text-[var(--muted)]">{stats}{flags ? ` · ${flags}` : ""}</p> : null}
-      <div className="mt-2 h-2 overflow-hidden rounded bg-[var(--panel-subtle)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${progress.percent}%` }} /></div>
-    </div>
-  );
 }
 
 function localizedName(values: ModContentLocalization[], locale: string) { return values.find((item) => item.locale === locale)?.name || values.find((item) => normalizeContentLanguage(item.locale) === "en-US")?.name || values[0]?.name || ""; }
@@ -785,10 +762,4 @@ function importSourceLabel(source: ImportSource | null) {
     case "irr": return "IRR";
     default: return "";
   }
-}
-
-function formatUploadETA(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "0s";
-  if (seconds < 60) return `${Math.ceil(seconds)}s`;
-  return `${Math.floor(seconds / 60)}m ${Math.ceil(seconds % 60)}s`;
 }

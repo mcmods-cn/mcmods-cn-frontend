@@ -42,6 +42,8 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
   const source = (await readFile(new URL("./auth.ts", import.meta.url), "utf8"))
     .replace('from "react"', `from ${JSON.stringify(reactURL)}`)
     .replace('from "./browser-storage.mts"', `from ${JSON.stringify(new URL('./browser-storage.mts', import.meta.url).href)}`)
+    .replace('from "./api-error.mts"', `from ${JSON.stringify(new URL('./api-error.mts', import.meta.url).href)}`)
+    .replace('from "./realtime-query-cache.mts"', `from ${JSON.stringify(new URL('./realtime-query-cache.mts', import.meta.url).href)}`)
     .replace('from "./authentication-mutation.mts"', `from ${JSON.stringify(new URL('./authentication-mutation.mts', import.meta.url).href)}`)
     .replace('from "./api"', `from ${JSON.stringify(apiURL)}`) + "\nexport { bootstrapAuth };";
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -515,5 +517,56 @@ test("a project ACL version change rechecks identity even during an older me rea
     await read();
     await read("5");
     assert.equal(f.pending.length, 0);
+  } finally { f.cleanup(); }
+});
+
+test("legacy me keeps this session's latest header ACL and a different actor starts with an unknown ACL", async () => {
+  const f = await fixture();
+  try {
+    f.mount(1);
+    const actor = user("first");
+    const headers = { "X-MCMods-Permission-Version": "1", "X-MCMods-RBAC-Version": "1", "X-MCMods-Project-ACL-Version": "12" };
+    f.pending.shift()!(Response.json({ data: actor }, { headers }));
+    await f.auth.bootstrapAuth();
+    assert.equal(f.states[0].value.user?.projectAclVersion, 12);
+    const read = f.api.backendFetch("/api/v1/mods/fixture");
+    f.pending.shift()!(new Response(null, { status: 204, headers: { ...headers, "X-MCMods-Project-ACL-Version": "13" } }));
+    await read;
+    const refreshed = f.auth.bootstrapAuth(true);
+    f.pending.shift()!(response(actor));
+    await refreshed;
+    assert.equal(f.states[0].value.user?.projectAclVersion, 13);
+    f.auth.saveAuth({ user: user("new") });
+    assert.equal(f.states[0].value.user?.projectAclVersion, undefined);
+  } finally { f.cleanup(); }
+});
+
+test("a legacy me reporting a different session discards prior ACL observations and in-flight authentication headers", async () => {
+  const f = await fixture();
+  try {
+    f.auth.saveAuth({ user: { ...user("first"), projectAclVersion: 21 }, sessionMarker: marker("first") });
+    f.mount(1);
+    const outstanding = f.api.backendFetch("/api/v1/mods/fixture", { protectedSession: true });
+    const finishOutstanding = f.pending.shift()!;
+    const next = user("replacement");
+    for (let i = 0; i < 2; i++) {
+      const identity = f.auth.bootstrapAuth(true);
+      f.pending.shift()!(response(next));
+      await identity;
+      assert.equal(f.states[0].value.user?.id, next.id);
+      assert.equal(f.states[0].value.user?.projectAclVersion, undefined);
+    }
+    finishOutstanding(new Response(null, { status: 401 }));
+    await outstanding;
+    assert.equal(f.states[0].value.user?.id, next.id);
+  } finally { f.cleanup(); }
+});
+
+test("degraded backend errors expose Retry-After without a JSON code or retryAfter", async () => {
+  const f = await fixture();
+  try {
+    const call = f.api.apiRequest("/api/v1/mods");
+    f.pending.shift()!(Response.json({ error: "database unavailable", data: { ready: false, status: "error", issues: [] } }, { status: 503, headers: { "Retry-After": "5" } }));
+    await assert.rejects(call, { message: "database unavailable", status: 503, retryAfter: 5, details: { ready: false, status: "error", issues: [] } });
   } finally { f.cleanup(); }
 });

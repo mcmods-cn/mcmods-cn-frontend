@@ -79,7 +79,7 @@ for (const kind of ["creator", "project"] as const) for (const mode of ["complet
     const useOwnedFileUpload=()=>({upload:uploadUserFileToOSS,signal:()=>new AbortController().signal});
     const notifySite=()=>{},formatBytes=(value)=>String(value);
     const claimMaximumFiles=5,claimMaximumBytes=10485760;
-    const FileDropZone='fixture-drop',OSSUploadBatchStatus='fixture-status';
+    const FileDropZone='fixture-drop',OSSUploadBatchStatus='fixture-status',PickerDialog='dialog';
     export ${component.getText(file)}`;
   const compiled = ts.transpileModule(program, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText.replace('from "react/jsx-runtime"', `from ${JSON.stringify(import.meta.resolve("react/jsx-runtime"))}`);
   const imported = await import(moduleURL(compiled));

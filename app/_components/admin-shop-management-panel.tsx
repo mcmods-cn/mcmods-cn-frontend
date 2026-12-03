@@ -1,0 +1,237 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { apiRequest } from "../_lib/api";
+import { apiErrorMessage } from "../_lib/api-error.mts";
+import { type Currency, type ShopItem, translatedRecord } from "../_lib/community-api";
+import { useI18n } from "../_lib/i18n-provider";
+import { CatalogResourceIconPicker } from "./catalog-resource-icon";
+import { AdminPanel, Field, SelectionList, useInitialLoad, numberValue, notifyAdmin } from "./admin-community-fields";
+import { LocalizedFieldsEditor, localizedPersistenceFields, withLocalizedPersistenceFields, ensureBaseTranslation, structuredCloneSafe } from "./admin-community-localization";
+
+const emptyShopItem: ShopItem = {
+  publicId: "",
+  code: "",
+  itemType: "profile_background",
+  name: "",
+  description: "",
+  icon: "",
+  translations: {},
+  priceCurrency: "diamond",
+  priceAmount: 10,
+  purchasePermission: "",
+  usePermission: "",
+  config: {},
+  status: "active",
+};
+
+export function ShopManagementPanel({ token, canWrite, canReadAllCurrencies }: { token: string; canWrite: boolean; canReadAllCurrencies: boolean }) {
+  const { locale, t } = useI18n();
+  const [items, setItems] = useState<ShopItem[]>([]);
+  const [currencies, setCurrencies] = useState<Currency[]>([]);
+  const [draft, setDraft] = useState<ShopItem>({ ...emptyShopItem });
+  const [configText, setConfigText] = useState("{}");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [shopResponse, currencyResponse] = await Promise.all([
+        apiRequest<{ items: ShopItem[] }>("/api/v1/admin/shop/items", {}, token),
+        apiRequest<{ items: Currency[] }>(canReadAllCurrencies ? "/api/v1/admin/economy/currencies" : "/api/v1/economy/currencies", {}, token),
+      ]);
+      setItems(shopResponse.items);
+      setCurrencies(currencyResponse.items);
+      setDraft((current) => {
+        const selected = shopResponse.items.find((item) => item.publicId === current.publicId);
+        if (!selected) return current.publicId ? { ...emptyShopItem } : current;
+        return cloneShopItem(selected);
+      });
+    } catch (error) {
+      notifyAdmin(apiErrorMessage(error, t, t("admin.community.loadFailed")), t("admin.noticeTitle"), "danger");
+    }
+  }, [canReadAllCurrencies, t, token]);
+
+  useInitialLoad(load, token);
+
+  function selectItem(publicId: string) {
+    const selected = items.find((item) => item.publicId === publicId);
+    if (!selected) return;
+    setDraft(cloneShopItem(selected));
+    setConfigText(JSON.stringify(selected.config ?? {}, null, 2));
+  }
+
+  async function save() {
+    if (!canWrite) return;
+    let config: Record<string, unknown>;
+    try {
+      config = JSON.parse(configText || "{}") as Record<string, unknown>;
+    } catch {
+      notifyAdmin(t("admin.community.invalidJson"), t("admin.noticeTitle"), "danger");
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = { ...withLocalizedPersistenceFields(draft, locale), config };
+      const path = draft.publicId ? `/api/v1/admin/shop/items/${draft.publicId}` : "/api/v1/admin/shop/items";
+      const saved = await apiRequest<ShopItem>(
+        path,
+        { method: draft.publicId ? "PUT" : "POST", body: JSON.stringify(payload) },
+        token,
+      );
+      setDraft(cloneShopItem(saved));
+      setConfigText(JSON.stringify(saved.config ?? {}, null, 2));
+      await load();
+      notifyAdmin(t("admin.community.shopItemSaved"), t("admin.noticeTitle"));
+    } catch (error) {
+      notifyAdmin(apiErrorMessage(error, t, t("admin.community.saveFailed")), t("admin.noticeTitle"), "danger");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <AdminPanel
+      readOnly={!canWrite}
+      title={t("admin.community.shopItems")}
+      description={t("admin.community.shopItemsDescription")}
+      action={
+        <button
+          className="button-secondary focus-ring"
+          type="button"
+          disabled={!canWrite}
+          onClick={() => {
+            setDraft({
+              ...emptyShopItem,
+              priceCurrency: currencies[0]?.code ?? "diamond",
+            });
+            setConfigText("{}");
+          }}
+        >
+          {t("admin.community.newShopItem")}
+        </button>
+      }
+    >
+      <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
+        <SelectionList
+          emptyText={t("admin.community.noShopItems")}
+          items={items.map((item) => ({
+            id: item.publicId,
+            title: translatedRecord(item.translations, locale, "name", item.name),
+            subtitle: `${item.code} / ${item.status}`,
+          }))}
+          selectedId={draft.publicId}
+          onSelect={selectItem}
+        />
+        <div className="grid gap-4">
+          <fieldset disabled={!canWrite} className="grid min-w-0 gap-4 md:grid-cols-2">
+            <Field label={t("admin.community.code")}>
+              <input
+                className="field font-mono"
+                value={draft.code}
+                onChange={(event) => setDraft({ ...draft, code: event.target.value })}
+              />
+            </Field>
+            <Field label={t("admin.community.itemType")}>
+              <select
+                className="field"
+                value={draft.itemType}
+                onChange={(event) => setDraft({ ...draft, itemType: event.target.value as ShopItem["itemType"] })}
+              >
+                <option value="profile_background">{t("admin.community.profileBackgroundItem")}</option>
+                <option value="project_heat_boost">{t("admin.community.projectHeatBoostItem")}</option>
+                <option value="server_heat_boost">{t("admin.community.serverHeatBoostItem")}</option>
+              </select>
+            </Field>
+            <Field label={t("admin.community.icon")}>
+              <CatalogResourceIconPicker
+                fallbackName={translatedRecord(draft.translations, locale, "name", draft.name || draft.code)}
+                token={token}
+                value={draft.icon}
+                onChange={(icon) => setDraft({ ...draft, icon })}
+              />
+            </Field>
+            <Field label={t("admin.community.priceCurrency")}>
+              <select
+                className="field"
+                value={draft.priceCurrency}
+                onChange={(event) => setDraft({ ...draft, priceCurrency: event.target.value })}
+              >
+                {draft.priceCurrency && !currencies.some(currency => currency.code === draft.priceCurrency) ? <option value={draft.priceCurrency}>{draft.priceCurrency}</option> : null}
+                {currencies.map((currency) => (
+                  <option key={currency.publicId} value={currency.code}>
+                    {translatedRecord(currency.translations, locale, "name", currency.name)} ({currency.code})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t("admin.community.priceAmount")}>
+              <input
+                className="field"
+                min={0}
+                type="number"
+                value={draft.priceAmount}
+                onChange={(event) => setDraft({ ...draft, priceAmount: numberValue(event.target.value) })}
+              />
+            </Field>
+            <Field label={t("admin.community.purchasePermission")}>
+              <input
+                className="field font-mono"
+                value={draft.purchasePermission}
+                onChange={(event) => setDraft({ ...draft, purchasePermission: event.target.value })}
+              />
+            </Field>
+            <Field label={t("admin.community.usePermission")}>
+              <input
+                className="field font-mono"
+                value={draft.usePermission}
+                onChange={(event) => setDraft({ ...draft, usePermission: event.target.value })}
+              />
+            </Field>
+            <Field label={t("admin.community.status")}>
+              <select
+                className="field"
+                value={draft.status}
+                onChange={(event) => setDraft({ ...draft, status: event.target.value as ShopItem["status"] })}
+              >
+                <option value="active">{t("admin.active")}</option>
+                <option value="disabled">{t("admin.disabled")}</option>
+              </select>
+            </Field>
+          </fieldset>
+          <LocalizedFieldsEditor
+            readOnly={!canWrite}
+            translations={draft.translations}
+            onChange={(translations) => setDraft({ ...draft, translations })}
+          />
+          <Field label={t("admin.community.itemConfig")}>
+            <textarea
+              className="field min-h-28 font-mono text-xs"
+              spellCheck={false}
+              readOnly={!canWrite}
+              value={configText}
+              onChange={(event) => setConfigText(event.target.value)}
+            />
+          </Field>
+          <div className="flex justify-end">
+            <button
+              className="button-primary focus-ring"
+              disabled={!canWrite || saving || !draft.code.trim() || !localizedPersistenceFields(draft.translations, locale).name}
+              type="button"
+              onClick={() => void save()}
+            >
+              {saving ? t("common.saving") : t("common.save")}
+            </button>
+          </div>
+        </div>
+      </div>
+    </AdminPanel>
+  );
+}
+
+function cloneShopItem(item: ShopItem): ShopItem {
+  return {
+    ...item,
+    translations: ensureBaseTranslation(item.translations, item.name, item.description),
+    config: structuredCloneSafe(item.config),
+  };
+}

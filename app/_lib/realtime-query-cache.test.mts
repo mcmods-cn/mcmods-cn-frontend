@@ -152,3 +152,42 @@ test("site shell and message center consume the coordinator without legacy DOM r
   assert.match(center, /realtimeQueryKeys\.conversations/);
   assert.doesNotMatch(shell + center, /mcmods-unread-change|mcmods-realtime/);
 });
+
+test("idle cache capacity, expiry and recency spare subscriptions and in-flight requests", async () => {
+  let time = 10;
+  const coord = createRealtimeQueryCoordinator({ maxEntries: 3, now: () => time });
+  let calls = 0;
+  const load = (key: string, age = 100) => coord.readQuery(key, async () => ++calls, { maxAgeMs: age });
+  const unsubscribe = coord.subscribe("watched", () => {});
+  assert.equal(await load("watched"), 1);
+  assert.equal(await load("a"), 2);
+  assert.equal(await load("b"), 3);
+  assert.equal(await load("a"), 2);
+  await load("c");
+  assert.equal(await load("b"), 5);
+  assert.equal(await load("watched"), 1);
+  unsubscribe();
+  time += 120;
+  await load("sweep");
+  assert.equal(await load("watched", 10_000), 7, "expired unobserved value was reclaimed");
+});
+
+test("logout forgets only the departed user's lists, including invalidated in-flight reads", async () => {
+  const coord = createRealtimeQueryCoordinator({ maxEntries: 1 });
+  const key = realtimeQueryKeys.messages("a", "first");
+  const other = realtimeQueryKeys.messages("ab", "first");
+  const pending = Promise.withResolvers<number>();
+  let reads = 0;
+  const read = coord.readQuery(key, () => { reads++; return pending.promise; });
+  coord.invalidate(key);
+  const fresh = coord.readQuery(key, () => { reads++; return pending.promise; });
+  coord.forgetUser("a");
+  assert.equal(await coord.readQuery(other, async () => 10, { maxAgeMs: 10_000 }), 10);
+  pending.resolve(9);
+  await assert.rejects(read, { name: "AbortError" });
+  await assert.rejects(fresh, { name: "AbortError" });
+  assert.equal(reads, 2);
+  coord.forgetUser("a");
+  assert.equal(await coord.readQuery(other, async () => 11, { maxAgeMs: 10_000 }), 10);
+  assert.equal(await coord.readQuery(key, async () => 12), 12);
+});

@@ -1,26 +1,54 @@
+import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
 import { type AuthUser, canAccessReviewQueue, hasPermission } from "../_lib/auth";
-import { ActivityMonitorPanel, CreatorClaimsPanel, CurrencyManagementPanel, EconomyConfigPanel, LevelConfigPanel, ShopManagementPanel, TaskManagementPanel } from "./admin-community-panels";
-import { MinecraftVersionConfigPanel, ModReviewQueuePanel } from "./admin-mod-panels";
-import { ServerReviewQueuePanel } from "./admin-server-panels";
-import { AdminUnresolvedReferences } from "./admin-unresolved-references";
-import { AdminContentAttributePanel } from "./admin-content-attribute-panel";
-import { AdminAccessEditor, AdminOverview, AdminSettingsEditor } from "./admin-panel-data";
-import { AdminProjectWorkbenchPanel } from "./admin-dashboard-panel";
-import { AdminActivityRetentionPanel } from "./admin-activity-retention-panel";
-import { CommentModerationPanel } from "./comment-moderation-panel";
-import { AdminAntiAbusePanel } from "./admin-anti-abuse-panel";
-import { ProjectAutomationAdminPanel, SeedCrawlerAdminPanel } from "./admin-automation-panels";
-import { BanAdminPanel } from "./admin-ban-panel";
-import { UnifiedReportAdminPanel } from "./admin-report-panel";
-import { AboutAdminPanel, SiteChangelogAdminPanel } from "./admin-site-affairs-panels";
-import { AdminStickerPanel } from "./admin-sticker-panel";
-import { AdminProjectAuthorshipPanel } from "./admin-project-authorship-panel";
-import { AICostsPanel, AITaskLogsPanel } from "./admin-ai-activity";
-import { AISettingsPanel } from "./admin-ai-settings";
-import { ModImportConfigPanel } from "./admin-console-infrastructure";
-import { NotificationTemplatePanel, ReviewSettingsPanel, SystemNotificationPanel, TranslationManagerPanel } from "./admin-console-users";
-import { LogCleanupPanel, LogsPanel, OSSConfigPanelV2, OSSFilesPanel, OSSRowsPanel, RuntimeLogsPanel } from "./admin-console-oss";
+import { useI18n } from "../_lib/i18n-provider";
+
+function PanelLoading() {
+  const { t } = useI18n();
+  return <p className="p-3 text-sm text-[var(--muted)]" role="status">{t("common.loading")}</p>;
+}
+
+const ActivityMonitorPanel = dynamic(() => import("./admin-activity-monitor-panel").then(mod => mod.ActivityMonitorPanel), { loading: PanelLoading });
+const CreatorClaimsPanel = dynamic(() => import("./admin-creator-claims-panel").then(mod => mod.CreatorClaimsPanel), { loading: PanelLoading });
+const CurrencyManagementPanel = dynamic(() => import("./admin-currency-management-panel").then(mod => mod.CurrencyManagementPanel), { loading: PanelLoading });
+const EconomyConfigPanel = dynamic(() => import("./admin-economy-config-panel").then(mod => mod.EconomyConfigPanel), { loading: PanelLoading });
+const LevelConfigPanel = dynamic(() => import("./admin-level-config-panel").then(mod => mod.LevelConfigPanel), { loading: PanelLoading });
+const ShopManagementPanel = dynamic(() => import("./admin-shop-management-panel").then(mod => mod.ShopManagementPanel), { loading: PanelLoading });
+const TaskManagementPanel = dynamic(() => import("./admin-task-management-panel").then(mod => mod.TaskManagementPanel), { loading: PanelLoading });
+const MinecraftVersionConfigPanel = dynamic(() => import("./admin-mod-panels").then(mod => mod.MinecraftVersionConfigPanel), { loading: PanelLoading });
+const ModReviewQueuePanel = dynamic(() => import("./admin-mod-panels").then(mod => mod.ModReviewQueuePanel), { loading: PanelLoading });
+const ServerReviewQueuePanel = dynamic(() => import("./admin-server-panels").then(mod => mod.ServerReviewQueuePanel), { loading: PanelLoading });
+const AdminUnresolvedReferences = dynamic(() => import("./admin-unresolved-references").then(mod => mod.AdminUnresolvedReferences), { loading: PanelLoading });
+const AdminContentAttributePanel = dynamic(() => import("./admin-content-attribute-panel").then(mod => mod.AdminContentAttributePanel), { loading: PanelLoading });
+const AdminAccessEditor = dynamic(() => import("./admin-panel-data").then(mod => mod.AdminAccessEditor), { loading: PanelLoading });
+const AdminOverview = dynamic(() => import("./admin-overview").then(mod => mod.AdminOverview), { loading: PanelLoading });
+const AdminSettingsEditor = dynamic(() => import("./admin-panel-data").then(mod => mod.AdminSettingsEditor), { loading: PanelLoading });
+const AdminProjectWorkbenchPanel = dynamic(() => import("./admin-dashboard-panel").then(mod => mod.AdminProjectWorkbenchPanel), { loading: PanelLoading });
+const AdminActivityRetentionPanel = dynamic(() => import("./admin-activity-retention-panel").then(mod => mod.AdminActivityRetentionPanel), { loading: PanelLoading });
+const CommentModerationPanel = dynamic(() => import("./comment-moderation-panel").then(mod => mod.CommentModerationPanel), { loading: PanelLoading });
+const AdminAntiAbusePanel = dynamic(() => import("./admin-anti-abuse-panel").then(mod => mod.AdminAntiAbusePanel), { loading: PanelLoading });
+const ProjectAutomationAdminPanel = dynamic(() => import("./admin-automation-panels").then(mod => mod.ProjectAutomationAdminPanel), { loading: PanelLoading });
+const SeedCrawlerAdminPanel = dynamic(() => import("./admin-automation-panels").then(mod => mod.SeedCrawlerAdminPanel), { loading: PanelLoading });
+const BanAdminPanel = dynamic(() => import("./admin-ban-panel").then(mod => mod.BanAdminPanel), { loading: PanelLoading });
+const UnifiedReportAdminPanel = dynamic(() => import("./admin-report-panel").then(mod => mod.UnifiedReportAdminPanel), { loading: PanelLoading });
+const AboutAdminPanel = dynamic(() => import("./admin-site-affairs-panels").then(mod => mod.AboutAdminPanel), { loading: PanelLoading });
+const SiteChangelogAdminPanel = dynamic(() => import("./admin-site-affairs-panels").then(mod => mod.SiteChangelogAdminPanel), { loading: PanelLoading });
+const AdminStickerPanel = dynamic(() => import("./admin-sticker-panel").then(mod => mod.AdminStickerPanel), { loading: PanelLoading });
+const AdminProjectAuthorshipPanel = dynamic(() => import("./admin-project-authorship-panel").then(mod => mod.AdminProjectAuthorshipPanel), { loading: PanelLoading });
+const AICostsPanel = dynamic(() => import("./admin-ai-activity").then(mod => mod.AICostsPanel), { loading: PanelLoading });
+const AITaskLogsPanel = dynamic(() => import("./admin-ai-activity").then(mod => mod.AITaskLogsPanel), { loading: PanelLoading });
+const AISettingsPanel = dynamic(() => import("./admin-ai-settings").then(mod => mod.AISettingsPanel), { loading: PanelLoading });
+const ModImportConfigPanel = dynamic(() => import("./admin-console-infrastructure").then(mod => mod.ModImportConfigPanel), { loading: PanelLoading });
+const NotificationTemplatePanel = dynamic(() => import("./admin-console-users").then(mod => mod.NotificationTemplatePanel), { loading: PanelLoading });
+const ReviewSettingsPanel = dynamic(() => import("./admin-console-users").then(mod => mod.ReviewSettingsPanel), { loading: PanelLoading });
+const SystemNotificationPanel = dynamic(() => import("./admin-console-users").then(mod => mod.SystemNotificationPanel), { loading: PanelLoading });
+const TranslationManagerPanel = dynamic(() => import("./admin-console-users").then(mod => mod.TranslationManagerPanel), { loading: PanelLoading });
+const LogCleanupPanel = dynamic(() => import("./admin-console-oss").then(mod => mod.LogCleanupPanel), { loading: PanelLoading });
+const LogsPanel = dynamic(() => import("./admin-console-oss").then(mod => mod.LogsPanel), { loading: PanelLoading });
+const OSSConfigPanelV2 = dynamic(() => import("./admin-console-oss").then(mod => mod.OSSConfigPanelV2), { loading: PanelLoading });
+const OSSFilesPanel = dynamic(() => import("./admin-console-oss").then(mod => mod.OSSFilesPanel), { loading: PanelLoading });
+const OSSRowsPanel = dynamic(() => import("./admin-console-oss").then(mod => mod.OSSRowsPanel), { loading: PanelLoading });
+const RuntimeLogsPanel = dynamic(() => import("./admin-console-oss").then(mod => mod.RuntimeLogsPanel), { loading: PanelLoading });
 
 const groupLabels = {
   "workbench": "admin.workbench",

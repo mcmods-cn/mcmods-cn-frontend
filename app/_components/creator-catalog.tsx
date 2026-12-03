@@ -1,13 +1,15 @@
 "use client";
 
+import { CreatorIdentityAvatar } from "./creator-identity";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { type CatalogSortDirection, type CatalogSortField, coreCatalogSortFields } from "../_lib/catalog-sort";
 import { CreatorKind, CreatorSummary, creatorHref } from "../_lib/community-api";
+import { useCursorCollection } from "./use-cursor-collection";
 import { loadCreatorPage, mergeCreatorPageItems } from "../_lib/creator-pagination.mts";
 import { useI18n } from "../_lib/i18n-provider";
 import { CatalogHero, CatalogSortControl } from "./catalog-list-ui";
@@ -25,85 +27,27 @@ function CreatorCatalogSession({ ready, token }: { ready: boolean; token: string
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<CatalogSortField>("name");
   const [sortDirection, setSortDirection] = useState<CatalogSortDirection>("asc");
-  const [items, setItems] = useState<CreatorSummary[]>([]);
   const [counts, setCounts] = useState({ author: 0, team: 0 });
-  const [nextCursor, setNextCursor] = useState("");
-  const scope = JSON.stringify([token, kind, query, sort, sortDirection]);
-  const [loadedScope, setLoadedScope] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [message, setMessage] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  const requestGeneration = useRef(0);
-
-  useEffect(() => {
-    if (!ready) return;
-    const generation = ++requestGeneration.current;
-    let cancelled = false;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setLoading(true);
-      setLoadingMore(false);
-      loadCreatorPage<CreatorSummary>(
-        (path, signal) => apiRequest(path, { signal }, token || undefined),
-        { limit: 48, kind, query, sort, order: sortDirection },
-        "",
-        controller.signal,
-      )
-        .then((result) => {
-          if (!cancelled && requestGeneration.current === generation) {
-            setLoadedScope(scope);
-            setItems(result.items);
-            setNextCursor(result.nextCursor);
-            if (result.counts) {
-              setCounts(result.counts);
-            } else if (!kind) {
-              setCounts({
-                author: result.items.filter((item) => item.kind === "author").length,
-                team: result.items.filter((item) => item.kind === "team").length,
-              });
-            }
-            setMessage("");
-          }
-        })
-        .catch((error) => {
-          if (!cancelled) setMessage(apiErrorMessage(error, t, t("creators.loadFailed")));
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
-    }, 180);
-    return () => {
-      cancelled = true;
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [ready, attempt, kind, query, scope, sort, sortDirection, t, token]);
-
-  async function loadMore() {
-    const cursor = nextCursor;
-    if (!cursor || loadedScope !== scope || loading || loadingMore) return;
-    const generation = requestGeneration.current;
-    setLoadingMore(true);
-    setMessage("");
-    try {
-      const result = await loadCreatorPage<CreatorSummary>(
-        (path, signal) => apiRequest(path, { signal }, token || undefined),
-        { limit: 48, kind, query, sort, order: sortDirection },
-        cursor,
-      );
-      if (requestGeneration.current !== generation) return;
-      setItems((current) => mergeCreatorPageItems(current, result.items));
-      setNextCursor(result.nextCursor);
+  const loadPage = useCallback(async (cursor: string, signal: AbortSignal) => {
+    const result = await loadCreatorPage<CreatorSummary>(
+      (path, requestSignal) => apiRequest(path, { signal: requestSignal }, token || undefined),
+      { limit: 48, kind, query, sort, order: sortDirection }, cursor, signal,
+    );
+    if (!signal.aborted) {
       if (result.counts) setCounts(result.counts);
-    } catch (error) {
-      if (requestGeneration.current === generation) {
-        setMessage(apiErrorMessage(error, t, t("creators.loadFailed")));
-      }
-    } finally {
-      if (requestGeneration.current === generation) setLoadingMore(false);
+      else if (!kind && !cursor) setCounts({
+        author: result.items.filter(item => item.kind === "author").length,
+        team: result.items.filter(item => item.kind === "team").length,
+      });
     }
-  }
+    return result;
+  }, [kind, query, sort, sortDirection, token]);
+  const { page, error, refresh, loadMore, loading, loadingMore } = useCursorCollection({
+    scope: JSON.stringify([kind, query, sort, sortDirection, token]), ready, debounceMs: 180,
+    loadPage, mergeItems: mergeCreatorPageItems<CreatorSummary>,
+  });
+  const items = page?.items ?? [];
+  const message = error ? apiErrorMessage(error, t, t("creators.loadFailed")) : "";
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
@@ -125,18 +69,13 @@ function CreatorCatalogSession({ ready, token }: { ready: boolean; token: string
       </CatalogHero>
 
       <section className="mx-auto max-w-7xl px-4 py-6">
-        {message ? <div className="mt-4 rounded-lg border border-[var(--red)] p-4 font-bold text-[var(--red)]"><p role="alert">{message}</p><button className="button-secondary focus-ring mt-3" type="button" disabled={loading || loadingMore} onClick={() => { setLoading(true); setAttempt(value => value + 1); }}>{t("common.retry")}</button></div> : null}
+        {message ? <div className="mt-4 rounded-lg border border-[var(--red)] p-4 font-bold text-[var(--red)]"><p role="alert">{message}</p><button className="button-secondary focus-ring mt-3" type="button" disabled={loading || loadingMore} onClick={page ? loadMore : refresh}>{t("common.retry")}</button></div> : null}
         {loading ? <p className="py-16 text-center font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
-        {!loading && !message && loadedScope === scope && !items.length ? <p className="py-16 text-center text-[var(--muted)]">{t("creators.noResults")}</p> : null}
+        {!loading && !message && !items.length ? <p className="py-16 text-center text-[var(--muted)]">{t("creators.noResults")}</p> : null}
         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {(loadedScope === scope ? items : []).map((creator) => (
+          {items.map((creator) => (
             <Link className="focus-ring group flex min-w-0 gap-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4 transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-lg" href={creatorHref(creator)} key={creator.publicId}>
-              <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--accent-soft)] text-2xl font-black text-[var(--accent)]">
-                {creator.avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img alt="" className="h-full w-full object-cover" src={creator.avatarUrl} />
-                ) : creator.name.slice(0, 1).toUpperCase()}
-              </span>
+              <CreatorIdentityAvatar creator={creator} size="catalog" />
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="truncate text-lg font-black group-hover:text-[var(--accent)]">{creator.name}</span>
@@ -151,7 +90,7 @@ function CreatorCatalogSession({ ready, token }: { ready: boolean; token: string
             </Link>
           ))}
         </div>
-        {nextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={loadedScope !== scope || loading || loadingMore} type="button" onClick={() => void loadMore()}>{loadingMore ? t("common.loading") : t("creators.loadMore")}</button> : null}
+        {page?.nextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={loadingMore} type="button" onClick={() => void loadMore()}>{loadingMore ? t("common.loading") : t("creators.loadMore")}</button> : null}
       </section>
     </main>
   );

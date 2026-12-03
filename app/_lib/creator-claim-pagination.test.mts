@@ -12,8 +12,7 @@ test("creator claim page paths always request a bounded page", () => {
 });
 
 test("creator claim panel replaces pages and cancels obsolete requests", () => {
-  const source = fs.readFileSync(new URL("../_components/admin-community-panels.tsx", import.meta.url), "utf8");
-  const panel = source.slice(source.indexOf("export function CreatorClaimsPanel"), source.indexOf("export function ActivityMonitorPanel"));
+  const panel = fs.readFileSync(new URL("../_components/admin-creator-claims-panel.tsx", import.meta.url), "utf8");
 
   assert.match(panel, /AbortController/);
   assert.match(panel, /\.abort\(\)/);

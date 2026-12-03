@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveCatalogRecipeType,
   archiveCatalogTag,
@@ -14,7 +14,7 @@ import {
   updateCatalogTag,
 } from "../_lib/catalog-editor-api";
 import { catalogResourceKindCodes, createCatalogResource } from "../_lib/catalog-resource-api";
-import { editableContentLanguages, findLocalizationVersion, toEditableContentLanguage } from "../_lib/content-language";
+import { createEmptyLocalizedContent, dirtyLocalizedContent, editableContentLanguages, ensureLocalizedContent, findLocalizationVersion, updateLocalizedContent, toEditableContentLanguage } from "../_lib/content-language";
 import type { CatalogResourceRef, EditResult, LocalizedContentFields, ReviewStatus } from "../_lib/editor-types";
 import { useAuthSnapshot } from "../_lib/auth";
 import { type Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
@@ -361,9 +361,9 @@ function CatalogResourceCreateSession({ basePath }: { basePath: string }) {
 function useCatalogEditorState(mode: EditorMode, initialLocale: Locale) {
   const [selectedLocale, setSelectedLocale] = useState<Locale>(initialLocale);
   const [defaultLocale, setDefaultLocale] = useState<Locale>(initialLocale);
-  const [versions, setVersions] = useState<CatalogEditorLocalization[]>(() => [emptyLocalization(initialLocale)]);
-  const baselineVersions = useRef<CatalogEditorLocalization[]>([emptyLocalization(initialLocale)]);
-  const [dirtyLocales, setDirtyLocales] = useState<Set<Locale>>(() => new Set());
+  const [versions, setVersions] = useState<CatalogEditorLocalization[]>(() => [createEmptyLocalizedContent(initialLocale)]);
+  const [baseline, setBaseline] = useState(versions);
+  const dirtyLocales = useMemo(() => dirtyLocalizedContent(versions, baseline), [versions, baseline]);
   const [publishedRevisionId, setPublishedRevisionId] = useState<string>();
   const [reviewStatus, setReviewStatus] = useState<ReviewStatus>();
   const [reason, setReason] = useState("");
@@ -381,30 +381,26 @@ function useCatalogEditorState(mode: EditorMode, initialLocale: Locale) {
     publishedRevisionId?: string;
     reviewStatus: ReviewStatus;
   }, nextDefault: Locale) => {
-    const nextVersions = document.localizations.length ? document.localizations : [emptyLocalization(nextDefault)];
+    const nextVersions = document.localizations.length ? document.localizations : [createEmptyLocalizedContent(nextDefault)];
     setDefaultLocale(nextDefault);
     setSelectedLocale(findBestEditorLocale(nextVersions, initialLocale, nextDefault));
     setVersions(nextVersions);
-    baselineVersions.current = cloneLocalizations(nextVersions);
-    setDirtyLocales(new Set());
+    setBaseline(nextVersions);
     setPublishedRevisionId(document.publishedRevisionId);
     setReviewStatus(document.reviewStatus === "approved" ? undefined : document.reviewStatus);
     setError("");
   }, [initialLocale]);
 
-  const fields = localizationFields(versions, selectedLocale);
+  const fields = findLocalizationVersion(versions, selectedLocale)?.fields ?? createEmptyLocalizedContent(selectedLocale).fields;
   const canSubmit = hasDefaultLocalization(versions, defaultLocale) && !finished && reviewStatus !== "pending";
 
   function updateFields(patch: Partial<LocalizedContentFields>) {
-    const nextFields = { ...fields, ...patch };
-    const baselineFields = localizationFields(baselineVersions.current, selectedLocale);
-    setVersions((current) => updateLocalization(current, selectedLocale, patch));
-    setDirtyLocales((current) => withLocaleDirty(current, selectedLocale, !sameLocalizedFields(nextFields, baselineFields)));
+    setVersions((current) => updateLocalizedContent(current, selectedLocale, patch, { humanEdit: true }));
   }
 
   function chooseDefaultLocale(next: Locale) {
     setDefaultLocale(next);
-    setVersions((current) => findLocalizationVersion(current, next) ? current : [...current, emptyLocalization(next)]);
+    setVersions((current) => ensureLocalizedContent(current, next));
   }
 
   function buildLocalizationPayload() {
@@ -423,8 +419,7 @@ function useCatalogEditorState(mode: EditorMode, initialLocale: Locale) {
       setReviewStatus(next.reviewStatus);
       setFinished(mode === "create" || next.reviewStatus === "pending");
       if (next.reviewStatus === "approved") {
-        baselineVersions.current = cloneLocalizations(versions);
-        setDirtyLocales(new Set());
+        setBaseline(versions);
         if (next.revisionId) setPublishedRevisionId(next.revisionId);
       }
     } catch (reasonValue) {
@@ -552,32 +547,11 @@ function CatalogEditorError({ text }: { text: string }) {
   return <p className="rounded-lg border border-[var(--red)] bg-[color-mix(in_srgb,var(--red)_7%,transparent)] p-3 font-bold text-[var(--red)]" role="alert">{text}</p>;
 }
 
-function emptyLocalization(locale: Locale): CatalogEditorLocalization {
-  return { locale, fields: { name: "", summary: "", contentMarkdown: "" }, provenance: "human", reviewStatus: "draft", editable: true };
-}
-
-function localizationFields(versions: CatalogEditorLocalization[], locale: Locale): LocalizedContentFields {
-  return findLocalizationVersion(versions, locale)?.fields ?? { name: "", summary: "", contentMarkdown: "" };
-}
-
-function updateLocalization(versions: CatalogEditorLocalization[], locale: Locale, patch: Partial<LocalizedContentFields>) {
-  const current = findLocalizationVersion(versions, locale);
-  const next: CatalogEditorLocalization = {
-    ...(current ?? emptyLocalization(locale)),
-    locale,
-    fields: { ...(current?.fields ?? emptyLocalization(locale).fields), ...patch },
-    provenance: current?.provenance === "ai" ? "human_corrected" : "human",
-    reviewStatus: "draft",
-    editable: true,
-  };
-  return current ? versions.map((version) => version === current ? next : version) : [...versions, next];
-}
-
 function hasDefaultLocalization(versions: CatalogEditorLocalization[], defaultLocale: Locale) {
   return Boolean(findLocalizationVersion(versions, defaultLocale)?.fields.name.trim());
 }
 
-function localizationPayload(versions: CatalogEditorLocalization[], locales: ReadonlySet<Locale>): CatalogLocalizationPayload[] {
+function localizationPayload(versions: CatalogEditorLocalization[], locales: ReadonlySet<string>): CatalogLocalizationPayload[] {
   return versions.filter((version) => {
     const locale = toEditableContentLanguage(version.locale);
     return Boolean(locale && editableContentLanguages.includes(locale) && locales.has(locale));
@@ -587,22 +561,6 @@ function localizationPayload(versions: CatalogEditorLocalization[], locales: Rea
     summary: version.fields.summary.trim(),
     contentMarkdown: version.fields.contentMarkdown,
   }));
-}
-
-function sameLocalizedFields(left: LocalizedContentFields, right: LocalizedContentFields) {
-  return left.name === right.name && left.summary === right.summary && left.contentMarkdown === right.contentMarkdown;
-}
-
-function withLocaleDirty(current: Set<Locale>, locale: Locale, dirty: boolean) {
-  if (current.has(locale) === dirty) return current;
-  const next = new Set(current);
-  if (dirty) next.add(locale);
-  else next.delete(locale);
-  return next;
-}
-
-function cloneLocalizations(versions: CatalogEditorLocalization[]) {
-  return versions.map((version) => ({ ...version, fields: { ...version.fields } }));
 }
 
 function findBestEditorLocale(versions: CatalogEditorLocalization[], preferred: Locale, defaultLocale: Locale): Locale {

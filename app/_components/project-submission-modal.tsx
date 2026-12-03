@@ -1,5 +1,6 @@
 "use client";
 
+import { PickerDialog } from "./picker-dialog";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -84,8 +85,8 @@ export function ProjectSubmissionModal({ open, projectType, onClose }: { open: b
       : t(`largeProjects.types.${projectType}`);
 
   return (
-    <div className="fixed inset-0 z-[70] grid place-items-center bg-black/45 p-4" role="presentation" onMouseDown={close}>
-      <section className="surface max-h-[85dvh] w-full max-w-4xl overflow-y-auto rounded-lg border border-[var(--line)] shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="project-submission-title" onMouseDown={(event) => event.stopPropagation()}>
+    <PickerDialog aria-labelledby="project-submission-title" className="p-4 backdrop:bg-black/45" onDismiss={close}>
+      <section className="surface max-h-[85dvh] w-full max-w-4xl overflow-y-auto rounded-lg border border-[var(--line)] shadow-2xl">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--line)] bg-[var(--panel)] px-5 py-4">
           <h2 id="project-submission-title" className="text-xl font-black">{t("projectSubmission.title", { project: projectName })}</h2>
           <button className="button-secondary focus-ring" type="button" onClick={close}>{t("common.close")}</button>
@@ -124,7 +125,7 @@ export function ProjectSubmissionModal({ open, projectType, onClose }: { open: b
           </div>
         )}
       </section>
-    </div>
+    </PickerDialog>
   );
 }
 

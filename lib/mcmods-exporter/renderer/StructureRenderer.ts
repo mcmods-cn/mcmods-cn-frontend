@@ -1,3 +1,4 @@
+import { meshTextures } from './meshResources.mts'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
@@ -447,15 +448,7 @@ export class StructureRenderer {
     // TextureLoader can finish after scene construction. Poll only the unique
     // model textures, not blueprint blocks or individual instances, so a late
     // image upload gets a frame without continuously submitting the whole scene.
-    group.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return
-      const materials = Array.isArray(object.material) ? object.material : [object.material]
-      for (const material of materials) {
-        for (const value of Object.values(material)) {
-          if (value instanceof THREE.Texture) this.textureVersions.set(value, value.version)
-        }
-      }
-    })
+    for (const texture of meshTextures(group)) this.textureVersions.set(texture, texture.version)
   }
 
   private animate = () => {

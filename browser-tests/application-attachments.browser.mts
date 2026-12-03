@@ -63,7 +63,7 @@ for (const kind of ["creator", "project"] as const) test(`OCT02 ${kind} proof re
     assert.equal(await dialog.getByRole("button", { name: "Close", exact: true }).isDisabled(), true);
     assert.equal(await save.isDisabled(), true);
     application.resolve({ status: 503, error: "Synthetic application unavailable" });
-    await page.waitForFunction(() => !document.querySelector('form[role="dialog"] textarea')?.matches(":disabled"));
+    await page.waitForFunction(() => document.querySelector('dialog[open] form textarea, form[role="dialog"] textarea')?.matches(":enabled"));
     const notice = page.getByRole("alertdialog");
     if (await notice.count()) await notice.getByRole("button", { name: "Close", exact: true }).click();
     assert.equal(await dialog.locator("textarea").inputValue(), "Synthetic preserved proof");

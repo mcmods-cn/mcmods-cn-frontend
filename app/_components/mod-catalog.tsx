@@ -198,6 +198,23 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
 
   const chips = buildFilterChips(filters, t, isModpack, (key, values) => replaceParams({ [key]: values }));
 
+  function renderFilters(onClose: (() => void) | null = null) {
+    return <FilterPanel
+      expandedGroups={expandedGroups}
+      filters={filters}
+      minecraftVersionConfig={minecraftVersionConfig}
+      isModpack={isModpack}
+      token={token}
+      resultCount={backendTotal}
+      t={t}
+      onClear={clearFilters}
+      onClose={onClose}
+      onGroupToggle={toggleGroup}
+      onParamChange={replaceParams}
+      onToggleList={toggleListParam}
+    />;
+  }
+
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <CatalogHero
@@ -230,20 +247,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
 
         <div className="grid gap-6 lg:grid-cols-[272px_minmax(0,1fr)]">
           <CatalogFilterSidebar>
-            <FilterPanel
-              expandedGroups={expandedGroups}
-              filters={filters}
-              minecraftVersionConfig={minecraftVersionConfig}
-              isModpack={isModpack}
-              token={token}
-              resultCount={backendTotal}
-              t={t}
-              onClear={clearFilters}
-              onClose={null}
-              onGroupToggle={toggleGroup}
-              onParamChange={replaceParams}
-              onToggleList={toggleListParam}
-            />
+            {renderFilters()}
           </CatalogFilterSidebar>
 
           <section className="min-w-0" ref={resultsTopRef}>
@@ -343,20 +347,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
       </div>
 
       <CatalogMobileFilterDrawer open={mobileFiltersOpen} title={t("mods.filtersTitle")} onClose={() => setMobileFiltersOpen(false)}>
-        <FilterPanel
-          expandedGroups={expandedGroups}
-          filters={filters}
-          minecraftVersionConfig={minecraftVersionConfig}
-          isModpack={isModpack}
-          token={token}
-          resultCount={backendTotal}
-          t={t}
-          onClear={clearFilters}
-          onClose={() => setMobileFiltersOpen(false)}
-          onGroupToggle={toggleGroup}
-          onParamChange={replaceParams}
-          onToggleList={toggleListParam}
-        />
+        {renderFilters(() => setMobileFiltersOpen(false))}
       </CatalogMobileFilterDrawer>
       {favoriteTarget && token ? <FavoritePickerModal entityType={projectType} entityPublicId={favoriteTarget.uniqueId} title={favoriteTarget.name} token={token} onClose={() => setFavoriteTarget(null)} onSaved={(selected) => {
         setFavoriteSlugs((current) => { const next = new Set(current); if (selected) next.add(favoriteTarget.uniqueId); else next.delete(favoriteTarget.uniqueId); return next; });

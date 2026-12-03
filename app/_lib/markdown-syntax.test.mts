@@ -3,7 +3,8 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
-import { prepareMarkdownDefinitions, remarkSiteGfm } from "./markdown-syntax.mts";
+import remarkDirective from "remark-directive";
+import { prepareMarkdownDefinitions, remarkDetailsDirective, remarkSiteGfm } from "./markdown-syntax.mts";
 
 const markdown = "| animal |\n| --- |\n| cat |\n\n- [x] select me\n\nOne note[^a].\n\n[^a]: note text";
 for (const enhancedTables of [false, true]) for (const taskLists of [false, true]) for (const footnotes of [false, true]) {
@@ -27,4 +28,12 @@ test("abbreviation definitions survive disabled syntax and code examples stay li
   assert.deepEqual([...parsed.abbreviations], [["API", "Application interface"]]);
   assert.doesNotMatch(parsed.text, /Application interface/);
   assert.match(parsed.text, /\*\[CODE\]: shown literally\n\[\^b\]: code/);
+});
+
+test("details directives preserve a formatted label or supply the site default for an unlabeled block", () => {
+  const source = ":::details[**Read** this]\nOne\n:::\n\n:::details\nTwo\n:::";
+  const html = renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkDirective, [remarkDetailsDirective, "Details"]] }, source));
+  assert.match(html, /<summary[^>]*><strong>Read<\/strong> this<\/summary>/);
+  assert.match(html, /<summary[^>]*>Details<\/summary>/);
+  assert.equal(html.split("Read").length - 1, 1);
 });

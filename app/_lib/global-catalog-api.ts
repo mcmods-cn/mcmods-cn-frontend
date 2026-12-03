@@ -1,4 +1,4 @@
-import { API_BASE_URL, apiRequest } from "./api";
+import { apiRequest } from "./api";
 import {
   apiStringRecord as stringRecord,
   apiText as text,
@@ -115,10 +115,7 @@ export function loadGlobalTags(query: URLSearchParams, token = "", signal?: Abor
   }));
 }
 
-export function catalogDirectAssetURL(value = "") {
-  if (!value) return "";
-  return value.startsWith("/") ? `${API_BASE_URL}${value}` : value;
-}
+export { apiImageURL as catalogDirectAssetURL } from "./api-image-url.mts";
 
 function normalizeGlobalResource(value: Record<string, unknown>): GlobalResource {
   return {

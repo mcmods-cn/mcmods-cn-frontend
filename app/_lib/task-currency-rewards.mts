@@ -1,4 +1,4 @@
-export type TaskCurrencyRewards = Readonly<Record<string, number>>;
+export type TaskCurrencyRewards = Readonly<Record<string, string | number>>;
 
 export function canUseTaskRewardCurrency(
   rewards: TaskCurrencyRewards,
@@ -8,11 +8,11 @@ export function canUseTaskRewardCurrency(
   return candidateCode === currentCode || !hasOwn(rewards, candidateCode);
 }
 
-export function renameTaskCurrencyReward(
-  rewards: TaskCurrencyRewards,
+export function renameTaskCurrencyReward<T extends string | number>(
+  rewards: Readonly<Record<string, T>>,
   currentCode: string,
   nextCode: string,
-): Record<string, number> | null {
+): Record<string, T> | null {
   if (!hasOwn(rewards, currentCode) || !nextCode || !canUseTaskRewardCurrency(rewards, currentCode, nextCode)) return null;
   const next = { ...rewards };
   if (currentCode === nextCode) return next;

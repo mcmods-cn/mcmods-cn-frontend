@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { PickerDialog } from "./picker-dialog";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 
 export type CropOutputSpec = { key: string; width: number; height: number; type?: "image/png" | "image/webp"; quality?: number };
@@ -29,14 +30,13 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
   const dragRef = useRef<{ pointerId: number; offsetX: number; offsetY: number } | undefined>(undefined);
   const [imageSize, setImageSize] = useState<ImageSize>();
   const [crop, setCrop] = useState<Crop>();
-  const [loadedObjectUrl, setLoadedObjectUrl] = useState("");
+  const [loadedFile, setLoadedFile] = useState<File>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const objectUrl = useMemo(() => file ? URL.createObjectURL(file) : "", [file]);
 
-  useEffect(() => () => { if (objectUrl) URL.revokeObjectURL(objectUrl); }, [objectUrl]);
   useEffect(() => {
-    if (!file || !objectUrl) return;
+    if (!file) return;
+    const objectUrl = URL.createObjectURL(file);
     let cancelled = false;
     imageRef.current = undefined;
     const image = new Image();
@@ -51,13 +51,17 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
       imageRef.current = image;
       setImageSize({ width: image.naturalWidth, height: image.naturalHeight });
       setCrop(next);
-      setLoadedObjectUrl(objectUrl);
+      setLoadedFile(file);
       setError("");
     };
     image.onerror = () => { if (!cancelled) setError(t("resourceEditor.cropInvalid")); };
     image.src = objectUrl;
-    return () => { cancelled = true; imageRef.current = undefined; };
-  }, [aspectHeight, aspectWidth, file, minimumHeight, minimumWidth, objectUrl, t]);
+    return () => {
+      cancelled = true;
+      imageRef.current = undefined;
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [aspectHeight, aspectWidth, file, minimumHeight, minimumWidth, t]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -89,7 +93,7 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
 
   async function confirm() {
     const image = imageRef.current;
-    if (!image || !crop || loadedObjectUrl !== objectUrl || busy) return;
+    if (!image || !crop || loadedFile !== file || busy) return;
     setBusy(true);
     setError("");
     try {
@@ -105,6 +109,7 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
         context.drawImage(image, crop.x, crop.y, crop.width, crop.height, 0, 0, output.width, output.height);
         const type = output.type ?? "image/png";
         const blob = await canvasBlob(canvas, type, output.quality);
+        if (imageRef.current !== image) return;
         const extension = type === "image/webp" ? "webp" : "png";
         files.set(output.key, new File([blob], `crop-${output.width}x${output.height}.${extension}`, { type }));
       }
@@ -141,7 +146,7 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
   const minimumScale = maximumCrop ? Math.ceil(minimumCropWidth / maximumCrop.width * 100) : 100;
   const cropScale = crop && maximumCrop ? Math.round(crop.width / maximumCrop.width * 100) : 100;
 
-  return <div aria-modal="true" className="fixed inset-0 z-[130] grid place-items-center bg-black/65 p-3 sm:p-5" role="dialog">
+  return <PickerDialog aria-label={t("resourceEditor.cropTitle")} className="p-3 sm:p-5 backdrop:bg-black/65" onDismiss={() => { if (!busy) onCancel(); }} dismissOnBackdrop={false}>
     <section className="surface flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[var(--line)] shadow-2xl">
       <header className="flex items-start justify-between gap-4 border-b border-[var(--line)] p-4 sm:p-5">
         <div><h2 className="text-xl font-black">{t("resourceEditor.cropTitle")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{aspectWidth} : {aspectHeight} · {t("resourceEditor.cropDescription")}</p></div>
@@ -170,9 +175,9 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
         </label>
         {error ? <p className="mt-3 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]" role="alert">{error}</p> : null}
       </div>
-      <footer className="flex justify-end gap-3 border-t border-[var(--line)] p-4 sm:p-5"><button className="button-secondary focus-ring" disabled={busy} type="button" onClick={onCancel}>{t("common.cancel")}</button><button className="button-primary focus-ring" disabled={busy || Boolean(error) || !crop || loadedObjectUrl !== objectUrl} type="button" onClick={() => void confirm()}>{busy ? t("resourceEditor.processing") : t("resourceEditor.cropConfirm")}</button></footer>
+      <footer className="flex justify-end gap-3 border-t border-[var(--line)] p-4 sm:p-5"><button className="button-secondary focus-ring" disabled={busy} type="button" onClick={onCancel}>{t("common.cancel")}</button><button className="button-primary focus-ring" disabled={busy || Boolean(error) || !crop || loadedFile !== file} type="button" onClick={() => void confirm()}>{busy ? t("resourceEditor.processing") : t("resourceEditor.cropConfirm")}</button></footer>
     </section>
-  </div>;
+  </PickerDialog>;
 }
 
 function maximumAspectCrop(width: number, height: number, aspectWidth: number, aspectHeight: number): Crop {

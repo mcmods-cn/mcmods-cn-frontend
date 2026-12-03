@@ -27,7 +27,7 @@ import {
   updatePersistedModExportUploadTask,
 } from "../_lib/mod-export-upload-store";
 import { loadModContentSections, loadModContentTemplates, loadModContentVersions, type ModContentSection, type ModContentTemplate, type ModContentVersion } from "../_lib/mod-content-api";
-import { formatBytes } from "../_lib/oss-upload";
+import { ImportProgress } from "./import-progress";
 import { useI18n } from "../_lib/i18n-provider";
 import { IconFont } from "./iconfont";
 import { FileDropZone } from "./file-drop-zone";
@@ -464,10 +464,10 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
       onFiles={([file]) => void importFile(file)}
       onRejected={() => setError(t("mods.exportImport.errors.zipOnly"))}
     />
-    {upload && !job ? <Progress label={t(`mods.exportImport.uploadPhases.${upload.phase}`)} percent={upload.percent} upload={upload} /> : null}
+    {upload && !job ? <ImportProgress label={t(`mods.exportImport.uploadPhases.${upload.phase}`)} percent={upload.percent} upload={upload} /> : null}
     {job && <>
       {running && <p className="mt-4 rounded-md bg-[var(--accent-soft)] p-3 text-sm">{t("mods.exportImport.importInBackground")}</p>}
-      <Progress label={t(`mods.exportImport.stages.${stage}`)} percent={job.progress} />
+      <ImportProgress label={t(`mods.exportImport.stages.${stage}`)} percent={job.progress} />
       {job.status === "confirmation_required" && <MODIDConfirmationCard busy={busy} job={job} onCancel={() => void cancelImport()} onConfirm={() => void confirmMODIDMismatch()} />}
       {imported && job.reviewRequired && <p className="mt-3 text-sm text-[var(--warning)]">{t("mods.exportImport.reviewNotice")}</p>}
     </>}
@@ -476,25 +476,6 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
   </>;
   if (inline) return <section className="mt-6"><h3 className="text-lg font-black">{t("mods.exportImport.modalTitle")}</h3><p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("mods.exportImport.targetDescription", { version: targetVersionLabel })}</p>{form}</section>;
   return <div className="fixed inset-0 z-[80] grid place-items-center bg-black/55 p-4" role="presentation" onMouseDown={closeModal}><div className="surface max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-[var(--line)] p-5 shadow-2xl" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}><header className="flex items-start justify-between gap-3"><div><h2 className="text-xl font-black">{t("mods.exportImport.modalTitle")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("mods.exportImport.modalDescription")}</p></div><button className="button-secondary focus-ring" disabled={busy && !job} type="button" onClick={closeModal}>{t("common.close")}</button></header><p className="mt-5 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm"><strong>{t("mods.exportImport.dataVersion")}：</strong>{targetVersionLabel}</p>{form}</div></div>;
-}
-
-function Progress({ label, percent, upload }: { label: string; percent: number; upload?: ModExportUploadProgress }) {
-  const { t } = useI18n();
-  const details = upload?.phase === "uploading" && upload.totalBytes
-    ? t("mods.exportImport.uploadStats", {
-      loaded: formatBytes(upload.loadedBytes || 0),
-      total: formatBytes(upload.totalBytes),
-      speed: formatBytes(upload.bytesPerSecond || 0),
-      eta: formatUploadETA(upload.etaSeconds || 0),
-    })
-    : "";
-  return <div className="mt-4"><div className="flex justify-between gap-3 text-sm font-bold"><span>{label}</span><span>{percent}%</span></div>{details ? <p className="mt-1 text-xs text-[var(--muted)]">{details}{upload?.multipart ? ` · ${t("mods.exportImport.multipartMode")}` : ""}{upload?.retryCount ? ` · ${t("mods.exportImport.retrying", { count: upload.retryCount })}` : ""}{upload?.stalled ? ` · ${t("mods.exportImport.stalled")}` : ""}</p> : null}<div className="mt-2 h-2 overflow-hidden rounded bg-[var(--panel-subtle)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${percent}%` }} /></div></div>;
-}
-
-function formatUploadETA(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "0s";
-  if (seconds < 60) return `${Math.ceil(seconds)}s`;
-  return `${Math.floor(seconds / 60)}m ${Math.ceil(seconds % 60)}s`;
 }
 
 function errorText(reason: unknown, fallback: string) {

@@ -1,8 +1,10 @@
 "use client";
 
+import { findLocalizationVersion } from "../../_lib/content-language";
+import { recipeMutationLocalizations, useRecipeLocalizations } from "./use-recipe-localizations";
 import { useEditorWrite } from "./use-editor-write";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../../_lib/api";
 import { catalogResourceIconURL } from "../../_lib/editor-api";
 import type { CatalogResourceRef, LocalizationVersion } from "../../_lib/editor-types";
@@ -21,7 +23,7 @@ import type {
   RecipeTemplateSlot,
   RecipeTypeOption,
 } from "../../_lib/recipe-editor-types";
-import { supportedLocales, type Locale, useI18n } from "../../_lib/i18n-provider";
+import { type Locale, useI18n } from "../../_lib/i18n-provider";
 import { MinecraftVersionPicker } from "../minecraft-version-picker";
 import { ContentLanguageSwitcher } from "./content-language-switcher";
 import { ResourcePickerDialog, type ResourcePickerLabels } from "./resource-picker-dialog";
@@ -108,12 +110,9 @@ export function RecipeEditor({
   onCancel?: () => void;
 }) {
   const { locale: uiLocale, t } = useI18n();
-  const [contentDefaultLocale] = useState<Locale>(() => editableLocale(initialValue?.defaultLocale, defaultLocale ?? uiLocale));
+  const { contentDefaultLocale, versions, currentVersion, activeLocale, dirtyLocales, selectLocale, changeLocalizedField, markApproved } =
+    useRecipeLocalizations(initialValue?.localizations, initialValue?.defaultLocale, defaultLocale ?? uiLocale);
   const [draft, setDraft] = useState<RecipeRecord>(() => initialRecipe(initialValue));
-  const [versions, setVersions] = useState<LocalizationVersion<RecipeLocalizedFields>[]>(() => initialRecipeLocalizations(initialValue, contentDefaultLocale));
-  const baselineVersions = useRef<LocalizationVersion<RecipeLocalizedFields>[]>(initialRecipeLocalizations(initialValue, contentDefaultLocale));
-  const [dirtyLocales, setDirtyLocales] = useState<Set<string>>(() => new Set());
-  const [activeLocale, setActiveLocale] = useState<Locale>(contentDefaultLocale);
   const [loadedRecipeTypes, setLoadedRecipeTypes] = useState<RecipeTypeOption[]>([]);
   const [sourceQuery, setSourceQuery] = useState("");
   const [sourceError, setSourceError] = useState("");
@@ -144,7 +143,6 @@ export function RecipeEditor({
   const effectiveSelectedSlotKey = selectedTemplate?.slots.some((slot) => slot.slotKey === selectedSlotKey) ? selectedSlotKey : selectedTemplate?.slots[0]?.slotKey ?? "";
   const selectedSlot = selectedTemplate?.slots.find((slot) => slot.slotKey === effectiveSelectedSlotKey);
   const selectedBinding = selectedSlot ? draft.bindings[selectedSlot.slotKey] : undefined;
-  const currentVersion = versions.find((version) => version.locale === activeLocale) ?? versions[0];
   const validation = validateRecipe(draft, selectedTemplate, versions, contentDefaultLocale, labels, t("catalogEditor.applicableVersionRequired"));
 
   useEffect(() => {
@@ -221,21 +219,6 @@ export function RecipeEditor({
     return () => controller.abort();
   }, [draft.templatePublicId, labels.loadFailed, loadedTemplateDetail?.publicId, selectedInitialTemplate, token]);
 
-  function selectLocale(next: Locale) {
-    setActiveLocale(next);
-    setVersions((current) => current.some((version) => version.locale === next) ? current : [...current, emptyRecipeLocalization(next)]);
-  }
-
-  function changeLocalizedField(field: keyof RecipeLocalizedFields, value: string) {
-    const currentFields = currentVersion?.fields ?? emptyLocalizedFields();
-    const nextFields = { ...currentFields, [field]: value };
-    const baselineFields = baselineVersions.current.find((version) => version.locale === activeLocale)?.fields ?? emptyLocalizedFields();
-    setVersions((current) => current.map((version) => version.locale === activeLocale
-      ? { ...version, fields: nextFields, provenance: version.provenance === "ai" ? "human_corrected" : "human" }
-      : version));
-    setDirtyLocales((current) => withLocaleDirty(current, activeLocale, !sameLocalizedFields(nextFields, baselineFields)));
-  }
-
   function changeRecipeType(recipeTypePublicId: string) {
     setLoadedTemplates([]);
     setLoadedTemplateDetail(undefined);
@@ -306,8 +289,7 @@ export function RecipeEditor({
       setDraft(next);
       setPendingReview(result.reviewStatus === "pending");
       if (result.reviewStatus === "approved") {
-        baselineVersions.current = cloneLocalizations(versions);
-        setDirtyLocales(new Set());
+        markApproved();
       }
       setMessage(result.reviewStatus === "pending" ? labels.reviewPending : labels.saved);
       onSaved?.(result, next);
@@ -452,15 +434,6 @@ function initialRecipe(value?: RecipeRecord): RecipeRecord {
   return { recipeTypePublicId: "", templatePublicId: "", applicableVersionIds: [], canonicalSourceId: "", definition: {}, bindings: {} };
 }
 
-function initialRecipeLocalizations(value: RecipeRecord | undefined, locale: Locale) {
-  if (value?.localizations?.length) return value.localizations.map((version) => ({ ...version, fields: { ...version.fields } }));
-  return [emptyRecipeLocalization(locale)];
-}
-
-function emptyRecipeLocalization(locale: string): LocalizationVersion<RecipeLocalizedFields> {
-  return { locale, fields: { name: "", summary: "", contentMarkdown: "" }, provenance: "human", reviewStatus: "draft", editable: true };
-}
-
 function normalizeCandidateForRole(candidate: RecipeCandidate, role: RecipeSlotRole): RecipeCandidate {
   if (role === "output") return { ...candidate, byproduct: candidate.byproduct === true };
   return { resource: candidate.resource, amount: candidate.amount, definition: candidate.definition };
@@ -517,18 +490,6 @@ function sourceVersionOptionLabel(item: RecipeSourceVersionOption) {
   return `${item.label || context || item.publicId}${modVersion}`;
 }
 
-function recipeMutationLocalizations(versions: LocalizationVersion<RecipeLocalizedFields>[], dirtyLocales: ReadonlySet<string>, defaultLocale: Locale, editing: boolean) {
-  return versions
-    .filter((version) => editing
-      ? dirtyLocales.has(version.locale)
-      : version.locale === defaultLocale || hasRecipeLocalizedContent(version.fields))
-    .map((version) => ({ locale: version.locale, ...version.fields }));
-}
-
-function hasRecipeLocalizedContent(fields: RecipeLocalizedFields) {
-  return Boolean(fields.name.trim() || fields.summary.trim() || fields.contentMarkdown.trim());
-}
-
 function validCandidateAmount(amount: number | undefined): amount is number {
   return typeof amount === "number" && Number.isFinite(amount) && amount > 0;
 }
@@ -542,7 +503,7 @@ function validateRecipe(
   versionRequired: string,
 ) {
   const errors: string[] = [];
-  const defaultName = versions.find((version) => version.locale === defaultLocale)?.fields.name.trim();
+  const defaultName = findLocalizationVersion(versions, defaultLocale)?.fields.name.trim();
   if (!defaultName) errors.push(`${labels.localizedName}: ${labels.required}`);
   if (!draft.recipeTypePublicId) errors.push(`${labels.recipeType}: ${labels.required}`);
   if (!draft.templatePublicId || !template) errors.push(`${labels.template}: ${labels.required}`);
@@ -593,28 +554,4 @@ function probabilityFromPercent(value: string) {
 
 function round(value: number) {
   return Math.round(value * 1000) / 1000;
-}
-
-function editableLocale(value: string | undefined, fallback: Locale): Locale {
-  return supportedLocales.some((item) => item.code === value) ? value as Locale : fallback;
-}
-
-function emptyLocalizedFields(): RecipeLocalizedFields {
-  return { name: "", summary: "", contentMarkdown: "" };
-}
-
-function sameLocalizedFields(left: RecipeLocalizedFields, right: RecipeLocalizedFields) {
-  return left.name === right.name && left.summary === right.summary && left.contentMarkdown === right.contentMarkdown;
-}
-
-function withLocaleDirty(current: Set<string>, locale: string, dirty: boolean) {
-  if (current.has(locale) === dirty) return current;
-  const next = new Set(current);
-  if (dirty) next.add(locale);
-  else next.delete(locale);
-  return next;
-}
-
-function cloneLocalizations(versions: LocalizationVersion<RecipeLocalizedFields>[]) {
-  return versions.map((version) => ({ ...version, fields: { ...version.fields } }));
 }

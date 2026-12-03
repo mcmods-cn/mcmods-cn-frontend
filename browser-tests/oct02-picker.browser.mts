@@ -240,6 +240,13 @@ test("Minecraft language selection keeps keyboard focus and search within the re
     await timezoneSearch.press("Enter");
     await timezone.getByRole("button", { name: /Shanghai/ }).waitFor();
     await timezone.getByRole("button", { name: "Search", exact: true }).click();
+    assert.equal(await timezone.evaluate(element => element.matches("dialog:modal")), true);
+    await timezone.getByRole("button", { name: "Close", exact: true }).focus();
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await timezone.getByRole("button", { name: "Confirm", exact: true }).evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press("Escape");
+    await timezone.waitFor({ state: "detached" });
+    assert.equal(await timezoneTrigger.evaluate(element => element === document.activeElement), true);
     assert.equal(await page.getByText("Username must be 1 to 32 characters.", { exact: true }).count(), 0);
     assert.equal(registrations, 0);
   } finally { await browser.close(); }
@@ -301,7 +308,7 @@ test("cancelling a creator insertion drops pending team details and new searches
     await more.waitFor();
     await page.clock.install();
     await dialog.getByRole("textbox").fill("filtered");
-    assert.equal(await more.isDisabled(), true);
+    assert.equal(await more.count(), 0, "old cursor is hidden as soon as the scope changes");
     await page.clock.runFor(250);
     await dialog.getByRole("button", { name: /Inline team/ }).click();
     await dialog.getByRole("button", { name: "Insert selected" }).click();

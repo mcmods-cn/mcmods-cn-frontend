@@ -1154,3 +1154,29 @@ test("changing a community catalog query starts at its own first page", { timeou
     assert.deepEqual(queries, [""]);
   } finally { await browser.close(); }
 });
+
+test("a concurrent pin reloads the deleted placeholder and only its owner's existing reaction can be withdrawn", { timeout: 30_000 }, async () => {
+  const initial = { ...comment("comment01", "Before deletion"), canPin: true, reactions: { heart: 1, laugh: 1 }, userReactions: ["heart"] };
+  let withdrawn = 0;
+  const browser = await controlled(request => {
+    const { path, method } = request;
+    if (path === "/api/v1/auth/me") return { data: { id: "actor00001", username: "Reviewer", permissionVersion: 1, rbacVersion: 1, permissionRules: [{ code: "comment.react", allow: true, priority: 1 }], roleCodes: [] } };
+    if (path === "/api/v1/comment-targets/community_post/post00001/comments") return { data: { ...comments(), items: [initial] } };
+    if (path === "/api/v1/comments/comment01/pin" && method === "PUT") return { status: 409, code: "HTTP_409", error: "Comment changed" };
+    if (path === "/api/v1/comments/comment01/thread") return { data: { focusId: initial.id, items: [{ ...initial, deleted: true, body: "", canPin: false, canReact: false, canReply: false, canReport: false }] } };
+    if (path === "/api/v1/comments/comment01/reaction" && method === "DELETE") { withdrawn++; return { data: { active: false } }; }
+    return postReads(request);
+  });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/discussions/post00001`);
+    await page.getByRole("button", { name: "Pin", exact: true }).click();
+    await page.getByText("This comment has been deleted.", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Pin", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: /😄 1/ }).isDisabled(), true);
+    const heart = page.getByRole("button", { name: /❤️ 1/ });
+    await heart.click();
+    await heart.waitFor({ state: "hidden" });
+    assert.equal(withdrawn, 1);
+  } finally { await browser.close(); }
+});

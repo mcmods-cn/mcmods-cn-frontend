@@ -1,4 +1,4 @@
-import { API_BASE_URL, apiRequest } from "./api";
+import { apiRequest } from "./api";
 import { apiRecord as record, apiText as text } from "./api-normalizers";
 import type {
   CatalogResourcePage,
@@ -128,17 +128,7 @@ export function loadContentTranslationTask(taskId: string, token: string, signal
   );
 }
 
-export function catalogResourceIconURL(value?: string) {
-  const candidate = value?.trim() ?? "";
-  if (!candidate) return "";
-  if (candidate.startsWith("/")) return `${API_BASE_URL}${candidate}`;
-  try {
-    const parsed = new URL(candidate);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : "";
-  } catch {
-    return "";
-  }
-}
+export { apiImageURL as catalogResourceIconURL } from "./api-image-url.mts";
 
 export function normalizeResolvedContent(value: unknown): ResolvedContentDocument<LocalizedContentFields> {
   const source = record(value);

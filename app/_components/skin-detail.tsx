@@ -1,5 +1,6 @@
 "use client";
 
+import { skinPreviewAppearance } from "../_lib/skin-preview.mts";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -164,8 +165,7 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
 
   const textureURL = skinTextureURL(texture);
   const ownerName = texture.owner?.username || t("skins.anonymous");
-  const viewerSkin = texture.kind === "skin" ? textureURL : skinTextureURL(selected?.skin);
-  const viewerCape = texture.kind === "cape" ? textureURL : skinTextureURL(selected?.cape);
+  const appearance = skinPreviewAppearance(selected, texture);
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
@@ -177,7 +177,7 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
             <section className="surface overflow-hidden rounded-lg">
               <div className="grid min-h-[520px] place-items-center bg-[var(--panel-subtle)]">
                 {view3D ? (
-                  <SkinViewerCanvas autoRotate={autoRotate} capeUrl={viewerCape} className="h-[520px] w-full" model={texture.model} showOuterLayer={outerLayer} skinUrl={viewerSkin} />
+                  <SkinViewerCanvas autoRotate={autoRotate} capeUrl={skinTextureURL(appearance.cape)} className="h-[520px] w-full" model={appearance.model} showOuterLayer={outerLayer} skinUrl={skinTextureURL(appearance.skin)} />
                 ) : (
                   <SkinPreview2D className="h-[520px] w-full p-12" kind={texture.kind} label={texture.name} model={texture.model} src={textureURL} />
                 )}

@@ -185,6 +185,26 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
 
   const chips = buildFilterChips(filters, config, options, t, (key, values) => replaceParams({ [key]: values }));
 
+  function renderFilters(onClose: (() => void) | null = null) {
+    return <ProjectFilterPanel
+      config={config}
+      expandedGroups={expandedGroups}
+      filters={filters}
+      options={options}
+      parentFacetsError={parentFacetsError}
+      parentFacetsHasMore={parentFacetsHasMore}
+      parentFacetsLoading={parentFacetsLoading}
+      resultCount={backendTotal}
+      t={t}
+      onClear={clearFilters}
+      onClose={onClose}
+      onGroupToggle={toggleGroup}
+      onLoadMoreParentFacets={() => void loadParentFacets(parentFacetsCursor, true)}
+      onParamChange={replaceParams}
+      onToggleList={toggleListParam}
+    />;
+  }
+
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <CatalogHero
@@ -208,23 +228,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
 
         <div className="grid gap-6 lg:grid-cols-[272px_minmax(0,1fr)]">
           <CatalogFilterSidebar>
-            <ProjectFilterPanel
-              config={config}
-              expandedGroups={expandedGroups}
-              filters={filters}
-              options={options}
-              parentFacetsError={parentFacetsError}
-              parentFacetsHasMore={parentFacetsHasMore}
-              parentFacetsLoading={parentFacetsLoading}
-              resultCount={backendTotal}
-              t={t}
-              onClear={clearFilters}
-              onClose={null}
-              onGroupToggle={toggleGroup}
-              onLoadMoreParentFacets={() => void loadParentFacets(parentFacetsCursor, true)}
-              onParamChange={replaceParams}
-              onToggleList={toggleListParam}
-            />
+            {renderFilters()}
           </CatalogFilterSidebar>
 
           <section className="min-w-0" ref={resultsTopRef}>
@@ -278,23 +282,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
       </div>
 
       <CatalogMobileFilterDrawer open={mobileFiltersOpen} title={t("largeProjects.catalog.filtersTitle")} onClose={() => setMobileFiltersOpen(false)}>
-        <ProjectFilterPanel
-          config={config}
-          expandedGroups={expandedGroups}
-          filters={filters}
-          options={options}
-          parentFacetsError={parentFacetsError}
-          parentFacetsHasMore={parentFacetsHasMore}
-          parentFacetsLoading={parentFacetsLoading}
-          resultCount={backendTotal}
-          t={t}
-          onClear={clearFilters}
-          onClose={() => setMobileFiltersOpen(false)}
-          onGroupToggle={toggleGroup}
-          onLoadMoreParentFacets={() => void loadParentFacets(parentFacetsCursor, true)}
-          onParamChange={replaceParams}
-          onToggleList={toggleListParam}
-        />
+        {renderFilters(() => setMobileFiltersOpen(false))}
       </CatalogMobileFilterDrawer>
       {notice ? <div className="fixed bottom-5 left-1/2 z-[80] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg bg-[var(--foreground)] px-4 py-3 text-center text-sm font-bold text-[var(--background)] shadow-xl" role="status">{notice}</div> : null}
       <ProjectSubmissionModal open={submissionOpen} projectType={projectType} onClose={() => setSubmissionOpen(false)} />

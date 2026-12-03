@@ -4,7 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { apiRequest } from "../_lib/api";
 import { ApiError, apiErrorMessage } from "../_lib/api-error.mts";
 import { resolveAIDeliveryFailure } from "../_lib/ai-delivery-retry.mts";
-import { aiTranslationTaskTypes } from "../_lib/admin-ai-tasks";
+import { aiTaskStatuses, aiTaskStatusLabel, aiTranslationTaskTypes } from "../_lib/admin-ai-tasks";
 import { useI18n } from "../_lib/i18n-provider";
 import { EmptyState, InlineMessage, cleanError, displayCell, type LogRow } from "./admin-console-shared";
 
@@ -198,10 +198,7 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
         <input className="field" value={query} placeholder={t("admin.logs.searchPlaceholder")} onChange={(event) => setQuery(event.target.value)} />
         <select className="field" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">{t("admin.ai.allStatuses")}</option>
-          <option value="queued">queued</option>
-          <option value="running">running</option>
-          <option value="completed">completed</option>
-          <option value="failed">failed</option>
+          {aiTaskStatuses.map(value => <option key={value} value={value}>{aiTaskStatusLabel(value, t)}</option>)}
         </select>
         <button className="button-secondary focus-ring" type="button" disabled={loading} onClick={() => void refresh()}>
           {t("admin.logs.query")}
@@ -228,7 +225,7 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
                 <td className="border-b border-[var(--line)] py-2">{displayCell(row.task_type)}</td>
                 <td className="border-b border-[var(--line)] py-2">{displayCell(row.provider)}</td>
                 <td className="border-b border-[var(--line)] py-2">{displayCell(row.model)}</td>
-                <td className="border-b border-[var(--line)] py-2">{displayCell(row.status)}</td>
+                <td className="border-b border-[var(--line)] py-2">{aiTaskStatusLabel(displayCell(row.status), t)}</td>
                 <td className="border-b border-[var(--line)] py-2">{displayCell(row.input_tokens)} / {displayCell(row.output_tokens)}</td>
                 <td className="border-b border-[var(--line)] py-2">{displayCell(row.cost_micros)}</td>
                 <td className="border-b border-[var(--line)] py-2">{displayCell(row.created_at)}</td>
@@ -263,7 +260,7 @@ function AIStatsTable({ title, rows }: { title: string; rows: LogRow[] }) {
             <tbody>
               {rows.map((row, index) => (
                 <tr key={index}>
-                  {columns.map((column) => <td key={column} className="border-b border-[var(--line)] py-2">{displayCell(row[column])}</td>)}
+                  {columns.map((column) => <td key={column} className="border-b border-[var(--line)] py-2">{column === "status" ? aiTaskStatusLabel(displayCell(row[column]), t) : displayCell(row[column])}</td>)}
                 </tr>
               ))}
             </tbody>

@@ -1,5 +1,6 @@
 "use client";
 
+import { PickerDialog } from "./picker-dialog";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { supportedTimezones, timezoneLabel, timezoneOption } from "../_lib/timezones";
@@ -81,8 +82,8 @@ function OpenTimezonePickerDialog({
     if (detected) setSelected(detected);
   }
 
-  return <div className="fixed inset-0 z-[100] grid place-items-center bg-black/55 p-3 sm:p-6" role="presentation" onMouseDown={onClose}>
-    <section aria-modal="true" className="surface flex h-[min(780px,92dvh)] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-[var(--line)] shadow-2xl" role="dialog" onMouseDown={(event) => event.stopPropagation()}>
+  return <PickerDialog aria-label={title ?? t("timezonePicker.title")} className="p-3 sm:p-6 backdrop:bg-black/55" onDismiss={onClose}>
+    <section className="surface flex h-[min(780px,92dvh)] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-[var(--line)] shadow-2xl">
       <header className="border-b border-[var(--line)] p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -122,5 +123,5 @@ function OpenTimezonePickerDialog({
         <button className="button-primary focus-ring" type="button" onClick={() => onConfirm(selected)}>{t("common.confirm")}</button>
       </footer>
     </section>
-  </div>;
+  </PickerDialog>;
 }

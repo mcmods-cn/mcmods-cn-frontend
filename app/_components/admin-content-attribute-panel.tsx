@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   loadAdminContentAttributeTemplates,
   saveAdminContentAttributeTemplate,
   type AdminContentAttributeTemplate,
 } from "../_lib/admin-content-attribute-api";
+import { loadAttributeDictionaries } from "../_lib/admin-translation-resources.mts";
+import { readMessage } from "../_lib/locale-dictionaries.mts";
 import { supportedLocales, useI18n } from "../_lib/i18n-provider";
 import type {
   ModContentEntryField,
@@ -53,7 +55,8 @@ const fieldTypeOptions: FieldTypeOption[] = [
 ];
 
 export function AdminContentAttributePanel({ token, canWrite }: { token: string; canWrite: boolean }) {
-  const { locale, t, getBaseTranslation } = useI18n();
+  const { locale, t } = useI18n();
+  const dictionaries = use(loadAttributeDictionaries());
   const [items, setItems] = useState<AdminContentAttributeTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [selectedTypeCode, setSelectedTypeCode] = useState("");
@@ -104,8 +107,9 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
     setPageLocalizations(cached?.localizations ?? Object.fromEntries(supportedLocales.map((language) => {
       const nameKey = contentKey ? `mods.detail.dataCategories.${contentKey}` : "";
       const descriptionKey = contentKey ? `mods.detail.dataDescriptions.${contentKey}` : "";
-      const defaultName = nameKey ? getBaseTranslation(language.code, nameKey) : item.templateCode;
-      const defaultDescription = descriptionKey ? getBaseTranslation(language.code, descriptionKey) : "";
+      const messages = dictionaries.get(language.code);
+      const defaultName = nameKey && messages ? readMessage(messages, nameKey) ?? item.templateCode : item.templateCode;
+      const defaultDescription = descriptionKey && messages ? readMessage(messages, descriptionKey) ?? "" : "";
       return [language.code, {
         name: item.pageNames[language.code] || (defaultName === nameKey ? item.templateCode : defaultName),
         description: item.pageDescriptions[language.code] || (defaultDescription === descriptionKey ? "" : defaultDescription),

@@ -108,6 +108,7 @@ test("the translation editor pages the entire dictionary and preserves local edi
     const { page } = browser;
     await panel(page, "i18n", "system");
     const rows = page.locator("tbody tr");
+    await rows.first().waitFor();
     assert.equal(await rows.count(), 50);
     const key = await rows.first().locator("td").first().innerText();
     await rows.first().locator("textarea").fill("Saved local wording");
@@ -461,7 +462,7 @@ test("OCT02 invalid typed cleanup filters never request previews and changed fil
 
 for (const canWrite of [false, true]) {
   test(`OSS ${canWrite ? "writers preserve explicit endpoints and editable extension lists" : "readers can inspect stored files without upload or save actions"}`, { timeout: 30_000 }, async () => {
-    const stored = { enabled: true, region: "cn-shanghai", endpoint: "https://uploads.example.test", publicEndpoint: "https://media.example.test", useCName: true, bucket: "owned-objects", prefix: "uploads", allowedExtensions: [".png"], downloadUrlMode: "oss_presigned", downloadUrlTtlMinutes: 10, hasAccessKeySecret: true, hasSecurityToken: false, accessKeyId: "fixture" };
+    const stored = { enabled: true, region: "cn-shanghai", endpoint: "https://uploads.example.test", publicEndpoint: "https://media.example.test", useCName: true, bucket: "owned-objects", prefix: "uploads", allowedExtensions: [".png"], downloadUrlMode: "oss_presigned", downloadUrlTtlMinutes: -3, hasAccessKeySecret: true, hasSecurityToken: false, accessKeyId: "fixture" };
     const writes: Array<typeof stored> = [];
     let settingsReads = 0;
     const browser = await fixture.page(({ path, method, body }) => {
@@ -483,12 +484,21 @@ for (const canWrite of [false, true]) {
       const save = page.getByRole("button", { name: "Save OSS config", exact: true });
       assert.equal(await page.locator('input[value="https://uploads.example.test"]').count(), 1);
       const extensions = page.locator("fieldset textarea");
+      const ttl = page.getByRole("spinbutton", { name: "Temporary URL lifetime (minutes)" });
+      assert.equal(await ttl.inputValue(), "10");
       if (canWrite) {
+        await ttl.fill("95");
+        assert.equal(await ttl.inputValue(), "60");
+        await ttl.fill("0");
+        assert.equal(await ttl.inputValue(), "10");
+        await ttl.fill("-1");
+        assert.equal(await ttl.inputValue(), "10");
         await extensions.press("End");
         await extensions.pressSequentially(", .ZIP");
         assert.equal(await extensions.inputValue(), ".png, .ZIP");
         await Promise.all([page.waitForResponse(response => response.request().method() === "PUT"), save.click()]);
         assert.equal(writes.length, 1);
+        assert.equal(writes[0].downloadUrlTtlMinutes, 10);
         assert.equal(writes[0].endpoint, stored.endpoint);
         assert.equal(writes[0].publicEndpoint, stored.publicEndpoint);
         assert.equal(writes[0].useCName, true);
@@ -574,5 +584,41 @@ test("conflicting Yggdrasil settings preserve the draft and rebase only explicit
     assert.equal(writes.length, 1);
     await save.click(); await page.getByText("Yggdrasil settings saved and applied.").waitFor();
     assert.deepEqual(writes.map(write => [write.revision, write.serverName, write.maxTokens, write.rotatePrivateKey]), [[a, "Local name", 3, true], [b, "Local name", 8, true]]);
+  } finally { await browser.close(); }
+});
+
+test("audit log page size reuses the applied filters and restarts its opaque cursor", { timeout: 30_000 }, async () => {
+  const requests: URLSearchParams[] = [];
+  const browser = await fixture.page(({ path, url }) => {
+    if (path !== "/api/v1/admin/logs") return;
+    const params = new URLSearchParams(url.search);
+    requests.push(params);
+    const limit = Number(params.get("limit"));
+    const label = [params.get("q") || "initial", limit, params.get("cursor") || "first"].join("/");
+    return { data: { items: [{ action: label }], limit, hasMore: !params.has("cursor"), nextCursor: params.has("cursor") ? "" : "older:/+" } };
+  });
+  try {
+    const { page } = browser;
+    await panel(page, "logs-admin", "logs");
+    await page.getByText("initial/100/first", { exact: true }).waitFor();
+    const search = page.getByPlaceholder("Search account, path, IP, action, Payload");
+    await search.fill("recovery");
+    await page.locator('input[type="date"]').first().fill("2026-01-01");
+    await page.locator('input[type="date"]').last().fill("2026-01-31");
+    await page.locator("select").filter({ has: page.locator('option[value="warn"]') }).selectOption("warn");
+    await page.getByPlaceholder("Status").fill("503");
+    await page.getByRole("button", { name: "Query logs" }).click();
+    await page.getByText("recovery/100/first", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Load older logs" }).click();
+    await page.getByText("recovery/100/older:/+", { exact: true }).waitFor();
+    await search.fill("unfinished");
+    await page.getByRole("spinbutton").fill("25");
+    await page.getByText("recovery/25/first", { exact: true }).waitFor();
+    const expected = { category: "admin_operation", limit: "25", q: "recovery", from: "2026-01-01", to: "2026-01-31", level: "warn", status: "503" };
+    assert.deepEqual(Object.fromEntries(requests.at(-1)!), expected);
+    assert.equal(await search.inputValue(), "unfinished");
+    await page.getByRole("button", { name: "Load older logs" }).click();
+    await page.getByText("recovery/25/older:/+", { exact: true }).waitFor();
+    assert.deepEqual(Object.fromEntries(requests.at(-1)!), { ...expected, cursor: "older:/+" });
   } finally { await browser.close(); }
 });

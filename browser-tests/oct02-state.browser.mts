@@ -229,3 +229,38 @@ test("OCT02 account settings load failures remain visible, retryable and cannot 
     await browser.page.getByRole("status").getByText("Account files fixture unavailable", { exact: true }).waitFor();
   } finally { await browser.close(); }
 });
+
+test("read-all reloads notification versions and leaves a newer delivery unread", { timeout: 30_000 }, async () => {
+  const submitted = Promise.withResolvers<void>();
+  const receipt = Promise.withResolvers<void>();
+  let committed = false;
+  const item = (id: string, read: boolean) => ({
+    id, kind: "system", title: id, body: "", sourceLocale: "en-US", actors: [], data: {}, read, createdAt: timestamp, updatedAt: timestamp, translationAllowed: false,
+  });
+  const browser = await controlledPage(async ({ path, method }) => {
+    if (path === "/api/v1/me/unread-summary") return { data: { total: 1, notifications: 1, messages: 0 } };
+    if (path === "/api/v1/messages/conversations") return { data: pageOf([]) };
+    if (path === "/api/v1/notifications") return { data: pageOf(committed
+      ? [item("Later delivery", false), item("Original delivery", true)]
+      : [item("Original delivery", false)]) };
+    if (path === "/api/v1/notifications/read-all" && method === "POST") {
+      submitted.resolve();
+      await receipt.promise;
+      committed = true;
+      return { data: { read: true, readBefore: timestamp } };
+    }
+  });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/messages`);
+    await page.getByRole("heading", { name: "Original delivery" }).waitFor();
+    const action = page.getByRole("button", { name: "Mark all as read", exact: true });
+    await action.click();
+    await submitted.promise;
+    receipt.resolve();
+    await page.getByRole("heading", { name: "Later delivery" }).waitFor();
+    assert.match(await page.locator("article").filter({ hasText: "Original delivery" }).getAttribute("class") ?? "", /opacity-75/);
+    assert.doesNotMatch(await page.locator("article").filter({ hasText: "Later delivery" }).getAttribute("class") ?? "", /opacity-75/);
+    assert.equal(await action.isEnabled(), true);
+  } finally { receipt.resolve(); await browser.close(); }
+});

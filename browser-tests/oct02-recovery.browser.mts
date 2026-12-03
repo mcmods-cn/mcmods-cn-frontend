@@ -109,17 +109,29 @@ for (const moderated of [false, true]) test(`OCT02 custom page retry reuses its 
 test("OCT02 global catalogs normalize out-of-range URL pages and fetch the actual page", { timeout: 30_000 }, async () => {
   for (const [route, path] of [["/mods-tag", "/api/v1/tags"], ["/recipe-types", "/api/v1/recipe-types"]]) {
     const offsets: number[] = [];
-    const browser = await controlled(({ path: requested, url }) => {
-      if (requested === path) { offsets.push(Number(url.searchParams.get("offset"))); return { data: { items: [], total: 1 } }; }
+    const waiting = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const browser = await controlled(async ({ path: requested, url }) => {
+      if (requested === path) {
+        const offset = Number(url.searchParams.get("offset"));
+        offsets.push(offset);
+        if (offset === 0) { waiting.resolve(); await release.promise; }
+        return { data: { items: [], total: 1 } };
+      }
     });
     try {
       const actualPage = browser.page.waitForResponse(response => new URL(response.url()).pathname === path && new URL(response.url()).searchParams.get("offset") === "0");
       await browser.page.goto(`${fixture.origin}${route}?page=999&q=retained-query`);
+      await waiting.promise;
+      const empty = browser.page.getByRole("heading", { name: route === "/mods-tag" ? "No matching tags." : "No matching recipe methods.", exact: true });
+      assert.equal(await empty.count(), 0, "a pending request cannot report an empty page");
+      release.resolve();
       await actualPage;
+      await empty.waitFor();
       await browser.page.waitForURL(url => !url.searchParams.has("page") && url.searchParams.get("q") === "retained-query");
       assert.deepEqual(offsets, [23952, 0]);
       assert.equal(await browser.page.getByRole("searchbox").inputValue(), "retained-query");
-    } finally { await browser.close(); }
+    } finally { release.resolve(); await browser.close(); }
   }
 });
 

@@ -1,3 +1,4 @@
+import { disposeMeshResources as disposeStructureGroup } from './meshResources.mts'
 import * as THREE from 'three'
 import { buildMinecraftBlockModel } from './minecraftBlockModel'
 import { stateKey, type BlueprintBlock, type BlueprintState, type StructureBlueprint } from './blueprint'
@@ -517,26 +518,7 @@ function fallbackColor(id: string): THREE.Color {
   return new THREE.Color().setHSL(((hash >>> 0) % 360) / 360, 0.32, 0.48)
 }
 
-export function disposeStructureGroup(root: THREE.Object3D) {
-  const geometries = new Set<THREE.BufferGeometry>()
-  const materials = new Set<THREE.Material>()
-  const textures = new Set<THREE.Texture>()
-  root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return
-    if (object instanceof THREE.InstancedMesh) object.dispose()
-    geometries.add(object.geometry)
-    const entries = Array.isArray(object.material) ? object.material : [object.material]
-    entries.forEach((material) => {
-      materials.add(material)
-      Object.values(material).forEach((value) => {
-        if (value instanceof THREE.Texture) textures.add(value)
-      })
-    })
-  })
-  textures.forEach((texture) => texture.dispose())
-  materials.forEach((material) => material.dispose())
-  geometries.forEach((geometry) => geometry.dispose())
-}
+export { disposeStructureGroup }
 
 function abortCheckpoint(signal: AbortSignal | undefined, position: number) {
   if ((position & 2047) === 0) throwIfAborted(signal)

@@ -3,7 +3,6 @@
 import { projectTextOverflow } from "../_lib/project-text-limits.mts";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { API_BASE_URL, apiRequest, ApiError } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -49,6 +48,7 @@ import { ReviewLockGate } from "./review-edit-lock";
 import { modDraftProject } from "../_lib/draft-project-link.mts";
 import { useAutoDraft } from "../_lib/use-auto-draft";
 import { useProjectImages } from "./editor/use-project-images";
+import { useProjectEditorKey, useFinishProjectDraft } from "./editor/use-project-submission";
 import { useEditorWrite } from "./editor/use-editor-write";
 import { DraftAutosaveStatus, useDraftRevisionBaseline } from "./draft-autosave-status";
 import { Field, FormSection, SelectField } from "./project-editor-fields";
@@ -96,12 +96,11 @@ const emptyDraft = (): ModDraft => ({
 });
 
 export function ModEditor({ siteId, importMethod = "manual", importURL = "" }: { siteId?: string; importMethod?: string; importURL?: string }) {
-  const { token, user } = useAuthSnapshot();
-  return <ModEditorForm key={`${user?.id || "guest"}:${token || "guest"}:${siteId || "new"}:${importMethod}:${importURL}`} siteId={siteId} importMethod={importMethod} importURL={importURL} />;
+  const editorKey = useProjectEditorKey("mod", siteId, importMethod, importURL);
+  return <ModEditorForm key={editorKey} siteId={siteId} importMethod={importMethod} importURL={importURL} />;
 }
 
 function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; importMethod: string; importURL: string }) {
-  const router = useRouter();
   const { t, locale } = useI18n();
   const { ready, token } = useAuthSnapshot();
   const [draft, setDraft] = useState<ModDraft>(emptyDraft);
@@ -294,7 +293,9 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
     await persistSubmission(snapshot, changeReason);
   }
 
-  async function persistSubmission(snapshot: CreateModPayload, reason: string, challengeProof = "", idempotencyKey = crypto.randomUUID()) {
+  const finishDraft = useFinishProjectDraft(autoDraft.completeDraft);
+
+  async function persistSubmission(snapshot: CreateModPayload, reason: string, challengeProof = "", idempotencyKey: string = crypto.randomUUID()) {
     if (submitting || conflict || autoDraft.status === "restoring" || !recordLoaded || iconUploading || galleryUploading || markdownUploading) return;
     if (!token) {
       setMessage(t("mods.submission.loginRequired"));
@@ -302,6 +303,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
     }
     const request = submission.beginWrite();
     if (!request) return;
+    let navigating = false;
     setSubmitting(true);
     setMessage("");
     try {
@@ -324,22 +326,20 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
         );
         if (request.signal.aborted) return;
         setChallenge(undefined);
-        await autoDraft.completeDraft({
+        navigating = await finishDraft(request.signal, {
           ...modDraftProject(uniqueId, revision.status === "approved" ? snapshot.siteId : siteId),
           projectTitle: snapshot.primaryName,
           changeRequestId: revision.changeRequestId,
-        }).catch(() => { if (!request.signal.aborted) window.alert(t("drafts.completionFailed")); });
-        if (!request.signal.aborted) router.push(`/mods/${revision.status === "approved" ? snapshot.siteId : siteId}/history`);
+        }, `/mods/${revision.status === "approved" ? snapshot.siteId : siteId}/history`);
       } else {
         const created = await apiRequest<BackendModRecord>("/api/v1/mods", { method: "POST", headers, signal: request.signal, body: JSON.stringify(snapshot) }, token);
         if (request.signal.aborted) return;
         setChallenge(undefined);
-        await autoDraft.completeDraft({
+        navigating = await finishDraft(request.signal, {
           ...modDraftProject(created.uniqueId, created.siteId),
           projectTitle: created.primaryName,
           changeRequestId: created.changeRequestId,
-        }).catch(() => { if (!request.signal.aborted) window.alert(t("drafts.completionFailed")); });
-        if (!request.signal.aborted) router.push(`/mods/${created.siteId}`);
+        }, `/mods/${created.siteId}`);
       }
     } catch (error) {
       if (request.signal.aborted) return;
@@ -356,8 +356,8 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
     } finally {
       // Start the single-use replacement before releasing this write. The next
       // explicit submit waits for it, while the user can still cancel the dialog.
-      if (!request.signal.aborted) pendingFormToken.current = refreshSubmissionFormToken();
-      if (submission.finishWrite(request)) setSubmitting(false);
+      if (!navigating && !request.signal.aborted) pendingFormToken.current = refreshSubmissionFormToken();
+      if (!navigating && submission.finishWrite(request)) setSubmitting(false);
     }
   }
 

@@ -1,11 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { advancementConnectedGroups, advancementOrigin } from "../_lib/advancement-graph";
 import { clusterSimilarResources } from "../_lib/similar-resource-groups";
-import { useRotatingValue } from "./rotating-resource";
+import { SectionResourceIcon } from "./resource-icons";
 
 export type ResourceIndexEntry = {
   key: string;
@@ -90,27 +89,9 @@ function CompactResourceLink({ entry, openInNewTab }: { entry: ResourceIndexEntr
     target={openInNewTab ? "_blank" : undefined}
     title={`${entry.name}\n${entry.id}`}
   >
-    <CompactResourceIcon sources={entry.iconURLs?.length ? entry.iconURLs : entry.iconURL ? [entry.iconURL] : []} />
+    <SectionResourceIcon compact sources={entry.iconURLs?.length ? entry.iconURLs : entry.iconURL ? [entry.iconURL] : []} />
     <strong className="min-w-0 truncate">{entry.name}</strong>
   </Link>;
-}
-
-function CompactResourceIcon({ sources }: { sources: string[] }) {
-  const [failedSources, setFailedSources] = useState<string[]>([]);
-  const availableSources = useMemo(() => sources.filter((source) => !failedSources.includes(source)), [failedSources, sources]);
-  const src = useRotatingValue(availableSources, 1000) || "";
-  if (!src) {
-    return <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-[var(--panel-subtle)] text-[10px] font-bold text-[var(--muted)]" aria-hidden="true">?</span>;
-  }
-  return <Image
-    unoptimized
-    alt=""
-    className="h-8 w-8 shrink-0 object-contain [image-rendering:pixelated]"
-    height={32}
-    onError={() => setFailedSources((current) => current.includes(src) ? current : [...current, src])}
-    src={src}
-    width={32}
-  />;
 }
 
 function advancementGroups(entries: ResourceIndexEntry[]) {

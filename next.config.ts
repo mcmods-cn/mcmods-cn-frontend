@@ -10,6 +10,10 @@ const deploymentConfig = resolvePublicDeploymentConfig({
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // The native sharp binding also loads libvips shared libraries at runtime.
+  outputFileTracingIncludes: {
+    "/api/site-logo": ["./node_modules/@img/sharp-*/lib/**/*"],
+  },
   async headers() {
     const securityHeaders = [
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

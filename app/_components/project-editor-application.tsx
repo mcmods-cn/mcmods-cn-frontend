@@ -1,5 +1,6 @@
 "use client";
 
+import { PickerDialog } from "./picker-dialog";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 
 import Link from "next/link";
@@ -158,8 +159,8 @@ function ProjectEditorApplicationDialog({ projectId, projectName, projectType, t
     }
   }
 
-  return <div className="fixed inset-0 z-[70] grid place-items-center bg-black/45 p-4" role="presentation" onMouseDown={closeDialog}>
-    <form className="surface max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-lg border border-[var(--line)] p-5 shadow-2xl" role="dialog" aria-modal="true" aria-label={t("mods.applications.editorTitle")} onMouseDown={(event) => event.stopPropagation()} onSubmit={submit}>
+  return <PickerDialog aria-label={t("mods.applications.editorTitle")} className="p-4 backdrop:bg-black/45" onDismiss={closeDialog}>
+    <form className="surface max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-lg border border-[var(--line)] p-5 shadow-2xl" onSubmit={submit}>
       <div className="flex items-start justify-between gap-3">
         <div><h2 className="text-xl font-black">{t("mods.applications.editorTitle")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{projectName}</p></div>
         <button className="button-secondary focus-ring" type="button" disabled={uploading || submitting} onClick={closeDialog}>{t("common.close")}</button>
@@ -193,5 +194,5 @@ function ProjectEditorApplicationDialog({ projectId, projectName, projectType, t
         <button className="button-primary focus-ring" disabled={submitting || uploading || submittedSuccessfully} type="submit">{submitting ? t("mods.submission.actions.submitting") : t("mods.applications.submit")}</button>
       </div>
     </form>
-  </div>;
+  </PickerDialog>;
 }

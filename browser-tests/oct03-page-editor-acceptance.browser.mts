@@ -157,7 +157,15 @@ test("a draft sends only the selected diagram to the preview provider after a us
     assert.equal(await received.getAttribute("data-diagram"), first);
     assert.equal(providerRequests, 1);
 
-    await page.locator('textarea[spellcheck="false"]').fill(fence(second));
+    await page.getByRole("button", { name: "Fullscreen editor" }).click();
+    await page.getByRole("button", { name: "Exit fullscreen" }).waitFor();
+    const editor = page.locator('textarea[spellcheck="false"]');
+    await editor.fill(fence(first) + "\n\nUnrelated paragraph");
+    await page.getByText("Unrelated paragraph", { exact: true }).waitFor();
+    assert.equal(await received.getAttribute("data-diagram"), first);
+    assert.equal(providerRequests, 1, "unchanged code retains the same authorized iframe");
+
+    await editor.fill(fence(second));
     await preview.waitFor();
     assert.equal(await frame.count(), 0, "permission for the old diagram survived an edit");
     assert.equal(providerRequests, 1);
@@ -311,6 +319,16 @@ test("FP034 permission comparison retains the chosen subjects across UI language
     await page.getByText("Synthetic permission", { exact: true }).waitFor();
     await page.getByRole("combobox", { name: "Right side", exact: true }).selectOption("role:beta");
     await page.waitForFunction(() => document.querySelector("table")?.textContent?.includes("beta"));
+    const right = page.getByRole("combobox", { name: "Right side", exact: true });
+    const left = page.getByRole("combobox", { name: "Left side", exact: true });
+    await right.selectOption("");
+    assert.equal(await page.locator("table").count(), 0);
+    await right.selectOption("role:beta");
+    await page.getByText("Synthetic permission", { exact: true }).waitFor();
+    await left.selectOption("");
+    assert.equal(await page.locator("table").count(), 0);
+    await left.selectOption("me:me");
+    await page.getByText("Synthetic permission", { exact: true }).waitFor();
     hold = true;
     await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("zh-CN");
     await started.promise;

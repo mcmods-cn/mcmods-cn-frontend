@@ -325,32 +325,13 @@ function UserHomeSession() {
     }
   }
 
-  async function updateEmailNotifications(enabled: boolean) {
+  async function updateNotificationSettings(patch: Partial<{ emailEnabled: boolean; projectUpdatesEnabled: boolean }>) {
     if (!token || savingSettings || !notificationSettingsLoaded) return;
     setSavingSettings(true);
     try {
       const settings = await apiRequest<{ emailEnabled: boolean; projectUpdatesEnabled: boolean }>(
         "/api/v1/users/me/notification-settings",
-        { method: "PUT", body: JSON.stringify({ emailEnabled: enabled }) },
-        token,
-      );
-      setEmailNotifications(settings.emailEnabled);
-      setProjectUpdateNotifications(settings.projectUpdatesEnabled);
-      setMessage(t("user.notificationSettingsSaved"));
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("user.notificationSettingsFailed"));
-    } finally {
-      setSavingSettings(false);
-    }
-  }
-
-  async function updateProjectNotifications(enabled: boolean) {
-    if (!token || savingSettings || !notificationSettingsLoaded) return;
-    setSavingSettings(true);
-    try {
-      const settings = await apiRequest<{ emailEnabled: boolean; projectUpdatesEnabled: boolean }>(
-        "/api/v1/users/me/notification-settings",
-        { method: "PUT", body: JSON.stringify({ projectUpdatesEnabled: enabled }) },
+        { method: "PUT", body: JSON.stringify(patch) },
         token,
       );
       setEmailNotifications(settings.emailEnabled);
@@ -527,7 +508,7 @@ function UserHomeSession() {
                   checked={emailNotifications}
                   disabled={savingSettings || !notificationSettingsLoaded}
                   type="checkbox"
-                  onChange={(event) => void updateEmailNotifications(event.target.checked)}
+                  onChange={(event) => void updateNotificationSettings({ emailEnabled: event.target.checked })}
                 />
               </label>
               <label className="mt-3 flex items-center justify-between gap-4 rounded-lg border border-[var(--line)] p-4">
@@ -535,7 +516,7 @@ function UserHomeSession() {
                   <span className="block font-semibold">{t("user.projectUpdateNotifications")}</span>
                   <span className="mt-1 block text-sm text-[var(--muted)]">{t("user.projectUpdateNotificationsDescription")}</span>
                 </span>
-                <input checked={projectUpdateNotifications} disabled={savingSettings || !notificationSettingsLoaded} type="checkbox" onChange={(event) => void updateProjectNotifications(event.target.checked)} />
+                <input checked={projectUpdateNotifications} disabled={savingSettings || !notificationSettingsLoaded} type="checkbox" onChange={(event) => void updateNotificationSettings({ projectUpdatesEnabled: event.target.checked })} />
               </label>
             </section> : activeSection === "statistics" ? <UserStatisticsPanel token={token} /> : activeSection === "drafts" ? <UserDraftsPanel token={token} /> : activeSection === "favorites" ? <FavoriteCollectionsPanel token={token} /> : activeSection === "project-follows" ? <ProjectFollowsPanel token={token} /> : null}
 

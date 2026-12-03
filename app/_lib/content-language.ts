@@ -143,19 +143,39 @@ export function ensureLocalizedContent(
   items: LocalizationVersion<LocalizedContentFields>[],
   locale: Locale,
 ) {
-  return items.some((item) => item.locale === locale) ? items : [...items, createEmptyLocalizedContent(locale)];
+  return findLocalizationVersion(items, locale) ? items : [...items, createEmptyLocalizedContent(locale)];
 }
 
 export function updateLocalizedContent(
   items: LocalizationVersion<LocalizedContentFields>[],
   locale: Locale,
   patch: Partial<LocalizedContentFields>,
+  options: { humanEdit?: boolean; keepReviewStatus?: boolean } = {},
 ) {
-  const current = items.find((item) => item.locale === locale) ?? createEmptyLocalizedContent(locale);
-  const next = { ...current, fields: { ...current.fields, ...patch }, reviewStatus: "draft" as const };
-  return items.some((item) => item.locale === locale)
-    ? items.map((item) => item.locale === locale ? next : item)
-    : [...items, next];
+  const previous = findLocalizationVersion(items, locale);
+  const current = previous ?? createEmptyLocalizedContent(locale);
+  const corrected = current.provenance === "ai" || current.provenance === "human_corrected";
+  const next: LocalizationVersion<LocalizedContentFields> = {
+    ...current,
+    ...(options.humanEdit ? { locale, provenance: corrected ? "human_corrected" : "human" } : {}),
+    editable: options.humanEdit && !options.keepReviewStatus ? true : current.editable,
+    reviewStatus: options.keepReviewStatus ? current.reviewStatus : "draft",
+    fields: { ...current.fields, ...patch },
+  };
+  return previous ? items.map((item) => item === previous ? next : item) : [...items, next];
+}
+
+export function dirtyLocalizedContent(
+  versions: readonly LocalizationVersion<LocalizedContentFields>[],
+  baseline: readonly LocalizationVersion<LocalizedContentFields>[],
+) {
+  const dirty = new Set<string>();
+  for (const { locale, fields } of versions) {
+    const previous = findLocalizationVersion(baseline, locale)?.fields;
+    if (fields.name !== (previous?.name ?? "") || fields.summary !== (previous?.summary ?? "")
+      || fields.contentMarkdown !== (previous?.contentMarkdown ?? "")) dirty.add(locale);
+  }
+  return dirty;
 }
 
 function contentLanguageAliases(value: ContentLanguageTag) {

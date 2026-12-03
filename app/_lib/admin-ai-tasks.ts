@@ -1,9 +1,17 @@
 import { apiRequest } from "./api";
 import { waitForPolledJob } from "./job-polling.mts";
 
+export const aiTaskStatuses = ["queued", "running", "retrying", "completed", "failed"] as const;
+type TaskStatus = (typeof aiTaskStatuses)[number];
+
+export function aiTaskStatusLabel(status: string, t: (key: string) => string) {
+  const known = aiTaskStatuses.find(value => value === status);
+  return known ? t(`admin.ai.taskStatuses.${known}`) : status;
+}
+
 type AITaskStatus = {
   id: string;
-  status: "queued" | "running" | "completed" | "failed";
+  status: TaskStatus;
   result?: AITranslationResult;
   error?: string;
 };

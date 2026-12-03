@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CSSProperties, Dispatch, FormEvent, SetStateAction, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type AuthSnapshot, useAuthSnapshot } from "../_lib/auth";
+import { hasPermission, type AuthSnapshot, useAuthSnapshot } from "../_lib/auth";
 import { API_BASE_URL, ApiError } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { challengeFromDetails, loadAntiAbuseFormToken, type AntiAbuseChallenge, type AntiAbuseFormToken } from "../_lib/anti-abuse-api";
@@ -361,6 +361,7 @@ function CommentTree(props: CommentTreeProps) {
   const replyInput = useRef<HTMLTextAreaElement>(null);
   const { t } = useI18n();
   const { user, token, generation } = props.auth;
+  const canWithdrawDeletedReaction = hasPermission(user, "comment.react");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [highlighted, setHighlighted] = useState("");
   const [returnTo, setReturnTo] = useState("");
@@ -404,6 +405,7 @@ function CommentTree(props: CommentTreeProps) {
       props.onMessage(t("mods.comments.loginRequired"));
       return;
     }
+    if (!comment.canReact && !(comment.deleted && canWithdrawDeletedReaction && comment.userReactions.includes(reaction))) return;
     const mutationKey = `react:${comment.id}:${reaction}`;
     if (mutationsInFlight.current.has(mutationKey)) return;
     mutationsInFlight.current.add(mutationKey);
@@ -507,6 +509,19 @@ function CommentTree(props: CommentTreeProps) {
       props.onItemsChange((items) => items.map((item) => item.id === result.id ? result : item));
       props.onMessage(t(result.pinned ? "mods.comments.pinned" : "mods.comments.unpinned"));
     } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          const thread = await loadCommentThread(comment.id, undefined, token);
+          const current = thread.items.find(item => item.id === comment.id);
+          if (current) props.onItemsChange(items => {
+            const refreshed = current.deleted ? applyCommentDeletion(items, current.id) : items;
+            return refreshed.map(item => item.id === current.id ? current : item);
+          });
+        } catch (refreshError) {
+          props.onMessage(apiErrorMessage(refreshError, t, t("mods.comments.loadFailed")));
+          return;
+        }
+      }
       props.onMessage(apiErrorMessage(error, t, t("mods.comments.pinFailed")));
     }
   }
@@ -565,6 +580,7 @@ function CommentTree(props: CommentTreeProps) {
             ) : null}
             <CommentCard
               comment={item}
+              canWithdrawReaction={item.deleted && canWithdrawDeletedReaction}
               acceptedAnswer={props.acceptedCommentId === item.id}
               canAcceptAnswer={props.canAcceptAnswer && !item.deleted && item.author.id !== user?.id}
               highlighted={highlighted === item.id}
@@ -603,6 +619,7 @@ function CommentTree(props: CommentTreeProps) {
 
 function CommentCard({
   comment,
+  canWithdrawReaction,
   acceptedAnswer,
   canAcceptAnswer,
   highlighted,
@@ -618,6 +635,7 @@ function CommentCard({
   onAcceptAnswer,
 }: {
   comment: CommentItem;
+  canWithdrawReaction: boolean;
   acceptedAnswer: boolean;
   canAcceptAnswer: boolean;
   highlighted: boolean;
@@ -659,7 +677,8 @@ function CommentCard({
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {reactionOptions.map(([reaction, emoji]) => {
               const count = comment.reactions[reaction] || 0;
-              return count ? <button key={reaction} className={`focus-ring rounded-full border px-2.5 py-1 text-xs ${comment.userReactions.includes(reaction) ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`} disabled={!comment.canReact} type="button" onClick={() => onReact(reaction)}>{emoji} {count}</button> : null;
+              const selected = comment.userReactions.includes(reaction);
+              return count || selected ? <button key={reaction} className={`focus-ring rounded-full border px-2.5 py-1 text-xs ${selected ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`} disabled={!comment.canReact && !(canWithdrawReaction && selected)} type="button" onClick={() => onReact(reaction)}>{emoji} {count}</button> : null;
             })}
             {comment.canReact ? <div className="relative"><button className="focus-ring grid h-8 w-8 place-items-center rounded-full border border-[var(--line)]" title={t("mods.comments.addReaction")} type="button" onClick={() => setPickerOpen((current) => !current)}>☺</button>{pickerOpen ? <div className="absolute bottom-full left-0 z-30 mb-2 flex gap-1 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-2 shadow-xl">{reactionOptions.map(([reaction, emoji]) => <button className="focus-ring grid h-9 w-9 place-items-center rounded-md text-lg hover:bg-[var(--panel-subtle)]" key={reaction} type="button" onClick={() => { setPickerOpen(false); onReact(reaction); }}>{emoji}</button>)}</div> : null}</div> : null}
             {comment.canReply ? <button className="text-xs font-bold text-[var(--accent)] hover:underline" type="button" onClick={onReply}>{t("mods.comments.reply")}</button> : null}

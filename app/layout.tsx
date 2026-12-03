@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import "./globals.css";
 import { ThemeProvider } from "./_components/theme-provider";
 import { SiteShell } from "./_components/site-shell";
+import { loadLocaleDictionary } from "./_lib/locale-dictionaries.mts";
 import { I18nProvider } from "./_lib/i18n-provider";
 import { IconfontLoader } from "./_components/iconfont";
 import { SiteBrandProvider } from "./_components/site-brand-provider";
@@ -30,12 +31,13 @@ export default async function RootLayout({
 }>) {
   const cookieStore = await cookies();
   const initialLocale = normalizeUILocale(cookieStore.get(uiLocaleCookieName)?.value) ?? defaultUILocale;
+  const { default: initialMessages } = await loadLocaleDictionary(initialLocale);
   return (
     <html lang={initialLocale} dir="ltr" className="h-full" suppressHydrationWarning>
       <body className="min-h-full">
         <IconfontLoader symbolUrl={iconfontConfig?.symbolUrl} integrity={iconfontConfig?.integrity} />
         <ThemeProvider>
-          <I18nProvider initialLocale={initialLocale}>
+          <I18nProvider initialLocale={initialLocale} initialMessages={initialMessages}>
             <SiteBrandProvider><SiteShell>{children}</SiteShell></SiteBrandProvider>
           </I18nProvider>
         </ThemeProvider>

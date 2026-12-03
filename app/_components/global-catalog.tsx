@@ -3,7 +3,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, useEffect, useEffectEvent, useState } from "react";
+import { FormEvent, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { CatalogEmptyState, CatalogPagination } from "./catalog-list-ui";
+import { updatedCatalogQuery } from "../_lib/catalog-state";
 import { useAuthSnapshot } from "../_lib/auth";
 import { loadCatalogTagForEditing } from "../_lib/catalog-editor-api";
 import { resolveAvailableLocalization } from "../_lib/content-language";
@@ -57,45 +59,63 @@ export function ModTagCatalog() {
 }
 
 function ModTagList() {
+  return <GlobalCatalogList kind="tags" load={loadGlobalTags} card={(tag, locale) => <TagCard key={tag.publicId} locale={locale} tag={tag} />} />;
+}
+
+function GlobalCatalogList<T>({ kind, load, card }: {
+  kind: "tags" | "recipes";
+  load: (params: URLSearchParams, token: string, signal: AbortSignal) => Promise<{ items: T[]; total: number }>;
+  card: (item: T, locale: string) => React.ReactNode;
+}) {
   const { locale, t } = useI18n();
   const { ready, token, user } = useAuthSnapshot();
+  const base = kind === "tags" ? "/mods-tag" : "/recipe-types";
+  const keys = kind === "tags" ? "globalCatalog.tags" : "globalCatalog.recipeTypes";
   const router = useRouter();
   const searchParams = useSearchParams();
   const page = positivePage(searchParams.get("page"));
-  const queryString = searchParams.toString();
-  const [query, setQuery] = useState(searchParams.get("q") || "");
-  const [result, setResult] = useState<{ items: GlobalTag[]; total: number }>({ items: [], total: 0 });
-  const [error, setError] = useState("");
+  const paramsKey = searchParams.toString();
+  const searchTerm = searchParams.get("q") || "";
+  const [query, setQuery] = useState(searchTerm);
+  const [attempt, setAttempt] = useState(0);
+  const scope = useMemo(() => ({ token, paramsKey, attempt, ready }), [token, paramsKey, attempt, ready]);
+  const [response, setResponse] = useState<{ scope: typeof scope; result?: { items: T[]; total: number }; error?: string }>();
+  const displayed = ready && response?.scope === scope ? response : undefined;
 
   useEffect(() => {
     if (!ready) return;
-    let cancelled = false;
-    const currentQuery = new URLSearchParams(queryString);
-    const params = new URLSearchParams({ q: currentQuery.get("q") || "", limit: String(pageSize), offset: String((page - 1) * pageSize) });
-    loadGlobalTags(params, token).then((value) => { if (!cancelled) { setResult(value); setError("");
-      const lastPage = Math.max(1, Math.ceil(value.total / pageSize));
+    const controller = new AbortController();
+    const params = new URLSearchParams({ q: searchTerm, limit: String(pageSize), offset: String((page - 1) * pageSize) });
+    load(params, token, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
       if (page > lastPage) {
-        const next = new URLSearchParams(queryString);
-        if (lastPage === 1) next.delete("page"); else next.set("page", String(lastPage));
-        router.replace(`${location.pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
-      } } })
-      .catch((reason) => { if (!cancelled) setError(errorText(reason)); });
-    return () => { cancelled = true; };
-  }, [page, queryString, ready, router, token]);
+        const next = updatedCatalogQuery(paramsKey, { page: lastPage === 1 ? null : lastPage });
+        router.replace(next ? `${base}?${next}` : base, { scroll: false });
+      } else {
+        setResponse({ scope, result });
+      }
+    }).catch(reason => { if (!controller.signal.aborted) setResponse({ scope, error: errorText(reason) }); });
+    return () => controller.abort();
+  }, [base, load, page, paramsKey, ready, router, scope, searchTerm, token]);
 
   function search(event: FormEvent) {
     event.preventDefault();
-    const next = new URLSearchParams();
-    if (query.trim()) next.set("q", query.trim());
-    router.push(`/mods-tag${next.size ? `?${next}` : ""}`);
+    const next = updatedCatalogQuery("", { q: query.trim() });
+    router.push(next ? `${base}?${next}` : base);
   }
 
-  return <CatalogFrame active="tags" description={t("globalCatalog.tags.description")} title={t("globalCatalog.tags.title")}>
-    <div className="mt-5 flex flex-wrap items-center gap-3"><div className="min-w-0 flex-1"><CatalogToolbar compact query={query} placeholder={t("globalCatalog.tags.search")} onQuery={setQuery} onSubmit={search} /></div>{user ? <Link className="button-primary focus-ring" href="/mods-tag?editor=create">{t("catalogEditor.tagCreate")}</Link> : null}</div>
-    {error ? <ErrorBox text={error} /> : null}
-    <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{result.items.map((tag) => <TagCard key={tag.publicId} locale={locale} tag={tag} />)}</div>
-    {!error && !result.items.length ? <Empty text={t("globalCatalog.tags.empty")} /> : null}
-    <GlobalCatalogPagination base="/mods-tag" page={page} query={searchParams.get("q") || ""} total={result.total} />
+  const result = displayed?.result;
+  return <CatalogFrame active={kind} description={t(`${keys}.description`)} title={t(`${keys}.title`)}>
+    <div className="mt-5 flex flex-wrap items-center gap-3"><div className="min-w-0 flex-1">
+      <CatalogToolbar compact query={query} placeholder={t(`${keys}.search`)} onQuery={setQuery} onSubmit={search} />
+    </div>{user && <Link className="button-primary focus-ring" href={`${base}?editor=create`}>{t(kind === "tags" ? "catalogEditor.tagCreate" : "catalogEditor.recipeTypeCreate")}</Link>}</div>
+    {!displayed ? <Loading /> : displayed.error !== undefined ? <><ErrorBox text={displayed.error || t("common.loadFailed")} />
+      <button className="button-secondary focus-ring mt-3" type="button" onClick={() => setAttempt(current => current + 1)}>{t("common.retry")}</button></> : null}
+    {result && (result.items.length
+      ? <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{result.items.map(item => card(item, locale))}</div>
+      : <CatalogEmptyState title={t(`${keys}.empty`)} clearLabel={t("common.clear")} onClear={searchTerm ? () => router.push(base) : undefined} />)}
+    {result && <GlobalCatalogPagination base={base} page={page} query={searchTerm} total={result.total} />}
   </CatalogFrame>;
 }
 
@@ -245,36 +265,7 @@ function CanonicalTagDetail({ publicId }: { publicId: string }) {
 }
 
 function RecipeTypeList() {
-  const { locale, t } = useI18n();
-  const { ready, token, user } = useAuthSnapshot();
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const page = positivePage(searchParams.get("page"));
-  const queryString = searchParams.toString();
-  const [query, setQuery] = useState(searchParams.get("q") || "");
-  const [result, setResult] = useState<{ items: GlobalRecipeType[]; total: number }>({ items: [], total: 0 });
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!ready) return;
-    let cancelled = false;
-    const currentQuery = new URLSearchParams(queryString);
-    const params = new URLSearchParams({ q: currentQuery.get("q") || "", limit: String(pageSize), offset: String((page - 1) * pageSize) });
-    loadGlobalRecipeTypes(params, token).then((value) => { if (!cancelled) { setResult(value); setError("");
-      const lastPage = Math.max(1, Math.ceil(value.total / pageSize));
-      if (page > lastPage) {
-        const next = new URLSearchParams(queryString);
-        if (lastPage === 1) next.delete("page"); else next.set("page", String(lastPage));
-        router.replace(`${location.pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
-      } } }).catch((reason) => { if (!cancelled) setError(errorText(reason)); });
-    return () => { cancelled = true; };
-  }, [page, queryString, ready, router, token]);
-  function search(event: FormEvent) { event.preventDefault(); const params = new URLSearchParams(); if (query.trim()) params.set("q", query.trim()); router.push(`/recipe-types${params.size ? `?${params}` : ""}`); }
-  return <CatalogFrame active="recipes" description={t("globalCatalog.recipeTypes.description")} title={t("globalCatalog.recipeTypes.title")}>
-    <div className="mt-5 flex flex-wrap items-center gap-3"><div className="min-w-0 flex-1"><CatalogToolbar compact query={query} placeholder={t("globalCatalog.recipeTypes.search")} onQuery={setQuery} onSubmit={search} /></div>{user ? <Link className="button-primary focus-ring" href="/recipe-types?editor=create">{t("catalogEditor.recipeTypeCreate")}</Link> : null}</div>
-    {error ? <ErrorBox text={error} /> : null}
-    <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{result.items.map((item) => <RecipeTypeCard item={item} key={item.publicId} locale={locale} />)}</div>
-    <GlobalCatalogPagination base="/recipe-types" page={page} query={searchParams.get("q") || ""} total={result.total} />
-  </CatalogFrame>;
+  return <GlobalCatalogList kind="recipes" load={loadGlobalRecipeTypes} card={(item, locale) => <RecipeTypeCard key={item.publicId} locale={locale} item={item} />} />;
 }
 
 function RecipeTypeCard({ item, locale }: { item: GlobalRecipeType; locale: string }) {
@@ -557,7 +548,7 @@ function RecipeTypeDetail({ publicId }: { publicId: string }) {
       {templatesLoading ? <Loading /> : templates.length ? <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{templates.map((template) => <article className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4" key={template.publicId || template.templateKey}><div className="flex min-w-0 items-start justify-between gap-3"><div className="min-w-0"><strong className="block truncate font-mono">{template.templateKey}</strong><span className="mt-2 block text-sm text-[var(--muted)]">{template.canvas.width} × {template.canvas.height} / {t("catalogEditor.slotCount", { count: template.slotCount ?? 0 })}</span></div>{user && template.publicId ? <Link className="button-secondary focus-ring shrink-0 px-3 py-1.5 text-sm" href={`/recipe-types?editor=template-edit&publicId=${encodeURIComponent(detail.publicId)}&templatePublicId=${encodeURIComponent(template.publicId)}`}>{t("common.edit")}</Link> : null}</div></article>)}</div> : <Empty text={t("catalogEditor.noTemplates")} />}
     </section>
     <section className="mt-8"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-black">{t("globalCatalog.recipeTypes.recipes")}</h2>{user && templates.length ? <Link className="button-primary focus-ring" href={`/recipe-types?editor=recipe-create&publicId=${encodeURIComponent(detail.publicId)}`}>{t("catalogEditor.recipeCreate")}</Link> : null}</div><div className="mt-4 grid items-start gap-5 xl:grid-cols-2">{detail.recipes.map((recipe) => <div id={`recipe-${recipe.publicId}`} key={recipe.publicId}><GlobalRecipeCard editHref={user && detail.publicId && recipe.publicId ? `/recipe-types?editor=recipe-edit&publicId=${encodeURIComponent(detail.publicId)}&recipePublicId=${encodeURIComponent(recipe.publicId)}` : undefined} recipe={recipe} /></div>)}</div></section>
-    <GlobalCatalogPagination base={`/recipe-types?publicId=${encodeURIComponent(detail.publicId)}`} page={page} query="" total={detail.total} queryMode />
+    <GlobalCatalogPagination base={`/recipe-types?publicId=${encodeURIComponent(detail.publicId)}`} page={page} query="" total={detail.total} />
     <CommentSection targetKey={detail.publicId} targetType="recipe_type" />
   </CatalogFrame>;
 }
@@ -595,7 +586,19 @@ function GlobalResourceLink({ resource, locale }: { resource: GlobalResource; lo
 function ResourceIcon({ resource, size }: { resource?: GlobalResource; size: number }) { const src = resource ? catalogDirectAssetURL(resource.iconUrl) || catalogAssetURL(resource.revisionId, resource.iconPath) : ""; return src ? <Image unoptimized alt="" className="shrink-0 object-contain [image-rendering:pixelated]" height={size} width={size} src={src} /> : <span className="grid shrink-0 place-items-center rounded-md bg-[var(--panel-subtle)] text-xs font-black text-[var(--muted)]" style={{ width: size, height: size }}>TAG</span>; }
 function CatalystIcon({ catalyst, size }: { catalyst?: RecipeCatalyst; size: number }) { const src = catalyst ? catalogDirectAssetURL(catalyst.iconUrl) || catalogAssetURL(catalyst.revisionId, catalyst.iconPath) : ""; return src ? <Image unoptimized alt="" className="shrink-0 object-contain [image-rendering:pixelated]" height={size} width={size} src={src} /> : <span className="grid shrink-0 place-items-center rounded-md bg-[var(--panel-subtle)] text-xs font-black" style={{ width: size, height: size }}>GUI</span>; }
 function CatalystChip({ catalyst, locale }: { catalyst: RecipeCatalyst; locale: string }) { return <span className="flex items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--panel)] px-3 py-2"><CatalystIcon catalyst={catalyst} size={32} /><span className="font-bold">{localizedCatalogName(catalyst.names, locale, catalystID(catalyst))}</span></span>; }
-function GlobalCatalogPagination({ base, page, total, query, queryMode = false }: { base: string; page: number; total: number; query: string; queryMode?: boolean }) { const { t } = useI18n(); const pages = Math.max(1, Math.ceil(total / pageSize)); if (pages <= 1) return null; const href = (next: number) => { const separator = queryMode || base.includes("?") ? "&" : "?"; const queryPart = query ? `${separator}q=${encodeURIComponent(query)}&page=${next}` : `${separator}page=${next}`; return `${base}${queryPart}`; }; return <nav className="mt-7 flex items-center justify-center gap-3"><Link className={`button-secondary focus-ring ${page <= 1 ? "pointer-events-none opacity-40" : ""}`} href={href(Math.max(1, page - 1))}>{t("globalCatalog.previous")}</Link><span className="text-sm font-bold text-[var(--muted)]">{page} / {pages}</span><Link className={`button-secondary focus-ring ${page >= pages ? "pointer-events-none opacity-40" : ""}`} href={href(Math.min(pages, page + 1))}>{t("globalCatalog.next")}</Link></nav>; }
+function GlobalCatalogPagination({ base, page, total, query }: { base: string; page: number; total: number; query: string }) {
+  const { t } = useI18n();
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  if (pages <= 1) return null;
+  const [path, params = ""] = base.split("?");
+  return <CatalogPagination currentPage={page} totalPages={pages} pageSize={pageSize}
+    pageHref={next => `${path}?${updatedCatalogQuery(params, { q: query, page: next })}`}
+    labels={{
+      previous: t("globalCatalog.previous"), next: t("globalCatalog.next"), pageSize: t("mods.pagination.pageSize"),
+      pageSummary: t("mods.pagination.pageSummary", { page, pages }),
+      itemSummary: t("mods.pagination.itemSummary", { start: (page - 1) * pageSize + 1, end: Math.min(page * pageSize, total), total }),
+    }} />;
+}
 function resourceAtVersion(resource: GlobalResource, version: CatalogResourceVersion): GlobalResource { return { ...resource, registry: version.registry || resource.registry, names: Object.keys(version.names).length ? version.names : resource.names, revisionId: version.revisionId, modSiteId: version.modSiteId || resource.modSiteId, iconPath: version.iconPath, iconUrl: version.iconUrl, detailUrl: version.detailUrl, versions: resource.versions }; }
 function catalogRefToGlobalResource(resource: CatalogResourceRef): GlobalResource { return { publicId: resource.publicId, id: resource.id, registry: resource.registry, names: resource.names, revisionId: "", modSiteId: resource.source?.siteId || "", iconPath: "", iconUrl: resource.iconUrl, versions: resource.versions ?? [] }; }
 function catalystID(value: RecipeCatalyst) { return value.id; }

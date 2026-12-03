@@ -499,8 +499,7 @@ function MessagesCenterSession() {
     setStatus("");
     try {
       await apiRequest<{ read: true; readBefore: string }>("/api/v1/notifications/read-all", { method: "POST" }, token);
-      setNotifications((current) => ({ ...current, items: current.items.map((item) => ({ ...item, read: true })) }));
-      setUnreadNotifications(0);
+      realtimeQueryCoordinator.invalidatePrefix(realtimeQueryKeys.notificationPrefix(user.id));
       realtimeQueryCoordinator.invalidate(realtimeQueryKeys.unreadSummary(user.id));
     } catch (error) {
       setStatus(error instanceof Error ? error.message : t("messages.markReadFailed"));

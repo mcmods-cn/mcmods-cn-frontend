@@ -1,10 +1,12 @@
 "use client";
 
 import { aiTranslationTaskTypes, runAITranslationTask } from "../_lib/admin-ai-tasks";
-import { FormEvent, useEffect, useEffectEvent, useRef, useState } from "react";
+import { FormEvent, use, useEffect, useEffectEvent, useRef, useState } from "react";
 import { CatalogPagination } from "./catalog-list-ui";
 import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
+import { loadTranslationKeys } from "../_lib/admin-translation-resources.mts";
+import { loadLocaleDictionary, readMessage } from "../_lib/locale-dictionaries.mts";
 import { hasSameI18nPlaceholders } from "../_lib/i18n-message.mts";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
 import { AdminUserBalance, AdminUserDetails, EmptyState, InlineMessage, PanelShell, PermissionCatalog, User, cleanError, formatDateTime, notifyAdminNotice } from "./admin-console-shared";
@@ -733,10 +735,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   const {
     locale,
     t,
-    translationKeys,
-    getTranslation,
-    getBaseTranslation,
-    getOwnTranslation,
+    overrides,
     setTranslation,
     getTranslationEditVersion,
     setTranslationsIfUnchanged,
@@ -744,6 +743,11 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   } = useI18n();
   const [sourceLocale, setSourceLocale] = useState<Locale>("zh-CN");
   const [targetLocale, setTargetLocale] = useState<Locale>(locale);
+  const translationKeys = use(loadTranslationKeys());
+  const sourceDictionary = use(loadLocaleDictionary(sourceLocale));
+  const targetDictionary = use(loadLocaleDictionary(targetLocale));
+  const sourceText = (key: string) => overrides[sourceLocale]?.[key] ?? readMessage(sourceDictionary.default, key) ?? key;
+  const targetText = (key: string) => overrides[targetLocale]?.[key] ?? readMessage(targetDictionary.ownMessages ?? targetDictionary.default, key) ?? "";
   const [query, setQuery] = useState("");
   const [missingOnly, setMissingOnly] = useState(false);
   const [page, setPage] = useState(1);
@@ -756,13 +760,13 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   const filteredKeys = translationKeys.filter((key) => {
     if (isResourceDataPageTranslationKey(key)) return false;
     if (!keyword && !missingOnly) return true;
-    const targetOwn = getOwnTranslation(targetLocale, key);
+    const targetOwn = targetText(key);
     if (key === editingKey) return true;
     if (missingOnly && targetOwn.trim() !== "") return false;
     if (!keyword) return true;
     return (
       key.toLowerCase().includes(keyword) ||
-      getTranslation(sourceLocale, key).toLowerCase().includes(keyword) ||
+      sourceText(key).toLowerCase().includes(keyword) ||
       targetOwn.toLowerCase().includes(keyword)
     );
   });
@@ -786,7 +790,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
       return;
     }
     const candidates = filteredKeys
-      .filter((key) => getOwnTranslation(targetLocale, key).trim() === "" && getTranslation(sourceLocale, key).trim() !== "")
+      .filter((key) => targetText(key).trim() === "" && sourceText(key).trim() !== "")
       .slice(0, 100);
     if (candidates.length === 0) {
       notifyAdminNotice(t("admin.ai.noMissingTranslations"));
@@ -794,7 +798,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
     }
     const requestedGeneration = completionGeneration.current;
     const editVersion = getTranslationEditVersion();
-    const sourceTexts = new Map(candidates.map((key) => [key, getTranslation(sourceLocale, key)]));
+    const sourceTexts = new Map(candidates.map((key) => [key, sourceText(key)]));
     const controller = new AbortController();
     translationRequest.current = controller;
     setAICompleting(true);
@@ -802,7 +806,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
       const result = await runAITranslationTask(token, aiTranslationTaskTypes.i18n, {
         sourceLocale,
         targetLocale,
-        items: candidates.map((key) => ({ key, text: getTranslation(sourceLocale, key) })),
+        items: candidates.map((key) => ({ key, text: sourceText(key) })),
       }, controller.signal);
       if (controller.signal.aborted) return;
       if (requestedGeneration !== completionGeneration.current) return;
@@ -897,13 +901,13 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
           </thead>
           <tbody>
             {pageKeys.map((key) => {
-              const baseTarget = getBaseTranslation(targetLocale, key);
-              const target = getOwnTranslation(targetLocale, key);
+              const baseTarget = readMessage(targetDictionary.default, key) ?? key;
+              const target = targetText(key);
               const edited = target !== "" && target !== baseTarget;
               return (
                 <tr key={key}>
                   <td className="break-all border-b border-[var(--line)] px-4 py-4 align-top font-mono text-xs leading-5">{key}</td>
-                  <td className="whitespace-pre-wrap break-words border-b border-[var(--line)] px-4 py-4 align-top leading-6">{getTranslation(sourceLocale, key)}</td>
+                  <td className="whitespace-pre-wrap break-words border-b border-[var(--line)] px-4 py-4 align-top leading-6">{sourceText(key)}</td>
                   <td className="border-b border-[var(--line)] px-4 py-4 align-top">
                     <textarea
                       key={`${targetLocale}:${key}`}

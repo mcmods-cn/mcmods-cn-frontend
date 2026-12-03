@@ -1,3 +1,4 @@
+import { InvalidCatalogLine, streamCatalogFiles, type CatalogWorkerResult } from "./catalog-file-stream.mts";
 import type { CatalogImportSource } from "./mod-export-api";
 
 export async function combineCatalogFiles(
@@ -10,33 +11,37 @@ export async function combineCatalogFiles(
   if (files.length > 8) throw new Error(t("modContent.catalogImport.tooManyFiles", { importer }));
   const totalSize = files.reduce((sum, file) => sum + file.size, 0);
   if (totalSize > 128 * 1024 * 1024) throw new Error(t("modContent.catalogImport.filesTooLarge", { importer }));
-  const batches: BlobPart[] = [];
-  for (const file of files) {
-    signal.throwIfAborted();
-    const raw = (await file.text()).replace(/^\uFEFF/, "");
-    signal.throwIfAborted();
-    const content = raw.trimStart();
-    if (!content) continue;
-    const rows: string[] = [];
-    if (content.startsWith("[")) {
-      const parsed = JSON.parse(content);
-      if (!Array.isArray(parsed)) throw new Error(t("modContent.catalogImport.notArray", { file: file.name }));
-      for (const entry of parsed) rows.push(JSON.stringify(entry));
-    } else {
-      for (const [index, line] of raw.split(/\r?\n/).entries()) {
-        if (!line.trim()) continue;
-        try {
-          rows.push(JSON.stringify(JSON.parse(line)));
-        } catch {
-          throw new Error(t("modContent.catalogImport.invalidLine", { file: file.name, line: index + 1 }));
-        }
-      }
-    }
-    if (rows.length) {
-      if (batches.length) batches.push("\n");
-      batches.push(new Blob([rows.join("\n")]));
-    }
+  signal.throwIfAborted();
+  let blob: Blob;
+  try {
+    blob = typeof Worker === "undefined" ? await streamCatalogFiles(files, signal) : await mergeInWorker(files, signal);
+  } catch (error) {
+    if (error instanceof InvalidCatalogLine) throw new Error(t("modContent.catalogImport.invalidLine", error.location));
+    throw error;
   }
-  if (!batches.length) throw new Error(t("modContent.catalogImport.empty", { importer }));
-  return new File(batches, `${source}-catalog-${Date.now()}.json`, { type: "application/x-ndjson" });
+  signal.throwIfAborted();
+  if (!blob.size) throw new Error(t("modContent.catalogImport.empty", { importer }));
+  return new File([blob], `${source}-catalog-${Date.now()}.json`, { type: blob.type });
+}
+
+async function mergeInWorker(files: File[], signal: AbortSignal) {
+  const worker = new Worker(new URL("./catalog-file-worker.mts", import.meta.url), { type: "module", name: "catalog-import" });
+  let abort: (() => void) | undefined;
+  try {
+    return await new Promise<Blob>((resolve, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      worker.onmessage = ({ data }: MessageEvent<CatalogWorkerResult>) => {
+        if ("invalid" in data) reject(new InvalidCatalogLine(data.invalid.file, data.invalid.line));
+        else if ("error" in data) reject(new Error(data.error));
+        else resolve(data.blob);
+      };
+      worker.onerror = (event) => reject(new Error(event.message));
+      worker.onmessageerror = () => reject(new Error("Could not read catalog worker result"));
+      worker.postMessage(files);
+    });
+  } finally {
+    if (abort) signal.removeEventListener("abort", abort);
+    worker.terminate();
+  }
 }

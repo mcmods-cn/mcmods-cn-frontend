@@ -9,4 +9,5 @@ test("notification center traverses cursor pages and read-all consumes a waterma
   assert.match(source, /loadMoreNotifications/);
   assert.match(source, /cursor=\$\{encodeURIComponent/);
   assert.match(source, /readBefore/);
+  assert.match(source, /invalidatePrefix\(realtimeQueryKeys\.notificationPrefix\(user\.id\)\)/);
 });

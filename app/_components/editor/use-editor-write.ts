@@ -1,10 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 // The route remounts the editor when its account or record changes.
 export function useEditorWrite() {
   const active = useRef<AbortController | null>(null);
   const mounted = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; active.current?.abort(); active.current = null; };
   }, []);

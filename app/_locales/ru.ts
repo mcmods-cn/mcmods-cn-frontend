@@ -1,5 +1,5 @@
-import { messagesWithFallback } from "./messages-with-fallback";
-import en from "./en-US";
+import { messagesWithFallback } from "./messages-with-fallback.ts";
+import en from "./en-US.ts";
 export const ownMessages = {
   importReceipt: { statusUnavailable: "Задача импорта {id} принята. Её статус временно недоступен.", refresh: "Проверить статус импорта" },
   commentFeedback: {
@@ -136,6 +136,16 @@ export const ownMessages = {
     submission: { autoPending: "Проверьте и дополните импортированные сведения перед отправкой на проверку.", defaultLocale: "Язык содержимого по умолчанию", galleryUploadFailed: "Не удалось загрузить изображение галереи.", modIds: { title: "ID мода", hint: "Для разных версий Minecraft можно зарегистрировать текущие и прежние ID. Основной ID используется для канонического отображения, а все ID указывают на один глобальный ресурс.", add: "Добавить ID", identifier: "ID мода", minecraftVersions: "Подходящие версии Minecraft", allSupportedVersions: "Все поддерживаемые версии Minecraft", primary: "Основной ID" }, sections: { gallery: "Галерея", galleryHint: "Изображения загружаются напрямую в приватное OSS и проверяются вместе с полной редакцией мода." }, actions: { uploadGallery: "Загрузить изображения галереи", uploadingGallery: "Загрузка…" } } },
   modContent: { managerBack: "Назад к {name}", templates: { loot_table: "Таблицы добычи", game_setting: "Настройки игры" } },
   resourceEditor: {
+    bindingsTitle: "Связанные ресурсы",
+    bindingsVisibility: "Связей: {count}. Видны администраторам с правом просмотра технических связей.",
+    bindingsSearch: "Поиск по моду или версии данных",
+    bindingActive: "Активно",
+    bindingMod: "Мод",
+    bindingsEmpty: "Связанных ресурсов нет",
+    bindingFilter: "Связи ресурсов",
+    hasBindings: "Со связями",
+    noBindings: "Без связей",
+    bindingCount: "Связей: {count}",
     lootEditor: { clearQuantity: "Удалить это правило количества" },
     catalogShort: "Ресурсы", catalogTitle: "Глобальный каталог ресурсов", catalogDescription: "Ищите игровые ресурсы по названию, идентификатору или типу.",
     versionedDefinition: "Изменяйте определение ресурса в связанной версии мода.",

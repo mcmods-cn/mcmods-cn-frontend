@@ -187,6 +187,7 @@ function OpenResourcePickerDialog({
     const manualKind = unresolvedKind || kind || initialKind || kindOptions[0]?.value || "resource";
     const manualRegistry = unresolvedRegistry || registry || initialRegistry || registryOptions[0]?.value || catalogRegistryForKind(manualKind) || "";
     setSelected((current) => {
+      if (!identifiers.length) return current;
       const next = multiple ? new Map(current) : new Map<string, CatalogResourceRef>();
       for (const identifier of identifiers) {
         const publicId = unresolvedPublicID(manualKind, identifier, manualRegistry);
@@ -204,6 +205,7 @@ function OpenResourcePickerDialog({
       return next;
     });
     setAttempt(current => current + 1);
+    setManualInputs([""]);
     setManualMode(false);
   }
 
@@ -219,6 +221,7 @@ function OpenResourcePickerDialog({
 
       {manualMode ? <ManualIdentifierPanel
         inputs={manualInputs}
+        multiple={multiple}
         invalid={invalidManual}
         labels={labels}
         onChange={setManualInputs}
@@ -279,12 +282,14 @@ function OpenResourcePickerDialog({
 
 function ManualIdentifierPanel({
   inputs,
+  multiple,
   invalid,
   labels,
   onChange,
   onReturn,
 }: {
   inputs: string[];
+  multiple: boolean;
   invalid: boolean;
   labels: ResourcePickerLabels;
   onChange: (inputs: string[]) => void;
@@ -306,7 +311,7 @@ function ManualIdentifierPanel({
         />)}
       </div>
       {invalid ? <p className="mt-3 text-sm font-bold text-[var(--red)]">{labels.invalidIdentifier ?? t("catalogEditor.invalidIdentifier")}</p> : null}
-      <button aria-label={labels.addManualInput ?? t("catalogEditor.addManualInput")} className="button-secondary focus-ring mt-4 h-11 w-11 rounded-full p-0 text-xl" type="button" onClick={() => onChange([...inputs, ""])}>+</button>
+      {multiple ? <button aria-label={labels.addManualInput ?? t("catalogEditor.addManualInput")} className="button-secondary focus-ring mt-4 h-11 w-11 rounded-full p-0 text-xl" type="button" onClick={() => onChange([...inputs, ""])}>+</button> : null}
     </div>
     <footer className="flex justify-end border-t border-[var(--line)] p-4">
       <button className="button-primary focus-ring" disabled={invalid} type="button" onClick={onReturn}>{labels.backToResults ?? t("common.back")}</button>

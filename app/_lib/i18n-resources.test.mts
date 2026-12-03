@@ -14,10 +14,7 @@ function flatten(messages: Messages, prefix = ""): Record<string, string> {
 }
 
 async function loadDictionary(name: string, own = false): Promise<Messages> {
-  const url = new URL(`../_locales/${name}.ts`, import.meta.url);
-  const source = (await readFile(url, "utf8")).replace(/from "(\.\/[^".]+)"/g, (_, specifier: string) => `from ${JSON.stringify(new URL(`${specifier}.ts`, url).href)}`);
-  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const messages = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
+  const messages = await import(new URL(`../_locales/${name}.ts`, import.meta.url).href);
   return (own ? messages.ownMessages ?? messages.default : messages.default) as Messages;
 }
 

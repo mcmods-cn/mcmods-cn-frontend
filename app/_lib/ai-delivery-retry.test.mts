@@ -55,6 +55,7 @@ async function harness(canEnqueue: boolean, failRefresh = false) {
     const useEffect=(fn)=>{const c=fn();if(c)f.cleanup.push(c);};
     const useI18n=()=>({t:key=>'translated:'+key});
     const apiRequest=(...args)=>f.request(...args),resolveAIDeliveryFailure=f.resolveAIDeliveryFailure,ApiError=f.ApiError;
+    const aiTaskStatuses=['queued','running','retrying','completed','failed'],aiTaskStatusLabel=status=>status;
     const apiErrorMessage=(_e,_t,fallback)=>fallback,aiTranslationTaskTypes={i18n:'i18n'},displayCell=String,EmptyState=()=>null;
   `;
   const compiled = ts.transpileModule(runtime + component.getText(parsed), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText

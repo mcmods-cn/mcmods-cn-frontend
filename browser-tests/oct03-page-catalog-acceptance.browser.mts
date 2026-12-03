@@ -211,6 +211,18 @@ test("BUG147 addon parent facets preserve an off-page selection and load more wi
     await page.getByRole("button", { name: "Load more parent projects", exact: true }).click();
     await page.getByRole("checkbox", { name: "Second-page parent", exact: true }).waitFor();
     assert.equal(await selected.isChecked(), true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const trigger = page.getByRole("button", { name: /^Filters \(1\)$/ });
+    const previousOverflow = await page.evaluate(() => document.body.style.overflow);
+    await trigger.click();
+    const drawer = page.getByRole("dialog", { name: "Filter projects" });
+    assert.equal(await drawer.getByRole("checkbox", { name: "Selected off-page parent" }).isChecked(), true);
+    await drawer.getByRole("checkbox", { name: "Second-page parent" }).waitFor();
+    assert.equal(await drawer.evaluate(node => node.matches(":modal")), true);
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "detached" });
+    assert.equal(await trigger.evaluate(node => node === document.activeElement), true);
+    assert.equal(await page.evaluate(() => document.body.style.overflow), previousOverflow);
     assert.deepEqual(calls, [{cursor:"",selected:["selected-last"]},{cursor:"parent-next",selected:["selected-last"]}]);
   } finally { await browser.close(); }
 });

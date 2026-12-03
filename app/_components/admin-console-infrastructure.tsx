@@ -4,7 +4,7 @@
 
 import { invalidateSiteMarkdownConfig } from "../_lib/site-markdown-config";
 import { FormEvent, ReactNode, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { ApiError, apiRequest } from "../_lib/api";
+import { ApiError, apiRequest, backendFetch } from "../_lib/api";
 import type { LevelConfig, RoleTrack } from "../_lib/community-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { MarkdownRendererConfig, normalizeMarkdownConfig } from "../_lib/markdown-config";
@@ -858,7 +858,8 @@ function GeneralSettingsPanel({ initialConfig, token }: { initialConfig: { siteN
       form.set("file", file);
       const delegation = await apiRequest<{ authorization: string }>("/api/v1/admin/config/general/logo-upload-authorization", { method: "POST" }, token);
       if (!/^SiteLogo [A-Za-z0-9_-]+$/.test(delegation.authorization)) throw new Error(t("tools.playground.uploadMissingUrl"));
-      const response = await fetch("/api/site-logo", {
+      // A SiteLogo delegation has its own lifetime. Only its version headers describe the main session.
+      const response = await backendFetch("/api/site-logo", {
         method: "POST",
         headers: { Authorization: delegation.authorization },
         body: form,

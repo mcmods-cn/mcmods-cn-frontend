@@ -479,3 +479,31 @@ test("an unversioned NATS read or committed receipt cannot enable another save",
     assert.deepEqual(writes, ["2".repeat(64), "3".repeat(64)]);
   } finally { await browser.close(); }
 });
+
+
+test("opening the audit log loads its panel chunk once per admin session", { timeout: 30_000 }, async () => {
+  const browser = await fixture.page(({ path }) => {
+    if (path === "/api/v1/admin/logs") return { data: { items: [{ action: "Chunk test entry" }], limit: 100, hasMore: false, nextCursor: "" } };
+  });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/admin`);
+    const overview = page.locator('[data-admin-panel="overview"]');
+    await overview.waitFor();
+    await page.locator('[data-admin-group="logs"]').click();
+    const scripts: string[] = [];
+    page.on("request", request => { if (request.resourceType() === "script") scripts.push(request.url()); });
+    const logs = page.locator('[data-admin-panel="logs-admin"]');
+    await logs.click();
+    const row = page.getByRole("cell", { name: "Chunk test entry" });
+    await row.waitFor();
+    const firstSwitch = new Set(scripts);
+    assert(firstSwitch.size > 0, "the first read loads code specific to the chosen panel");
+    await overview.click();
+    await row.waitFor({ state: "detached" });
+    scripts.length = 0;
+    await logs.click();
+    await row.waitFor();
+    assert.equal(scripts.filter(url => firstSwitch.has(url)).length, 0, "the loaded panel module is reused");
+  } finally { await browser.close(); }
+});

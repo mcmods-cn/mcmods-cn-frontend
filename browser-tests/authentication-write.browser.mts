@@ -56,7 +56,7 @@ window.ready=true;window.start=(path,account,holdPublish=false)=>{document.query
 </script>`);
     });
     this.server.listen(0, "127.0.0.1"); await once(this.server, "listening"); const address = this.server.address(); assert(address && typeof address !== "string"); this.origin = `http://127.0.0.1:${address.port}`;
-    this.browser = await chromium.launch({ headless: true });
+    this.browser = await chromium.launch({ headless: true, channel: process.env.MCMODS_BROWSER_CHANNEL });
     this.context = await this.browser.newContext({ serviceWorkers: "block" });
     // Simulate API absence in both real window and real worker globals. No
     // worker/fetch/lock is mocked, and the production worker bytes follow the

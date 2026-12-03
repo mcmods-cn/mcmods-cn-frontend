@@ -1,3 +1,4 @@
+import { apiText as text } from "./api-normalizers.ts";
 import { API_BASE_URL, apiRequest } from "./api";
 
 export type LogShareEntry = {
@@ -112,5 +113,4 @@ export function logShareDownloadURL(code: string) {
   return `${API_BASE_URL}/api/v1/log-shares/s/${encodeURIComponent(code)}/download`;
 }
 
-function text(value: unknown) { return typeof value === "string" ? value : ""; }
 function number(value: unknown) { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : 0; }

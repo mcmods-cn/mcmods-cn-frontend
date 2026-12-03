@@ -4,8 +4,30 @@ import test from "node:test";
 
 import { mergeFollowedProjectPage, projectFollowPagePath } from "./project-follow-pagination.ts";
 
+import { mergeBlueprintPageItems } from "./blueprint-pagination.mts";
+import { mergeCreatorPageItems } from "./creator-pagination.mts";
+import { mergeServerCursorItems } from "./server-cursor-pagination.mts";
+import { mergeServerReviewPage } from "./server-review-pagination.mts";
+import { mergeProjectEditorReviewPage } from "./project-editor-review-pagination.mts";
+import { mergeProjectAuthorshipPage } from "./project-authorship-pagination.mts";
+
 const panel = readFileSync(new URL("../_components/project-follows-panel.tsx", import.meta.url), "utf8");
 const api = readFileSync(new URL("./project-follow-api.ts", import.meta.url), "utf8");
+
+test("domain paginators keep the first occurrence within and across pages", () => {
+  const first = { id: "a", publicId: "a", type: "mod", value: 1 };
+  const second = { id: "b", publicId: "b", type: "mod", value: 2 };
+  type Row = typeof first;
+  const mergers: Array<(current: Row[], incoming: Row[]) => Row[]> = [
+    mergeBlueprintPageItems, mergeCreatorPageItems, mergeServerCursorItems, mergeServerReviewPage,
+    mergeProjectEditorReviewPage, mergeProjectAuthorshipPage, mergeFollowedProjectPage,
+  ];
+  for (const merge of mergers) {
+    assert.deepEqual(merge([first], [first, second, { ...second, value: 3 }]), [first, second]);
+  }
+  const otherType = { ...first, type: "map" };
+  assert.deepEqual(mergeFollowedProjectPage([first], [otherType]), [first, otherType]);
+});
 
 test("project follow page paths use a scoped cursor instead of offset", () => {
   assert.equal(projectFollowPagePath("  mekanism  ", "mod", "next+/="), "/api/v1/users/me/project-follows?limit=40&q=mekanism&type=mod&cursor=next%2B%2F%3D");

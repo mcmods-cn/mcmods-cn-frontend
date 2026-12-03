@@ -1,6 +1,6 @@
 "use client";
-/* eslint-disable @next/next/no-img-element */
 
+import { CreatorIdentityAvatar } from "./creator-identity";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -370,7 +370,7 @@ function CreatorEditorForm({ detail, initialKind, token }: { detail: CreatorDeta
               {importing ? t("common.loading") : t("creators.importAction")}
             </button>
           </div>
-          {importedMemberPreviews.length ? <div className="mt-4 rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] p-3"><p className="text-sm font-bold">{t("creators.importMemberPreview", { count: importedMemberPreviews.length })}</p><p className="mt-1 text-xs leading-5 text-[var(--muted)]">{t("creators.importMemberPreviewHint")}</p><div className="mt-3 grid gap-2 sm:grid-cols-2">{importedMemberPreviews.map((member, index) => <article className="flex min-w-0 items-center gap-3 rounded-md border border-[var(--line)] bg-[var(--panel)] p-3" key={`${member.profileUrl || member.name}:${index}`}><CreatorAvatar avatarUrl={member.avatarUrl} name={member.name} /><span className="min-w-0 flex-1"><span className="block truncate font-black">{member.name}</span><span className="block truncate text-xs text-[var(--muted)]">{member.externalRole || t("creators.importRoleUnknown")} → {member.suggestedRole}</span><span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-xs font-bold ${member.permissionGranting ? "bg-[var(--danger-soft)] text-[var(--danger)]" : "bg-[var(--accent-soft)] text-[var(--accent)]"}`}>{t(member.permissionGranting ? "creators.importRoleGrantsAccess" : "creators.importRoleDisplayOnly")}</span></span></article>)}</div></div> : null}
+          {importedMemberPreviews.length ? <div className="mt-4 rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] p-3"><p className="text-sm font-bold">{t("creators.importMemberPreview", { count: importedMemberPreviews.length })}</p><p className="mt-1 text-xs leading-5 text-[var(--muted)]">{t("creators.importMemberPreviewHint")}</p><div className="mt-3 grid gap-2 sm:grid-cols-2">{importedMemberPreviews.map((member, index) => <article className="flex min-w-0 items-center gap-3 rounded-md border border-[var(--line)] bg-[var(--panel)] p-3" key={`${member.profileUrl || member.name}:${index}`}><CreatorIdentityAvatar size="large" creator={member} /><span className="min-w-0 flex-1"><span className="block truncate font-black">{member.name}</span><span className="block truncate text-xs text-[var(--muted)]">{member.externalRole || t("creators.importRoleUnknown")} → {member.suggestedRole}</span><span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-xs font-bold ${member.permissionGranting ? "bg-[var(--danger-soft)] text-[var(--danger)]" : "bg-[var(--accent-soft)] text-[var(--accent)]"}`}>{t(member.permissionGranting ? "creators.importRoleGrantsAccess" : "creators.importRoleDisplayOnly")}</span></span></article>)}</div></div> : null}
         </section>
 
         <div className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -397,7 +397,7 @@ function CreatorEditorForm({ detail, initialKind, token }: { detail: CreatorDeta
         <div className="mt-6 grid gap-5 xl:grid-cols-2">
             <section className="rounded-lg border border-[var(--line)] p-4">
               <h2 className="font-black">{t("creators.avatar")}</h2>
-              <div className="mt-3 flex items-center gap-3"><CreatorAvatar avatarUrl={importedAvatarPreviewUrl || avatarPreviewUrl || avatarUrl} name={name} onLoad={() => setAvatarPreviewError(false)} onError={() => { setAvatarPreviewError(true); void refreshAvatarPreview(); }} /><label className="button-secondary focus-ring cursor-pointer">{uploadingAvatar ? t("common.loading") : t("creators.chooseAvatar")}<input className="sr-only" accept="image/png,image/jpeg,image/webp,image/gif,image/apng,.apng" disabled={uploadingAvatar} type="file" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) setAvatarCropFile(file); }} /></label></div>
+              <div className="mt-3 flex items-center gap-3"><CreatorIdentityAvatar size="large" creator={{ avatarUrl: importedAvatarPreviewUrl || avatarPreviewUrl || avatarUrl, name }} onLoad={() => setAvatarPreviewError(false)} onError={() => { setAvatarPreviewError(true); void refreshAvatarPreview(); }} /><label className="button-secondary focus-ring cursor-pointer">{uploadingAvatar ? t("common.loading") : t("creators.chooseAvatar")}<input className="sr-only" accept="image/png,image/jpeg,image/webp,image/gif,image/apng,.apng" disabled={uploadingAvatar} type="file" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) setAvatarCropFile(file); }} /></label></div>
               {avatarPreviewError || avatarReferenceNeedsVerification ? <button className="button-secondary focus-ring mt-2" type="button" onClick={() => void refreshAvatarPreview(true)}>{t("common.retry")}</button> : null}
               {importedAvatarPreviewUrl ? <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{t("creators.importAvatarPreviewOnly")}</p> : null}
             </section>
@@ -406,7 +406,12 @@ function CreatorEditorForm({ detail, initialKind, token }: { detail: CreatorDeta
         <section className="mt-6"><div className="mb-2 flex items-center justify-between gap-3"><h2 className="font-black">{t("creators.introduction")} ({selectedLocale})</h2><span className="text-xs text-[var(--muted)]">Markdown</span></div><ToolsPlayground embedded documentId={`creator:${detail?.creator.publicId || `new:${initialKind}`}:${selectedLocale}:content`} editorTitle={`${t("creators.introduction")} (${selectedLocale})`} value={localized.contentMarkdown} onBusyChange={setMarkdownUploading} onChange={(contentMarkdown) => setLocalizations((current) => updateCreatorLocalization(current, selectedLocale, { contentMarkdown }))} /></section>
         </fieldset>
       </form>
-      <SquareImageCropDialog file={avatarCropFile} minimumSize={1} outputSizes={[256]} onCancel={() => setAvatarCropFile(undefined)} onConfirm={(output) => { const file = output.files.get(256); setAvatarCropFile(undefined); if (file) void uploadAvatar(file); }} />
+      <SquareImageCropDialog file={avatarCropFile} minimumSize={1} outputSizes={[256]} onCancel={() => setAvatarCropFile(undefined)} onConfirm={(output) => {
+        URL.revokeObjectURL(output.previewUrl);
+        const avatar = output.files.get(256);
+        setAvatarCropFile(undefined);
+        if (avatar) void uploadAvatar(avatar);
+      }} />
     </main>
   );
 }
@@ -416,9 +421,6 @@ function LinkEditor({ links, onChange }: { links: CreatorLink[]; onChange: (link
   return <section className="rounded-lg border border-[var(--line)] p-4"><div className="flex items-center justify-between gap-3"><h2 className="font-black">{t("creators.relatedLinks")}</h2><button className="button-secondary focus-ring px-3 py-1.5 text-sm" type="button" onClick={() => onChange([...links, { type: "website", url: "", label: "" }])}>+ {t("common.add")}</button></div><div className="mt-3 grid gap-3">{links.map((link, index) => <div className="grid gap-2 rounded-md bg-[var(--panel-subtle)] p-3" key={index}><div className="grid gap-2 sm:grid-cols-2"><input className="field" placeholder={t("creators.linkType")} value={link.type} onChange={(event) => onChange(links.map((item, itemIndex) => itemIndex === index ? { ...item, type: event.target.value } : item))} /><input className="field" placeholder={t("creators.linkLabel")} value={link.label} onChange={(event) => onChange(links.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item))} /></div><div className="grid gap-2 sm:grid-cols-[1fr_auto]"><input className="field" placeholder="https://" type="url" value={link.url} onChange={(event) => onChange(links.map((item, itemIndex) => itemIndex === index ? { ...item, url: event.target.value } : item))} /><button className="button-secondary focus-ring" type="button" onClick={() => onChange(links.filter((_, itemIndex) => itemIndex !== index))}>{t("common.delete")}</button></div></div>)}{!links.length ? <p className="text-sm text-[var(--muted)]">{t("creators.noLinks")}</p> : null}</div></section>;
 }
 
-function CreatorAvatar({ avatarUrl, name, onError, onLoad }: { avatarUrl: string; name: string; onError?: () => void; onLoad?: () => void }) {
-  return <span className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--accent-soft)] text-3xl font-black text-[var(--accent)]">{avatarUrl ? <img alt="" className="h-full w-full object-cover" src={avatarUrl} onError={onError} onLoad={onLoad} /> : name.trim().slice(0, 1).toUpperCase()}</span>;
-}
 
 function creatorBaseHref(kind: CreatorKind) {
   return kind === "team" ? "/teams" : "/authors";

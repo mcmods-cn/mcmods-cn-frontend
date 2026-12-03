@@ -1,5 +1,5 @@
-import { messagesWithFallback } from "./messages-with-fallback";
-import en from "./en-US";
+import { messagesWithFallback } from "./messages-with-fallback.ts";
+import en from "./en-US.ts";
 export const ownMessages = {
   importReceipt: { statusUnavailable: "L’importation {id} a été acceptée. Son état est temporairement indisponible.", refresh: "Vérifier l’état de l’importation" },
   commentFeedback: {
@@ -136,6 +136,16 @@ export const ownMessages = {
     submission: { autoPending: "Vérifiez et complétez les informations importées avant de les soumettre pour validation.", defaultLocale: "Langue de contenu par défaut", galleryUploadFailed: "Échec de l’envoi de l’image de galerie.", modIds: { title: "Identifiants du mod", hint: "Enregistrez les identifiants actuels et historiques selon la version de Minecraft. L’identifiant principal sert à l’affichage canonique et tous pointent vers la même ressource globale.", add: "Ajouter un identifiant", identifier: "Identifiant du mod", minecraftVersions: "Versions Minecraft applicables", allSupportedVersions: "Toutes les versions Minecraft prises en charge", primary: "Identifiant principal" }, sections: { gallery: "Galerie", galleryHint: "Les images sont envoyées directement vers l’OSS privé et sont validées avec cette révision complète du mod." }, actions: { uploadGallery: "Ajouter des images à la galerie", uploadingGallery: "Envoi en cours…" } } },
   modContent: { managerBack: "Retour à {name}", templates: { loot_table: "Tables de butin", game_setting: "Paramètres du jeu" } },
   resourceEditor: {
+    bindingsTitle: "Ressources associées",
+    bindingsVisibility: "{count} liens visibles par les administrateurs autorisés à consulter les relations techniques.",
+    bindingsSearch: "Rechercher un mod ou une version des données",
+    bindingActive: "Actif",
+    bindingMod: "Mod",
+    bindingsEmpty: "Aucune ressource associée",
+    bindingFilter: "Liens de ressources",
+    hasBindings: "Avec liens",
+    noBindings: "Sans liens",
+    bindingCount: "Liens : {count}",
     lootEditor: { clearQuantity: "Supprimer cette règle de quantité" },
     catalogShort: "Ressources", catalogTitle: "Catalogue global des ressources", catalogDescription: "Recherchez les ressources de jeu réutilisables par nom, identifiant ou type.",
     versionedDefinition: "Modifiez la définition dans une version liée du mod.",

@@ -1,5 +1,5 @@
-import { messagesWithFallback } from "./messages-with-fallback";
-import en from "./en-US";
+import { messagesWithFallback } from "./messages-with-fallback.ts";
+import en from "./en-US.ts";
 export const ownMessages = {
   importReceipt: { statusUnavailable: "Der Import {id} wurde angenommen. Sein Status ist vorübergehend nicht verfügbar.", refresh: "Importstatus prüfen" },
   commentFeedback: {
@@ -136,6 +136,16 @@ export const ownMessages = {
     submission: { autoPending: "Prüfe und ergänze die importierten Angaben, bevor du sie zur Prüfung einreichst.", defaultLocale: "Standard-Inhaltssprache", galleryUploadFailed: "Das Galeriebild konnte nicht hochgeladen werden.", modIds: { title: "Mod-IDs", hint: "Aktuelle und frühere IDs können je Minecraft-Version registriert werden. Die primäre ID dient der kanonischen Anzeige; alle IDs verweisen auf dieselbe globale Ressourcenidentität.", add: "ID hinzufügen", identifier: "Mod-ID", minecraftVersions: "Anwendbare Minecraft-Versionen", allSupportedVersions: "Alle unterstützten Minecraft-Versionen", primary: "Primäre ID" }, sections: { gallery: "Galerie", galleryHint: "Bilder werden direkt in das private OSS hochgeladen und zusammen mit dieser vollständigen Mod-Revision geprüft." }, actions: { uploadGallery: "Galeriebilder hochladen", uploadingGallery: "Wird hochgeladen…" } } },
   modContent: { managerBack: "Zurück zu {name}", templates: { loot_table: "Beutetabellen", game_setting: "Spieleinstellungen" } },
   resourceEditor: {
+    bindingsTitle: "Verknüpfte Ressourcen",
+    bindingsVisibility: "{count} Verknüpfungen, sichtbar für Administratoren mit Leserechten für technische Beziehungen.",
+    bindingsSearch: "Mod oder Datenversion suchen",
+    bindingActive: "Aktiv",
+    bindingMod: "Mod",
+    bindingsEmpty: "Keine verknüpften Ressourcen",
+    bindingFilter: "Ressourcenverknüpfungen",
+    hasBindings: "Mit Verknüpfungen",
+    noBindings: "Ohne Verknüpfungen",
+    bindingCount: "Verknüpfungen: {count}",
     lootEditor: { clearQuantity: "Diese Mengenregel entfernen" },
     catalogShort: "Ressourcen", catalogTitle: "Globaler Ressourcenkatalog", catalogDescription: "Durchsuche wiederverwendbare Spielressourcen nach Name, ID oder Typ.",
     versionedDefinition: "Bearbeite Ressourcendefinitionen in einer verknüpften Mod-Version.",

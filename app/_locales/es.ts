@@ -1,5 +1,5 @@
-import { messagesWithFallback } from "./messages-with-fallback";
-import en from "./en-US";
+import { messagesWithFallback } from "./messages-with-fallback.ts";
+import en from "./en-US.ts";
 export const ownMessages = {
   importReceipt: { statusUnavailable: "La importación {id} se ha aceptado. Su estado no está disponible por el momento.", refresh: "Consultar el estado de la importación" },
   commentFeedback: {
@@ -136,6 +136,16 @@ export const ownMessages = {
     submission: { autoPending: "Revisa y completa los datos importados antes de enviarlos para su aprobación.", defaultLocale: "Idioma de contenido predeterminado", galleryUploadFailed: "No se pudo subir la imagen de la galería.", modIds: { title: "ID del mod", hint: "Registra los ID actuales e históricos según la versión de Minecraft. El ID principal se usa para la visualización canónica y todos apuntan a la misma identidad de recurso global.", add: "Añadir ID", identifier: "ID del mod", minecraftVersions: "Versiones de Minecraft aplicables", allSupportedVersions: "Todas las versiones de Minecraft admitidas", primary: "ID principal" }, sections: { gallery: "Galería", galleryHint: "Las imágenes se suben directamente al OSS privado y se revisan junto con esta revisión completa del mod." }, actions: { uploadGallery: "Subir imágenes de galería", uploadingGallery: "Subiendo…" } } },
   modContent: { managerBack: "Volver a {name}", templates: { loot_table: "Tablas de botín", game_setting: "Ajustes del juego" } },
   resourceEditor: {
+    bindingsTitle: "Recursos vinculados",
+    bindingsVisibility: "{count} vínculos visibles para los administradores con permiso para ver relaciones técnicas.",
+    bindingsSearch: "Buscar por mod o versión de datos",
+    bindingActive: "Activo",
+    bindingMod: "Mod",
+    bindingsEmpty: "No hay recursos vinculados",
+    bindingFilter: "Vínculos de recursos",
+    hasBindings: "Con vínculos",
+    noBindings: "Sin vínculos",
+    bindingCount: "Vínculos: {count}",
     lootEditor: { clearQuantity: "Quitar esta regla de cantidad" },
     catalogShort: "Recursos", catalogTitle: "Catálogo global de recursos", catalogDescription: "Busca recursos reutilizables del juego por nombre, ID o tipo.",
     versionedDefinition: "Edita la definición en una versión vinculada del mod.",

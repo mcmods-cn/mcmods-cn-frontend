@@ -1,5 +1,5 @@
-import { messagesWithFallback } from "./messages-with-fallback";
-import en from "./en-US";
+import { messagesWithFallback } from "./messages-with-fallback.ts";
+import en from "./en-US.ts";
 export const ownMessages = {
   importReceipt: { statusUnavailable: "インポート {id} は受け付けられました。現在、状態を取得できません。", refresh: "インポートの状態を確認" },
   commentFeedback: {
@@ -136,6 +136,16 @@ export const ownMessages = {
     submission: { autoPending: "取り込んだ情報を確認・追記してから審査に提出できます。", defaultLocale: "既定のコンテンツ言語", galleryUploadFailed: "ギャラリー画像をアップロードできませんでした。", modIds: { title: "Mod ID", hint: "Minecraft のバージョンごとに現在または過去の ID を登録できます。メイン ID は標準表示に使用され、すべての ID は同じグローバルリソース識別子に解決されます。", add: "ID を追加", identifier: "Mod ID", minecraftVersions: "適用する Minecraft バージョン", allSupportedVersions: "対応するすべての Minecraft バージョン", primary: "メイン ID" }, sections: { gallery: "ギャラリー", galleryHint: "画像は非公開 OSS に直接アップロードされ、この完全な Mod 改訂とともに審査されます。" }, actions: { uploadGallery: "ギャラリー画像をアップロード", uploadingGallery: "アップロード中……" } } },
   modContent: { managerBack: "{name} に戻る", templates: { loot_table: "戦利品テーブル", game_setting: "ゲーム設定" } },
   resourceEditor: {
+    bindingsTitle: "関連付けられたリソース",
+    bindingsVisibility: "関連付けは {count} 件です。技術的な関連を閲覧できる管理者にのみ表示されます。",
+    bindingsSearch: "Mod またはデータバージョンで検索",
+    bindingActive: "有効",
+    bindingMod: "所属 Mod",
+    bindingsEmpty: "関連付けられたリソースはありません",
+    bindingFilter: "リソースの関連付け",
+    hasBindings: "関連付けあり",
+    noBindings: "関連付けなし",
+    bindingCount: "関連付け {count} 件",
     lootEditor: { clearQuantity: "この個数ルールを削除" },
     catalogShort: "リソース", catalogTitle: "グローバルリソースカタログ", catalogDescription: "名前、ID、種類で再利用できるゲームリソースを検索します。",
     versionedDefinition: "リソース定義は、関連する Mod の資料バージョンで編集します。",

@@ -367,12 +367,34 @@ test("OSS-001 creator preview decodes authorized bytes, recovers expiration, and
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/authors/new`);
+    await page.evaluate(() => {
+      const pending = new Set<string>();
+      const owned = new Set<string>();
+      Object.assign(window, { avatarCropURLs: { pending, owned } });
+      const create = URL.createObjectURL.bind(URL);
+      const revoke = URL.revokeObjectURL.bind(URL);
+      URL.createObjectURL = file => {
+        const url = create(file);
+        if (file instanceof File && (file.name === "synthetic-avatar.png" || file.name === "crop-256x256.png")) {
+          pending.add(url);
+          owned.add(url);
+        }
+        return url;
+      };
+      URL.revokeObjectURL = url => { pending.delete(url); revoke(url); };
+    });
     await page.locator('input[maxlength="160"]').fill("Avatar test author");
     await page.locator('input[type="file"]').first().setInputFiles({ name: "synthetic-avatar.png", mimeType: "image/png", buffer: png });
     await page.getByRole("button", { name: "Crop and upload", exact: true }).click();
     const preview = page.locator('img[src="https://oss.mcmods.cn/private-avatar.png?preview=fresh"]');
     await preview.waitFor();
     await page.waitForFunction(() => { const image = document.querySelector<HTMLImageElement>('img[src="https://oss.mcmods.cn/private-avatar.png?preview=fresh"]'); return Boolean(image?.complete && image.naturalWidth > 0); });
+    const cropURLs = await page.evaluate(() => {
+      const { pending, owned }: { pending: Set<string>; owned: Set<string> } = Reflect.get(window, "avatarCropURLs");
+      return { pending: pending.size, owned: owned.size };
+    });
+    assert(cropURLs.owned >= 2, "input and cropped preview URLs are tracked");
+    assert.equal(cropURLs.pending, 0, "both input and unused avatar preview URLs have been released");
     assert.equal(refreshes, 1);
     assert.equal(unsignedReads, 0);
     await page.locator('main form').first().locator('button[type="submit"]').first().click();

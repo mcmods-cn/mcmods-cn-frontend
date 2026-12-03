@@ -35,14 +35,16 @@ test("blueprint page merge retains order and suppresses cross-page duplicates", 
 });
 
 test("blueprint library exposes one abortable cursor boundary and no fixed window", async () => {
-  const [component, pagination] = await Promise.all([
+  const [component, pagination, collection] = await Promise.all([
     readFile(new URL("../_components/blueprint-library.tsx", import.meta.url), "utf8"),
     readFile(new URL("./blueprint-pagination.mts", import.meta.url), "utf8"),
+    readFile(new URL("../_components/use-cursor-collection.ts", import.meta.url), "utf8"),
   ]);
   assert.match(component, /loadBlueprintPage/);
   assert.match(component, /mergeBlueprintPageItems/);
-  assert.match(component, /requestGeneration/);
-  assert.match(component, /AbortController/);
+  assert.match(component, /useCursorCollection/);
+  assert.match(collection, /appendRequest\.current\?\.abort\(\)/);
+  assert.match(collection, /new AbortController\(\)/);
   assert.match(component, /nextCursor/);
   assert.match(component, /blueprints\.loadMore/);
   assert.match(pagination, /cursor/);

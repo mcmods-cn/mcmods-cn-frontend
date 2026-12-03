@@ -1,3 +1,5 @@
+import type { Root } from "mdast";
+import { visit } from "unist-util-visit";
 import type { Processor } from "unified";
 import type {} from "remark-parse";
 import { gfmAutolinkLiteral } from "micromark-extension-gfm-autolink-literal";
@@ -51,4 +53,23 @@ export function prepareMarkdownDefinitions(source: string, config: Pick<Markdown
     }).join("\n");
   });
   return { text, abbreviations };
+}
+
+export function remarkDetailsDirective(defaultTitle: string) {
+  return (tree: Root) => {
+    visit(tree, "containerDirective", (node) => {
+      if (node.name !== "details") return;
+      const [first, ...body] = node.children;
+      const label = first?.type === "paragraph" && first.data?.directiveLabel ? first : undefined;
+      node.data = { ...(node.data ?? {}), hName: "details", hProperties: { className: ["markdown-details"] } };
+      node.children = [
+        {
+          type: "paragraph",
+          data: { hName: "summary", hProperties: { className: ["markdown-details-summary"] } },
+          children: label?.children ?? [{ type: "text", value: defaultTitle }],
+        },
+        ...(label ? body : node.children),
+      ];
+    });
+  };
 }

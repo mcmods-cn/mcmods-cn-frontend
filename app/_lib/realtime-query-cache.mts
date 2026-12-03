@@ -9,6 +9,9 @@ type QueryLoader<T> = () => Promise<T>;
 
 type QueryCacheEntry = {
   generation: number;
+  readers: number;
+  forgotten: boolean;
+  expiresAt: number;
   promise?: Promise<unknown>;
   hasValue: boolean;
   value?: unknown;
@@ -18,6 +21,7 @@ type QueryCacheEntry = {
 type RealtimeQueryCoordinatorOptions = {
   schedule?: (callback: () => void) => void;
   now?: () => number;
+  maxEntries?: number;
 };
 
 type ReadQueryOptions = {
@@ -44,11 +48,21 @@ export function createRealtimeQueryCoordinator(options: RealtimeQueryCoordinator
   const now = options.now ?? Date.now;
   const listeners = new Map<string, Set<QueryListener>>();
   const cache = new Map<string, QueryCacheEntry>();
-  const generations = new Map<string, number>();
+  const maxEntries = Math.max(1, options.maxEntries ?? 128);
   const pendingKeys = new Set<string>();
   let flushScheduled = false;
 
-  const generation = (key: string) => generations.get(key) ?? 0;
+  function reclaim() {
+    const time = now();
+    for (const [key, entry] of cache) {
+      if (!entry.readers && !hasSubscribers(key) && (!entry.hasValue || entry.expiresAt <= time)) cache.delete(key);
+    }
+    if (cache.size <= maxEntries) return;
+    for (const [key, entry] of cache) {
+      if (!entry.readers && !hasSubscribers(key)) cache.delete(key);
+      if (cache.size <= maxEntries) break;
+    }
+  }
 
   function flush() {
     flushScheduled = false;
@@ -61,8 +75,15 @@ export function createRealtimeQueryCoordinator(options: RealtimeQueryCoordinator
   }
 
   function invalidate(key: string) {
-    generations.set(key, generation(key) + 1);
-    cache.delete(key);
+    const entry = cache.get(key);
+    if (entry) {
+      entry.generation++;
+      entry.promise = undefined;
+      entry.hasValue = false;
+      entry.value = undefined;
+      if (!entry.readers) cache.delete(key);
+    }
+    if (!hasSubscribers(key)) return;
     pendingKeys.add(key);
     if (!flushScheduled) {
       flushScheduled = true;
@@ -83,7 +104,10 @@ export function createRealtimeQueryCoordinator(options: RealtimeQueryCoordinator
     listeners.set(key, current);
     return () => {
       current.delete(listener);
-      if (current.size === 0) listeners.delete(key);
+      if (current.size === 0) {
+        listeners.delete(key);
+        reclaim();
+      }
     };
   }
 
@@ -121,51 +145,60 @@ export function createRealtimeQueryCoordinator(options: RealtimeQueryCoordinator
 
   async function readQuery<T>(key: string, loader: QueryLoader<T>, readOptions: ReadQueryOptions = {}): Promise<T> {
     const maxAgeMs = Math.max(0, readOptions.maxAgeMs ?? 0);
-    const existing = cache.get(key);
-    if (existing?.promise) {
-      try {
-        const value = await existing.promise as T;
-        if (generation(key) !== existing.generation) return readQuery(key, loader, readOptions);
-        return value;
-      } catch (error) {
-        if (generation(key) !== existing.generation) return readQuery(key, loader, readOptions);
-        throw error;
-      }
+    let entry = cache.get(key);
+    if (!entry) {
+      entry = { generation: 0, readers: 0, forgotten: false, hasValue: false, cachedAt: 0, expiresAt: 0 };
+    } else {
+      // Insertion order tracks the most recently used keys.
+      cache.delete(key);
     }
-    if (existing?.hasValue && maxAgeMs > 0 && now() - existing.cachedAt <= maxAgeMs) {
-      return existing.value as T;
-    }
-
-    const requestGeneration = generation(key);
-    const promise = loader();
-    const entry: QueryCacheEntry = {
-      generation: requestGeneration,
-      promise,
-      hasValue: false,
-      cachedAt: 0,
-    };
     cache.set(key, entry);
+    if (!entry.promise && entry.hasValue && maxAgeMs > 0 && now() - entry.cachedAt <= maxAgeMs) return entry.value as T;
+
+    const generation = entry.generation;
+    entry.readers++;
     try {
-      const value = await promise;
-      if (generation(key) !== requestGeneration) return readQuery(key, loader, readOptions);
-      if (cache.get(key) === entry) {
-        cache.set(key, {
-          generation: requestGeneration,
-          hasValue: true,
-          value,
-          cachedAt: now(),
-        });
+      const promise = entry.promise ??= loader();
+      const value = await promise as T;
+      if (entry.forgotten) throw new DOMException("Session ended", "AbortError");
+      if (generation !== entry.generation) return readQuery(key, loader, readOptions);
+      if (entry.promise === promise) {
+        entry.promise = undefined;
+        entry.value = value;
+        entry.hasValue = true;
+        entry.cachedAt = now();
+        entry.expiresAt = entry.cachedAt + maxAgeMs;
       }
       return value;
     } catch (error) {
-      if (generation(key) !== requestGeneration) return readQuery(key, loader, readOptions);
-      if (cache.get(key) === entry) cache.delete(key);
+      if (entry.forgotten) throw new DOMException("Session ended", "AbortError");
+      if (generation !== entry.generation) return readQuery(key, loader, readOptions);
+      entry.promise = undefined;
+      entry.value = undefined;
+      entry.hasValue = false;
       throw error;
+    } finally {
+      entry.readers--;
+      reclaim();
+    }
+  }
+
+  function forgetUser(userID: string) {
+    const exact = new Set([realtimeQueryKeys.unreadSummary(userID), realtimeQueryKeys.conversations(userID)]);
+    const prefixes = [realtimeQueryKeys.notificationPrefix(userID), realtimeQueryKeys.messagePrefix(userID)];
+    for (const key of new Set([...cache.keys(), ...pendingKeys])) {
+      if (!exact.has(key) && !prefixes.some(prefix => key.startsWith(prefix))) continue;
+      const entry = cache.get(key);
+      if (entry) entry.forgotten = true;
+      cache.delete(key);
+      pendingKeys.delete(key);
     }
   }
 
   return {
+    forgetUser,
     invalidate,
+    invalidatePrefix,
     readQuery,
     refreshAfterReconnect,
     routeRealtimeEvent,

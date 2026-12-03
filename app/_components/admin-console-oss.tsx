@@ -6,10 +6,14 @@ import { useI18n } from "../_lib/i18n-provider";
 import { abortMultipartUpload, completeOSSUpload, computeFileSHA256, formatBytes, putFileToOSS, type OSSDirectUploadTicket } from "../_lib/oss-upload";
 import { EmptyState, InlineMessage, LogPage, LogRetentionConfig, LogRow, OSSConfig, OSSFile, RuntimeLogEntry, RuntimeLogResponse, cleanError, cleanOSSError, displayCell, defaultOSSConfig, formatDateTime, logCategoryTitle } from "./admin-console-shared";
 
+function normalizeDownloadTTL(minutes: number) {
+  return minutes > 0 ? Math.max(1, Math.min(minutes, 60)) : 10;
+}
+
 function ossConfigDraft({ allowedExtensions, ...config }: OSSConfig) {
   return {
     ...config,
-    downloadUrlTtlMinutes: Math.min(60, Math.max(1, config.downloadUrlTtlMinutes || 10)),
+    downloadUrlTtlMinutes: normalizeDownloadTTL(config.downloadUrlTtlMinutes),
     downloadUrlMode: "oss_presigned",
     extensionText: normalizeExtensionList(allowedExtensions).join(", "),
     accessKeySecret: "",
@@ -301,7 +305,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               value={draft.downloadUrlTtlMinutes}
               onChange={(event) => setDraft((current) => ({
                 ...current,
-                downloadUrlTtlMinutes: Math.min(60, Math.max(1, Number(event.target.value) || 1)),
+                downloadUrlTtlMinutes: normalizeDownloadTTL(Number(event.target.value)),
               }))}
             />
           </label>
@@ -505,88 +509,21 @@ function OSSRowsPanel({ token, title, endpoint }: { token: string; title: string
 
 function LogsPanel({ token, title, category }: { token: string; title: string; category: string }) {
   const { t } = useI18n();
-  const [rows, setRows] = useState<LogRow[]>([]);
-  const [message, setMessage] = useState("");
-  const [hasMore, setHasMore] = useState(false);
-  const [nextCursor, setNextCursor] = useState("");
-  const [loadingMore, setLoadingMore] = useState(false);
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [level, setLevel] = useState("");
   const [status, setStatus] = useState("");
-  const [limit, setLimit] = useState(100);
-  const activeLogQuery = useRef("");
-  const logRequestVersion = useRef(0);
+  const [applied, setApplied] = useState({ query: "", from: "", to: "", level: "", status: "", limit: 100 });
+  const [readAttempt, setReadAttempt] = useState(0);
   const displayTitle = logCategoryTitle(category, t) || title;
-
-  const buildLogQuery = useCallback((includeFilters: boolean) => {
-    const params = new URLSearchParams({
-      category,
-      limit: String(limit),
-    });
-    if (includeFilters) {
-      if (query.trim()) params.set("q", query.trim());
-      if (from) params.set("from", from);
-      if (to) params.set("to", to);
-      if (level) params.set("level", level);
-      if (status) params.set("status", status);
-    }
-    return params;
-  }, [category, from, level, limit, query, status, to]);
-
-  const replaceLogPage = useCallback(async (params: URLSearchParams) => {
-    const queryString = params.toString();
-    const requestVersion = ++logRequestVersion.current;
-    setLoadingMore(false);
-    try {
-      const result = await apiRequest<LogPage>(`/api/v1/admin/logs?${queryString}`, {}, token);
-      if (requestVersion !== logRequestVersion.current) return;
-      activeLogQuery.current = queryString;
-      setRows(result.items);
-      setHasMore(result.hasMore);
-      setNextCursor(result.nextCursor);
-      setMessage("");
-    } catch (error) {
-      if (requestVersion !== logRequestVersion.current) return;
-      setMessage(cleanError(error));
-    }
-  }, [token]);
-
-  const load = useCallback(() => replaceLogPage(buildLogQuery(true)), [buildLogQuery, replaceLogPage]);
-
-  const loadInitial = useCallback(() => replaceLogPage(new URLSearchParams({
-    category,
-    limit: String(limit),
-  })), [category, limit, replaceLogPage]);
-
-  const loadMoreLogs = useCallback(async () => {
-    if (!hasMore || !nextCursor || loadingMore || !activeLogQuery.current) return;
-    const params = new URLSearchParams(activeLogQuery.current);
-    params.set("cursor", nextCursor);
-    const requestVersion = ++logRequestVersion.current;
-    setLoadingMore(true);
-    try {
-      const result = await apiRequest<LogPage>(`/api/v1/admin/logs?${params.toString()}`, {}, token);
-      if (requestVersion !== logRequestVersion.current) return;
-      setRows((current) => [...current, ...result.items]);
-      setHasMore(result.hasMore);
-      setNextCursor(result.nextCursor);
-      setMessage("");
-    } catch (error) {
-      if (requestVersion !== logRequestVersion.current) return;
-      setMessage(cleanError(error));
-    } finally {
-      if (requestVersion === logRequestVersion.current) setLoadingMore(false);
-    }
-  }, [hasMore, loadingMore, nextCursor, token]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadInitial();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [loadInitial]);
+  const params = new URLSearchParams({ category, limit: String(applied.limit) });
+  if (applied.query.trim()) params.set("q", applied.query.trim());
+  if (applied.from) params.set("from", applied.from);
+  if (applied.to) params.set("to", applied.to);
+  if (applied.level) params.set("level", applied.level);
+  if (applied.status) params.set("status", applied.status);
+  const pageQuery = params.toString();
 
   return (
     <section className="surface rounded-lg p-4">
@@ -595,7 +532,10 @@ function LogsPanel({ token, title, category }: { token: string; title: string; c
           <h2 className="text-lg font-bold">{displayTitle}</h2>
           <p className="text-sm text-[var(--muted)]">{t("admin.logs.titleDesc")}</p>
         </div>
-        <button className="button-primary focus-ring" type="button" onClick={() => void load()}>
+        <button className="button-primary focus-ring" type="button" onClick={() => {
+          setApplied(current => ({ ...current, query, from, to, level, status }));
+          setReadAttempt(current => current + 1);
+        }}>
           {t("admin.logs.query")}
         </button>
       </div>
@@ -611,19 +551,66 @@ function LogsPanel({ token, title, category }: { token: string; title: string; c
           <option value="error">error</option>
         </select>
         <input className="field" value={status} onChange={(event) => setStatus(event.target.value)} placeholder={t("admin.logs.status")} />
-        <input className="field" min={1} max={500} type="number" value={limit} onChange={(event) => setLimit(Math.min(500, Math.max(1, Number(event.target.value) || 100)))} />
+        <input className="field" min={1} max={500} type="number" value={applied.limit} onChange={(event) => {
+          const limit = Math.min(500, Math.max(1, Number(event.target.value) || 100));
+          setApplied(current => ({ ...current, limit }));
+        }} />
       </div>
 
-      <RowsPanel title={displayTitle} rows={rows} message={message} />
-      {hasMore ? (
-        <div className="mt-4 flex justify-center">
-          <button className="button-secondary focus-ring" disabled={loadingMore} type="button" onClick={() => void loadMoreLogs()}>
-            {loadingMore ? t("admin.logs.loadingMore") : t("admin.logs.loadMore")}
-          </button>
-        </div>
-      ) : null}
+      <LogResults key={JSON.stringify([token, pageQuery, readAttempt])} title={displayTitle} pageQuery={pageQuery} token={token} />
     </section>
   );
+}
+
+function LogResults({ title, pageQuery, token }: { title: string; pageQuery: string; token: string }) {
+  const { t } = useI18n();
+  const [page, setPage] = useState<LogPage>();
+  const [message, setMessage] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const appendRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest<LogPage>(`/api/v1/admin/logs?${pageQuery}`, { signal: controller.signal }, token)
+      .then(result => { if (!controller.signal.aborted) setPage(result); })
+      .catch(error => { if (!controller.signal.aborted) setMessage(cleanError(error)); });
+    return () => {
+      controller.abort();
+      appendRequest.current?.abort();
+    };
+  }, [pageQuery, token]);
+
+  async function loadMoreLogs() {
+    if (!page?.hasMore || !page.nextCursor || appendRequest.current) return;
+    const controller = new AbortController();
+    appendRequest.current = controller;
+    setLoadingMore(true);
+    try {
+      const params = new URLSearchParams(pageQuery);
+      params.set("cursor", page.nextCursor);
+      const result = await apiRequest<LogPage>(`/api/v1/admin/logs?${params}`, { signal: controller.signal }, token);
+      if (controller.signal.aborted) return;
+      setPage({ ...result, items: [...page.items, ...result.items] });
+      setMessage("");
+    } catch (error) {
+      if (!controller.signal.aborted) setMessage(cleanError(error));
+    } finally {
+      appendRequest.current = null;
+      if (!controller.signal.aborted) setLoadingMore(false);
+    }
+  }
+
+  if (!page && !message) return <p role="status">{t("common.loading")}</p>;
+  return <>
+    <RowsPanel title={title} rows={page?.items ?? []} message={message} />
+    {page?.hasMore && (
+      <div className="mt-4 flex justify-center">
+        <button className="button-secondary focus-ring" disabled={loadingMore} type="button" onClick={() => void loadMoreLogs()}>
+          {loadingMore ? t("admin.logs.loadingMore") : t("admin.logs.loadMore")}
+        </button>
+      </div>
+    )}
+  </>;
 }
 
 function RuntimeLogsPanel({ token, title }: { token: string; title: string }) {

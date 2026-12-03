@@ -273,6 +273,4 @@ export function display(value: unknown) {
 export function errorMessage(value: unknown) {
   return value instanceof Error ? value.message : String(value);
 }
-export function today() {
-  return new Date().toISOString().slice(0, 10);
-}
+export { localCalendarDate as today } from "../_lib/local-calendar-date.mts";

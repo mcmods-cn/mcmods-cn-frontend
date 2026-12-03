@@ -9,7 +9,7 @@ import { completeUserDraft, loadUserDraft, saveUserDraft } from "./draft-api";
 
 const autosaveIntervalMilliseconds = 15_000;
 export type AutoDraftStatus = "idle" | "restoring" | "restored" | "saving" | "saved" | "error";
-type DraftCompletion = { projectKey: string; projectTitle: string; targetUrl: string; changeRequestId?: string; reviewTargetType?: "server"; reviewTargetPublicId?: string };
+export type DraftCompletion = { projectKey: string; projectTitle: string; targetUrl: string; changeRequestId?: string; reviewTargetType?: "server"; reviewTargetPublicId?: string };
 type DraftWriter<T> = {
   update: (snapshot: DraftSnapshot<T>, enabled: boolean) => void;
   markEdited: () => void;

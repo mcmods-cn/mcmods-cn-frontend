@@ -1,4 +1,4 @@
-import type { CatalogResourceRef, ContentLanguageTag, EditResult, LocalizationVersion, ReviewStatus } from "./editor-types";
+import type { CatalogResourceRef, ContentLanguageTag, EditResult, LocalizedContentFields, LocalizationVersion, ReviewStatus } from "./editor-types";
 
 export type RecipeSlotRole = "input" | "output" | "catalyst";
 
@@ -42,11 +42,7 @@ export type RecipeTemplateRecord = {
   reviewStatus?: ReviewStatus;
 };
 
-export type RecipeLocalizedFields = {
-  name: string;
-  summary: string;
-  contentMarkdown: string;
-};
+export type RecipeLocalizedFields = LocalizedContentFields;
 
 export type RecipeTypeOption = {
   publicId: string;

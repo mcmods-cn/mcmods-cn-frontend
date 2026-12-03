@@ -116,3 +116,37 @@ test("purchase replays the same receipt after a lost response and reload", { tim
     assert.equal(writes[0].body, writes[1].body);
   } finally { await browser.close(); }
 });
+
+test("notification switches send one field and apply both preferences from the returned settings", { timeout: 30_000 }, async () => {
+  const writes: unknown[] = [];
+  const browser = await fixture.page(({ path, method, body }) => {
+    if (path === "/api/v1/users/me/content-languages") return { data: { primaryLocale: "en-US", secondaryLocale: "", editableLocales: ["en-US"] } };
+    if (path === "/api/v1/users/me/profile-settings") return { data: { publicId: "test048u1", username: "Test reviewer", timezone: "UTC", publicCardStatSlots: [], cardStatisticOptions: [] } };
+    if (path === "/api/v1/users/me/overview") return { data: { followers: 0, following: 0, blocked: 0, aiBalance: null } };
+    if (path === "/api/v1/users/me/notification-settings") {
+      if (method === "PUT") writes.push(JSON.parse(body));
+      return { data: { emailEnabled: writes.length === 1, projectUpdatesEnabled: writes.length !== 1 } };
+    }
+  });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/user?section=settings`);
+    const email = page.getByRole("checkbox", { name: /Receive notifications by email/ });
+    const projects = page.getByRole("checkbox", { name: /Project update notifications/ });
+    await email.click();
+    await page.waitForFunction(() => {
+      const labels = Array.from(document.querySelectorAll("label"));
+      const control = labels.find(label => label.textContent?.includes("Project update notifications"))?.querySelector("input");
+      return control && !control.checked && !control.disabled;
+    });
+    assert.equal(await email.isChecked(), true);
+    await projects.click();
+    await page.waitForFunction(() => {
+      const labels = Array.from(document.querySelectorAll("label"));
+      const input = labels.find(label => label.textContent?.includes("Receive notifications by email"))?.querySelector("input");
+      return input && !input.checked && !input.disabled;
+    });
+    assert.equal(await projects.isChecked(), true);
+    assert.deepEqual(writes, [{ emailEnabled: true }, { projectUpdatesEnabled: true }]);
+  } finally { await browser.close(); }
+});

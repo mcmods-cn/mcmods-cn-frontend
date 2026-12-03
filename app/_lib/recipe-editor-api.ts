@@ -1,3 +1,4 @@
+import { apiRecord as objectValue, apiText as stringValue } from "./api-normalizers.ts";
 import { apiRequest } from "./api";
 import { unresolvedPublicID } from "./resource-selection.mts";
 import { catalogRegistryForKind } from "./catalog-resource-identifiers";
@@ -285,16 +286,8 @@ function arrayFromEnvelope(value: unknown, ...keys: string[]) {
   return [];
 }
 
-function objectValue(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
 function arrayValue(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
-}
-
-function stringValue(value: unknown) {
-  return typeof value === "string" ? value : "";
 }
 
 function numberValue(value: unknown, fallback = 0) {

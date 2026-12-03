@@ -1,5 +1,6 @@
 "use client";
 
+import { apiRecord as record, apiStringRecord as recordStrings } from "../_lib/api-normalizers.ts";
 import Image from "next/image";
 import Link from "next/link";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -85,6 +86,4 @@ function canonicalRecipeResourceHref(item: Record<string, unknown>) {
   return `/mods/${encodeURIComponent(siteId)}/resources/${encodeURIComponent(resourceId)}?version=${encodeURIComponent(versionId)}`;
 }
 
-function record(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
-function recordStrings(value: unknown): Record<string, string> { const source = record(value); return Object.fromEntries(Object.entries(source).filter((entry): entry is [string, string] => typeof entry[1] === "string")); }
 function numberValue(value: unknown, fallback: number) { if (value === null || value === undefined || value === "") return fallback; const parsed = Number(value); return Number.isFinite(parsed) ? parsed : fallback; }

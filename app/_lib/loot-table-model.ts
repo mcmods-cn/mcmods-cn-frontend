@@ -1,3 +1,4 @@
+import { apiRecord as record, apiText as text } from "./api-normalizers.ts";
 export type LootTableRecord = Record<string, unknown>;
 
 export type LootEntryFamily =
@@ -155,14 +156,4 @@ function collectEntryIdentifiers(
 
 function records(value: unknown): LootTableRecord[] {
   return Array.isArray(value) ? value.map(record) : [];
-}
-
-function record(value: unknown): LootTableRecord {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as LootTableRecord
-    : {};
-}
-
-function text(value: unknown) {
-  return typeof value === "string" ? value : "";
 }

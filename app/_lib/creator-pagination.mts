@@ -1,3 +1,5 @@
+import { appendUniquePage } from "./append-unique-page.mts";
+
 export type CreatorPage<T> = {
   items: T[];
   counts?: { author: number; team: number };
@@ -29,6 +31,5 @@ export async function loadCreatorPage<T>(
 }
 
 export function mergeCreatorPageItems<T extends { publicId: string }>(current: T[], incoming: T[]) {
-  const seen = new Set(current.map((item) => item.publicId));
-  return [...current, ...incoming.filter((item) => !seen.has(item.publicId))];
+  return appendUniquePage(current, incoming, (item) => item.publicId);
 }

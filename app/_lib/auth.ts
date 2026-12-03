@@ -2,7 +2,9 @@
 
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
 import { useEffect, useState } from "react";
-import { API_BASE_URL, advanceAuthenticationGeneration, apiRequest, ApiError, backendFetch, isBearerAccessToken, rememberAuthorizationVersion } from "./api";
+import { API_BASE_URL, advanceAuthenticationGeneration, apiRequest, ApiError, backendFetch, isBearerAccessToken, currentProjectAclVersion, rememberAuthorizationVersion } from "./api";
+import { retryAfterSeconds } from "./api-error.mts";
+import { realtimeQueryCoordinator } from "./realtime-query-cache.mts";
 import { runAuthenticationMutation } from "./authentication-mutation.mts";
 
 type AuthPermissionRule = {
@@ -78,6 +80,7 @@ function publishAuthSnapshot() {
 }
 
 function expireAuthSnapshot() {
+  if (activeUser) realtimeQueryCoordinator.forgetUser(activeUser.id);
   authGeneration += 1;
   advanceAuthenticationGeneration();
   authError = "";
@@ -200,6 +203,7 @@ function syncID() {
 }
 
 export function saveAuth(result: AuthResult) {
+  if (activeUser) realtimeQueryCoordinator.forgetUser(activeUser.id);
   logoutIntent = undefined;
   authGeneration += 1;
   advanceAuthenticationGeneration();
@@ -428,6 +432,7 @@ async function bootstrapAuth(force = false) {
       if (!response.ok) {
         if (generation !== authGeneration) return null;
         if (response.status === 401) {
+          if (activeUser) realtimeQueryCoordinator.forgetUser(activeUser.id);
           authError = "";
           authRetryAt = 0;
           activeToken = "";
@@ -436,9 +441,9 @@ async function bootstrapAuth(force = false) {
           rememberAuthorizationVersion();
         } else {
           authError = String(response.status);
-          const retry = response.headers.get("retry-after") || "";
-          const seconds = /^\d+$/.test(retry) ? Number(retry) * 1000 : Math.max(0, Date.parse(retry) - Date.now());
-          authRetryAt = Date.now() + (Number.isFinite(seconds) ? Math.min(seconds, Number.MAX_SAFE_INTEGER - Date.now()) : 0);
+          const now = Date.now();
+          const delay = retryAfterSeconds(response.headers.get("retry-after"), now) * 1000;
+          authRetryAt = now + Math.min(delay, Number.MAX_SAFE_INTEGER - now);
         }
         return null;
       }
@@ -449,8 +454,15 @@ async function bootstrapAuth(force = false) {
       activeToken = cookieSessionToken;
       activeLoginBroadcast = loginBroadcast;
       const { sessionMarker, ...user } = envelope.data;
-      activeSessionMarker = validSessionMarker(sessionMarker);
-      activeUser = normalizeAuthUser(user);
+      const nextMarker = validSessionMarker(sessionMarker);
+      const sameSession = activeUser?.id === user.id && (!nextMarker || !activeSessionMarker || activeSessionMarker === nextMarker);
+      if (activeUser && !sameSession) {
+        realtimeQueryCoordinator.forgetUser(activeUser.id);
+        advanceAuthenticationGeneration();
+      }
+      activeSessionMarker = nextMarker || (sameSession ? activeSessionMarker : "");
+      const headerAcl = currentProjectAclVersion(response.headers.get("x-mcmods-project-acl-version"));
+      activeUser = normalizeAuthUser(user, headerAcl ?? (sameSession ? currentProjectAclVersion() ?? activeUser?.projectAclVersion : undefined));
       rememberAuthorizationVersion(activeUser.permissionVersion, activeUser.rbacVersion, activeUser.projectAclVersion);
       return activeUser;
     })
@@ -466,10 +478,10 @@ async function bootstrapAuth(force = false) {
   return request;
 }
 
-function normalizeAuthUser(user: AuthUser): AuthUser {
+function normalizeAuthUser(user: AuthUser, previousAcl?: number): AuthUser {
   return {
     ...user,
-    projectAclVersion: Number.isSafeInteger(user.projectAclVersion) && Number(user.projectAclVersion) >= 0 ? user.projectAclVersion : undefined,
+    projectAclVersion: Number.isSafeInteger(user.projectAclVersion) && Number(user.projectAclVersion) >= 0 ? user.projectAclVersion : previousAcl,
     roleCodes: Array.isArray(user.roleCodes) ? user.roleCodes : [],
     permissionRules: Array.isArray(user.permissionRules) ? user.permissionRules : [],
     permissionVersion: Number.isSafeInteger(user.permissionVersion) && user.permissionVersion > 0 ? user.permissionVersion : 1,
