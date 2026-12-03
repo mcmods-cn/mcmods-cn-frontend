@@ -257,34 +257,47 @@ test("P1 running a changed source saves only that kind and retains the other uns
 
 test("OCT02-FP-064: creator debounce never sends an old cursor with the new query", { timeout: 30_000 }, async () => {
   const requests: Array<{ query: string; cursor: string }> = [];
-  const browser = await providerPage(({ path, url }) => {
+  const releaseFirstPage = Promise.withResolvers<void>();
+  const browser = await providerPage(async ({ path, url }) => {
     if (path !== "/api/v1/creators") return;
     const query = url.searchParams.get("query") ?? "";
     const cursor = url.searchParams.get("cursor") ?? "";
     requests.push({ query, cursor });
-    return { data: { items: [], counts: { author: 0, team: 0 }, hasMore: true, nextCursor: query ? "new-creator-cursor" : "old-creator-cursor" } };
+    if (query === "new scope" && !cursor) await releaseFirstPage.promise;
+    const nextCursor = cursor ? "" : query ? "new-creator-cursor" : "old-creator-cursor";
+    return { data: { items: [], counts: { author: 0, team: 0 }, hasMore: Boolean(nextCursor), nextCursor } };
   });
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/authors`);
     const more = page.getByRole("button", { name: "Load more authors and teams", exact: true });
     await more.waitFor();
+    const oldButton = await more.elementHandle();
+    assert.ok(oldButton);
     await page.clock.install();
     await page.clock.pauseAt(new Date(Date.now() + 200));
     await page.getByRole("searchbox").fill("new scope");
-    assert.equal(await more.isDisabled(), true, "scope must close the cursor guard before the debounce fires");
-    await more.evaluate(element => (element as HTMLButtonElement).click());
-    assert.deepEqual(requests.filter(request => request.query), []);
-    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/creators" && new URL(response.url()).searchParams.get("query") === "new scope");
+    assert.equal(await more.count(), 0, "the old pagination button must disappear before the debounce fires");
+    await oldButton.evaluate(button => (button as HTMLButtonElement).click());
+    assert.deepEqual(requests, [{ query: "", cursor: "" }]);
+    const refreshed = page.waitForRequest(request => {
+      const url = new URL(request.url());
+      return request.method() === "GET" && url.pathname === "/api/v1/creators" && url.searchParams.get("query") === "new scope";
+    });
     await page.clock.runFor(250);
-    await refreshed;
-    await page.waitForFunction(() => Array.from(document.querySelectorAll("button")).some(button => button.textContent?.trim() === "Load more authors and teams" && !button.disabled));
+    assert.equal(new URL((await refreshed).url()).searchParams.has("cursor"), false);
+    assert.equal(await more.count(), 0, "pagination must remain unavailable until the new first page arrives");
+    releaseFirstPage.resolve();
+    await page.clock.resume();
     const appended = page.waitForResponse(response => new URL(response.url()).searchParams.get("cursor") === "new-creator-cursor");
     await more.click();
     await appended;
-    assert(requests.some(request => request.query === "new scope" && request.cursor === "new-creator-cursor"));
-    assert(!requests.some(request => request.query === "new scope" && request.cursor === "old-creator-cursor"));
-  } finally { await browser.close(); }
+    assert.deepEqual(requests, [
+      { query: "", cursor: "" },
+      { query: "new scope", cursor: "" },
+      { query: "new scope", cursor: "new-creator-cursor" },
+    ]);
+  } finally { releaseFirstPage.resolve(); await browser.close(); }
 });
 
 test("OCT02-FP-064: server search disables an old cursor until the new scope has loaded", { timeout: 30_000 }, async () => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { after, before, test } from "node:test";
+import { expect } from "playwright/test";
 import { ProductionBrowserFixture, type APIHandler, type APIReply } from "./fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
@@ -415,18 +416,15 @@ test("loot quantity edits preserve additive functions and the following conditio
     await page.goto(`${fixture.origin}/mods/fixture-mod/resources/resource01/edit?version=version01&section=section01`);
     const advanced = page.locator("details").filter({ has: page.getByText("Advanced loot table JSON", { exact: true }) });
     await advanced.locator("summary").click();
+    const textarea = advanced.locator("textarea");
+    // Visual edits reach the advanced JSON field on a subsequent React render.
+    const readEntry = async () => JSON.parse(await textarea.inputValue()).pools[0].entries[0];
     const quantity = page.locator("div.grid").filter({ has: page.locator(":scope > span", { hasText: /^Quantity$/ }) }).getByRole("spinbutton");
     await quantity.fill("0");
-    const textarea = advanced.locator("textarea");
-    const edited = JSON.parse(await textarea.inputValue()).pools[0].entries[0];
-    assert.deepEqual(edited.functions, [{ ...entry.functions[0], count: 0 }, nextRule]);
+    await expect.poll(readEntry).toEqual({ ...entry, functions: [{ ...entry.functions[0], count: 0 }, nextRule] });
     await page.getByRole("button", { name: "Remove this count rule" }).click();
-    const advancedInput = await textarea.elementHandle();
-    await page.waitForFunction((input) => {
-      const draft = JSON.parse((input as HTMLTextAreaElement).value);
-      return draft.pools[0].entries[0].functions.length === 1;
-    }, advancedInput);
-    assert.deepEqual(JSON.parse(await textarea.inputValue()).pools[0].entries[0].functions, [nextRule]);
+    const remaining = { ...entry, functions: [nextRule] };
+    await expect.poll(readEntry).toEqual(remaining);
 
     const selectResource = page.getByRole("button", { name: /minecraft:stone.*Select/ });
     const dialog = page.getByRole("dialog", { name: "Select loot resource" });
@@ -436,18 +434,19 @@ test("loot quantity edits preserve additive functions and the following conditio
     assert.equal(await dialog.getByRole("textbox").count(), 1);
     assert.equal(await dialog.getByRole("button", { name: "Add another ID" }).count(), 0);
     await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await dialog.getByRole("button", { name: "minecraft:stone", exact: true }).waitFor();
     await dialog.getByRole("button", { name: "Insert", exact: true }).click();
-    assert.equal(JSON.parse(await textarea.inputValue()).pools[0].entries[0].name, "minecraft:stone");
+    await expect.poll(readEntry).toEqual(remaining);
     await selectResource.click();
     await manual.click();
     await dialog.getByRole("textbox").fill("fixture:replacement");
     await dialog.getByRole("button", { name: "Back", exact: true }).click();
     await dialog.getByRole("button", { name: "Insert", exact: true }).click();
-    assert.equal(JSON.parse(await textarea.inputValue()).pools[0].entries[0].name, "fixture:replacement");
+    await expect.poll(readEntry).toEqual({ ...remaining, name: "fixture:replacement" });
     await page.getByRole("button", { name: /fixture:replacement.*Select/ }).click();
     await dialog.getByRole("button", { name: "fixture:replacement", exact: true }).click();
     await dialog.getByRole("button", { name: "Insert", exact: true }).click();
-    assert.ok(!JSON.parse(await textarea.inputValue()).pools[0].entries[0].name);
+    await expect.poll(readEntry).toEqual({ ...remaining, name: "" });
   } finally {
     await browser.close();
   }

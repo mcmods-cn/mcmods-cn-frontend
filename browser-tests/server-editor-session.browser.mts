@@ -56,35 +56,58 @@ test("changing the interface language in another tab preserves unsaved server ed
 
 test("a save reports draft completion failure before closing the server editor", { timeout: 30_000 }, async () => {
   let savedName = serverName;
-  let saves = 0;
-  let completions = 0;
+  const events: string[] = [];
+  let completionDraftKey = "";
   const browser = await fixture.page(request => {
     if (request.path === serverPath && request.method === "PATCH") {
-      saves += 1;
+      events.push("save server");
       savedName = JSON.parse(request.body).name;
       return { data: { id: serverID } };
     }
     if (request.path === serverPath) return { data: record(savedName) };
-    if (request.path === "/api/v1/users/me/drafts/complete") {
-      completions += 1;
+    if (request.path === "/api/v1/users/me/drafts/complete" && request.method === "POST") {
+      events.push("complete draft");
+      completionDraftKey = JSON.parse(request.body).draftKey;
       return { status: 503, error: "Synthetic draft completion failure" };
+    }
+    if (request.path === "/api/v1/users/me/drafts" && request.method === "POST") {
+      events.push("save recovery draft");
+      return { data: { updatedAt: "2026-10-01T00:00:00Z" } };
     }
     return relatedEndpoints(request);
   });
   try {
     const { page } = browser;
+    await page.clock.install();
     await page.goto(`${fixture.origin}/servers/${serverID}`);
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    const edit = page.getByRole("button", { name: "Edit", exact: true });
+    await edit.waitFor();
+    // Keep the periodic autosave pending so this write must come from closing the editor.
+    await page.clock.pauseAt(new Date(Date.now() + 200));
+    await edit.click();
     const editor = page.getByRole("dialog", { name: "Edit Minecraft server" });
     await editor.getByRole("textbox", { name: "Server name", exact: true }).fill("Saved server name");
     const warnings: string[] = [];
-    page.on("dialog", async dialog => { warnings.push(dialog.message()); await dialog.accept(); });
+    page.on("dialog", async dialog => {
+      events.push("show warning");
+      warnings.push(dialog.message());
+      await dialog.accept();
+    });
+    const recoverySave = page.waitForResponse(response =>
+      new URL(response.url()).pathname === "/api/v1/users/me/drafts" && response.request().method() === "POST");
     await editor.getByRole("button", { name: "Save server", exact: true }).click();
+    const recoveryResponse = await recoverySave;
+    await page.clock.resume();
     await page.getByRole("heading", { name: "Saved server name", exact: true }).waitFor();
-    assert.equal(saves, 1);
-    assert.equal(completions, 1);
+    assert.equal(recoveryResponse.status(), 200);
+    assert.deepEqual(events, ["save server", "complete draft", "show warning", "save recovery draft"]);
     assert.equal(warnings.length, 1, "a successful server edit with a failed draft completion needs a visible warning");
     assert.match(warnings[0], /saved.*draft/i);
+    const recovery = recoveryResponse.request().postDataJSON();
+    assert.equal(recovery.projectKey, `server:${serverID}`);
+    assert.ok(completionDraftKey.startsWith(`server:${serverID}~`));
+    assert.equal(recovery.draftKey, completionDraftKey);
+    assert.equal(recovery.payload.draft.name, "Saved server name");
   } finally {
     await browser.close();
   }
