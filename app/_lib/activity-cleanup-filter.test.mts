@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { parseActivityCleanupObjects } from "./activity-cleanup-filter.mts";
+import { deletableCleanupActions, parseActivityCleanupObjects } from "./activity-cleanup-filter.mts";
+
+test("cleanup requests omit protected selections and honor saved per-action overrides", () => {
+  assert.deepEqual(deletableCleanupActions(["view", "download", "write"], {
+    default: { allowDelete: true }, actions: { view: { allowDelete: false } },
+  }), ["download", "write"]);
+  assert.deepEqual(deletableCleanupActions(["view", "download"], {
+    default: { allowDelete: false }, actions: { download: { allowDelete: true } },
+  }), ["download"]);
+});
 
 test("typed cleanup objects preserve valid IDs and report every malformed entry", () => {
   assert.deepEqual(parseActivityCleanupObjects("mod:abc, broken\n:missing-type\nmod: \n mod: xyz\n"), {

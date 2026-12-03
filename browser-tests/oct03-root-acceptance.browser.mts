@@ -55,7 +55,6 @@ test("OCT02-R-016: skin detail retries the failed texture read without writing",
 
 test("OCT02-R-016: profile-list failure remains visible beside a skin and retry restores application choices", { timeout: 30_000 }, async () => {
   let reads = 0, textureReads = 0;
-  const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   let writes = 0;
   const browser = await fixture.page(async ({ path, method }) => {
@@ -63,8 +62,11 @@ test("OCT02-R-016: profile-list failure remains visible beside a skin and retry 
     if (path === "/api/v1/skins/skin0001") { textureReads++; return { data: skin }; }
     if (path === "/api/v1/users/me/player-profiles") {
       assert.equal(method, "GET");
-      started.resolve(); await release.promise;
-      return ++reads === 1 ? { status: 503, error: "Synthetic profile list unavailable" } : { data: [profile] };
+      if (++reads === 1) {
+        await release.promise;
+        return { status: 503, error: "Synthetic profile list unavailable" };
+      }
+      return { data: [profile] };
     }
     if (path === "/api/v1/content/skin0001") return { status: 404, error: "No localized fixture" };
     if (path === "/api/v1/projects/skin0001/follow") return { data: { followed: false, notificationsEnabled: false } };
@@ -73,8 +75,10 @@ test("OCT02-R-016: profile-list failure remains visible beside a skin and retry 
   });
   try {
     const { page } = browser;
-    await page.goto(`${fixture.origin}/skins/skin0001`);
-    await started.promise;
+    await Promise.all([
+      page.waitForRequest(request => request.method() === "GET" && new URL(request.url()).pathname === "/api/v1/users/me/player-profiles"),
+      page.goto(`${fixture.origin}/skins/skin0001`, { waitUntil: "commit" }),
+    ]);
     await page.getByRole("heading", { name: skin.name, exact: true }).waitFor();
     release.resolve();
     await page.getByRole("alert").filter({ hasText: "Synthetic profile list unavailable" }).waitFor();
@@ -204,36 +208,96 @@ test("OCT02-FP-063: source binding retains its form after await and refresh erro
   } finally { pendingBind.resolve({ data: {} }); await browser.close(); }
 });
 
+test("P1 running a changed source saves only that kind and retains the other unsaved settings", { timeout: 30_000 }, async () => {
+  const base = "/api/v1/projects/plugin/plugin0001/automation";
+  const settings = ["minecraft_versions", "changelog", "site_downloads"].map(kind => ({
+    updateKind: kind, sourceType: "modrinth", enabled: false, interval: "never", updatedAt: "2026-11-01T00:00:00Z",
+  }));
+  const sources = ["modrinth", "github"].map(sourceType => ({ sourceType, externalProjectUrl: "https://example.invalid/source", externalProjectId: "project" }));
+  const data = { project: { id: "plugin0001", type: "plugin", url: "/plugins/automation-acceptance" }, sources, settings };
+  const actions: string[] = [];
+  const browser = await providerPage(({ path, method, body }) => {
+    if (path === "/api/v1/content-projects/plugin/automation-acceptance") return { data: {
+      id: "plugin0001", projectType: "plugin", siteId: "automation-acceptance", primaryName: "Automation project", defaultLocale: "en-US",
+      localizations: [], summary: "", bodyMarkdown: "", reviewStatus: "approved", canEdit: true, minecraftVersions: [], loaders: [],
+      categories: [], features: [], authors: [], links: [], galleryImages: [], parentProjects: [], license: "MIT", iconUrl: "",
+    } };
+    if (path === base && method === "PUT") {
+      const payload = JSON.parse(body) as { items: Array<{kind: string; sourceType: string; interval: string}> };
+      assert.equal(payload.items.length, 3);
+      assert.equal(payload.items.find(item => item.kind === "changelog")?.sourceType, "github");
+      assert.equal(payload.items.find(item => item.kind === "site_downloads")?.interval, "never");
+      settings[1].sourceType = "github";
+      actions.push("save");
+      return { data };
+    }
+    if (path === base) return { data };
+    if (path === base + "/runs" && method === "POST") {
+      assert.equal(JSON.parse(body).kind, "changelog");
+      assert.equal(settings[1].sourceType, "github");
+      actions.push("run");
+      return { status: 202, data: { id: "run000001", status: "pending" } };
+    }
+    if (path === base + "/runs") return { data: { items: [] } };
+  });
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/plugins/automation-acceptance");
+    const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Project auto updates", exact: true }) });
+    const changelog = panel.locator("article").nth(1);
+    const downloads = panel.locator("article").nth(2);
+    await downloads.getByRole("combobox").nth(1).selectOption("month");
+    await changelog.getByRole("combobox").first().selectOption("github");
+    await changelog.getByRole("button", { name: "Save and run" }).click();
+    await panel.getByText("The auto-update run was queued.").waitFor();
+    assert.deepEqual(actions, ["save", "run"]);
+    assert.equal(await downloads.getByRole("combobox").nth(1).inputValue(), "month");
+  } finally { await browser.close(); }
+});
+
 test("OCT02-FP-064: creator debounce never sends an old cursor with the new query", { timeout: 30_000 }, async () => {
   const requests: Array<{ query: string; cursor: string }> = [];
-  const browser = await providerPage(({ path, url }) => {
+  const releaseFirstPage = Promise.withResolvers<void>();
+  const browser = await providerPage(async ({ path, url }) => {
     if (path !== "/api/v1/creators") return;
     const query = url.searchParams.get("query") ?? "";
     const cursor = url.searchParams.get("cursor") ?? "";
     requests.push({ query, cursor });
-    return { data: { items: [], counts: { author: 0, team: 0 }, hasMore: true, nextCursor: query ? "new-creator-cursor" : "old-creator-cursor" } };
+    if (query === "new scope" && !cursor) await releaseFirstPage.promise;
+    const nextCursor = cursor ? "" : query ? "new-creator-cursor" : "old-creator-cursor";
+    return { data: { items: [], counts: { author: 0, team: 0 }, hasMore: Boolean(nextCursor), nextCursor } };
   });
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/authors`);
     const more = page.getByRole("button", { name: "Load more authors and teams", exact: true });
     await more.waitFor();
+    const oldButton = await more.elementHandle();
+    assert.ok(oldButton);
     await page.clock.install();
     await page.clock.pauseAt(new Date(Date.now() + 200));
     await page.getByRole("searchbox").fill("new scope");
-    assert.equal(await more.isDisabled(), true, "scope must close the cursor guard before the debounce fires");
-    await more.evaluate(element => (element as HTMLButtonElement).click());
-    assert.deepEqual(requests.filter(request => request.query), []);
-    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/creators" && new URL(response.url()).searchParams.get("query") === "new scope");
+    assert.equal(await more.count(), 0, "the old pagination button must disappear before the debounce fires");
+    await oldButton.evaluate(button => (button as HTMLButtonElement).click());
+    assert.deepEqual(requests, [{ query: "", cursor: "" }]);
+    const refreshed = page.waitForRequest(request => {
+      const url = new URL(request.url());
+      return request.method() === "GET" && url.pathname === "/api/v1/creators" && url.searchParams.get("query") === "new scope";
+    });
     await page.clock.runFor(250);
-    await refreshed;
-    await page.waitForFunction(() => Array.from(document.querySelectorAll("button")).some(button => button.textContent?.trim() === "Load more authors and teams" && !button.disabled));
+    assert.equal(new URL((await refreshed).url()).searchParams.has("cursor"), false);
+    assert.equal(await more.count(), 0, "pagination must remain unavailable until the new first page arrives");
+    releaseFirstPage.resolve();
+    await page.clock.resume();
     const appended = page.waitForResponse(response => new URL(response.url()).searchParams.get("cursor") === "new-creator-cursor");
     await more.click();
     await appended;
-    assert(requests.some(request => request.query === "new scope" && request.cursor === "new-creator-cursor"));
-    assert(!requests.some(request => request.query === "new scope" && request.cursor === "old-creator-cursor"));
-  } finally { await browser.close(); }
+    assert.deepEqual(requests, [
+      { query: "", cursor: "" },
+      { query: "new scope", cursor: "" },
+      { query: "new scope", cursor: "new-creator-cursor" },
+    ]);
+  } finally { releaseFirstPage.resolve(); await browser.close(); }
 });
 
 test("OCT02-FP-064: server search disables an old cursor until the new scope has loaded", { timeout: 30_000 }, async () => {

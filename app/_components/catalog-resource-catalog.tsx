@@ -10,7 +10,6 @@ import { catalogResourceKindCodes, loadCatalogResource, loadGlobalResourceBindin
 import { catalogResourceIconURL, loadCatalogResources } from "../_lib/editor-api";
 import type { CatalogResourcePage, CatalogResourceRef, LocalizedContentFields, LocalizationVersion } from "../_lib/editor-types";
 import { useI18n } from "../_lib/i18n-provider";
-import { defaultMarkdownConfig } from "../_lib/markdown-config";
 import { ContentTranslationControl } from "./editor/content-translation-control";
 import { LocalizationStatusBadge } from "./editor/localization-status-badge";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
@@ -30,7 +29,7 @@ export function CatalogResourceCatalog({ basePath = "/admin/global-resources" }:
   if (!ready) return <PageFeedback title={t("common.loading")} />;
   if (!user || !token) return <LoginRequiredState nextPath={basePath} />;
   if (!hasPermission(user, "global_resource.list")) return <PageFeedback title={t("admin.permissionDeniedBody")} tone="danger" />;
-  return <CatalogResourceList key={JSON.stringify([user.id, token, user.permissionVersion, user.rbacVersion, searchParams.toString()])} basePath={basePath} token={token} canCreate={hasPermission(user, "content.write")} />;
+  return <CatalogResourceList key={JSON.stringify([user.id, token, user.permissionVersion, user.rbacVersion, user.projectAclVersion, searchParams.toString()])} basePath={basePath} token={token} canCreate={hasPermission(user, "content.write")} />;
 }
 
 function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publicId: string }) {
@@ -85,7 +84,7 @@ function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publi
         </div>
         <ContentTranslationControl publicId={publicId} onResolved={setResolvedLocalization} />
         {localization?.fields.summary ? <p className="mt-5 text-base leading-7 text-[var(--muted)]">{localization.fields.summary}</p> : null}
-        {localization?.fields.contentMarkdown ? <div className="markdown-preview mt-5"><MarkdownRenderer config={defaultMarkdownConfig} emptyText="" markdown={localization.fields.contentMarkdown} /></div> : null}
+        {localization?.fields.contentMarkdown ? <div className="markdown-preview mt-5"><MarkdownRenderer emptyText="" markdown={localization.fields.contentMarkdown} /></div> : null}
         <section className="mt-7">
           <h2 className="text-xl font-black">{t("catalogEditor.resourceDefinition")}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("resourceEditor.versionedDefinition")}</p>
@@ -93,11 +92,11 @@ function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publi
         </section>
         {canViewBindings ? <section className="mt-7">
           {bindingError ? <p role="alert" className="text-[var(--red)]">{bindingError}</p> : null}
-          <div className="flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-xl font-black">绑定的普通资源</h2><p className="mt-1 text-sm text-[var(--muted)]">共 {bindingTotal} 条绑定，仅具备技术关系查看权限的管理员可见。</p></div></div>
-          <form className="mt-3 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); setBindingOffset(0); setBindingQuery(bindingQueryInput.trim()); }}><input className="field min-w-56 flex-1" placeholder="搜索所属模组或资料版本" type="search" value={bindingQueryInput} onChange={(event) => setBindingQueryInput(event.target.value)} /><select className="field min-w-36" value={bindingStatus} onChange={(event) => { setBindingStatus(event.target.value); setBindingOffset(0); }}><option value="">全部状态</option><option value="active">有效</option><option value="pending">待审核</option><option value="archived">已归档</option></select><button className="button-secondary" type="submit">筛选</button></form>
+          <div className="flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-xl font-black">{t("resourceEditor.bindingsTitle")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("resourceEditor.bindingsVisibility", { count: bindingTotal })}</p></div></div>
+          <form className="mt-3 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); setBindingOffset(0); setBindingQuery(bindingQueryInput.trim()); }}><input className="field min-w-56 flex-1" placeholder={t("resourceEditor.bindingsSearch")} type="search" value={bindingQueryInput} onChange={(event) => setBindingQueryInput(event.target.value)} /><select className="field min-w-36" value={bindingStatus} onChange={(event) => { setBindingStatus(event.target.value); setBindingOffset(0); }}><option value="">{t("admin.ai.allStatuses")}</option><option value="active">{t("resourceEditor.bindingActive")}</option><option value="pending">{t("user.pending")}</option><option value="archived">{t("mods.statuses.archived")}</option></select><button className="button-secondary" type="submit">{t("globalCatalog.searchAction")}</button></form>
           {bindings.length ? <div className="mt-3 overflow-x-auto rounded-lg border border-[var(--line)]">
             <table className="w-full min-w-[760px] text-left text-sm">
-              <thead className="bg-[var(--panel-subtle)]"><tr><th className="p-3">资源</th><th className="p-3">所属模组</th><th className="p-3">资料版本</th><th className="p-3">Minecraft 版本</th><th className="p-3">状态</th></tr></thead>
+              <thead className="bg-[var(--panel-subtle)]"><tr><th className="p-3">{t("resourceEditor.catalogShort")}</th><th className="p-3">{t("resourceEditor.bindingMod")}</th><th className="p-3">{t("mods.detail.dataVersion")}</th><th className="p-3">{t("mods.detail.minecraftVersion")}</th><th className="p-3">{t("admin.status")}</th></tr></thead>
               <tbody>{bindings.map((binding) => {
                 const projectName = binding.projectName || binding.projectId;
                 const projectHref = binding.projectType === "mod" && binding.projectSiteId
@@ -112,12 +111,12 @@ function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publi
                   <td className="p-3">{projectHref ? <Link className="text-[var(--accent)] hover:underline" href={projectHref}>{projectName}</Link> : projectName}</td>
                   <td className="p-3">{versionHref ? <Link className="focus-ring text-[var(--accent)] underline" href={versionHref}>{versionLabel}</Link> : versionLabel}</td>
                   <td className="p-3">{binding.minecraftVersions.join(" / ") || "-"}</td>
-                  <td className="p-3">{binding.status}</td>
+                  <td className="p-3">{binding.status === "active" ? t("resourceEditor.bindingActive") : binding.status === "pending" ? t("user.pending") : binding.status === "archived" ? t("mods.statuses.archived") : binding.status}</td>
                 </tr>;
               })}</tbody>
             </table>
-          </div> : <p className="mt-3 rounded-lg border border-dashed border-[var(--line)] p-6 text-center text-sm text-[var(--muted)]">未绑定普通资源</p>}
-          {bindingTotal > 50 ? <div className="mt-3 flex items-center justify-end gap-2"><button className="button-secondary" disabled={bindingOffset === 0} type="button" onClick={() => setBindingOffset(Math.max(0, bindingOffset - 50))}>上一页</button><span className="text-sm font-bold text-[var(--muted)]">{Math.floor(bindingOffset / 50) + 1} / {Math.ceil(bindingTotal / 50)}</span><button className="button-secondary" disabled={bindingOffset + 50 >= bindingTotal} type="button" onClick={() => setBindingOffset(bindingOffset + 50)}>下一页</button></div> : null}
+          </div> : <p className="mt-3 rounded-lg border border-dashed border-[var(--line)] p-6 text-center text-sm text-[var(--muted)]">{t("resourceEditor.bindingsEmpty")}</p>}
+          {bindingTotal > 50 ? <div className="mt-3 flex items-center justify-end gap-2"><button className="button-secondary" disabled={bindingOffset === 0} type="button" onClick={() => setBindingOffset(Math.max(0, bindingOffset - 50))}>{t("globalCatalog.previous")}</button><span className="text-sm font-bold text-[var(--muted)]">{Math.floor(bindingOffset / 50) + 1} / {Math.ceil(bindingTotal / 50)}</span><button className="button-secondary" disabled={bindingOffset + 50 >= bindingTotal} type="button" onClick={() => setBindingOffset(bindingOffset + 50)}>{t("globalCatalog.next")}</button></div> : null}
         </section> : null}
       </div>
       <aside>{renderURL ? <div className="relative aspect-square overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel-subtle)]"><Image unoptimized alt="" className="object-contain [image-rendering:pixelated]" fill sizes="360px" src={renderURL} /></div> : null}</aside>
@@ -180,8 +179,8 @@ function CatalogResourceList({ basePath, token, canCreate }: { basePath: string;
           <span>{t("resourceEditor.search")}</span>
           <input className="field" placeholder={t("resourceEditor.searchPlaceholder")} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <label className="grid gap-1.5 text-sm font-bold"><span>状态</span><select className="field" value={status} onChange={(event) => setStatus(resourceStatus(event.target.value))}><option value="active">有效</option><option value="pending">待审核</option><option value="archived">已归档</option></select></label>
-        <label className="grid gap-1.5 text-sm font-bold"><span>绑定关系</span><select className="field" value={hasBindings} onChange={(event) => setHasBindings(bindingFilter(event.target.value))}><option value="">全部</option><option value="true">已有绑定</option><option value="false">尚未绑定</option></select></label>
+        <label className="grid gap-1.5 text-sm font-bold"><span>{t("admin.status")}</span><select className="field" value={status} onChange={(event) => setStatus(resourceStatus(event.target.value))}><option value="active">{t("resourceEditor.bindingActive")}</option><option value="pending">{t("user.pending")}</option><option value="archived">{t("mods.statuses.archived")}</option></select></label>
+        <label className="grid gap-1.5 text-sm font-bold"><span>{t("resourceEditor.bindingFilter")}</span><select className="field" value={hasBindings} onChange={(event) => setHasBindings(bindingFilter(event.target.value))}><option value="">{t("common.all")}</option><option value="true">{t("resourceEditor.hasBindings")}</option><option value="false">{t("resourceEditor.noBindings")}</option></select></label>
         <label className="grid gap-1.5 text-sm font-bold">
           <span>{t("resourceEditor.kind")}</span>
           <input className="field font-mono" list="catalog-directory-kinds" placeholder={t("resourceEditor.allKinds")} value={kind} onChange={(event) => setKind(event.target.value)} />
@@ -217,7 +216,7 @@ function ResourceCard({ basePath, resource, locale }: { basePath: string; resour
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold text-[var(--muted)]">
         <span>{resource.kind}</span>
         {resource.source?.siteId ? <span>{resource.source.name || resource.source.siteId}</span> : <span>{t("resourceEditor.globalResource")}</span>}
-        <span>{resource.bindingCount ?? 0} 个绑定</span>
+        <span>{t("resourceEditor.bindingCount", { count: resource.bindingCount ?? 0 })}</span>
       </div>
     </div></Link>
   </article>;

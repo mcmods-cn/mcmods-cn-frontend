@@ -1,3 +1,11 @@
+export function retryAfterSeconds(header: string | null, now = Date.now()): number {
+  const value = header?.trim();
+  if (!value) return 0;
+  if (/^\d+$/.test(value)) return Math.min(Number(value), Number.MAX_SAFE_INTEGER);
+  const deadline = Date.parse(value);
+  return Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now) / 1000)) : 0;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -60,4 +68,12 @@ export function apiErrorMessage(error: unknown, t: ErrorTranslator, fallback: st
   if (!key) return fallback;
   const translated = t(key);
   return translated && translated !== key ? translated : fallback;
+}
+
+export function backendUnavailableDetails(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== "object" || "code" in value || !("error" in value) || typeof value.error !== "string" || !("data" in value)) return;
+  const data = value.data;
+  if (data && typeof data === "object" && "ready" in data && data.ready === false && "status" in data && data.status === "error") {
+    return { ...data };
+  }
 }

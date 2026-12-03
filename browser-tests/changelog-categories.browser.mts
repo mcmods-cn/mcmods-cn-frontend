@@ -62,3 +62,40 @@ for (const editing of [false, true]) test(`OCT02 category pagination ${editing ?
     assert.equal(writes, 0);
   } finally { await browser.close(); }
 });
+
+for (const leave of ["route", "account"] as const) test(`pending changelog writes stop after a ${leave} change`, { timeout: 30_000 }, async () => {
+  const gate = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+  let actor = "editor001", completions = 0;
+  const browser = await fixture.page(async ({ path, method }) => {
+    if (path === "/api/v1/auth/me") return { data: { id: actor, username: actor, permissionRules: [{ code: "*", priority: 100, allow: true }] } };
+    if (path === "/api/v1/location") return { data: { isMainlandChina: false } };
+    if (path === "/api/v1/stickers") return { data: { packs: [] } };
+    if (path === "/api/v1/markdown/config") return { data: {} };
+    if (path === "/api/v1/minecraft/versions") return { data: { versions: [{ code: "1.21", type: "release" }], loaders: [] } };
+    if (path === "/api/v1/review-locks/project_changelog/catlog001") return { data: { locked: false } };
+    if (path === "/api/v1/changelogs/catlog001" && method === "PUT") {
+      started.resolve(); await gate.promise;
+      return { data: { id: "catlog001", reviewStatus: "pending", changeRequestId: "change001" } };
+    }
+    if (path === "/api/v1/changelogs/catlog001") return { data: { target, item: { id: "catlog001", eventAt: "2026-10-02T00:00:00Z", minecraftVersions: ["1.21"], projectVersion: "1.0", defaultLocale: "en-US", localizations: [{ locale: "en-US", bodyMarkdown: "Working release" }] } } };
+    if (path === "/api/v1/changelogs") return { data: { target, categories: [], items: [], hasMore: false } };
+    if (path === "/api/v1/community/posts") return { data: { items: [], hasMore: false } };
+    if (path === "/api/v1/users/me/drafts") return { data: { updatedAt: "2026-12-03T00:00:00Z" } };
+    if (path === "/api/v1/users/me/drafts/complete") { completions++; return { data: { completed: true } }; }
+  });
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/changelogs/catlog001/edit");
+    await page.getByRole("button", { name: "Submit", exact: true }).click();
+    await started.promise;
+    const aborted = page.waitForEvent("requestfailed", { predicate: request => request.method() === "PUT" && request.url().endsWith("/changelogs/catlog001") });
+    if (leave === "account") {
+      actor = "editor002";
+      await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:editor002" })));
+    } else await page.locator('header a[href="/news"]').first().click();
+    await aborted;
+    gate.resolve();
+    assert.equal(completions, 0);
+    assert.equal(new URL(page.url()).pathname, leave === "account" ? "/changelogs/catlog001/edit" : "/news");
+  } finally { gate.resolve(); await browser.close(); }
+});

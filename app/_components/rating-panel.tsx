@@ -1,5 +1,6 @@
 "use client";
 
+import { PickerDialog } from "./picker-dialog";
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -268,24 +269,8 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 function Modal({ title, children, onClose, wide = false, busy = false }: { title: string; children: React.ReactNode; onClose: () => void; wide?: boolean; busy?: boolean }) {
   const { t } = useI18n();
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  useEffect(() => {
-    const node = dialog.current;
-    const previousFocus = document.activeElement;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    node?.showModal();
-    return () => { document.body.style.overflow = previous; node?.close(); if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus(); };
-  }, []);
-  return <dialog ref={dialog} aria-labelledby={titleId} aria-busy={busy} className={`fixed inset-0 m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] overflow-y-auto rounded-xl border border-[var(--line)] bg-[var(--panel)] p-0 shadow-2xl backdrop:bg-black/65 ${wide ? "max-w-5xl" : "max-w-3xl"}`} onCancel={(event) => { event.preventDefault(); onClose(); }} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }} onKeyDown={(event) => {
-    if (event.key !== "Tab") return;
-    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]')).filter(node => node.tabIndex >= 0 && !node.matches(':disabled') && node.getClientRects().length > 0);
-    const first = controls[0], last = controls.at(-1);
-    if (!first) { event.preventDefault(); event.currentTarget.focus(); }
-    else if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) { event.preventDefault(); last?.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-  }}><header className="flex items-center justify-between gap-4 border-b border-[var(--line)] p-4 sm:p-6"><h2 id={titleId} className="text-xl font-black sm:text-2xl">{title}</h2><button className="button-secondary focus-ring" disabled={busy} type="button" onClick={onClose}>{t("common.close")}</button></header><div className="p-4 sm:p-6">{children}</div></dialog>;
+  return <PickerDialog layout="panel" aria-labelledby={titleId} aria-busy={busy} className={`fixed inset-0 m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] overflow-y-auto rounded-xl border border-[var(--line)] bg-[var(--panel)] p-0 shadow-2xl backdrop:bg-black/65 ${wide ? "max-w-5xl" : "max-w-3xl"}`} onDismiss={() => { if (!busy) onClose(); }}><header className="flex items-center justify-between gap-4 border-b border-[var(--line)] p-4 sm:p-6"><h2 id={titleId} className="text-xl font-black sm:text-2xl">{title}</h2><button className="button-secondary focus-ring" disabled={busy} type="button" onClick={onClose}>{t("common.close")}</button></header><div className="p-4 sm:p-6">{children}</div></PickerDialog>;
 }
 
 function formatNumber(value: number, locale: string) {

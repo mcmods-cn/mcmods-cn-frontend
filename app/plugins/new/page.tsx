@@ -1,6 +1,10 @@
+import { InvalidProjectImport } from "../../_components/page-feedback";
+import { parseProjectImportQuery, type ProjectImportQuery } from "../../_lib/project-import-query.mts";
+import { simpleProjectImportProviders } from "../../_lib/simple-project-api";
 import { SimpleProjectEditor } from "../../_components/simple-project-editor";
 
-export default async function NewPluginsPage({ searchParams }: { searchParams: Promise<{ method?: string; url?: string }> }) {
-  const params = await searchParams;
-  return <SimpleProjectEditor importMethod={params.method ?? "manual"} importURL={params.url ?? ""} projectType="plugin" />;
+export default async function NewPluginsPage({ searchParams }: { searchParams: Promise<ProjectImportQuery> }) {
+  const source = parseProjectImportQuery(await searchParams, simpleProjectImportProviders("plugin"));
+  if (!source) return <InvalidProjectImport manualPath="/plugins/new" />;
+  return <SimpleProjectEditor {...source} projectType="plugin" />;
 }

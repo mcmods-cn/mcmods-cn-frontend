@@ -1,10 +1,12 @@
 "use client";
 
 import { aiTranslationTaskTypes, runAITranslationTask } from "../_lib/admin-ai-tasks";
-import { FormEvent, useEffect, useEffectEvent, useRef, useState } from "react";
+import { FormEvent, use, useEffect, useEffectEvent, useRef, useState } from "react";
 import { CatalogPagination } from "./catalog-list-ui";
 import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
+import { loadTranslationKeys } from "../_lib/admin-translation-resources.mts";
+import { loadLocaleDictionary, readMessage } from "../_lib/locale-dictionaries.mts";
 import { hasSameI18nPlaceholders } from "../_lib/i18n-message.mts";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
 import { AdminUserBalance, AdminUserDetails, EmptyState, InlineMessage, PanelShell, PermissionCatalog, User, cleanError, formatDateTime, notifyAdminNotice } from "./admin-console-shared";
@@ -32,36 +34,10 @@ function UsersPanelV2({
   const [creating, setCreating] = useState(false);
   const createPending = useRef(false);
   const [message, setMessage] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<User[] | null>(null);
-  const [searching, setSearching] = useState(false);
   const [selectedUserDetails, setSelectedUserDetails] = useState<AdminUserDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const detailRequest = useRef<AbortController | null>(null);
   useEffect(() => () => detailRequest.current?.abort(), []);
-
-  useEffect(() => {
-    const query = searchQuery.trim();
-    if (!query) {
-      return;
-    }
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      setSearching(true);
-      try {
-        const result = await apiRequest<User[]>(`/api/v1/admin/users?q=${encodeURIComponent(query)}`, {}, token);
-        if (!cancelled) setSearchResults(result);
-      } catch (error) {
-        if (!cancelled) notifyAdminNotice(cleanError(error), t("admin.userSearchFailed"), "danger");
-      } finally {
-        if (!cancelled) setSearching(false);
-      }
-    }, 250);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [searchQuery, t, token]);
 
   async function openUserDetails(userID: string) {
     detailRequest.current?.abort();
@@ -156,29 +132,7 @@ function UsersPanelV2({
         </datalist> : null}
         {message ? <InlineMessage text={message} /> : null}
       </form> : null}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <label className="min-w-64 flex-1">
-          <span className="sr-only">{t("admin.searchUsers")}</span>
-          <input
-            className="field"
-            placeholder={t("admin.searchUsersPlaceholder")}
-            type="search"
-            value={searchQuery}
-            onChange={(event) => {
-              const value = event.target.value;
-              setSearchQuery(value);
-              if (!value.trim()) {
-                setSearchResults(null);
-                setSearching(false);
-              }
-            }}
-          />
-        </label>
-        <span className="text-sm text-[var(--muted)]">
-          {searching ? t("admin.searchingUsers") : t("admin.userCount", { count: (searchResults ?? users).length })}
-        </span>
-      </div>
-      {(searchResults ?? users).length === 0 ? (
+      {users.length === 0 ? (
         <EmptyState text={t("admin.noUsers")} />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-[var(--line)]">
@@ -194,7 +148,7 @@ function UsersPanelV2({
               </tr>
             </thead>
             <tbody>
-              {(searchResults ?? users).map((user) => (
+              {users.map((user) => (
                 <tr key={user.id}>
                   <td className="border-b border-[var(--line)] py-3">{user.id}</td>
                   <td className="border-b border-[var(--line)] py-3">
@@ -518,10 +472,13 @@ function SystemNotificationPanel({ token }: { token: string }) {
   const [body, setBody] = useState("");
   const [sourceLocale, setSourceLocale] = useState<Locale>(locale);
   const [sendEmail, setSendEmail] = useState(false);
+  const publishPending = useRef(false);
   const [publishing, setPublishing] = useState(false);
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (publishPending.current) return;
+    publishPending.current = true;
     setPublishing(true);
     try {
       await apiRequest(
@@ -535,6 +492,7 @@ function SystemNotificationPanel({ token }: { token: string }) {
     } catch (error) {
       notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
     } finally {
+      publishPending.current = false;
       setPublishing(false);
     }
   }
@@ -545,7 +503,8 @@ function SystemNotificationPanel({ token }: { token: string }) {
         <h2 className="text-xl font-bold">{t("admin.notifications.title")}</h2>
         <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.notifications.description")}</p>
       </div>
-      <form className="grid gap-4" onSubmit={publish}>
+      <form onSubmit={publish}>
+        <fieldset disabled={publishing} className="grid gap-4">
         <label className="text-sm font-semibold">
           {t("admin.notifications.sourceLanguage")}
           <select className="field mt-2" value={sourceLocale} onChange={(event) => setSourceLocale(event.target.value as Locale)}>
@@ -572,6 +531,7 @@ function SystemNotificationPanel({ token }: { token: string }) {
             {publishing ? t("admin.notifications.publishing") : t("admin.notifications.publish")}
           </button>
         </div>
+        </fieldset>
       </form>
     </section>
   );
@@ -636,7 +596,7 @@ function NotificationTemplatePanel({ token }: { token: string }) {
 
   if (loadedToken !== token) return <section className="surface rounded-lg p-5" role="status"><p>{loadError || t("common.loading")}</p>{loadError ? <button className="button-secondary focus-ring mt-3" type="button" onClick={() => { setLoadError(""); setLoadAttempt((value) => value + 1); }}>{t("common.retry")}</button> : null}</section>;
 
-  return <section className="space-y-4">
+  return <fieldset disabled={saving} className="space-y-4">
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div><h2 className="text-2xl font-black">{t("admin.notificationTemplates.title")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.notificationTemplates.description")}</p></div>
       <button className="button-primary focus-ring" disabled={saving} type="button" onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button>
@@ -656,7 +616,7 @@ function NotificationTemplatePanel({ token }: { token: string }) {
         </div>
       </section>;
     })}
-  </section>;
+  </fieldset>;
 }
 
 function TemplateTranslationEditor({ label, value, onChange }: { label: string; value: NotificationTemplateTranslation; onChange: (field: keyof NotificationTemplateTranslation, value: string) => void }) {
@@ -775,10 +735,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   const {
     locale,
     t,
-    translationKeys,
-    getTranslation,
-    getBaseTranslation,
-    getOwnTranslation,
+    overrides,
     setTranslation,
     getTranslationEditVersion,
     setTranslationsIfUnchanged,
@@ -786,9 +743,15 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   } = useI18n();
   const [sourceLocale, setSourceLocale] = useState<Locale>("zh-CN");
   const [targetLocale, setTargetLocale] = useState<Locale>(locale);
+  const translationKeys = use(loadTranslationKeys());
+  const sourceDictionary = use(loadLocaleDictionary(sourceLocale));
+  const targetDictionary = use(loadLocaleDictionary(targetLocale));
+  const sourceText = (key: string) => overrides[sourceLocale]?.[key] ?? readMessage(sourceDictionary.default, key) ?? key;
+  const targetText = (key: string) => overrides[targetLocale]?.[key] ?? readMessage(targetDictionary.ownMessages ?? targetDictionary.default, key) ?? "";
   const [query, setQuery] = useState("");
   const [missingOnly, setMissingOnly] = useState(false);
   const [page, setPage] = useState(1);
+  const [editingKey, setEditingKey] = useState("");
   const [aiCompleting, setAICompleting] = useState(false);
   const completionGeneration = useRef(0);
   useEffect(() => () => { completionGeneration.current += 1; }, [token]);
@@ -797,12 +760,13 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   const filteredKeys = translationKeys.filter((key) => {
     if (isResourceDataPageTranslationKey(key)) return false;
     if (!keyword && !missingOnly) return true;
-    const targetOwn = getOwnTranslation(targetLocale, key);
+    const targetOwn = targetText(key);
+    if (key === editingKey) return true;
     if (missingOnly && targetOwn.trim() !== "") return false;
     if (!keyword) return true;
     return (
       key.toLowerCase().includes(keyword) ||
-      getTranslation(sourceLocale, key).toLowerCase().includes(keyword) ||
+      sourceText(key).toLowerCase().includes(keyword) ||
       targetOwn.toLowerCase().includes(keyword)
     );
   });
@@ -826,7 +790,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
       return;
     }
     const candidates = filteredKeys
-      .filter((key) => getOwnTranslation(targetLocale, key).trim() === "" && getTranslation(sourceLocale, key).trim() !== "")
+      .filter((key) => targetText(key).trim() === "" && sourceText(key).trim() !== "")
       .slice(0, 100);
     if (candidates.length === 0) {
       notifyAdminNotice(t("admin.ai.noMissingTranslations"));
@@ -834,7 +798,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
     }
     const requestedGeneration = completionGeneration.current;
     const editVersion = getTranslationEditVersion();
-    const sourceTexts = new Map(candidates.map((key) => [key, getTranslation(sourceLocale, key)]));
+    const sourceTexts = new Map(candidates.map((key) => [key, sourceText(key)]));
     const controller = new AbortController();
     translationRequest.current = controller;
     setAICompleting(true);
@@ -842,7 +806,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
       const result = await runAITranslationTask(token, aiTranslationTaskTypes.i18n, {
         sourceLocale,
         targetLocale,
-        items: candidates.map((key) => ({ key, text: getTranslation(sourceLocale, key) })),
+        items: candidates.map((key) => ({ key, text: sourceText(key) })),
       }, controller.signal);
       if (controller.signal.aborted) return;
       if (requestedGeneration !== completionGeneration.current) return;
@@ -937,17 +901,19 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
           </thead>
           <tbody>
             {pageKeys.map((key) => {
-              const baseTarget = getBaseTranslation(targetLocale, key);
-              const target = getOwnTranslation(targetLocale, key);
+              const baseTarget = readMessage(targetDictionary.default, key) ?? key;
+              const target = targetText(key);
               const edited = target !== "" && target !== baseTarget;
               return (
                 <tr key={key}>
                   <td className="break-all border-b border-[var(--line)] px-4 py-4 align-top font-mono text-xs leading-5">{key}</td>
-                  <td className="whitespace-pre-wrap break-words border-b border-[var(--line)] px-4 py-4 align-top leading-6">{getTranslation(sourceLocale, key)}</td>
+                  <td className="whitespace-pre-wrap break-words border-b border-[var(--line)] px-4 py-4 align-top leading-6">{sourceText(key)}</td>
                   <td className="border-b border-[var(--line)] px-4 py-4 align-top">
                     <textarea
                       key={`${targetLocale}:${key}`}
                       className="field min-h-24 resize-y leading-6"
+                      onFocus={() => setEditingKey(key)}
+                      onBlur={() => setEditingKey("")}
                       value={target}
                       placeholder={target ? "" : t("admin.missingTranslation")}
                       onChange={(event) => saveTranslation(key, event.currentTarget.value)}

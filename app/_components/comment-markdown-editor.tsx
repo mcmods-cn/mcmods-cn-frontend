@@ -5,7 +5,6 @@ import { useI18n } from "../_lib/i18n-provider";
 import { exceedsCommentTextLimit, maxCommentCharacters, maxCommentDraftUnits } from "../_lib/comment-text-limit.mts";
 import { useTextareaSelection } from "../_lib/use-textarea-selection";
 import { formatBytes, uploadUserFileToOSS } from "../_lib/oss-upload";
-import { defaultMarkdownConfig } from "../_lib/markdown-config";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { StickerPicker } from "./sticker-picker";
 
@@ -242,7 +241,7 @@ export function CommentMarkdownEditor({
         </div>
       ) : (
         <div className="markdown-preview min-h-32 p-4 text-sm leading-7">
-          <MarkdownRenderer commentFloorLinks config={defaultMarkdownConfig} emptyText={t("mods.comments.editor.previewEmpty")} markdown={value} />
+          <MarkdownRenderer commentFloorLinks emptyText={t("mods.comments.editor.previewEmpty")} markdown={value} />
         </div>
       )}
 

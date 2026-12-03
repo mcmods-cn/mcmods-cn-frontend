@@ -1,4 +1,4 @@
-import { API_BASE_URL, apiRequest } from "./api";
+import { apiRequest } from "./api";
 import type { CatalogSortDirection, CatalogSortField } from "./catalog-sort";
 
 export type CommunityPostKind = "tutorial" | "issue" | "news" | "discussion";
@@ -174,8 +174,4 @@ export function selfSolveCommunityPost(id: string, token: string) {
   );
 }
 
-export function communityPostCoverURL(value?: string) {
-  if (!value) return "";
-  if (value.startsWith("/")) return API_BASE_URL + value;
-  return value;
-}
+export { apiImageURL as communityPostCoverURL } from "./api-image-url.mts";

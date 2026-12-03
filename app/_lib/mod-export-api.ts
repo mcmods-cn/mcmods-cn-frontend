@@ -8,6 +8,7 @@ import {
   OSSFileRecord,
   putFileToOSS,
 } from "./oss-upload";
+import type { UploadResumeIdentity } from "./mod-export-upload-store";
 import type { CatalogResourceVersion } from "./editor-types";
 import { waitForPolledJob } from "./job-polling.mts";
 
@@ -114,7 +115,7 @@ export type ModExportImportOptions = {
 
 export type ModExportUploadControl = {
   signal?: AbortSignal;
-  resumeTicket?: OSSDirectUploadTicket;
+  resumeTicket?: UploadResumeIdentity;
   completedPartNumbers?: Iterable<number>;
   onTicket?: (ticket: OSSDirectUploadTicket) => void | Promise<void>;
   onPartComplete?: (partNumber: number) => void;
@@ -133,15 +134,14 @@ export async function uploadModExportPackage(
   if (control.signal?.aborted) throw new DOMException("Upload cancelled", "AbortError");
   if (isAllNamespacesExport(manifest)) throw new Error(control.allNamespacesMessage || "This import targets one project. Export explicit namespace(s) with /mcmods_export <MODID> all; offline all-namespace exports cannot be assigned to one project.");
   const root = `/api/v1/mods/${encodeURIComponent(siteId)}/export-imports`;
-  let ticket = control.resumeTicket;
-  if (ticket && (ticket.sizeBytes !== file.size || ticket.originalName !== file.name)) {
+  const resume = control.resumeTicket;
+  let ticket: OSSDirectUploadTicket;
+  if (resume && (resume.sizeBytes !== file.size || resume.originalName !== file.name)) {
     throw new Error("The persisted upload file no longer matches its OSS upload ticket.");
   }
-  if (ticket) {
-    ticket = await resumeModExportUploadTicket(siteId, ticket, token, control.signal);
-    await control.onTicket?.(ticket);
-  }
-  if (!ticket) {
+  if (resume) {
+    ticket = await resumeModExportUploadTicket(siteId, resume, token, control.signal);
+  } else {
     onProgress?.({ phase: "hashing", percent: 0 });
     const sha256 = await computeFileSHA256(file, {
       signal: control.signal,
@@ -162,8 +162,8 @@ export async function uploadModExportPackage(
       }),
       signal: control.signal,
     }, token);
-    await control.onTicket?.(ticket);
   }
+  await control.onTicket?.(ticket);
   let record = ticket.file;
   if (ticket.uploadRequired !== false) {
     onProgress?.({ phase: "uploading", percent: 0 });
@@ -207,17 +207,17 @@ export function cancelModExportJob(siteId: string, jobId: string, token: string)
   );
 }
 
-export function cancelModExportUpload(siteId: string, ticket: OSSDirectUploadTicket, token: string) {
-  return abortMultipartUpload(
-    `/api/v1/mods/${encodeURIComponent(siteId)}/export-imports/uploads/complete`,
-    ticket,
-    token,
-  );
+export async function cancelModExportUpload(siteId: string, ticket: UploadResumeIdentity, token: string) {
+  if (!ticket.multipartUploadId) return;
+  await apiRequest(`/api/v1/mods/${encodeURIComponent(siteId)}/export-imports/uploads/complete`, {
+    method: "POST",
+    body: JSON.stringify({ ...ticket, multipartAction: "abort" }),
+  }, token);
 }
 
 function resumeModExportUploadTicket(
   siteId: string,
-  ticket: OSSDirectUploadTicket,
+  ticket: UploadResumeIdentity,
   token: string,
   signal?: AbortSignal,
 ) {
@@ -225,14 +225,7 @@ function resumeModExportUploadTicket(
     `/api/v1/mods/${encodeURIComponent(siteId)}/export-imports/uploads/resume`,
     {
       method: "POST",
-      body: JSON.stringify({
-        objectKey: ticket.objectKey,
-        originalName: ticket.originalName,
-        contentType: ticket.contentType,
-        sizeBytes: ticket.sizeBytes,
-        sha256: ticket.sha256,
-        multipartUploadId: ticket.multipart?.uploadId || "",
-      }),
+      body: JSON.stringify(ticket),
       signal,
     },
     token,

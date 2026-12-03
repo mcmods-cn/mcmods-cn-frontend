@@ -1,5 +1,9 @@
 export type ActivityCleanupObject = { type: string; id: string };
 
+export function deletableCleanupActions(actions: string[], config: { default: { allowDelete: boolean }; actions: Record<string, { allowDelete: boolean }> }) {
+  return actions.filter((action) => (config.actions[action] ?? config.default).allowDelete);
+}
+
 // A malformed typed filter must never silently become an unrestricted filter.
 export function parseActivityCleanupObjects(value: string): {
   objects: ActivityCleanupObject[];

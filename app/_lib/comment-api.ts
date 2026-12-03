@@ -97,20 +97,20 @@ export function targetCommentsPath(targetType: CommentTargetType, targetKey: str
 export function loadComments(
   targetType: CommentTargetType,
   targetKey: string,
-  options: { sort?: string; cursor?: string; limit?: number },
+  options: { sort?: string; cursor?: string; limit?: number; signal?: AbortSignal },
   token?: string,
 ) {
   const query = new URLSearchParams();
   query.set("sort", options.sort || "latest");
   query.set("limit", String(options.limit || 20));
   if (options.cursor) query.set("cursor", options.cursor);
-  return apiRequest<CommentPage>(`${targetCommentsPath(targetType, targetKey)}?${query}`, {}, token);
+  return apiRequest<CommentPage>(`${targetCommentsPath(targetType, targetKey)}?${query}`, { signal: options.signal }, token);
 }
 
-export function loadCommentFloor(targetType: CommentTargetType, targetKey: string, floor: number, token?: string) {
+export function loadCommentFloor(targetType: CommentTargetType, targetKey: string, floor: number, token?: string, signal?: AbortSignal) {
   return apiRequest<{ comment: CommentItem; target: CommentTarget }>(
     `${targetCommentsPath(targetType, targetKey)}/floors/${floor}`,
-    {},
+    { signal },
     token,
   );
 }

@@ -27,7 +27,6 @@ import {
   type ModExportEntryDetail,
 } from "../_lib/mod-export-api";
 import { useI18n } from "../_lib/i18n-provider";
-import { defaultMarkdownConfig } from "../_lib/markdown-config";
 import { IndexedHttpAssetSource } from "@/lib/mcmods-exporter/renderer";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { CommentSection } from "./comment-section";
@@ -43,7 +42,7 @@ export function ModContentResourceDetail(props: ModContentResourceDetailProps) {
   const { error, generation, ready, token, user } = useAuthSnapshot();
   if (!ready && !error) return <main className="grid min-h-[65vh] place-items-center p-6" role="status">{t("common.loading")}</main>;
   // Pending details may only be visible to the previous session.
-  const viewerKey = JSON.stringify([props.siteId, props.resourceId, user?.id, user ? generation : null]);
+  const viewerKey = JSON.stringify([props.siteId, props.resourceId, user?.id, user ? generation : null, user?.permissionVersion, user?.rbacVersion, user?.projectAclVersion]);
   return <ModContentResourceDetailSession key={viewerKey} {...props} token={token} />;
 }
 
@@ -101,7 +100,7 @@ function ModContentResourceDetailSession({ siteId, resourceId, versionId, sectio
     </header>
     {current && similarResources.length > 1 ? <SimilarResourceStrip currentResourceId={resourceId} locale={locale} resources={similarResources} sectionId={sectionId} siteId={siteId} versionId={current.publicId} /> : null}
     {!current || !versionDetail ? <section className="mt-8 rounded-lg border border-dashed border-[var(--red)] bg-[var(--panel)] p-8 text-center"><h2 className="text-xl font-black">{current?.label}</h2><p className="mt-3 text-sm leading-6 text-[var(--muted)]">{t(!current && versionId ? "modContent.versionNotListed" : "modContent.versionContentMissing")}</p></section> : <ResourcePresentation canonicalId={detail.canonicalId} current={current} definition={versionDetail.definition} entryTypeCode={versionDetail.entryTypeCode} key={current.publicId} kindCode={detail.kindCode} name={localization?.name || detail.canonicalId} resourceId={resourceId} schemaDefinition={versionDetail.schemaDefinition} token={token}>
-      {localization?.contentMarkdown ? <div className="markdown-preview mt-5"><MarkdownRenderer config={defaultMarkdownConfig} emptyText="" markdown={localization.contentMarkdown} /></div> : <p className="mt-5 text-[var(--muted)]">{t("mods.exportImport.entry.noIntroduction")}</p>}
+      {localization?.contentMarkdown ? <div className="markdown-preview mt-5"><MarkdownRenderer emptyText="" markdown={localization.contentMarkdown} /></div> : <p className="mt-5 text-[var(--muted)]">{t("mods.exportImport.entry.noIntroduction")}</p>}
     </ResourcePresentation>}
     <ContentMetricsPanel pageKey={current ? `version:${current.publicId}` : "detail"} publicId={resourceId} />
     {current && versionDetail ? <CommentSection targetKey={`${resourceId}~${current.publicId}`} targetType="mod_resource" /> : null}

@@ -3,19 +3,17 @@
 import { projectTextOverflow } from "../_lib/project-text-limits.mts";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ApiError, apiRequest } from "../_lib/api";
+import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { licenseOptions, maintenanceOptions, sourceOptions } from "../_lib/mod-catalog-data";
 import type { BackendModAuthor, BackendModCompatibility, MinecraftVersionConfig } from "../_lib/mod-api";
 import { loadMinecraftVersionConfig } from "../_lib/minecraft-version-api";
-import { modpackCategoryOptions, modpackIconURL, modpackPackagingMethodOptions, modpackTypeOptions, type BackendModpackImportJob, type BackendModpackImportResult, type BackendModpackImportSelection, type BackendModpackMod, type BackendModpackRecord, type CreateModpackPayload } from "../_lib/modpack-api";
+import { modpackCategoryOptions, modpackIconURL, modpackPackagingMethodOptions, modpackTypeOptions, type BackendModpackImportResult, type BackendModpackImportSelection, type BackendModpackMod, type BackendModpackRecord, type CreateModpackPayload } from "../_lib/modpack-api";
 import type { CatalogResourceRef } from "../_lib/editor-types";
 import { editableContentLanguages } from "../_lib/content-language";
 import { useI18n } from "../_lib/i18n-provider";
 import { normalizeProjectSiteIdInput } from "../_lib/project-identifiers";
-import { waitForPolledJob } from "../_lib/job-polling.mts";
 import { AntiAbuseChallengeDialog } from "./anti-abuse-challenge";
 import { CreatorPicker } from "./creator-picker";
 import { FileDropZone } from "./file-drop-zone";
@@ -26,9 +24,9 @@ import { SquareImageCropDialog } from "./square-image-crop-dialog";
 import { ToolsPlayground } from "./tools-playground";
 import { useAutoDraft } from "../_lib/use-auto-draft";
 import { useProjectImages } from "./editor/use-project-images";
-import { useEditorWrite } from "./editor/use-editor-write";
-import { useProjectSubmissionChallenge, type ProjectSubmission } from "./editor/use-project-submission-challenge";
-import { DraftAutosaveStatus } from "./draft-autosave-status";
+import { useProjectImport } from "./editor/use-project-import";
+import { useProjectEditorKey, useProjectSubmission } from "./editor/use-project-submission";
+import { DraftAutosaveStatus, useDraftRevisionBaseline } from "./draft-autosave-status";
 import { Field, FormSection, SelectField } from "./project-editor-fields";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
 import { OSSUploadBatchStatus } from "./oss-upload-batch-status";
@@ -44,25 +42,20 @@ const emptyDraft = (): ModpackDraft => ({
 });
 
 export function ModpackEditor({ siteId, importMethod = "manual", importURL = "" }: { siteId?: string; importMethod?: string; importURL?: string }) {
-  const { token, user } = useAuthSnapshot();
-  return <ModpackEditorForm key={`${user?.id || "guest"}:${token || "guest"}:${siteId || "new"}:${importMethod}:${importURL}`} siteId={siteId} importMethod={importMethod} importURL={importURL} />;
+  const editorKey = useProjectEditorKey("modpack", siteId, importMethod, importURL);
+  return <ModpackEditorForm key={editorKey} siteId={siteId} importMethod={importMethod} importURL={importURL} />;
 }
 
 function ModpackEditorForm({ siteId, importMethod, importURL }: { siteId?: string; importMethod: string; importURL: string }) {
-  const router = useRouter();
   const { t } = useI18n();
   const { ready, token } = useAuthSnapshot();
   const [draft, setDraft] = useState<ModpackDraft>(emptyDraft);
   const [publicId, setPublicId] = useState("");
-  const [baseRevisionId, setBaseRevisionId] = useState<string>();
+  const { baseRevisionId, loadPublished, restoreBaseline, conflict, comparison } = useDraftRevisionBaseline();
   const [minecraftConfig, setMinecraftConfig] = useState<MinecraftVersionConfig>(fallbackMinecraftConfig);
   const [loading, setLoading] = useState(Boolean(siteId));
-  const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
-  const { challenge, rememberChallenge, dismissChallenge } = useProjectSubmissionChallenge<CreateModpackPayload>();
   const [changeReason, setChangeReason] = useState("");
-  const [importProgress, setImportProgress] = useState(0);
-  const [importing, setImporting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [iconCropFile, setIconCropFile] = useState<File>();
   const automaticImportRef = useRef(false);
@@ -70,23 +63,25 @@ function ModpackEditorForm({ siteId, importMethod, importURL }: { siteId?: strin
   const [recordLoaded, setRecordLoaded] = useState(!siteId);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [markdownUploading, setMarkdownUploading] = useState(false);
-  const submission = useEditorWrite();
   const { uploadIcon, iconPreviewUrl, setIconPreviewUrl, iconUploading, uploadGallery, galleryUploading, galleryUploadTasks, retryGalleryUpload } = useProjectImages({
     token, iconSource: `modpack_icon:${siteId || "draft"}`, gallerySource: `modpack_gallery:${siteId || "draft"}`,
     gallerySize: draft.galleryImages.length, setDraft, setMessage,
   });
-  const importController = useRef<AbortController | null>(null);
-  useEffect(() => () => importController.current?.abort(), [token]);
+  const { importing, importProgress, importFromProvider } = useProjectImport<BackendModpackImportResult>({
+    token, endpoint: "/api/v1/modpack-imports", failure: t("modpacks.editor.importFailed"), onMessage: setMessage,
+    applyResult: (imported) => setDraft(draftFromRecord(imported)),
+  });
   const autoDraft = useAutoDraft({
     draftKey: `modpack:${siteId || "new"}`,
     projectKey: `modpack:${siteId || "new"}`,
     editUrl: siteId ? `/modpacks/${encodeURIComponent(siteId)}/edit` : "/modpacks/new",
-    enabled: ready && Boolean(token) && !loading && recordLoaded,
+    enabled: ready && Boolean(token) && !loading && !importing && recordLoaded,
     kind: "modpack",
     title: draft.primaryName.trim() || t(siteId ? "modpacks.editor.editTitle" : "modpacks.editor.createTitle"),
     token,
-    value: { changeReason, draft },
+    value: { baseRevisionId, changeReason, draft },
     onRestore: (payload) => {
+      restoreBaseline(payload.baseRevisionId);
       setChangeReason(payload.changeReason);
       setDraft(payload.draft);
     },
@@ -109,42 +104,12 @@ function ModpackEditorForm({ siteId, importMethod, importURL }: { siteId?: strin
         setDraft(draftFromRecord(record));
         setIconPreviewUrl(modpackIconURL(record));
         setPublicId(record.id);
-        setBaseRevisionId(record.publishedRevisionId);
+        loadPublished(record.publishedRevisionId, record);
       })
       .catch((error) => { if (!cancelled) setMessage(error instanceof Error ? error.message : t("modpacks.editor.loadFailed")); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [loadAttempt, ready, setIconPreviewUrl, siteId, t, token]);
-
-  async function importFromProvider(provider: "modrinth" | "curseforge", url: string) {
-    if (!token || importing || !url.trim()) return;
-    importController.current?.abort();
-    const controller = new AbortController();
-    importController.current = controller;
-    setImporting(true);
-    setLoading(true);
-    setImportProgress(0);
-    setMessage("");
-    try {
-      let job = await apiRequest<BackendModpackImportJob>("/api/v1/modpack-imports", { method: "POST", body: JSON.stringify({ provider, url }), signal: controller.signal }, token);
-      if (job.status === "queued" || job.status === "running") {
-        setImportProgress(job.progress);
-        const jobId = job.id;
-        job = await waitForPolledJob(
-          (signal) => apiRequest<BackendModpackImportJob>(`/api/v1/modpack-imports/${encodeURIComponent(jobId)}`, { signal }, token),
-          new Set(["completed", "failed"]), (next) => setImportProgress(next.progress), controller.signal, undefined, 900,
-        );
-      }
-      if (controller.signal.aborted) return;
-      if (job.status !== "completed" || !job.result) throw new Error(job.error || t("modpacks.editor.importFailed"));
-      setDraft(draftFromRecord(job.result));
-      setImportProgress(100);
-    } catch (error) {
-      if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : t("modpacks.editor.importFailed"));
-    } finally {
-      if (!controller.signal.aborted) { setImporting(false); setLoading(false); }
-    }
-  }
+  }, [loadAttempt, loadPublished, ready, setIconPreviewUrl, siteId, t, token]);
 
   useEffect(() => {
     if (!ready || !token || siteId || !importURL || automaticImportRef.current || (importMethod !== "modrinth" && importMethod !== "curseforge")) return;
@@ -153,6 +118,14 @@ function ModpackEditorForm({ siteId, importMethod, importURL }: { siteId?: strin
       void importFromProvider(importMethod, importURL);
     }, 0);
     return () => window.clearTimeout(timer);
+  });
+
+  const { challenge, dismissChallenge, submitting, persistSubmission } = useProjectSubmission<CreateModpackPayload>({
+    siteId, token, completeDraft: autoDraft.completeDraft, onMessage: setMessage,
+    blocked: loading || importing || conflict || autoDraft.status === "restoring" || !recordLoaded || iconUploading || galleryUploading || markdownUploading,
+    endpoint: "/api/v1/modpacks", pagePath: "/modpacks", keyPrefix: "modpack",
+    editFallback: (record) => siteId || record.siteId, title: (record) => record.primaryName,
+    failure: t("modpacks.editor.saveFailed"),
   });
 
   async function submit(event: FormEvent) {
@@ -164,56 +137,7 @@ function ModpackEditorForm({ siteId, importMethod, importURL }: { siteId?: strin
       setMessage(t("projectSubmission.characterLimit", { field: t(`mods.submission.fields.${limit.field}`), count: limit.limit }));
       return;
     }
-    await persistSubmission({ snapshot, baseRevisionId, changeReason });
-  }
-
-  async function persistSubmission(attempt: ProjectSubmission<CreateModpackPayload>, proof?: string) {
-    if (submitting || !recordLoaded || iconUploading || galleryUploading || markdownUploading || !token) return;
-    const request = submission.beginWrite();
-    if (!request) return;
-    setSubmitting(true);
-    setMessage("");
-    const { snapshot } = attempt;
-    const headers = proof ? { "X-Anti-Abuse-Challenge": proof } : undefined;
-    try {
-      if (siteId) {
-        const result = await apiRequest<{ status: "pending" | "approved"; siteId: string; changeRequestId: string }>(
-          `/api/v1/modpacks/${encodeURIComponent(siteId)}`,
-          { method: "PUT", signal: request.signal, headers, body: JSON.stringify(attempt) }, token,
-        );
-        const targetSiteId = result.siteId || siteId;
-        if (request.signal.aborted) return;
-        await autoDraft.completeDraft({
-          projectKey: `modpack:${targetSiteId}`,
-          projectTitle: snapshot.primaryName,
-          targetUrl: `/modpacks/${targetSiteId}`,
-          changeRequestId: result.changeRequestId,
-        }).catch(() => { if (!request.signal.aborted) window.alert(t("drafts.completionFailed")); });
-        if (!request.signal.aborted) router.push(`/modpacks/${targetSiteId}`);
-      } else {
-        const result = await apiRequest<BackendModpackRecord>(
-          "/api/v1/modpacks", { method: "POST", signal: request.signal, headers, body: JSON.stringify(snapshot) }, token,
-        );
-        if (request.signal.aborted) return;
-        await autoDraft.completeDraft({
-          projectKey: `modpack:${result.siteId}`,
-          projectTitle: result.primaryName,
-          targetUrl: `/modpacks/${result.siteId}`,
-          changeRequestId: result.changeRequestId,
-        }).catch(() => { if (!request.signal.aborted) window.alert(t("drafts.completionFailed")); });
-        if (!request.signal.aborted) router.push(`/modpacks/${result.siteId}`);
-      }
-      if (!request.signal.aborted) dismissChallenge();
-    } catch (error) {
-      if (request.signal.aborted) return;
-      if (rememberChallenge(error, attempt)) {
-        setMessage(t("antiAbuse.challengeRequired"));
-        return;
-      }
-      setMessage(error instanceof ApiError ? error.message : t("modpacks.editor.saveFailed"));
-    } finally {
-      if (submission.finishWrite(request)) setSubmitting(false);
-    }
+    await persistSubmission({ snapshot, baseRevisionId: baseRevisionId ?? undefined, changeReason });
   }
 
   function addSelectedMods(resources: CatalogResourceRef[]) {
@@ -222,12 +146,12 @@ function ModpackEditorForm({ siteId, importMethod, importURL }: { siteId?: strin
     setDraft((current) => ({ ...current, mods: deduplicateMods([...imported, ...selected]) }));
   }
 
-  if (!ready || (Boolean(token) && loading)) return <PageFeedback title={importing ? t("modpacks.editor.importProgress", { progress: importProgress }) : t("common.loading")} progress={importing ? importProgress : undefined} />;
+  if (!ready || (Boolean(token) && (loading || importing))) return <PageFeedback title={importing ? t("modpacks.editor.importProgress", { progress: importProgress }) : t("common.loading")} progress={importing ? importProgress : undefined} />;
   if (!token) return <LoginRequiredState nextPath={siteId ? `/modpacks/${siteId}/edit` : "/modpacks/new"} />;
   if (!recordLoaded) return <PageFeedback title={message || t("common.loadFailed")} tone="danger" action={<button className="button-secondary focus-ring" type="button" onClick={() => { setLoading(true); setMessage(""); setLoadAttempt((attempt) => attempt + 1); }}>{t("common.retry")}</button>} />;
 
-  const editor = <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]"><form className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6" onSubmit={submit}><fieldset disabled={submitting || Boolean(challenge)} className="min-w-0">
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="text-sm font-bold text-[var(--accent)] hover:underline" href={siteId ? `/modpacks/${siteId}` : "/modpacks"}>{t("modpacks.detail.back")}</Link><h1 className="mt-2 text-3xl font-black">{t(siteId ? "modpacks.editor.editTitle" : "modpacks.editor.createTitle")}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} /><button className="button-primary focus-ring" disabled={submitting || iconUploading || galleryUploading || markdownUploading} type="submit">{submitting ? t("mods.submission.actions.submitting") : t("common.save")}</button></div></header>
+  const editor = <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]"><form onInputCapture={autoDraft.markEdited} className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6" onSubmit={submit}><fieldset disabled={submitting || Boolean(challenge)} className="min-w-0">
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="text-sm font-bold text-[var(--accent)] hover:underline" href={siteId ? `/modpacks/${siteId}` : "/modpacks"}>{t("modpacks.detail.back")}</Link><h1 className="mt-2 text-3xl font-black">{t(siteId ? "modpacks.editor.editTitle" : "modpacks.editor.createTitle")}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} /><button className="button-primary focus-ring" disabled={submitting || conflict || autoDraft.status === "restoring" || iconUploading || galleryUploading || markdownUploading} type="submit">{submitting ? t("mods.submission.actions.submitting") : t("common.save")}</button></div></header>
 
     <FormSection title={t("mods.submission.sections.identity")}><div className="grid gap-4 md:grid-cols-2"><Field label={t("mods.submission.fields.siteId")}><input className="field font-mono" required value={draft.siteId} onChange={(event) => setDraft({ ...draft, siteId: normalizeProjectSiteIdInput(event.target.value) })} /></Field>{publicId ? <Field label={t("mods.submission.fields.uniqueId")}><input className="field font-mono" readOnly value={publicId} /></Field> : null}<Field label={t("mods.submission.fields.primaryName")}><input className="field" required value={draft.primaryName} onChange={(event) => setDraft({ ...draft, primaryName: event.target.value })} /></Field><Field label={t("mods.submission.fields.secondaryName")}><input className="field" value={draft.secondaryName} onChange={(event) => setDraft({ ...draft, secondaryName: event.target.value })} /></Field><Field label={t("mods.submission.fields.abbreviation")}><input className="field" maxLength={32} value={draft.abbreviation} onChange={(event) => setDraft({ ...draft, abbreviation: event.target.value })} /></Field><Field label={t("modpacks.editor.sourceLocale")} required><select className="field" required value={draft.defaultLocale} onChange={(event) => setDraft({ ...draft, defaultLocale: event.target.value })}><option disabled value="">{t("modpacks.editor.sourceLocalePlaceholder")}</option>{editableContentLanguages.map((language) => <option key={language} value={language}>{language}</option>)}</select></Field></div>{draft.importSelection ? <p className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm" data-testid="modpack-import-selection">{t("modpacks.editor.importSelection", { provider: draft.importSelection.provider, version: draft.importSelection.versionName || draft.importSelection.versionId, file: draft.importSelection.fileName, publishedAt: draft.importSelection.publishedAt })}</p> : null}<Field label={t("mods.submission.fields.summary")}><textarea className="field min-h-24" value={draft.summary} onChange={(event) => setDraft({ ...draft, summary: event.target.value })} /></Field><div className="mt-4 flex items-center gap-4"><div className="grid h-28 w-28 place-items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]">{draft.iconUrl ? <Image unoptimized alt="" className="h-full w-full object-contain" height={128} src={iconPreviewUrl || draft.iconUrl} width={128} /> : "?"}</div><label className="button-secondary focus-ring cursor-pointer">{iconUploading ? t("mods.submission.actions.uploadingIcon") : t("mods.submission.actions.uploadIcon")}<input accept="image/*" className="sr-only" type="file" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) setIconCropFile(file); }} /></label></div></FormSection>
 
@@ -239,7 +163,8 @@ function ModpackEditorForm({ siteId, importMethod, importURL }: { siteId?: strin
     <FormSection title={t("mods.submission.sections.body")}><ToolsPlayground embedded onBusyChange={setMarkdownUploading} documentId={`modpack:${siteId || "draft"}:body`} editorTitle={t("mods.submission.sections.body")} value={draft.bodyMarkdown} onChange={(bodyMarkdown) => setDraft({ ...draft, bodyMarkdown })} /></FormSection>
     <FormSection title={t("mods.submission.sections.gallery")}><FileDropZone accept="image/*" disabled={galleryUploading} hint={t("mods.submission.hints.galleryDrop")} multiple title={t("mods.submission.actions.uploadGallery")} onFiles={(files) => void uploadGallery(files)} /><OSSUploadBatchStatus busy={galleryUploading} tasks={galleryUploadTasks} onRetry={retryGalleryUpload} /><div className="mt-4 grid gap-3 sm:grid-cols-3">{draft.galleryImages.map((image, index) => <div className="rounded-lg border border-[var(--line)] p-2" key={`${image.fileId}-${index}`}><span className="block truncate text-sm">{image.name}</span><button className="mt-2 text-sm font-bold text-[var(--red)]" type="button" onClick={() => setDraft((current) => ({ ...current, galleryImages: current.galleryImages.filter((_, itemIndex) => itemIndex !== index) }))}>{t("common.delete")}</button></div>)}</div></FormSection>
     {siteId ? <FormSection title={t("mods.submission.changeReason")}><textarea className="field min-h-24" value={changeReason} onChange={(event) => setChangeReason(event.target.value)} /></FormSection> : null}
-    {message ? <p className="mb-5 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]" role="alert">{message}</p> : null}<div className="flex justify-end"><button className="button-primary focus-ring" disabled={submitting || iconUploading || galleryUploading || markdownUploading} type="submit">{t("common.save")}</button></div>
+    {comparison}
+    {message ? <p className="mb-5 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]" role="alert">{message}</p> : null}<div className="flex justify-end"><button className="button-primary focus-ring" disabled={submitting || conflict || autoDraft.status === "restoring" || iconUploading || galleryUploading || markdownUploading} type="submit">{t("common.save")}</button></div>
     <SquareImageCropDialog file={iconCropFile} minimumSize={128} outputSizes={[128]} onCancel={() => setIconCropFile(undefined)} onConfirm={(output) => { setIconCropFile(undefined); void uploadIcon(output); }} />
     <ModResourcePickerDialog open={pickerOpen} token={token} value={draft.mods.filter((item) => item.provider === "manual").map(modpackModToResource)} onClose={() => setPickerOpen(false)} onConfirm={(resources) => { addSelectedMods(resources); setPickerOpen(false); }} />
   </fieldset></form>

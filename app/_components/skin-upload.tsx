@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { useAuthSnapshot } from "../_lib/auth";
+import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { createEmptyLocalizedContent, ensureLocalizedContent, updateLocalizedContent } from "../_lib/content-language";
 import { supportedLocales, useI18n, type Locale } from "../_lib/i18n-provider";
 import { localizedAssetContentPayload } from "../_lib/localized-asset-update.mts";
@@ -24,6 +24,7 @@ function SkinUploadContent() {
   const router = useRouter();
   const { locale, t } = useI18n();
   const { ready, token, user } = useAuthSnapshot();
+  const canUpload = hasPermission(user, "skin.library.upload");
   const [file, setFile] = useState<File>();
   const initialLocale = locale as Locale;
   const [selectedLocale, setSelectedLocale] = useState<Locale>(initialLocale);
@@ -80,7 +81,7 @@ function SkinUploadContent() {
   }
 
   async function submit() {
-    if (!file || validated.current?.file !== file || validated.current.kind !== kind || !token || submitAbort.current || uploading || !defaultVersion.fields.name.trim()) return;
+    if (!canUpload || !file || validated.current?.file !== file || validated.current.kind !== kind || !token || submitAbort.current || uploading || !defaultVersion.fields.name.trim()) return;
     const controller = new AbortController();
     submitAbort.current = controller;
     setUploading(true);
@@ -120,6 +121,7 @@ function SkinUploadContent() {
 
   if (!ready) return <PageFeedback title={t("common.loading")} />;
   if (!user || !token) return <LoginRequiredState nextPath="/skins/upload" />;
+  if (!canUpload) return <PageFeedback title={t("admin.permissionDeniedTitle")} description={t("admin.permissionDeniedBody")} />;
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">

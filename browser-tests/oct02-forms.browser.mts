@@ -221,6 +221,109 @@ for (const project of challengedProjects) for (const editing of [false, true]) {
 }
 
 
+test("a pending project revision accepts one write and retires when another draft opens on the same route", { timeout: 30_000 }, async () => {
+  const siteId = "verification-project";
+  const endpoint = "/api/v1/content-projects/shader_pack/" + siteId;
+  const started = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<{ data: { siteId: string; status: string; changeRequestId: string } }>();
+  let writes = 0;
+  let completions = 0;
+  const browser = await formPage(({ path, method }) => {
+    if (path === endpoint + "/editor") return { data: { ...challengedProjects[0].editor, id: "project42801",
+      siteId, defaultLocale: "zh-CN", publishedRevisionId: "revision428" } };
+    if (path === "/api/v1/review-locks/shader_pack/project42801") return { data: { locked: false } };
+    if (path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
+    if (path === "/api/v1/creator-roles") return { data: { items: [] } };
+    if (path === "/api/v1/markdown/config") return { data: {} };
+    if (path === "/api/v1/users/me/drafts/other") return { status: 404, error: "Next draft unavailable" };
+    if (path === "/api/v1/users/me/drafts/complete") { completions++; return { data: { completed: true } }; }
+    if (path === "/api/v1/users/me/drafts") return { data: { updatedAt: "2026-11-30T00:00:00Z" } };
+    if (path === endpoint && method === "PUT") { writes++; started.resolve(); return held.promise; }
+  });
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/shaders/" + siteId + "/edit");
+    const form = page.locator("main > form");
+    await form.getByLabel("Name", { exact: true }).fill("First draft");
+    await form.evaluate(node => {
+      (node as HTMLFormElement).requestSubmit();
+      (node as HTMLFormElement).requestSubmit();
+    });
+    await started.promise;
+    const aborted = page.waitForEvent("requestfailed", { predicate: req => req.method() === "PUT" && new URL(req.url()).pathname === endpoint });
+    const nextRead = page.waitForResponse(res => new URL(res.url()).pathname === "/api/v1/users/me/drafts/other");
+    await page.evaluate(() => history.pushState(null, "", "?draft=other"));
+    await Promise.all([aborted, nextRead]);
+    held.resolve({ data: { siteId, status: "approved", changeRequestId: "change001" } });
+    assert.equal(writes, 1);
+    assert.equal(completions, 0);
+    assert.equal(new URL(page.url()).search, "?draft=other");
+  } finally {
+    held.resolve({ data: { siteId, status: "approved", changeRequestId: "change001" } });
+    await browser.close();
+  }
+});
+
+test("an accepted project submission stays locked through draft completion and the route change", { timeout: 30_000 }, async () => {
+  const siteId = "accepted-once";
+  const target = "/shaders/" + siteId;
+  const completion = Promise.withResolvers<{ data: { completed: true } }>();
+  const completing = Promise.withResolvers<void>();
+  const navigate = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let creates = 0;
+  let completions = 0;
+  const browser = await formPage(({ path, method, body }) => {
+    if (path === "/api/v1/content-projects/shader_pack" && method === "POST") {
+      creates++;
+      return { data: { ...JSON.parse(body), siteId, changeRequestId: "change001" } };
+    }
+    if (path === "/api/v1/users/me/drafts/complete") {
+      completions++;
+      const saved = JSON.parse(body);
+      assert.equal(saved.targetUrl, target);
+      assert.equal(saved.projectKey, "simple-project:shader_pack:" + siteId);
+      assert.equal(saved.projectTitle, "Published once");
+      assert.equal(saved.changeRequestId, "change001");
+      completing.resolve();
+      return completion.promise;
+    }
+    if (path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
+    if (path === "/api/v1/creator-roles") return { data: { items: [] } };
+    if (path === "/api/v1/markdown/config") return { data: {} };
+    if (path === "/api/v1/users/me/drafts") return { data: { updatedAt: "2026-11-30T00:00:00Z" } };
+  });
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/shaders/new");
+    await page.route(url => url.origin === fixture.origin && url.pathname === target, async route => {
+      navigate.resolve();
+      await release.promise;
+      await route.continue().catch(() => {});
+    });
+    const form = page.locator("main > form");
+    const save = form.getByRole("button", { name: "Save", exact: true }).first();
+    await form.getByLabel("Mod site ID", { exact: true }).fill(siteId);
+    await form.getByLabel("Name", { exact: true }).fill("Published once");
+    await save.click();
+    await completing.promise;
+    assert.equal(await save.isDisabled(), true);
+    await form.evaluate(node => (node as HTMLFormElement).requestSubmit());
+    completion.resolve({ data: { completed: true } });
+    await navigate.promise;
+    if (await form.isVisible()) {
+      assert.equal(await save.isDisabled(), true);
+      await form.evaluate(node => (node as HTMLFormElement).requestSubmit());
+    }
+    assert.equal(creates, 1);
+    assert.equal(completions, 1);
+  } finally {
+    release.resolve();
+    completion.resolve({ data: { completed: true } });
+    await browser.close();
+  }
+});
+
 test("OCT02 catalog keeps the newest search result and nested keyboard actions", { timeout: 30_000 }, async () => {
   let releaseSlow: () => void = () => {};
   let slowStarted: () => void = () => {};
@@ -270,15 +373,25 @@ test("OCT02 catalog keeps the newest search result and nested keyboard actions",
 test("OCT02 favorite collection delete preserves cancellation, defaults and failed data", { timeout: 30_000 }, async () => {
   let deletions = 0;
   let shouldFail = true;
+  let itemReads = 0;
   let collections = [
     { id: "oct02fav1", name: "Default", isDefault: true, isPublic: false },
     { id: "oct02fav2", name: "Custom collection", isDefault: false, isPublic: false },
   ];
-  const browser = await formPage(({ path, method }) => {
+  const browser = await formPage(({ path, method, body }) => {
     if (path === "/api/v1/users/me/profile-settings") return { data: { publicId: "oct02user", username: "Fixture User", signature: "", signatureMaxBytes: 1000, avatarUrl: "", profileBackgroundUrl: "", timezone: "UTC", messageReceive: true, showOnlineStatus: false, onlineStatus: "hidden", publicCardStatSlots: [], cardStatisticOptions: [], canUpdateAvatar: false, canUseAnimatedAvatar: false } };
     if (path === "/api/v1/users/me/notification-settings") return { data: { emailEnabled: false, projectUpdatesEnabled: true } };
     if (path === "/api/v1/users/me/overview") return { data: { followers: 0, following: 0, blocked: 0, aiBalance: { limitTokens: 0, remainingTokens: 0, usedTokens: 0, reservedTokens: 0, unlimited: false } } };
+    if (path === "/api/v1/users/me/favorite-collections" && method === "POST") {
+      const collection = { id: "folder003", name: JSON.parse(body).name, isDefault: false, isPublic: false };
+      collections.push(collection);
+      return { data: collection };
+    }
     if (path === "/api/v1/users/me/favorite-collections") return { data: { items: collections, hasMore: false, nextCursor: "", limit: 20 } };
+    if (path === "/api/v1/users/me/favorite-collections/oct02fav1/items") {
+      itemReads++;
+      return { data: { items: [{ entityType: "mod", entityPublicId: "favitem01", metadata: { primaryName: "Current collection item" } }], hasMore: false, nextCursor: "", limit: 20 } };
+    }
     if (/^\/api\/v1\/users\/me\/favorite-collections\/[^/]+\/items$/.test(path)) return { data: { items: [], hasMore: false, nextCursor: "", limit: 20 } };
     if (path === "/api/v1/users/me/favorite-collections/oct02fav2" && method === "DELETE") {
       deletions++;
@@ -307,6 +420,13 @@ test("OCT02 favorite collection delete preserves cancellation, defaults and fail
     await remove.click();
     await page.waitForFunction(() => !document.querySelector("aside")?.textContent?.includes("Custom collection"));
     assert.equal(deletions, 2);
+    await page.getByText("Current collection item", { exact: true }).waitFor();
+    const newFolder = page.getByRole("textbox", { name: "New collection name" });
+    await newFolder.fill("Another collection");
+    await newFolder.press("Enter");
+    await page.locator("aside").getByText("Another collection", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Current collection item", { exact: true }).isVisible(), true);
+    assert.equal(itemReads, 1);
   } finally { await browser.close(); }
 });
 

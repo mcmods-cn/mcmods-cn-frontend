@@ -1,5 +1,6 @@
 "use client";
 
+import { PickerDialog } from "./picker-dialog";
 import { useRef, useState } from "react";
 import {
   type ModContentLocalization,
@@ -87,8 +88,8 @@ export function CustomContentTemplateSettings({
     <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={openSettings}>
       {t("modContent.templateSettings.action")}
     </button>
-    {open ? <div className="fixed inset-0 z-[110] grid place-items-center bg-black/55 p-4" role="presentation" onMouseDown={resetAndClose}>
-      <section aria-modal="true" className="surface max-h-[86vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[var(--line)] p-5 shadow-2xl" role="dialog" onMouseDown={(event) => event.stopPropagation()}>
+    {open ? <PickerDialog aria-label={t("modContent.templateSettings.title")} className="p-4 backdrop:bg-black/55" onDismiss={resetAndClose}>
+      <section className="surface max-h-[86vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[var(--line)] p-5 shadow-2xl">
         <header className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-xl font-black">{t("modContent.templateSettings.title")}</h2>
@@ -126,7 +127,7 @@ export function CustomContentTemplateSettings({
           </div>
         </div>
       </section>
-    </div> : null}
+    </PickerDialog> : null}
   </>;
 }
 

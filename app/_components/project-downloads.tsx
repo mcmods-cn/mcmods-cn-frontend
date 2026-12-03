@@ -34,7 +34,7 @@ type ProjectFilesData = Omit<ProjectFilesResponse, "source" | "limit" | "hasMore
 
 export function ProjectDownloads(props: ProjectDownloadsProps) {
   const { user } = useAuthSnapshot();
-  return <ProjectDownloadsSession key={`${user?.id || "guest"}:${props.token || "guest"}:${props.projectType}:${props.projectId}`} {...props} />;
+  return <ProjectDownloadsSession key={JSON.stringify([user?.id, props.token, props.projectType, props.projectId, user?.permissionVersion, user?.rbacVersion, user?.projectAclVersion])} {...props} />;
 }
 
 function ProjectDownloadsSession({
@@ -58,7 +58,8 @@ function ProjectDownloadsSession({
   const [version, setVersion] = useState(allFilter);
   const [loader, setLoader] = useState(allFilter);
   const [source, setSource] = useState<ProjectFileSource | typeof allFilter>(allFilter);
-  const [downloadingId, setDownloadingId] = useState("");
+  const activeDownloads = useRef(new Set<string>());
+  const [downloading, setDownloading] = useState<ReadonlySet<string>>(new Set());
   const basePath = projectFilesPath(projectType, projectId);
 
   const readPage = useCallback(async (source: ProjectFileSource, cursor = "") => {
@@ -117,7 +118,10 @@ function ProjectDownloadsSession({
   const hasMoreForSelection = more.length > 0;
 
   async function download(file: ProjectFile) {
-    setDownloadingId(`${file.source}:${file.id}`);
+    const key = `${file.source}:${file.id}`;
+    if (activeDownloads.current.has(key)) return;
+    activeDownloads.current.add(key);
+    setDownloading(new Set(activeDownloads.current));
     setMessage("");
     try {
       const ticket = await apiRequest<ProjectDownloadTicket>(file.downloadPath, { method: "POST" }, token);
@@ -137,7 +141,8 @@ function ProjectDownloadsSession({
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("mods.detail.downloads.downloadFailed"));
     } finally {
-      setDownloadingId("");
+      activeDownloads.current.delete(key);
+      setDownloading(new Set(activeDownloads.current));
     }
   }
 
@@ -194,7 +199,7 @@ function ProjectDownloadsSession({
         file={file}
         locale={locale}
         deletingAllowed={Boolean(data?.canUpload && file.source === "internal")}
-        downloading={downloadingId === `${file.source}:${file.id}`}
+        downloading={downloading.has(`${file.source}:${file.id}`)}
         onDelete={() => void remove(file)}
         onDownload={() => void download(file)}
       />)}</div>

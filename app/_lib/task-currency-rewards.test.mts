@@ -23,7 +23,7 @@ test("save guard rejects currency keys that collide after normalization", () => 
 });
 
 test("task editor disables occupied options and routes rename plus save through the shared guard", async () => {
-  const source = await readFile(new URL("../_components/admin-community-panels.tsx", import.meta.url), "utf8");
+  const source = await readFile(new URL("../_components/admin-task-management-panel.tsx", import.meta.url), "utf8");
   assert.match(source, /disabled=\{!canUseTaskRewardCurrency\(draft\.rewards\.currencies \?\? \{\}, code, currency\.code\)\}/);
   assert.match(source, /renameTaskCurrencyReward\(draft\.rewards\.currencies \?\? \{\}, code, event\.target\.value\)/);
   assert.match(source, /if \(!taskRewardCurrencyCodesAreUnique\(draft\.rewards\.currencies \?\? \{\}\)\)/);

@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 
 const root = process.cwd();
-const read = (relative: string) => readFile(path.join(root, relative), "utf8");
+const read = async (relative: string) => (await readFile(path.join(root, relative), "utf8")).replaceAll("\r\n", "\n");
 
 test("frontend CI and container delivery are executable contracts", async () => {
   const [ci, release, dockerfile, nextConfig] = await Promise.all([

@@ -17,7 +17,7 @@ export function useProjectDetailQuery<T>(
   target: string,
   load: (signal: AbortSignal) => Promise<T>,
 ) {
-  const scope = JSON.stringify([target, user?.id, user ? generation : null]);
+  const scope = JSON.stringify([target, user?.id, user ? generation : null, user?.permissionVersion, user?.rbacVersion, user?.projectAclVersion]);
   const [result, setResult] = useState<{ scope: string; state: ProjectDetailLoadState<T> }>();
   const [attempt, setAttempt] = useState(0);
 

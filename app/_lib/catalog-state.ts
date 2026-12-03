@@ -35,6 +35,16 @@ type CatalogControlOptions<TSort extends string> = {
   onPageChange: () => void;
 };
 
+export function updatedCatalogQuery(params: string, updates: Record<string, CatalogParamValue>, resetPage = true) {
+  const next = new URLSearchParams(params);
+  for (const [key, value] of Object.entries(updates)) {
+    if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) next.delete(key);
+    else next.set(key, Array.isArray(value) ? value.join(",") : String(value));
+  }
+  if (resetPage && !("page" in updates)) next.delete("page");
+  return next.toString();
+}
+
 export function useCatalogControls<TSort extends string>(options: CatalogControlOptions<TSort>) {
   const pathname = usePathname();
   const router = useRouter();
@@ -81,26 +91,13 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
   }, [paramsKey]);
 
   useEffect(() => {
-    if (!mobileFiltersOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = previousOverflow; };
-  }, [mobileFiltersOpen]);
-
-  useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 2600);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
   const replaceParams = useCallback((updates: Record<string, CatalogParamValue>, resetPage = true) => {
-    const next = new URLSearchParams(paramsKey);
-    for (const [key, value] of Object.entries(updates)) {
-      if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) next.delete(key);
-      else next.set(key, Array.isArray(value) ? value.join(",") : String(value));
-    }
-    if (resetPage && !("page" in updates)) next.delete("page");
-    const query = next.toString();
+    const query = updatedCatalogQuery(paramsKey, updates, resetPage);
     if (query === paramsKey) return;
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }, [paramsKey, pathname, router]);

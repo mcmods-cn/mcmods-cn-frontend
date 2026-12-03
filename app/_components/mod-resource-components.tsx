@@ -1,6 +1,8 @@
 "use client";
 
+import { apiRecord as record, apiText as stringValue, apiStringRecord } from "../_lib/api-normalizers.ts";
 import Image from "next/image";
+import { NumericResourceIcons } from "./resource-icons";
 import Link from "next/link";
 import { useAuthSnapshot } from "../_lib/auth";
 import { localizedCatalogResourceName } from "../_lib/content-language";
@@ -260,16 +262,6 @@ function schemaLocalizedName(names: Record<string, string>, locale: string, fall
     || fallback;
 }
 
-function SchemaNumericIcons({ kind, value }: { kind: "health" | "armor"; value: number }) {
-  if (!Number.isInteger(value) || value <= 0) return <span>{value}</span>;
-  const normalized = value;
-  const fullCount = Math.floor(normalized / 2);
-  const hasHalf = normalized % 2 === 1;
-  const source = (variant: "full" | "half") => `/mc-icons/icon-${kind}-${variant}.svg`;
-  if (fullCount > 10) return <span className="inline-flex items-center gap-1" title={String(value)}><Image unoptimized alt="" height={18} src={source("full")} width={18} /><span>× {normalized / 2}</span></span>;
-  return <span className="inline-flex flex-wrap gap-0.5" title={String(value)}>{Array.from({ length: fullCount }, (_, index) => <Image unoptimized alt="" height={18} key={index} src={source("full")} width={18} />)}{hasHalf ? <Image unoptimized alt="" height={18} src={source("half")} width={18} /> : null}<span className="sr-only">{value}</span></span>;
-}
-
 function property(key: string, value: unknown): PropertyRow {
   return { key, value };
 }
@@ -350,7 +342,7 @@ function PropertyValue({ row }: { row: PropertyRow }) {
     return <span className="flex flex-wrap gap-1">{row.value.map(String).map((value) => <code className="rounded bg-[var(--panel-subtle)] px-2 py-1 text-xs" key={value}>{value}</code>)}</span>;
   }
   if ((row.kind === "health" || row.kind === "armor") && typeof row.value === "number") {
-    return <SchemaNumericIcons kind={row.kind} value={row.value} />;
+    return <NumericResourceIcons size={18} display="published" kind={row.kind} value={row.value} />;
   }
   if (row.kind === "range" && Array.isArray(row.value) && row.value.length === 2) {
     return <>{String(row.value[0])} – {String(row.value[1])}</>;
@@ -707,9 +699,7 @@ function resourceSourceHref(source: Record<string, unknown>) {
 }
 
 function localizedRecordValue(value: unknown, locale: string) {
-  const names = Object.fromEntries(
-    Object.entries(record(value)).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
-  );
+  const names = apiStringRecord(value);
   return localizedCatalogResourceName({ id: "", names }, locale, "", "en-US");
 }
 
@@ -758,16 +748,6 @@ function formatExportProperty(
   if (Array.isArray(value)) return value.map(String).join(", ");
   if (value && typeof value === "object") return JSON.stringify(value);
   return String(value);
-}
-
-function stringValue(value: unknown) {
-  return typeof value === "string" ? value : "";
-}
-
-function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
 }
 
 function numberValue(value: unknown, fallback: number) {

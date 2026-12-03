@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { loginReturnHref } from "../_lib/navigation";
 import { useI18n } from "../_lib/i18n-provider";
 
 type PageFeedbackProps = {
@@ -33,7 +35,27 @@ export function LoginRequiredState({ nextPath, description, compact = false }: {
       compact={compact}
       title={t("site.loginRequiredTitle")}
       description={description || t("site.loginRequiredDescription")}
-      action={<Link className="button-primary focus-ring inline-flex" href={`/login?next=${encodeURIComponent(nextPath)}`}>{t("common.login")}</Link>}
+      action={<LoginReturnLink className="button-primary focus-ring inline-flex" nextPath={nextPath} />}
     />
   );
+}
+
+export function LoginReturnLink({ className, nextPath }: { className: string; nextPath: string }) {
+  const { t } = useI18n();
+  return <Suspense fallback={<Link className={className} href={loginReturnHref(nextPath, null, "")}>{t("common.login")}</Link>}>
+    <CurrentLoginLink className={className} nextPath={nextPath}>{t("common.login")}</CurrentLoginLink>
+  </Suspense>;
+}
+
+function CurrentLoginLink({ className, nextPath, children }: { className: string; nextPath: string; children: ReactNode }) {
+  const pathname = usePathname();
+  const search = useSearchParams();
+  return <Link className={className} href={loginReturnHref(nextPath, pathname, search.toString())}>{children}</Link>;
+}
+
+export function InvalidProjectImport({ manualPath }: { manualPath: string }) {
+  const { t } = useI18n();
+  return <PageFeedback tone="danger" title={t("projectSubmission.invalidImportQuery")} action={
+    <Link className="button-primary focus-ring" href={manualPath}>{t("mods.submission.methods.manual.title")}</Link>
+  } />;
 }

@@ -5,10 +5,22 @@ import Link from "next/link";
 import type { BackendCreatorIdentity } from "../_lib/mod-api";
 import { useI18n } from "../_lib/i18n-provider";
 
-export function CreatorIdentityAvatar({ creator, size = "normal" }: { creator: Pick<BackendCreatorIdentity, "avatarUrl" | "name">; size?: "small" | "normal" }) {
-  const sizeClass = size === "small" ? "h-9 w-9 text-sm" : "h-12 w-12 text-base";
-  return <span className={`grid shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--accent-soft)] font-black text-[var(--accent)] ${sizeClass}`}>
-    {creator.avatarUrl ? <img alt="" className="h-full w-full object-cover" src={creator.avatarUrl} /> : creator.name.trim().slice(0, 1).toUpperCase()}
+const avatarSizes = {
+  small: "h-9 w-9 text-sm",
+  member: "h-11 w-11 text-base",
+  normal: "h-12 w-12 text-base",
+  catalog: "h-16 w-16 text-2xl",
+  large: "h-24 w-24 text-3xl",
+};
+
+export function CreatorIdentityAvatar({ creator, size = "normal", onLoad, onError }: {
+  creator: Pick<BackendCreatorIdentity, "avatarUrl" | "name">;
+  size?: keyof typeof avatarSizes;
+  onLoad?: () => void;
+  onError?: () => void;
+}) {
+  return <span className={`grid shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--accent-soft)] font-black text-[var(--accent)] ${avatarSizes[size]}`}>
+    {creator.avatarUrl ? <img alt="" className="h-full w-full object-cover" src={creator.avatarUrl} onLoad={onLoad} onError={onError} /> : creator.name.trim().slice(0, 1).toUpperCase()}
   </span>;
 }
 

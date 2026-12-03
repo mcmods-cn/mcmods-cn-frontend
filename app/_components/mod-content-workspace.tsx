@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type CSSProperties, useCallback, useEffect, useMemo, useId, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useId, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { combineCatalogFiles } from "../_lib/combine-catalog-files.mts";
 import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage.mts";
@@ -26,7 +26,8 @@ import {
   patchModContentLayout,
   updateModContentVersion,
 } from "../_lib/mod-content-api";
-import { formatBytes, uploadUserFileToOSS } from "../_lib/oss-upload";
+import { ImportProgress } from "./import-progress";
+import { uploadUserFileToOSS } from "../_lib/oss-upload";
 import { ModExportImportModal } from "./mod-catalog-data";
 import {
   cancelModExportJob,
@@ -45,6 +46,21 @@ import { FileDropZone } from "./file-drop-zone";
 
 type ImportSource = "" | "icon" | "exporter" | CatalogImportSource;
 type VersionDraft = { minecraftVersions: string[]; loaders: string[]; modVersion: string; reason: string };
+
+type CustomSectionInput = { displayMode: "compact" | "large"; defaultLocale: string; localizations: ModContentLocalization[] };
+type SectionReceipt = { templateId: string; input: CustomSectionInput };
+
+function readSectionReceipt(key: string): SectionReceipt | undefined {
+  try {
+    const value = JSON.parse(readBrowserStorage(key, true) || "null") as SectionReceipt | null;
+    const input = value?.input;
+    if (typeof value?.templateId !== "string" || !value.templateId || !input ||
+        !["compact", "large"].includes(input.displayMode) || typeof input.defaultLocale !== "string" ||
+        !Array.isArray(input.localizations) || !input.localizations.every(row => row && typeof row.locale === "string" &&
+          typeof row.name === "string" && typeof row.summary === "string" && typeof row.contentMarkdown === "string")) return;
+    return value;
+  } catch { return undefined; }
+}
 
 const emptyVersion = (): VersionDraft => ({ minecraftVersions: [], loaders: [], modVersion: "", reason: "" });
 const emptyLocalization = (locale: string): ModContentLocalization => ({ locale, name: "", summary: "", contentMarkdown: "" });
@@ -66,7 +82,14 @@ export function ModContentWorkspace({ siteId, subjectId, token, initialMod, init
   const [busy, setBusy] = useState(false);
   const saveVersionInFlight = useRef(false);
   const sectionMutationInFlight = useRef(false);
-  const createdCustomTemplate = useRef<{ fingerprint: string; result: ModContentMutationResult } | undefined>(undefined);
+  const receiptKey = `mcmods:section-template:${subjectId}:${initialMod.uniqueId || siteId}:${selectedVersionId}`;
+  const [sectionReceipt, setSectionReceipt] = useState<SectionReceipt>();
+  const sectionScope = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    sectionScope.current = controller;
+    return () => controller.abort();
+  }, [receiptKey]);
   const [activeImportSource, setActiveImportSource] = useState<ImportSource | null>(null);
   const [message, setMessage] = useState("");
   const activeImportRef = useRef<ImportSource | null>(null);
@@ -194,7 +217,33 @@ export function ModContentWorkspace({ siteId, subjectId, token, initialMod, init
     }
   }
 
-  async function persistSection(template: ModContentTemplate, displayMode: "compact" | "large") {
+  function rememberSection(receipt?: SectionReceipt) {
+    writeBrowserStorage(receiptKey, receipt ? JSON.stringify(receipt) : "", true);
+    setSectionReceipt(receipt);
+  }
+
+  async function openTypeDialog() {
+    const signal = sectionScope.current?.signal;
+    if (!signal || signal.aborted || sectionMutationInFlight.current) return;
+    sectionMutationInFlight.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      const activeTemplates = await loadModContentTemplates(siteId, token, signal);
+      if (signal.aborted) return;
+      setTemplates(activeTemplates);
+      setSectionReceipt(readSectionReceipt(receiptKey));
+      setTypeDialogOpen(true);
+    } catch (reason) {
+      if (signal.aborted) return;
+      setMessage(errorText(reason));
+    } finally {
+      sectionMutationInFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function persistSection(template: ModContentTemplate, displayMode: "compact" | "large", signal: AbortSignal) {
     if (!selectedVersion) return;
     const result = await createModContentSection(siteId, {
       versionPublicId: selectedVersion.publicId,
@@ -206,23 +255,26 @@ export function ModContentWorkspace({ siteId, subjectId, token, initialMod, init
       localizations: [],
       resources: [],
       reason: t("modContent.versionEditor.addTypeReason"),
-    }, token);
+    }, token, signal);
+    if (signal.aborted) return;
     // The section has already persisted. A subsequent reload failure must not
     // keep the creation form open and invite a duplicate section.
-    createdCustomTemplate.current = undefined;
+    if (readSectionReceipt(receiptKey)?.templateId === template.publicId) rememberSection();
     setMessage(t(result.reviewStatus === "pending" ? "modContent.reviewPending" : "modContent.saved"));
     setTypeDialogOpen(false);
     await reload();
   }
 
   async function createSection(template: ModContentTemplate, displayMode: "compact" | "large") {
-    if (!selectedVersion || sectionMutationInFlight.current) return;
+    const signal = sectionScope.current?.signal;
+    if (!selectedVersion || !signal || signal.aborted || sectionMutationInFlight.current) return;
     sectionMutationInFlight.current = true;
     setBusy(true);
     setMessage("");
     try {
-      await persistSection(template, displayMode);
+      await persistSection(template, displayMode, signal);
     } catch (reason) {
+      if (signal.aborted) return;
       setMessage(errorText(reason));
     } finally {
       sectionMutationInFlight.current = false;
@@ -230,19 +282,20 @@ export function ModContentWorkspace({ siteId, subjectId, token, initialMod, init
     }
   }
 
-  async function createCustomSection(input: { displayMode: "compact" | "large"; defaultLocale: string; localizations: ModContentLocalization[] }) {
-    if (!selectedVersion || sectionMutationInFlight.current) return;
+  async function createCustomSection(input: CustomSectionInput) {
+    const signal = sectionScope.current?.signal;
+    if (!selectedVersion || !signal || signal.aborted || sectionMutationInFlight.current) return;
     sectionMutationInFlight.current = true;
     setBusy(true);
     setMessage("");
-    const fingerprint = JSON.stringify([selectedVersion.publicId, input]);
+    const previous = readSectionReceipt(receiptKey);
+    let templateId = previous && JSON.stringify(previous.input) === JSON.stringify(input) ? previous.templateId : "";
     try {
       const typeNames = Object.fromEntries(input.localizations
         .filter((item) => item.name.trim())
         .map((item) => [item.locale, item.name.trim()]));
-      const templateResult = createdCustomTemplate.current?.fingerprint === fingerprint
-        ? createdCustomTemplate.current.result
-        : await createModContentTemplate(siteId, {
+      if (!templateId) {
+        const result = await createModContentTemplate(siteId, {
           code: `custom_${crypto.randomUUID().replaceAll("-", "").slice(0, 24)}`,
           defaultLocale: input.defaultLocale,
           defaultDisplayMode: input.displayMode,
@@ -252,21 +305,24 @@ export function ModContentWorkspace({ siteId, subjectId, token, initialMod, init
           },
           localizations: input.localizations.filter((item) => item.name.trim()),
           reason: t("modContent.versionEditor.addCustomTypeReason"),
-        }, token);
-      createdCustomTemplate.current = { fingerprint, result: templateResult };
-      if (templateResult.reviewStatus === "pending") {
-        setMessage(t("modContent.versionEditor.customTemplatePending"));
+        }, token, signal);
+        if (signal.aborted) return;
+        templateId = result.publicId;
+        rememberSection({ templateId, input });
+      }
+      const availableTemplates = await loadModContentTemplates(siteId, token, signal);
+      if (signal.aborted) return;
+      setTemplates(availableTemplates);
+      const template = availableTemplates.find(item => item.publicId === templateId);
+      if (!template) {
+        setMessage(t("modContent.versionEditor.templateAwaitingPublication"));
         setTypeDialogOpen(false);
-        await reload();
         return;
       }
-      const availableTemplates = await loadModContentTemplates(siteId, token);
-      setTemplates(availableTemplates);
-      const template = availableTemplates.find((item) => item.publicId === templateResult.publicId);
-      if (!template) throw new Error(t("modContent.versionEditor.templateUnavailable"));
-      await persistSection(template, input.displayMode);
+      await persistSection(template, input.displayMode, signal);
     } catch (reason) {
-      setMessage(createdCustomTemplate.current?.fingerprint === fingerprint
+      if (signal.aborted) return;
+      setMessage(templateId
         ? `${t("modContent.versionEditor.customTemplateSavedRetry")} ${errorText(reason)}`
         : errorText(reason));
     } finally {
@@ -308,13 +364,13 @@ export function ModContentWorkspace({ siteId, subjectId, token, initialMod, init
         </header>
         {importBusy ? <p className="mt-4 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] p-3 text-sm font-bold">{t("modContent.catalogImport.continuesInBackground", { importer: importSourceLabel(activeImportSource) })}</p> : null}
         <div hidden={!editingVersion}><VersionForm busy={busy || importBusy} compatibilities={compatibilities} draft={versionDraft} editing minecraftConfig={minecraftConfig} usingGlobalCompatibility={usingGlobalCompatibility} onCancel={() => setEditingVersion(false)} onChange={setVersionDraft} onSave={() => void saveVersion()} /></div>
-        <div className="mt-6" hidden={editingVersion || importSource !== ""}><div className="mb-4"><h3 className="text-lg font-black">{t("modContent.versionEditor.contentTypes")}</h3><p className="mt-1 text-sm text-[var(--muted)]">{t("modContent.versionEditor.contentTypesHint")}</p></div><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{currentSections.map((section) => <ContentTypeCard busy={busy} key={section.publicId} locale={locale} section={section} siteId={siteId} templates={templates} token={token} onDelete={() => void archiveSection(section)} onDisplayModeChange={(displayMode) => void changeSectionDisplayMode(section, displayMode)} onTemplateSaved={async (result) => { setMessage(t(result.reviewStatus === "pending" ? "modContent.reviewPending" : "modContent.saved")); await reload(); }} />)}<AddContentPageCard disabled={selectedVersion.status !== "active" || importBusy || busy} onClick={() => setTypeDialogOpen(true)} /></div></div>
+        <div className="mt-6" hidden={editingVersion || importSource !== ""}><div className="mb-4"><h3 className="text-lg font-black">{t("modContent.versionEditor.contentTypes")}</h3><p className="mt-1 text-sm text-[var(--muted)]">{t("modContent.versionEditor.contentTypesHint")}</p></div><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{currentSections.map((section) => <ContentTypeCard busy={busy} key={section.publicId} locale={locale} section={section} siteId={siteId} templates={templates} token={token} onDelete={() => void archiveSection(section)} onDisplayModeChange={(displayMode) => void changeSectionDisplayMode(section, displayMode)} onTemplateSaved={async (result) => { setMessage(t(result.reviewStatus === "pending" ? "modContent.reviewPending" : "modContent.saved")); await reload(); }} />)}<AddContentPageCard disabled={selectedVersion.status !== "active" || importBusy || busy} onClick={() => void openTypeDialog()} /></div></div>
         <div hidden={editingVersion || importSource !== "exporter"}><ExporterImportPanel key={selectedVersion.publicId} blocked={importBusy && activeImportSource !== "exporter"} onBusyChange={updateImportBusy} onImported={reload} siteId={siteId} subjectId={subjectId} token={token} version={selectedVersion} /></div>
         <div hidden={editingVersion || importSource !== "icon"}><IconExportPanel key={selectedVersion.publicId} blocked={importBusy && activeImportSource !== "icon"} onBusyChange={updateImportBusy} siteId={siteId} token={token} version={selectedVersion} /></div>
         {(["iconrenderer", "letmeseesee", "irr"] as CatalogImportSource[]).map((source) => <div hidden={editingVersion || importSource !== source} key={`${source}:${selectedVersion.publicId}`}><EmbeddedIconImportPanel subjectId={subjectId} blocked={importBusy && activeImportSource !== source} onBusyChange={updateImportBusy} onImported={reload} siteId={siteId} source={source} token={token} version={selectedVersion} /></div>)}
       </>}
     </div>
-    {typeDialogOpen && selectedVersion ? <AddContentTypeDialog busy={busy} message={message} locale={locale} templates={templates} onClose={() => { if (!busy && !sectionMutationInFlight.current) setTypeDialogOpen(false); }} onPreset={(template, displayMode) => void createSection(template, displayMode)} onCustom={(input) => void createCustomSection(input)} /> : null}
+    {typeDialogOpen && selectedVersion ? <AddContentTypeDialog receipt={sectionReceipt} onRestart={() => rememberSection()} busy={busy} message={message} locale={locale} templates={templates} onClose={() => { if (!busy && !sectionMutationInFlight.current) setTypeDialogOpen(false); }} onPreset={(template, displayMode) => void createSection(template, displayMode)} onCustom={(input) => void createCustomSection(input)} /> : null}
   </section>;
 
   async function archiveSection(section: ModContentSection) {
@@ -397,7 +453,7 @@ function AddContentPageCard({ disabled, onClick }: { disabled: boolean; onClick:
   return <button className="focus-ring grid min-h-60 place-items-center rounded-xl border border-dashed border-[var(--line)] bg-[var(--panel-subtle)] p-6 text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50" disabled={disabled} type="button" onClick={onClick}><span><span aria-hidden="true" className="mx-auto grid h-12 w-12 place-items-center rounded-full border border-current text-2xl font-black">+</span><strong className="mt-4 block text-lg">{t("modContent.versionEditor.addPage")}</strong><small className="mt-2 block leading-5 text-[var(--muted)]">{t("modContent.versionEditor.addPageHint")}</small></span></button>;
 }
 
-function AddContentTypeDialog({ templates, locale, busy, message, onClose, onPreset, onCustom }: { templates: ModContentTemplate[]; locale: string; busy: boolean; message: string; onClose: () => void; onPreset: (template: ModContentTemplate, mode: "compact" | "large") => void; onCustom: (input: { displayMode: "compact" | "large"; defaultLocale: string; localizations: ModContentLocalization[] }) => void }) {
+function AddContentTypeDialog({ templates, receipt, onRestart, locale, busy, message, onClose, onPreset, onCustom }: { receipt?: SectionReceipt; onRestart: () => void; templates: ModContentTemplate[]; locale: string; busy: boolean; message: string; onClose: () => void; onPreset: (template: ModContentTemplate, mode: "compact" | "large") => void; onCustom: (input: { displayMode: "compact" | "large"; defaultLocale: string; localizations: ModContentLocalization[] }) => void }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -406,13 +462,13 @@ function AddContentTypeDialog({ templates, locale, busy, message, onClose, onPre
     node?.showModal();
     return () => node?.close();
   }, []);
-  const builtin = templates.filter((item) => item.builtin);
-  const [selected, setSelected] = useState<ModContentTemplate>();
+  const resumed = templates.find(item => item.publicId === receipt?.templateId);
+  const [selected, setSelected] = useState<ModContentTemplate | undefined>(resumed);
   const [custom, setCustom] = useState(false);
-  const [displayMode, setDisplayMode] = useState<"compact" | "large">("compact");
+  const [displayMode, setDisplayMode] = useState<"compact" | "large">(receipt?.input.displayMode ?? "compact");
   const [activeLocale, setActiveLocale] = useState(locale);
-  const [defaultLocale, setDefaultLocale] = useState(locale);
-  const [localizations, setLocalizations] = useState<ModContentLocalization[]>([emptyLocalization(locale)]);
+  const [defaultLocale, setDefaultLocale] = useState(receipt?.input.defaultLocale ?? locale);
+  const [localizations, setLocalizations] = useState<ModContentLocalization[]>(receipt?.input.localizations ?? [emptyLocalization(locale)]);
   const value = localizations.find((item) => item.locale === activeLocale) || emptyLocalization(activeLocale);
   const lockedPresentation = selected?.code === "advancement";
 
@@ -437,9 +493,10 @@ function AddContentTypeDialog({ templates, locale, busy, message, onClose, onPre
       </header>
       {message ? <p role="alert" className="mt-4 text-sm font-bold text-[var(--red)]">{message}</p> : null}
       <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {builtin.map((template) => <button className={`focus-ring min-h-20 rounded-lg border p-3 text-left font-bold ${selected?.publicId === template.publicId && !custom ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] bg-[var(--panel)]"}`} key={template.publicId} type="button" onClick={() => chooseTemplate(template)}>{t(`modContent.templates.${template.code}`)}</button>)}
-        <button className={`focus-ring min-h-20 rounded-lg border p-3 text-left font-bold ${custom ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] bg-[var(--panel)]"}`} type="button" onClick={() => { setCustom(true); setSelected(undefined); }}>{t("modContent.versionEditor.customType")}</button>
+        {templates.map((template) => <button className={`focus-ring min-h-20 rounded-lg border p-3 text-left font-bold ${selected?.publicId === template.publicId && !custom ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] bg-[var(--panel)]"}`} key={template.publicId} type="button" onClick={() => chooseTemplate(template)}>{template.builtin ? t(`modContent.templates.${template.code}`) : localizedName(template.localizations, locale) || template.code}</button>)}
+        <button className={`focus-ring min-h-20 rounded-lg border p-3 text-left font-bold ${custom ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] bg-[var(--panel)]"}`} type="button" onClick={() => { if (receipt) onRestart(); setCustom(true); setSelected(undefined); }}>{t(receipt ? "modContent.versionEditor.reviseCustomTemplate" : "modContent.versionEditor.customType")}</button>
       </div>
+      {receipt && !resumed && !custom ? <p className="mt-3" role="status">{t("modContent.versionEditor.templateAwaitingPublication")}</p> : null}
       {selected || custom ? <div className="mt-5 grid gap-3 border-t border-[var(--line)] pt-5">
         <label className="text-sm font-bold">{t("modContent.versionEditor.displayMode")}</label>
         {lockedPresentation
@@ -509,7 +566,7 @@ function IconExportPanel({ siteId, token, version, blocked, onBusyChange }: { si
     hint={t("modContent.iconImport.hint")}
     title={busy ? t("modContent.iconImport.uploading") : t("modContent.iconImport.choose")}
     onFiles={(files) => void uploadFile(files[0])}
-  />{upload && busy ? <UploadProgressDetails progress={upload} /> : null}{message ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm font-bold">{message}</p> : null}</section>;
+  />{upload && busy ? <ImportProgress label={t(`mods.exportImport.uploadPhases.${upload.phase}`)} percent={upload.percent} upload={upload} /> : null}{message ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm font-bold">{message}</p> : null}</section>;
 }
 
 function EmbeddedIconImportPanel({ siteId, subjectId, token, version, source, blocked, onImported, onBusyChange }: { siteId: string; subjectId: string; token: string; version: ModContentVersion; source: CatalogImportSource; blocked: boolean; onImported: () => Promise<unknown>; onBusyChange: (source: ImportSource, busy: boolean) => void }) {
@@ -678,7 +735,8 @@ function EmbeddedIconImportPanel({ siteId, subjectId, token, version, source, bl
       title={busy ? t("modContent.catalogImport.processing") : t("modContent.catalogImport.choose", { importer: importerName })}
       onFiles={(files) => void uploadFile(files)}
     />
-    {job ? <div className="mt-4"><div className="flex justify-between text-sm font-bold"><span>{phase}</span><span>{progress}%</span></div><div className="mt-2 h-2 overflow-hidden rounded bg-[var(--panel-subtle)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${progress}%` }} /></div>{job.status === "confirmation_required" ? <MODIDConfirmationCard busy={busy} job={job} onCancel={() => void cancelMODIDMismatch()} onConfirm={() => void confirmMODIDMismatch()} /> : null}</div> : upload ? <UploadProgressDetails progress={upload} /> : null}
+    {job || upload ? <ImportProgress label={phase} percent={progress} upload={job ? undefined : upload ?? undefined} /> : null}
+    {job?.status === "confirmation_required" ? <MODIDConfirmationCard busy={busy} job={job} onCancel={() => void cancelMODIDMismatch()} onConfirm={() => void confirmMODIDMismatch()} /> : null}
     {(message || (acceptedId && !busy && !job)) ? <div className="mt-4 flex items-center gap-3 rounded-lg border border-[var(--line)] p-3 text-sm font-bold"><p className="min-w-0 flex-1">{message || t("importReceipt.statusUnavailable", { id: acceptedId })}</p>{acceptedId || job?.status === "failed" ? <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={() => void retry()}>{t(acceptedId ? "importReceipt.refresh" : "mods.exportImport.retry")}</button> : null}</div> : null}
   </section>;
 }
@@ -686,31 +744,6 @@ function EmbeddedIconImportPanel({ siteId, subjectId, token, version, source, bl
 function ImportOverwriteChoice({ checked, onChange, disabled = false }: { checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
   const { t } = useI18n();
   return <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4"><input className="mt-1 h-4 w-4 accent-[var(--accent)]" type="checkbox" disabled={disabled} checked={checked} onChange={(event) => onChange(event.target.checked)} /><span><strong className="block">{t("mods.exportImport.overwriteExisting")}</strong><small className="mt-1 block leading-5 text-[var(--muted)]">{t("mods.exportImport.overwriteExistingHint")}</small></span></label>;
-}
-
-function UploadProgressDetails({ progress }: { progress: ModExportUploadProgress }) {
-  const { t } = useI18n();
-  const label = t(`mods.exportImport.uploadPhases.${progress.phase}`);
-  const stats = progress.phase === "uploading" && progress.totalBytes
-    ? t("mods.exportImport.uploadStats", {
-      loaded: formatBytes(progress.loadedBytes || 0),
-      total: formatBytes(progress.totalBytes),
-      speed: formatBytes(progress.bytesPerSecond || 0),
-      eta: formatUploadETA(progress.etaSeconds || 0),
-    })
-    : "";
-  const flags = [
-    progress.multipart ? t("mods.exportImport.multipartMode") : "",
-    progress.retryCount ? t("mods.exportImport.retrying", { count: progress.retryCount }) : "",
-    progress.stalled ? t("mods.exportImport.stalled") : "",
-  ].filter(Boolean).join(" · ");
-  return (
-    <div className="mt-4">
-      <div className="flex justify-between text-sm font-bold"><span>{label}</span><span>{progress.percent}%</span></div>
-      {stats ? <p className="mt-1 text-xs text-[var(--muted)]">{stats}{flags ? ` · ${flags}` : ""}</p> : null}
-      <div className="mt-2 h-2 overflow-hidden rounded bg-[var(--panel-subtle)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${progress.percent}%` }} /></div>
-    </div>
-  );
 }
 
 function localizedName(values: ModContentLocalization[], locale: string) { return values.find((item) => item.locale === locale)?.name || values.find((item) => normalizeContentLanguage(item.locale) === "en-US")?.name || values[0]?.name || ""; }
@@ -729,10 +762,4 @@ function importSourceLabel(source: ImportSource | null) {
     case "irr": return "IRR";
     default: return "";
   }
-}
-
-function formatUploadETA(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "0s";
-  if (seconds < 60) return `${Math.ceil(seconds)}s`;
-  return `${Math.floor(seconds / 60)}m ${Math.ceil(seconds % 60)}s`;
 }

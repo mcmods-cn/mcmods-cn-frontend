@@ -32,6 +32,7 @@ export function EditorShell({
   canDelete = false,
   onSubmit,
   onDelete,
+  onInputCapture,
 }: {
   mode: "create" | "edit";
   title: string;
@@ -50,6 +51,7 @@ export function EditorShell({
   canDelete?: boolean;
   onSubmit: () => void | Promise<void>;
   onDelete?: () => void | Promise<void>;
+  onInputCapture?: () => void;
 }) {
   const { t } = useI18n();
   const submitText = busy
@@ -64,7 +66,7 @@ export function EditorShell({
   }
 
   return <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-    <form aria-busy={busy || deleting} onSubmit={submit}>
+    <form onInputCapture={onInputCapture} aria-busy={busy || deleting} onSubmit={submit}>
       <fieldset disabled={busy || deleting} className="min-w-0">
       <header className="border-b border-[var(--line)] bg-[var(--panel)]">
         <div className="mx-auto max-w-[1500px] px-4 py-6 lg:px-6">

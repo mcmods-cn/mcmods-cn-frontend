@@ -1,20 +1,19 @@
-import en from "./en-US";
-const ja = {
-  ...en,
+import { messagesWithFallback } from "./messages-with-fallback.ts";
+import en from "./en-US.ts";
+export const ownMessages = {
   importReceipt: { statusUnavailable: "インポート {id} は受け付けられました。現在、状態を取得できません。", refresh: "インポートの状態を確認" },
   commentFeedback: {
-    ...en.commentFeedback,
     bodyLimit: "コメントは {count} 文字までです。本文を短くしてください。",
     unconfirmed: "送信結果を確認できませんでした。下書きは保持されています。再試行できます。",
     publishedWithoutDetails: "コメントを公開しました。現在、詳細を表示できません。",
     noLongerVisible: "この投稿は処理済みです。コメントは現在表示できません。",
   },
-  tools: { ...en.tools,
-    playground: { ...en.tools.playground,
+  tools: {
+    playground: {
       sendDiagramPreview: "この図を diagrams.net に送信してプレビュー",
     },
   },
-  user: { ...en.user,
+  user: {
     transferRecipientType: "送金先の識別方法",
     transferRecipientUsernameOrEmail: "ユーザー名またはメール",
     transferRecipientPublicId: "ユーザーの公開 ID",
@@ -23,7 +22,7 @@ const ja = {
     transferRecipientAmbiguous: "複数のアカウントが一致します。「ユーザーの公開 ID」を選択し、送金先のプロフィールに表示された ID を入力してください。",
     transferRecipientPlaceholder: "ユーザー名またはメールを入力",
   },
-  logShare: { ...en.logShare,
+  logShare: {
     tool: {
       "kicker": "ツール",
       "title": "ログの表示と共有",
@@ -93,9 +92,8 @@ const ja = {
       "invalidStatus": "共有の応答に対応していない状態が含まれています。"
     },
   },
-  common: { ...en.common, home: "ホーム", login: "ログイン", register: "登録", logout: "ログアウト", admin: "管理", save: "保存", delete: "削除", language: "言語" },
+  common: { home: "ホーム", login: "ログイン", register: "登録", logout: "ログアウト", admin: "管理", save: "保存", delete: "削除", language: "言語" },
   site: {
-    ...en.site,
     logoutCheckHelp: "サーバーが元のセッションを特定できませんでした。現在ログインしているアカウントを確認できます。",
     logoutCheck: "現在のアカウントを確認",
     logoutBrowserSession: "このブラウザーの現在のセッションからログアウト",
@@ -105,7 +103,6 @@ const ja = {
     logoutRevoked: "セッションは無効になりました。一部のサービスではまだログイン状態を更新しています。しばらくしてからもう一度確認してください。",
   },
   home: {
-    ...en.home,
     title: "リソースナビゲーション",
     heroTitle: "Minecraft 資料集",
     searchCategory: "検索カテゴリ",
@@ -117,24 +114,39 @@ const ja = {
     categoryTitle: "カテゴリ一覧",
     sectionUnavailable: "一部の内容を読み込めませんでした。",
   },
-  skins: { ...en.skins, title: "スキンライブラリ", subtitle: "コミュニティのスキンとケープを閲覧・保存し、プレイヤープロフィールに適用できます。", upload: "外観をアップロード", kindSkin: "スキン", kindCape: "ケープ", playerProfiles: "プレイヤープロフィール", wardrobe: "マイワードローブ", launcherLogin: "サードパーティーランチャーログイン", saveProfile: "プロフィールを保存", deleteProfile: "プロフィールを削除", visibilityPublic: "公開", visibilityUnlisted: "限定公開", visibilityPrivate: "非公開", copyAddress: "コピー", copied: "コピー済み" },
-  assetEditor: { ...en.assetEditor, back: "詳細に戻る", skinTitle: "スキンを編集", blueprintTitle: "ブループリントを編集", submit: "編集を送信", name: "名前", introduction: "紹介", tags: "タグ", visibility: "公開範囲", visibilityPublic: "公開", visibilityUnlisted: "限定公開", visibilityPrivate: "非公開", armModel: "腕モデル", modelClassic: "クラシック", modelSlim: "スリム", reason: "変更内容", loginRequired: "編集するにはログインしてください。", submitted: "送信しました。審査が必要な言語版は承認後に公開されます。", saveFailed: "変更を保存できませんでした。", loadFailed: "編集データを読み込めませんでした。", defaultReason: "ローカライズ内容の編集" },
-  mods: { ...en.mods,
-    card: { ...en.mods.card, siteDownloads: "サイト内のダウンロード数" },
+  skins: { title: "スキンライブラリ", subtitle: "コミュニティのスキンとケープを閲覧・保存し、プレイヤープロフィールに適用できます。", upload: "外観をアップロード", kindSkin: "スキン", kindCape: "ケープ", playerProfiles: "プレイヤープロフィール", wardrobe: "マイワードローブ", launcherLogin: "サードパーティーランチャーログイン", saveProfile: "プロフィールを保存", deleteProfile: "プロフィールを削除", visibilityPublic: "公開", visibilityUnlisted: "限定公開", visibilityPrivate: "非公開", copyAddress: "コピー", copied: "コピー済み" },
+  assetEditor: { back: "詳細に戻る", skinTitle: "スキンを編集", blueprintTitle: "ブループリントを編集", submit: "編集を送信", name: "名前", introduction: "紹介", tags: "タグ", visibility: "公開範囲", visibilityPublic: "公開", visibilityUnlisted: "限定公開", visibilityPrivate: "非公開", armModel: "腕モデル", modelClassic: "クラシック", modelSlim: "スリム", reason: "変更内容", loginRequired: "編集するにはログインしてください。", submitted: "送信しました。審査が必要な言語版は承認後に公開されます。", saveFailed: "変更を保存できませんでした。", loadFailed: "編集データを読み込めませんでした。", defaultReason: "ローカライズ内容の編集" },
+  mods: {
+    detail: { downloads: {
+      title: "プロジェクトファイル", subtitle: "Minecraft バージョンとローダーを選び、外部のプロジェクトページを開かずに Mcmods-cn、Modrinth、CurseForge から直接ダウンロードできます。",
+      minecraftVersion: "Minecraft バージョン", all: "すべて", loader: "ローダー", allLoaders: "すべてのローダー", source: "ダウンロード元", allSources: "すべての配布元", externalSources: "外部配布元",
+      noFiles: "現在の条件に一致するファイルはありません。", loadFailed: "プロジェクトファイルを読み込めませんでした。", downloadFailed: "ダウンロードを準備できませんでした。", downloadCount: "{count} 回ダウンロード", updated: "{date} 更新", preparing: "準備中…", download: "ダウンロード",
+      deleteConfirm: "サイト内のダウンロード一覧から {name} を削除しますか？", deleteFailed: "プロジェクトファイルを削除できませんでした。", providerUnavailable: "{source} は一時的に利用できません。",
+      uploadTitle: "サイト内リリースファイルをアップロード", uploadDescription: "{project} の信頼できるリリースファイルをアップロードします。この操作にはプロジェクト固有のアップロード権限が必要です。", projectFile: "リリースファイル（{formats}）", displayName: "表示名", versionName: "プロジェクトバージョン", gameVersions: "Minecraft バージョン", loaders: "ローダー", releaseChannel: "リリース区分",
+      channels: { release: "リリース", beta: "ベータ", alpha: "アルファ" }, unsupportedFileFormat: "対応するファイルを選択してください：{formats}。", metadataRequired: "プロジェクトバージョン、Minecraft バージョン、ローダーは必須です。", upload: "ファイルをアップロード", uploading: "アップロード中…", uploaded: "ファイルをアップロードしました。セキュリティスキャンに合格するとダウンロードできるようになります。", uploadFailed: "サイト内ファイルをアップロードできませんでした。",
+    } },
+    card: { siteDownloads: "サイト内のダウンロード数" },
     exportImport: {
-      ...en.mods.exportImport,
       modalDescription: "取り込む前に ZIP と対象の資料バージョンを確認します。",
       dropHint: "元の ZIP は非公開です。取り込み成功後に削除処理を行うため、手元にコピーを残してください。",
       importInBackground: "アップロードしました。この画面は閉じられます。結果は通知で届きます。",
       reviewNotice: "審査待ちです。承認後に公開されます。",
-      uploadPhases: { ...en.mods.exportImport.uploadPhases, preparing: "アップロードを準備中", uploading: "ファイルをアップロード中" },
+      uploadPhases: { preparing: "アップロードを準備中", uploading: "ファイルをアップロード中" },
     },
-    submission: { ...en.mods.submission, autoPending: "取り込んだ情報を確認・追記してから審査に提出できます。", defaultLocale: "既定のコンテンツ言語", galleryUploadFailed: "ギャラリー画像をアップロードできませんでした。", modIds: { title: "Mod ID", hint: "Minecraft のバージョンごとに現在または過去の ID を登録できます。メイン ID は標準表示に使用され、すべての ID は同じグローバルリソース識別子に解決されます。", add: "ID を追加", identifier: "Mod ID", minecraftVersions: "適用する Minecraft バージョン", allSupportedVersions: "対応するすべての Minecraft バージョン", primary: "メイン ID" }, sections: { ...en.mods.submission.sections, gallery: "ギャラリー", galleryHint: "画像は非公開 OSS に直接アップロードされ、この完全な Mod 改訂とともに審査されます。" }, actions: { ...en.mods.submission.actions, uploadGallery: "ギャラリー画像をアップロード", uploadingGallery: "アップロード中……" } } },
-  catalogEditor: { ...en.catalogEditor },
-  modContent: { ...en.modContent, managerBack: "{name} に戻る", templates: { ...en.modContent.templates, loot_table: "戦利品テーブル", game_setting: "ゲーム設定" } },
+    submission: { autoPending: "取り込んだ情報を確認・追記してから審査に提出できます。", defaultLocale: "既定のコンテンツ言語", galleryUploadFailed: "ギャラリー画像をアップロードできませんでした。", modIds: { title: "Mod ID", hint: "Minecraft のバージョンごとに現在または過去の ID を登録できます。メイン ID は標準表示に使用され、すべての ID は同じグローバルリソース識別子に解決されます。", add: "ID を追加", identifier: "Mod ID", minecraftVersions: "適用する Minecraft バージョン", allSupportedVersions: "対応するすべての Minecraft バージョン", primary: "メイン ID" }, sections: { gallery: "ギャラリー", galleryHint: "画像は非公開 OSS に直接アップロードされ、この完全な Mod 改訂とともに審査されます。" }, actions: { uploadGallery: "ギャラリー画像をアップロード", uploadingGallery: "アップロード中……" } } },
+  modContent: { managerBack: "{name} に戻る", templates: { loot_table: "戦利品テーブル", game_setting: "ゲーム設定" } },
   resourceEditor: {
-    ...en.resourceEditor,
-    lootEditor: { ...en.resourceEditor.lootEditor, clearQuantity: "この個数ルールを削除" },
+    bindingsTitle: "関連付けられたリソース",
+    bindingsVisibility: "関連付けは {count} 件です。技術的な関連を閲覧できる管理者にのみ表示されます。",
+    bindingsSearch: "Mod またはデータバージョンで検索",
+    bindingActive: "有効",
+    bindingMod: "所属 Mod",
+    bindingsEmpty: "関連付けられたリソースはありません",
+    bindingFilter: "リソースの関連付け",
+    hasBindings: "関連付けあり",
+    noBindings: "関連付けなし",
+    bindingCount: "関連付け {count} 件",
+    lootEditor: { clearQuantity: "この個数ルールを削除" },
     catalogShort: "リソース", catalogTitle: "グローバルリソースカタログ", catalogDescription: "名前、ID、種類で再利用できるゲームリソースを検索します。",
     versionedDefinition: "リソース定義は、関連する Mod の資料バージョンで編集します。",
     search: "リソースを検索", searchPlaceholder: "ローカライズ名またはリソース ID", allKinds: "すべての種類", allRegistries: "すべての名前空間", empty: "一致するリソースはありません。", globalResource: "グローバルリソース",
@@ -148,7 +160,6 @@ const ja = {
     extensionTitle: "Mod 固有の拡張データ", extensionDescription: "将来または Mod 固有の属性を JSON オブジェクトとして追加します。", applyExtensions: "拡張 JSON を適用", extensionInvalid: "予約済みセクション名を含まない有効な JSON オブジェクトを入力してください。",
   },
   contentTranslation: {
-    ...en.contentTranslation,
     pollTimedOut: "翻訳はまだ処理中です。自動確認を停止しました。後で状態を更新してください。",
     refreshStatus: "状態を更新",
     loading: "コンテンツ言語を解決中…", aiBadge: "AI 翻訳", humanCorrectedBadge: "人による修正", showingFallback: "{locale} のフォールバックを表示中",
@@ -156,13 +167,12 @@ const ja = {
     paidExplanation: "このコンテンツを {locale} に翻訳して保存します。1 日の AI トークン枠を消費します。", translate: "翻訳", requesting: "リクエスト中…", loginToTranslate: "ログインして翻訳", noPermission: "翻訳権限がありません", readOnly: "{locale} 版は AI 翻訳専用で、手動編集できません。", failed: "AI 翻訳に失敗しました。後でもう一度お試しください。",
   },
   contentLanguage: {
-    ...en.contentLanguage,
     title: "コンテンツ言語設定", description: "第一コンテンツ言語は Minecraft の言語一覧から選べます。第二コンテンツ言語は、このサイトが対応している言語から選んでください。",
     primary: "第一コンテンツ言語", primaryHint: "最初に検索する言語です。未対応言語は読み取り専用の翻訳先として使用できます。", secondary: "第二コンテンツ言語", secondaryHint: "第一言語版がない場合に使用します。",
     chineseFallbackHint: "簡体字中国語と繁体字中国語は英語より先に相互フォールバックします。", editablePrimary: "編集可能な言語", translationOnlyPrimary: "翻訳専用言語", save: "言語設定を保存", saved: "コンテンツ言語設定を保存しました。", required: "第一・第二言語を入力してください。", loadFailed: "言語設定を読み込めませんでした。", saveFailed: "言語設定を保存できませんでした。",
   },
-  admin: { ...en.admin, title: "管理コンソール", i18n: "多言語管理", translationManager: "翻訳管理",
-    automation: { ...en.admin.automation,
+  admin: { title: "管理コンソール", i18n: "多言語管理", translationManager: "翻訳管理",
+    automation: {
       draftUnavailable: "下書きを利用できません",
       draftUnavailableHelp: "割り当てに計上済みの下書きが期限切れか削除されています。既存のプロジェクトを確認するか、元の下書きを復元してください。",
       batchSize: "バッチあたりのプロジェクト数",
@@ -172,8 +182,8 @@ const ja = {
       maxConcurrency: "同時に実行するクロール数",
       aiDailyTokenBudget: "1 日の AI トークン予算",
     },
-    nats: { ...en.admin.nats, newStreamCapacity: "新規ストリームの容量（MiB）" },
-    ai: { ...en.admin.ai,
+    nats: { newStreamCapacity: "新規ストリームの容量（MiB）" },
+    ai: {
       reviewHiddenKey: "保存済みのキーは表示されません。変更を再適用すると、現在のキーが置き換えられるか削除されます。",
       reviewKeyDestination: "{provider} の送信先は {origin} に変更されました。そこでキーを使う場合は、最新の設定から再入力してください。",
       configSaveFailed: "設定を保存できませんでした。下書きは保持されています。",
@@ -199,13 +209,4 @@ const ja = {
     },
   },
 };
-ja.mods = { ...ja.mods, detail: { ...ja.mods.detail, downloads: {
-  ...en.mods.detail.downloads,
-  title: "プロジェクトファイル", subtitle: "Minecraft バージョンとローダーを選び、外部のプロジェクトページを開かずに Mcmods-cn、Modrinth、CurseForge から直接ダウンロードできます。",
-  minecraftVersion: "Minecraft バージョン", all: "すべて", loader: "ローダー", allLoaders: "すべてのローダー", source: "ダウンロード元", allSources: "すべての配布元", externalSources: "外部配布元",
-  noFiles: "現在の条件に一致するファイルはありません。", loadFailed: "プロジェクトファイルを読み込めませんでした。", downloadFailed: "ダウンロードを準備できませんでした。", downloadCount: "{count} 回ダウンロード", updated: "{date} 更新", preparing: "準備中…", download: "ダウンロード",
-  deleteConfirm: "サイト内のダウンロード一覧から {name} を削除しますか？", deleteFailed: "プロジェクトファイルを削除できませんでした。", providerUnavailable: "{source} は一時的に利用できません。",
-  uploadTitle: "サイト内リリースファイルをアップロード", uploadDescription: "{project} の信頼できるリリースファイルをアップロードします。この操作にはプロジェクト固有のアップロード権限が必要です。", projectFile: "リリースファイル（{formats}）", displayName: "表示名", versionName: "プロジェクトバージョン", gameVersions: "Minecraft バージョン", loaders: "ローダー", releaseChannel: "リリース区分",
-  channels: { release: "リリース", beta: "ベータ", alpha: "アルファ" }, unsupportedFileFormat: "対応するファイルを選択してください：{formats}。", metadataRequired: "プロジェクトバージョン、Minecraft バージョン、ローダーは必須です。", upload: "ファイルをアップロード", uploading: "アップロード中…", uploaded: "ファイルをアップロードしました。セキュリティスキャンに合格するとダウンロードできるようになります。", uploadFailed: "サイト内ファイルをアップロードできませんでした。",
-} } };
-export default ja;
+export default messagesWithFallback(en, ownMessages);

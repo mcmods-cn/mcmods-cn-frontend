@@ -1,11 +1,25 @@
 "use client";
 
+import { simpleProjectConfig, type SimpleProjectType } from "../_lib/simple-project-api";
 import Link from "next/link";
 import { useCallback } from "react";
 import { useAuthSnapshot } from "../_lib/auth";
 import { loadContentHistory, type ContentHistoryItem } from "../_lib/content-history-api";
 import { useHistoryPage } from "./use-history-page";
 import { useI18n } from "../_lib/i18n-provider";
+
+export function SimpleProjectHistory({ kind, siteId }: { kind: SimpleProjectType; siteId: string }) {
+  const id = historySiteSegment(siteId);
+  return <ContentHistory endpoint={`/api/v1/content-projects/${kind}/${id}/history`}
+    backHref={`${simpleProjectConfig(kind).path}/${id}`} titleKey={`largeProjects.types.${kind}`} />;
+}
+
+// App Router can pass a percent-encoded segment. Keep one path segment for
+// both the API and the return link, including for a malformed incoming escape.
+function historySiteSegment(segment: string) {
+  try { return encodeURIComponent(decodeURIComponent(segment)); }
+  catch { return encodeURIComponent(segment); }
+}
 
 export function ContentHistory({ endpoint, backHref, titleKey }: { endpoint: string; backHref: string; titleKey: string }) {
   const { token, user } = useAuthSnapshot();

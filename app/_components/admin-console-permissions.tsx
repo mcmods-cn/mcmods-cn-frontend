@@ -3,9 +3,31 @@
 import { aiTranslationTaskTypes, runAITranslationTask } from "../_lib/admin-ai-tasks";
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
+import { captureAuthenticatedSession } from "../_lib/auth";
+import { appendPermissionEntries, isRoleBinding, saveChangedPermissionNodes } from "../_lib/permission-editor.mts";
+import { withAdminWriteLock } from "../_lib/checked-admin-write.mts";
 import { hasSameI18nPlaceholders } from "../_lib/i18n-message.mts";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
-import { EmptyState, InlineMessage, LocalizedTextPairEditor, Permission, PermissionCatalog, Role, RolePermissionEntry, User, UserPermissionDetails, UserPermissionEntry, buildNewPermissionPayload, cleanError, cloneRole, editableLocalizedText, localizedText, normalizeLocalizedTexts, notifyAdminNotice, parsePermissionInput, permissionInfoForCode, permissionModule, permissionSuggestions, permissionTemplateCode, setLocalizedText, splitCodes, withFallbackLocalizedText } from "./admin-console-shared";
+import { EmptyState, InlineMessage, LocalizedTextPairEditor, Permission, PermissionCatalog, Role, RolePermissionEntry, User, UserPermissionDetails, UserPermissionEntry, buildNewPermissionPayload, cleanError, cloneRole, editableLocalizedText, localizedText, normalizeLocalizedTexts, normalizePermissionCatalog, notifyAdminNotice, parsePermissionInput, permissionInfoForCode, permissionModule, permissionSuggestions, permissionTemplateCode, setLocalizedText, splitCodes, withFallbackLocalizedText } from "./admin-console-shared";
+
+async function ensurePermissionNodes(catalog: PermissionCatalog, codes: string[], name: string, description: string, locale: Locale, token: string, isCurrent: () => boolean) {
+  const known = new Set(catalog.permissions.map((permission) => permission.code));
+  const missing = codes.filter((code) => !known.has(code));
+  if (!missing.length) return;
+  await withAdminWriteLock("permission-catalog", async () => {
+    if (!isCurrent()) return;
+    const remote = await apiRequest<PermissionCatalog>("/api/v1/admin/permissions", {}, token);
+    const existing = new Set(remote.permissions.map((permission) => permission.code));
+    for (const code of missing) {
+      if (!isCurrent()) return;
+      if (existing.has(code)) continue;
+      await apiRequest("/api/v1/admin/permissions", {
+        method: "POST", body: JSON.stringify(buildNewPermissionPayload(code, name, description, locale)),
+      }, token);
+      existing.add(code);
+    }
+  });
+}
 
 function PermissionGroupEditor({
   canWrite,
@@ -35,11 +57,19 @@ function PermissionGroupEditor({
   const [message, setMessage] = useState("");
   const selectionVersion = useRef(0);
   const savePending = useRef(false);
+  const adding = useRef<number | null>(null);
+  const [addingNodes, setAddingNodes] = useState(false);
+  useEffect(() => () => { selectionVersion.current += 1; }, [token]);
   const [saving, setSaving] = useState(false);
   const currentDraft = draft ?? (selectedRole ? cloneRole(selectedRole) : null);
 
   function selectRole(role: Role) {
     selectionVersion.current += 1;
+    adding.current = null;
+    setAddingNodes(false);
+    setBulkPermissionInput("");
+    setBulkPermissionName("");
+    setBulkPermissionDescription("");
     setSelectedCode(role.code);
     setDraft(cloneRole(role));
     setSelectedPermissionIndexes([]);
@@ -48,6 +78,11 @@ function PermissionGroupEditor({
 
   function startCreateRole() {
     selectionVersion.current += 1;
+    adding.current = null;
+    setAddingNodes(false);
+    setBulkPermissionInput("");
+    setBulkPermissionName("");
+    setBulkPermissionDescription("");
     setSelectedCode("");
     setDraft({ code: "", name: "", description: "", translations: {}, weight: 0, parents: [], permissions: [], permissionEntries: [] });
     setSelectedPermissionIndexes([]);
@@ -122,7 +157,7 @@ function PermissionGroupEditor({
       permissionEntries: currentDraft.permissionEntries,
     };
     const creating = selectedCode === "";
-    if (savePending.current) return;
+    if (savePending.current || adding.current !== null) return;
     savePending.current = true;
     const requestedSelectionVersion = selectionVersion.current;
     setSaving(true);
@@ -168,7 +203,7 @@ function PermissionGroupEditor({
   }
 
   async function addPermissionEntriesFromInput() {
-    if (!canWrite) return;
+    if (!canWrite || adding.current !== null) return;
     if (!currentDraft || !token) {
       setMessage(t("admin.selectRoleAndLoginRequired"));
       return;
@@ -178,41 +213,28 @@ function PermissionGroupEditor({
       setMessage(t("admin.permissionInputRequired"));
       return;
     }
-    const existingCodes = new Set(catalog.permissions.map((permission) => permission.code));
-    const currentCodes = new Set(currentDraft.permissionEntries.map((permission) => permission.code));
+    const version = selectionVersion.current;
+    const session = captureAuthenticatedSession(token);
+    adding.current = version;
+    setAddingNodes(true);
     try {
-      for (const code of codes) {
-        if (!existingCodes.has(code)) {
-          await apiRequest<{ ok: boolean }>(
-            "/api/v1/admin/permissions",
-            {
-              method: "POST",
-              body: JSON.stringify(buildNewPermissionPayload(code, bulkPermissionName, bulkPermissionDescription, targetLocale)),
-            },
-            token,
-          );
-        }
-      }
-      const appended = codes
-        .filter((code) => !currentCodes.has(code))
-        .map((code) => ({
-          code,
-          allow: bulkPermissionAllow,
-          expiresAt: bulkPermissionExpiresAt,
-        }));
-      const permissionEntries = [...currentDraft.permissionEntries, ...appended];
-      setDraft({
-        ...currentDraft,
-        permissionEntries,
-        permissions: permissionEntries.map((permission) => permission.code),
+      await ensurePermissionNodes(catalog, codes, bulkPermissionName, bulkPermissionDescription, targetLocale, token,
+        () => version === selectionVersion.current && session.isCurrent());
+      if (version !== selectionVersion.current || !session.isCurrent()) return;
+      setDraft((current) => {
+        if (!current || version !== selectionVersion.current) return current;
+        const permissionEntries = appendPermissionEntries(current.permissionEntries, codes, bulkPermissionAllow, bulkPermissionExpiresAt);
+        return { ...current, permissionEntries, permissions: permissionEntries.map((entry) => entry.code) };
       });
       setBulkPermissionInput("");
       setBulkPermissionName("");
       setBulkPermissionDescription("");
       await refreshCatalog();
-      setMessage(t("admin.permissionAdded"));
+      if (version === selectionVersion.current) setMessage(t("admin.permissionAdded"));
     } catch (error) {
-      setMessage(cleanError(error));
+      if (version === selectionVersion.current) setMessage(cleanError(error));
+    } finally {
+      if (adding.current === version) { adding.current = null; setAddingNodes(false); }
     }
   }
 
@@ -338,7 +360,7 @@ function PermissionGroupEditor({
           <div className="grid gap-3">
             <label className="text-sm font-semibold">
               {t("admin.parentGroups")}
-              <ParentRolePicker
+              <ParentRolePicker key={selectedCode}
                 roles={catalog.roles.filter((role) => role.code !== currentDraft.code)}
                 value={currentDraft.parents}
                 onChange={(parents) => setDraft({ ...currentDraft, parents })}
@@ -490,7 +512,7 @@ function PermissionGroupEditor({
               </table>
             </fieldset>
           </div>
-          {canWrite && <PermissionBulkAdder
+          {canWrite && <fieldset className="contents" disabled={saving || addingNodes}><PermissionBulkAdder
             allow={bulkPermissionAllow}
             description={bulkPermissionDescription}
             expiresAt={bulkPermissionExpiresAt}
@@ -504,7 +526,7 @@ function PermissionGroupEditor({
             onExpiresAtChange={setBulkPermissionExpiresAt}
             onInputChange={setBulkPermissionInput}
             onNameChange={setBulkPermissionName}
-          />}
+          /></fieldset>}
         </section>
 
       </section>
@@ -564,7 +586,7 @@ function UserPermissionNodeEditor({
 
   function bulkUpdateAllow(allow: boolean) {
     if (selectedIndexes.length === 0) return;
-    onBulkUpdate(selectedIndexes, { allow });
+    onBulkUpdate(selectedIndexes.filter((index) => !isRoleBinding(entries[index]?.code)), { allow });
   }
 
   function bulkRemove() {
@@ -656,9 +678,10 @@ function UserPermissionNodeEditor({
                         entry.allow ? "bg-[var(--panel-subtle)] text-[var(--accent)]" : "bg-[var(--panel-subtle)] text-[var(--red)]"
                       }`}
                       type="button"
+                      disabled={isRoleBinding(entry.code)}
                       onClick={() => onUpdate(entry.index, { allow: !entry.allow })}
                     >
-                      {entry.allow ? "true" : "false"}
+                      {isRoleBinding(entry.code) ? t("admin.roleGroup") : String(entry.allow)}
                     </button>
                   </td>
                   <td className="border-b border-[var(--line)] px-3 py-3">
@@ -711,12 +734,15 @@ function ParentRolePicker({
 }) {
   const { locale } = useI18n();
   const [open, setOpen] = useState(false);
+  const [rawValue, setRawValue] = useState<string | null>(null);
 
   function commit(nextValue: string) {
+    setRawValue(nextValue);
     onChange(splitCodes(nextValue));
   }
 
   function toggleRole(roleCode: string) {
+    setRawValue(null);
     const next = value.includes(roleCode) ? value.filter((code) => code !== roleCode) : [...value, roleCode];
     onChange(next);
   }
@@ -725,11 +751,11 @@ function ParentRolePicker({
     <div className="relative mt-2">
       <input
         className="field font-mono"
-        onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+        onBlur={() => { setRawValue(null); window.setTimeout(() => setOpen(false), 120); }}
         onChange={(event) => commit(event.target.value)}
         onFocus={() => setOpen(true)}
         placeholder="project_editor.[ProjectID], moderator"
-        value={value.join(", ")}
+        value={rawValue ?? value.join(", ")}
       />
       {open ? (
         <div className="absolute z-20 mt-2 max-h-72 w-full overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--panel)] shadow-xl">
@@ -913,6 +939,8 @@ function PermissionCatalogEditor({
   const [saving, setSaving] = useState(false);
   const [aiCompleting, setAICompleting] = useState(false);
   const [message, setMessage] = useState("");
+  const baseline = useRef(new Map(catalog.permissions.map((permission) => [permission.code, permissionPayload(permission)])));
+  const savingNodes = useRef(false);
   const editVersion = useRef(0);
   useEffect(() => () => { editVersion.current += 1; }, [token]);
 
@@ -932,35 +960,33 @@ function PermissionCatalogEditor({
   }
 
   async function savePermissions() {
-    if (!canWrite) return;
+    if (!canWrite || savingNodes.current || aiCompleting) return;
     if (!token) {
       setMessage(t("admin.permissionLoginRequired"));
       return;
     }
+    savingNodes.current = true;
     setSaving(true);
     setMessage("");
     try {
-      for (const permission of draft) {
-        await apiRequest<{ ok: boolean }>(
-          "/api/v1/admin/permissions",
-          {
-            method: "POST",
-            body: JSON.stringify({
-              code: permission.code,
-              module: permission.module.trim() || permissionModule(permission.code),
-              name: withFallbackLocalizedText(permission).name,
-              description: withFallbackLocalizedText(permission).description,
-              translations: normalizeLocalizedTexts(permission.translations),
-            }),
-          },
-          token,
-        );
-      }
+      const session = captureAuthenticatedSession(token);
+      await withAdminWriteLock("permission-catalog", () => saveChangedPermissionNodes(
+        baseline.current, draft.map((permission) => ({ code: permission.code, body: permissionPayload(permission) })),
+        async (code) => {
+          const remote = normalizePermissionCatalog(await apiRequest<PermissionCatalog>("/api/v1/admin/permissions", {}, token));
+          const permission = remote.permissions.find((item) => item.code === code);
+          return permission && permissionPayload(permission);
+        },
+        (body) => apiRequest("/api/v1/admin/permissions", { method: "POST", body }, token),
+        session.isCurrent, (code) => `${code} · ${t("admin.governance.editConflict")}`,
+      ));
+      if (!session.isCurrent()) return;
       await refreshCatalog();
       setMessage(t("admin.permissionListSaved"));
     } catch (error) {
       setMessage(cleanError(error));
     } finally {
+      savingNodes.current = false;
       setSaving(false);
     }
   }
@@ -1050,10 +1076,10 @@ function PermissionCatalogEditor({
               </option>
             ))}
           </select>
-          <button className="button-secondary focus-ring whitespace-nowrap" disabled={!canTranslate || aiCompleting} type="button" onClick={completePermissionTranslations}>
+          <button className="button-secondary focus-ring whitespace-nowrap" disabled={!canTranslate || aiCompleting || saving} type="button" onClick={completePermissionTranslations}>
             {aiCompleting ? t("admin.ai.completingTranslation") : t("admin.ai.completeTranslation")}
           </button>
-          <button className="button-primary focus-ring" disabled={!canWrite || saving} type="button" onClick={savePermissions}>
+          <button className="button-primary focus-ring" disabled={!canWrite || saving || aiCompleting} type="button" onClick={savePermissions}>
             {saving ? t("admin.saving") : t("admin.savePermissionList")}
           </button>
         </div>
@@ -1075,7 +1101,7 @@ function PermissionCatalogEditor({
             <div className="font-mono text-sm font-bold">{permission.code}</div>
             <input
               className="field px-3 py-2"
-              readOnly={!canWrite}
+              readOnly={!canWrite || saving}
               value={permission.module}
               onChange={(event) => updatePermissionDraft(permission.code, { module: event.target.value })}
             />
@@ -1088,7 +1114,7 @@ function PermissionCatalogEditor({
               </span>
             </div>
             <input
-              readOnly={!canWrite}
+              readOnly={!canWrite || saving}
               key={`${targetLocale}:${permission.code}:name`}
               className="field px-3 py-2"
               value={editableLocalizedText(permission, targetLocale).name}
@@ -1099,7 +1125,7 @@ function PermissionCatalogEditor({
               }
             />
             <input
-              readOnly={!canWrite}
+              readOnly={!canWrite || saving}
               key={`${targetLocale}:${permission.code}:description`}
               className="field px-3 py-2"
               value={editableLocalizedText(permission, targetLocale).description}
@@ -1116,6 +1142,15 @@ function PermissionCatalogEditor({
   );
 }
 
+function permissionPayload(permission: Permission) {
+  const { name, description } = withFallbackLocalizedText(permission);
+  const translations = normalizeLocalizedTexts(permission.translations);
+  return JSON.stringify({
+    code: permission.code, module: permission.module.trim() || permissionModule(permission.code), name, description,
+    translations: Object.fromEntries(Object.keys(translations).sort().map((locale) => [locale, translations[locale]])),
+  });
+}
+
 function UserRolePanel({
   canWrite,
   catalog,
@@ -1130,13 +1165,16 @@ function UserRolePanel({
   refreshUsers: () => Promise<void>;
 }) {
   const { locale, t } = useI18n();
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-  const selectedUser = users.find((user) => user.id === selectedUserId) ?? users[0] ?? null;
+  const [chosenUser, setChosenUser] = useState<User | null>(() => users[0] ?? null);
+  const selectedUser = users.find((user) => user.id === chosenUser?.id) ?? chosenUser;
   const userId = selectedUser?.id;
   const identity = `${token}:${userId ?? ""}`;
   const [loadedIdentity, setLoadedIdentity] = useState<string>();
   const [loadAttempt, setLoadAttempt] = useState(0);
   const selectionVersion = useRef(0);
+  const adding = useRef<number | null>(null);
+  const [addingNodes, setAddingNodes] = useState(false);
+  useEffect(() => () => { selectionVersion.current += 1; }, [identity]);
   const savePending = useRef(false);
   const [details, setDetails] = useState<UserPermissionDetails | null>(null);
   const [draft, setDraft] = useState<UserPermissionEntry[]>([]);
@@ -1192,7 +1230,7 @@ function UserRolePanel({
   }, [identity, loadAttempt, userId, token]);
 
   async function saveUserPermissions() {
-    if (!canWrite || !selectedUser || !hasLoadedPermissions || savePending.current) return;
+    if (!canWrite || !selectedUser || !hasLoadedPermissions || adding.current !== null || savePending.current) return;
     if (!token) {
       setMessage(t("admin.permissionLoginRequired"));
       return;
@@ -1204,7 +1242,7 @@ function UserRolePanel({
     try {
       await apiRequest<{ ok: boolean }>(
         `/api/v1/admin/users/${selectedUser.id}/permissions`,
-        { method: "PUT", body: JSON.stringify({ permissions: draft }) },
+        { method: "PUT", body: JSON.stringify({ permissions: draft.map((entry) => isRoleBinding(entry.code) ? { ...entry, allow: true } : entry) }) },
         token,
       );
       await refreshUsers();
@@ -1218,7 +1256,7 @@ function UserRolePanel({
   }
 
   async function addUserPermissionEntriesFromInput() {
-    if (!canWrite) return;
+    if (!canWrite || !hasLoadedPermissions || adding.current !== null || savePending.current) return;
     if (!token) {
       setMessage(t("admin.permissionLoginRequired"));
       return;
@@ -1228,34 +1266,24 @@ function UserRolePanel({
       setMessage(t("admin.userPermissionInputRequired"));
       return;
     }
-    const existingCodes = new Set(catalog.permissions.map((permission) => permission.code));
-    const currentCodes = new Set(draft.map((permission) => permission.code));
+    const version = selectionVersion.current;
+    const session = captureAuthenticatedSession(token);
+    adding.current = version;
+    setAddingNodes(true);
     try {
-      for (const code of codes) {
-        if (code.startsWith("group.")) continue;
-        if (!existingCodes.has(code)) {
-          await apiRequest<{ ok: boolean }>(
-            "/api/v1/admin/permissions",
-            {
-              method: "POST",
-              body: JSON.stringify(buildNewPermissionPayload(code, bulkPermissionName, bulkPermissionDescription, locale)),
-            },
-            token,
-          );
-        }
-      }
-      setDraft((current) => [
-        ...current,
-        ...codes
-          .filter((code) => !currentCodes.has(code))
-          .map((code) => ({ code, allow: bulkPermissionAllow, expiresAt: bulkPermissionExpiresAt })),
-      ]);
+      await ensurePermissionNodes(catalog, codes.filter((code) => !isRoleBinding(code)), bulkPermissionName, bulkPermissionDescription, locale, token,
+        () => version === selectionVersion.current && session.isCurrent());
+      if (version !== selectionVersion.current || !session.isCurrent()) return;
+      setDraft((current) => version === selectionVersion.current
+        ? appendPermissionEntries(current, codes, bulkPermissionAllow, bulkPermissionExpiresAt, true) : current);
       setBulkPermissionInput("");
       setBulkPermissionName("");
       setBulkPermissionDescription("");
       setMessage(t("admin.userPermissionAdded"));
     } catch (error) {
-      setMessage(cleanError(error));
+      if (version === selectionVersion.current) setMessage(cleanError(error));
+    } finally {
+      if (adding.current === version) { adding.current = null; setAddingNodes(false); }
     }
   }
 
@@ -1298,10 +1326,15 @@ function UserRolePanel({
               onClick={() => {
                 if (user.id === userId) return;
                 selectionVersion.current += 1;
-                setSelectedUserId(user.id);
+                adding.current = null;
+                setAddingNodes(false);
+                setChosenUser(user);
                 setLoadedIdentity(undefined);
                 setDetails(null);
                 setDraft([]);
+                setBulkPermissionInput("");
+                setBulkPermissionName("");
+                setBulkPermissionDescription("");
                 setMessage("");
               }}
             >
@@ -1330,14 +1363,14 @@ function UserRolePanel({
               <p className="mt-2 text-sm text-[var(--muted)]">{t("admin.noRoleAssigned")}</p>
             )}
           </div>
-          <button className="button-primary focus-ring" disabled={!canWrite || !selectedUser || !hasLoadedPermissions || saving} type="button" onClick={saveUserPermissions}>
+          <button className="button-primary focus-ring" disabled={!canWrite || !selectedUser || !hasLoadedPermissions || saving || addingNodes} type="button" onClick={saveUserPermissions}>
             {saving ? t("admin.saving") : t("admin.saveUserPermissions")}
           </button>
         </div>
         {message ? <div className="px-4"><InlineMessage text={message} /></div> : null}
         {!hasLoadedPermissions && selectedUser ? <div className="p-4" role="status"><p>{message || t("common.loading")}</p>{message ? <button className="button-secondary focus-ring mt-2" type="button" onClick={() => { setMessage(""); setLoadAttempt((value) => value + 1); }}>{t("common.retry")}</button> : null}</div> : null}
-        <fieldset disabled={!canWrite || !hasLoadedPermissions || saving} className="contents">
-      {users.length === 0 ? (
+        <fieldset disabled={!canWrite || !hasLoadedPermissions || saving || addingNodes} className="contents">
+      {!selectedUser ? (
         <EmptyState text={t("admin.noUsers")} />
       ) : (
         <>
@@ -1419,7 +1452,11 @@ function UserRolePanel({
   );
 
   function updatePermissionDraft(index: number, patch: Partial<UserPermissionEntry>) {
-    setDraft((current) => current.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)));
+    setDraft((current) => current.map((item, itemIndex) => {
+      if (itemIndex !== index) return item;
+      const value = { ...item, ...patch };
+      return isRoleBinding(value.code) ? { ...value, allow: true } : value;
+    }));
   }
 }
 

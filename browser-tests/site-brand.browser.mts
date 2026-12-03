@@ -7,6 +7,8 @@ const fixture = new ProductionBrowserFixture();
 let brand = { siteName: "Original Brand", logoUrl: "" };
 let uploadFailure = false;
 let settingFailure = false;
+let accessDenied = false;
+let logoVersions: Record<string, string> = {};
 let brandFailure = false;
 let delegations = 0;
 let saved: Array<{ siteName: string; logoUrl: string }> = [];
@@ -25,7 +27,7 @@ const serverAPI: APIHandler = async ({ path, method, headers, body, url }) => {
   if (path === "/api/v1/admin/config/general/logo-upload-access") {
     assert.equal(headers.authorization, credential);
     assert.equal(headers.cookie, undefined, "the real backend cookie is not relayed across split hosts");
-    return { status: 204 };
+    return accessDenied ? { status: 401, error: "Delegation expired" } : { status: 204, headers: logoVersions };
   }
   if (path === "/api/v1/admin/config/general/logo" && method === "POST") {
     assert.equal(headers.authorization, credential);
@@ -69,8 +71,8 @@ const browserAPI: APIHandler = ({ path, method, body, headers }) => {
 before(async () => { await fixture.start(serverAPI); });
 after(async () => { await fixture.close(); });
 
-async function page() {
-  const browser = await fixture.page(browserAPI);
+async function page(override?: APIHandler) {
+  const browser = await fixture.page(async request => await override?.(request) ?? browserAPI(request));
   // localhost and example.test are deliberately different test sites; this
   // synthetic transport cookie does not assert or change production SameSite.
   // Actual Lax/Origin/session enforcement is covered by the complete Go HTTP gate.
@@ -201,6 +203,40 @@ test("the public header keeps the newest brand when a previous config read finis
     assert.equal(await header.textContent(), "MCurrent name");
   } finally {
     oldReply.resolve();
+    await browser.close();
+  }
+});
+
+
+test("a version on the delegated logo response refreshes ACLs and an expired delegation keeps the main session", { timeout: 30_000 }, async () => {
+  brand = { siteName: "Logo permissions", logoUrl: "" };
+  const refreshed = Promise.withResolvers<void>();
+  let acl = 7;
+  const browser = await page(({ path }) => {
+    if (path !== "/api/v1/auth/me") return;
+    if (acl === 8) refreshed.resolve();
+    return { data: { id: "logoactor", username: "logo", email: "logo@example.invalid", roleCodes: [], sessionMarker: "L".repeat(43),
+      permissionRules: [{ code: "*", allow: true, priority: 10 }], permissionVersion: 2, rbacVersion: 3, projectAclVersion: acl } };
+  });
+  try {
+    await navigateAdminPanel(browser.page, fixture.origin, "General settings", "System");
+    const input = browser.page.locator('input[type="file"]');
+    const originalInput = await input.elementHandle();
+    assert.ok(originalInput);
+    logoVersions = { "X-MCMods-Permission-Version": "2", "X-MCMods-RBAC-Version": "3", "X-MCMods-Project-ACL-Version": "8" };
+    acl = 8;
+    await input.setInputFiles({ name: "current.jpg", mimeType: "image/jpeg", buffer: source });
+    await refreshed.promise;
+    await browser.page.waitForFunction(input => !input.isConnected, originalInput);
+    await browser.page.getByLabel("Site name", { exact: true }).waitFor();
+    accessDenied = true;
+    await input.setInputFiles({ name: "expired.jpg", mimeType: "image/jpeg", buffer: source });
+    await browser.page.getByText("Delegation expired", { exact: true }).waitFor();
+    assert.equal(new URL(browser.page.url()).pathname, "/admin");
+    assert.equal(await browser.page.getByLabel("Site name", { exact: true }).isEnabled(), true);
+  } finally {
+    logoVersions = {};
+    accessDenied = false;
     await browser.close();
   }
 });

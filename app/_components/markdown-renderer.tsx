@@ -4,14 +4,17 @@
 import GithubSlugger from "github-slugger";
 import Link from "next/link";
 import plantumlEncoder from "plantuml-encoder";
-import { isValidElement, ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, isValidElement, memo, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
+import type { Element, ElementContent, Root as HastRoot, Text } from "hast";
+import type { PhrasingContent, Root as MdastRoot } from "mdast";
 import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
 import remarkDirective from "remark-directive";
 import remarkEmoji from "remark-emoji";
-import remarkGfm from "remark-gfm";
+import { prepareMarkdownDefinitions, remarkDetailsDirective, remarkSiteGfm } from "../_lib/markdown-syntax.mts";
+import { useSiteMarkdownConfig } from "../_lib/site-markdown-config";
 import remarkMath from "remark-math";
 import { visit } from "unist-util-visit";
 import type { PluggableList } from "unified";
@@ -22,7 +25,7 @@ import { DRAWIO_ORIGIN, parseDrawioMessage, type DrawioEditorMessage } from "../
 import { loadResolvedContent } from "../_lib/editor-api";
 import { loadGlobalRecipe } from "../_lib/global-catalog-api";
 import { useI18n } from "../_lib/i18n-provider";
-import { MarkdownRendererConfig, normalizeMarkdownConfig } from "../_lib/markdown-config";
+import type { MarkdownRendererConfig } from "../_lib/markdown-config";
 import { transformMarkdownOutsideCode } from "../_lib/markdown-code-boundaries.mts";
 import { extractMarkdownToc } from "../_lib/markdown-toc.mts";
 import { decodeMarkdownMarker, escapeMarkdownMarkerLiterals, restoreMarkdownMarkerLiterals } from "../_lib/markdown-markers.mts";
@@ -37,71 +40,10 @@ import { IconFont } from "./iconfont";
 
 type MarkdownRendererProps = {
   markdown: string;
-  config?: Partial<MarkdownRendererConfig>;
   emptyText: string;
   referencePath?: readonly string[];
   commentFloorLinks?: boolean;
 };
-
-type HastNode = Element | Text | { type: string };
-
-type Root = {
-  type: "root";
-  children: HastNode[];
-};
-
-type Parent = {
-  children: HastNode[];
-  tagName?: string;
-};
-
-type SourcePositionNode = {
-  position?: {
-    start?: { line?: number };
-    end?: { line?: number };
-  };
-};
-
-type Text = {
-  type: "text";
-  value: string;
-};
-
-type Element = {
-  type: "element";
-  tagName: string;
-  properties?: Record<string, unknown>;
-  children: HastNode[];
-};
-
-type MdastNode = {
-  type: string;
-  url?: string;
-  name?: string;
-  label?: string;
-  alt?: string;
-  title?: string;
-  value?: string;
-  data?: Record<string, unknown>;
-  children?: MdastNode[];
-};
-
-type MdastParent = {
-  type?: string;
-  children: MdastNode[];
-};
-
-const visitTree = visit as unknown as (
-  tree: Root | Element,
-  test: "element" | "text",
-  visitor: (node: Element | Text, index?: number, parent?: Parent) => void,
-) => void;
-
-const visitMarkdownTree = visit as unknown as (
-  tree: MdastNode,
-  test: string,
-  visitor: (node: MdastNode, index?: number, parent?: MdastParent) => void,
-) => void;
 
 const iconSyntaxPattern = /\[icon:([a-zA-Z0-9_-]+)(?:=([^\],]+))?(?:,([^\]]+))?\]/g;
 const videoSyntaxPattern = /\[(?:vedio|video):([^\]]+)]/gi;
@@ -120,29 +62,40 @@ const recipeMarkerStart = "\uE000MCRECIPE_";
 const customMarkerEnd = "\uE001";
 let mainlandChinaRequest: Promise<boolean> | null = null;
 
-export function MarkdownRenderer({ markdown, config, emptyText, referencePath = [], commentFloorLinks = false }: MarkdownRendererProps) {
+const emptyReferencePath: readonly string[] = [];
+const ReferenceContext = createContext({ actorKey: "guest:guest", referencePath: emptyReferencePath });
+const MarkdownDocument = memo(ReactMarkdown);
+
+export function MarkdownRenderer({ markdown, emptyText, referencePath = emptyReferencePath, commentFloorLinks = false }: MarkdownRendererProps) {
   const { locale, t } = useI18n();
   const [isMainlandChina, setIsMainlandChina] = useState(true);
   const [stickers, setStickers] = useState<Map<string, StickerCatalogItem>>(new Map());
-  const normalized = normalizeMarkdownConfig(config);
-  const source = normalized.expandTabs ? markdown.replaceAll("\t", " ".repeat(normalized.tabSize)) : markdown;
-  const abbreviations = normalized.abbreviations ? extractAbbreviations(source) : new Map<string, string>();
-  const preparedSource = protectCustomSyntax(stripAbbreviationDefinitions(source));
-  const remarkPlugins = [
-    () => remarkStickerTokens(stickers),
-    commentFloorLinks ? () => remarkCommentFloorLinks() : null,
-    normalized.enhancedTables || normalized.taskLists || normalized.footnotes ? remarkGfm : null,
-    normalized.collapsibleBlocks ? remarkDirective : null,
-    normalized.collapsibleBlocks ? () => remarkDetailsDirective(t("tools.playground.detailsTitle")) : null,
-    normalized.emoji ? remarkEmoji : null,
-    normalized.katex ? remarkMath : null,
-  ].filter(Boolean) as PluggableList;
-  const tocItems = normalized.toc ? extractMarkdownToc(preparedSource, remarkPlugins, normalized.tocMinDepth, normalized.tocMaxDepth) : [];
-  const rehypePlugins = [
-    normalized.katex ? [rehypeKatex, { output: "mathml", trust: false }] : null,
-    normalized.codeHighlight ? rehypeHighlight : null,
-    () => rehypeMcmodsExtensions(normalized, abbreviations, isMainlandChina),
-  ].filter(Boolean) as PluggableList;
+  const normalized = useSiteMarkdownConfig();
+  const { preparedSource, abbreviations } = useMemo(() => {
+    const source = normalized.expandTabs ? markdown.replaceAll("\t", " ".repeat(normalized.tabSize)) : markdown;
+    const { text, abbreviations } = prepareMarkdownDefinitions(source, normalized);
+    return { preparedSource: protectCustomSyntax(text), abbreviations };
+  }, [markdown, normalized]);
+  const detailsTitle = t("tools.playground.detailsTitle");
+  const remarkPlugins = useMemo(() => {
+    const plugins: PluggableList = [() => remarkStickerTokens(stickers)];
+    if (commentFloorLinks) plugins.push(remarkCommentFloorLinks);
+    plugins.push([remarkSiteGfm, normalized]);
+    if (normalized.collapsibleBlocks) plugins.push(remarkDirective, [remarkDetailsDirective, detailsTitle]);
+    if (normalized.emoji) plugins.push(remarkEmoji);
+    if (normalized.katex) plugins.push(remarkMath);
+    return plugins;
+  }, [stickers, commentFloorLinks, normalized, detailsTitle]);
+  const tocItems = useMemo(() => normalized.toc
+    ? extractMarkdownToc(preparedSource, remarkPlugins, normalized.tocMinDepth, normalized.tocMaxDepth)
+    : [], [preparedSource, remarkPlugins, normalized]);
+  const rehypePlugins = useMemo(() => {
+    const plugins: PluggableList = [];
+    if (normalized.katex) plugins.push([rehypeKatex, { output: "mathml", trust: false }]);
+    if (normalized.codeHighlight) plugins.push(rehypeHighlight);
+    plugins.push(() => rehypeMcmodsExtensions(normalized, abbreviations, isMainlandChina));
+    return plugins;
+  }, [normalized, abbreviations, isMainlandChina]);
 
   useEffect(() => {
     let cancelled = false;
@@ -177,7 +130,7 @@ export function MarkdownRenderer({ markdown, config, emptyText, referencePath = 
     return () => { cancelled = true; };
   }, [locale]);
 
-  if (!source.trim()) return <p className="text-[var(--muted)]">{emptyText}</p>;
+  if (!markdown.trim()) return <p className="text-[var(--muted)]">{emptyText}</p>;
 
   return (
     <div className="markdown-preview-grid">
@@ -201,16 +154,16 @@ export function MarkdownRenderer({ markdown, config, emptyText, referencePath = 
 }
 
 function remarkStickerTokens(stickers: Map<string, StickerCatalogItem>) {
-  return (tree: MdastNode) => {
+  return (tree: MdastRoot) => {
     replaceStickerTokensInTree(tree, (packCode, stickerCode) => stickers.get(stickerCatalogKey(packCode, stickerCode)));
   };
 }
 
 function remarkCommentFloorLinks() {
-  return (tree: MdastNode) => {
+  return (tree: MdastRoot) => {
     replaceMarkdownTextNodes(tree, (value) => {
       const pattern = /(^|[^\d])([1-9]\d{0,8})楼/g;
-      const children: MdastNode[] = [];
+      const children: PhrasingContent[] = [];
       let lastIndex = 0;
       let match: RegExpExecArray | null;
       while ((match = pattern.exec(value))) {
@@ -243,98 +196,97 @@ function MarkdownBody({
   referencePath: readonly string[];
 }) {
   const { user, token } = useAuthSnapshot();
-  const { t } = useI18n();
   const actorKey = `${user?.id || "guest"}:${token || "guest"}`;
-  return (
-    <ReactMarkdown
-      components={{
-        h1: ({ node, ...props }) => <h1 {...props} {...sourceLineAttributes(node)} />,
-        h2: ({ node, ...props }) => <h2 {...props} {...sourceLineAttributes(node)} />,
-        h3: ({ node, ...props }) => <h3 {...props} {...sourceLineAttributes(node)} />,
-        h4: ({ node, ...props }) => <h4 {...props} {...sourceLineAttributes(node)} />,
-        h5: ({ node, ...props }) => <h5 {...props} {...sourceLineAttributes(node)} />,
-        h6: ({ node, ...props }) => <h6 {...props} {...sourceLineAttributes(node)} />,
-        p: ({ node, ...props }) => <p {...props} {...sourceLineAttributes(node)} />,
-        ul: ({ node, ...props }) => <ul {...props} {...sourceLineAttributes(node)} />,
-        ol: ({ node, ...props }) => <ol {...props} {...sourceLineAttributes(node)} />,
-        li: ({ node, ...props }) => <li {...props} {...sourceLineAttributes(node)} />,
-        blockquote: ({ node, ...props }) => <blockquote {...props} {...sourceLineAttributes(node)} />,
-        a: ({ href, children }) =>
-          isSafeHref(href) ? (
-            <a
-              className="font-semibold text-[var(--accent)] underline underline-offset-4"
-              href={markdownAssetURL(href)}
-              rel="noreferrer"
-              target={href?.startsWith("http") ? "_blank" : undefined}
-            >
-              {children}
-            </a>
-          ) : (
-            <span>{children}</span>
-          ),
-        table: ({ node, children }) => <table {...sourceLineAttributes(node)} className="w-full min-w-96 text-left text-sm">{children}</table>,
-        th: ({ children }) => <th className="border-b border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2">{children}</th>,
-        td: ({ children }) => <td className="border-b border-[var(--line)] px-3 py-2">{children}</td>,
-        pre: ({ children }) => <>{children}</>,
-        time: ({ dateTime, className, children }) =>
-          String(className ?? "").includes("markdown-local-time") && dateTime ? (
-            <LocalizedMarkdownTime fallback={reactNodeToText(children)} instant={dateTime} />
-          ) : (
-            <time className={className} dateTime={dateTime}>{children}</time>
-          ),
-        span: ({ className, children }) => {
-          const classes = String(className ?? "");
-          const referenceId = reactNodeToText(children).trim().toLowerCase();
-          if (classes.includes("markdown-geogebra-embed")) return <GeoGebraZoomEmbed>{children}</GeoGebraZoomEmbed>;
-          if (classes.includes("markdown-blueprint-reference")) return <MarkdownBlueprintReference key={`${actorKey}:${referenceId}`} publicId={referenceId} />;
-          if (classes.includes("markdown-intro-reference")) return <MarkdownIntroReference key={`${actorKey}:${referenceId}`} publicId={referenceId} referencePath={referencePath} />;
-          if (classes.includes("markdown-recipe-reference")) return <MarkdownRecipeReference key={`${actorKey}:${referenceId}`} publicId={referenceId} />;
-          return <span className={className}>{children}</span>;
-        },
-        code: ({ node, className, children }) => {
-          const language = /language-(\S+)/.exec(className ?? "")?.[1] ?? "";
-          const code = reactNodeToText(children).replace(/\n$/, "");
-          if (!language) return <code>{children}</code>;
-          const sourcePosition = sourceLineAttributes(node);
-          if (language.toLowerCase() === "drawio") return <DrawioDiagramPreview key={code} sourcePosition={sourcePosition} xml={code} />;
-          return (
-            <CopyableCodeBlock code={code} language={language} sourcePosition={sourcePosition}>
-              {children}
-            </CopyableCodeBlock>
-          );
-        },
-        img: ({ src, alt, width, height, className }) => {
-          const safeSrc = typeof src === "string" ? src : "";
-          const renderedSrc = markdownAssetURL(safeSrc);
-          const isMcIcon = safeSrc.startsWith("/mc-icons/") || String(className ?? "").includes("mc-icon-image");
-          const isSticker = String(className ?? "").includes("markdown-sticker");
-          if (isSticker) {
-            return isSafeHref(safeSrc) ? <img alt={typeof alt === "string" ? alt : ""} className="markdown-sticker" loading="lazy" src={renderedSrc} title={typeof alt === "string" ? alt : ""} /> : <span>{t("tools.playground.stickerUnavailable")}</span>;
-          }
-          if (isMcIcon) {
-            return isSafeHref(safeSrc) ? (
-              <img alt={typeof alt === "string" ? alt : ""} className="mc-icon-image" src={renderedSrc} />
-            ) : null;
-          }
-          return isSafeHref(safeSrc) ? (
-            <img
-              alt={typeof alt === "string" ? alt : ""}
-              className="max-w-full rounded-lg border border-[var(--line)]"
-              height={typeof height === "number" || typeof height === "string" ? height : undefined}
-              src={renderedSrc}
-              width={typeof width === "number" || typeof width === "string" ? width : undefined}
-            />
-          ) : null;
-        },
-      }}
-      rehypePlugins={rehypePlugins}
-      remarkPlugins={remarkPlugins}
-      skipHtml
-    >
+  const context = useMemo(() => ({ actorKey, referencePath }), [actorKey, referencePath]);
+  return <ReferenceContext.Provider value={context}>
+    <MarkdownDocument components={markdownComponents} rehypePlugins={rehypePlugins} remarkPlugins={remarkPlugins} skipHtml>
       {markdown}
-    </ReactMarkdown>
-  );
+    </MarkdownDocument>
+  </ReferenceContext.Provider>;
 }
+
+const markdownComponents: Components = {
+  h1: ({ node, ...props }) => <h1 {...props} {...sourceLineAttributes(node)} />,
+  h2: ({ node, ...props }) => <h2 {...props} {...sourceLineAttributes(node)} />,
+  h3: ({ node, ...props }) => <h3 {...props} {...sourceLineAttributes(node)} />,
+  h4: ({ node, ...props }) => <h4 {...props} {...sourceLineAttributes(node)} />,
+  h5: ({ node, ...props }) => <h5 {...props} {...sourceLineAttributes(node)} />,
+  h6: ({ node, ...props }) => <h6 {...props} {...sourceLineAttributes(node)} />,
+  p: ({ node, ...props }) => <p {...props} {...sourceLineAttributes(node)} />,
+  ul: ({ node, ...props }) => <ul {...props} {...sourceLineAttributes(node)} />,
+  ol: ({ node, ...props }) => <ol {...props} {...sourceLineAttributes(node)} />,
+  li: ({ node, ...props }) => <li {...props} {...sourceLineAttributes(node)} />,
+  blockquote: ({ node, ...props }) => <blockquote {...props} {...sourceLineAttributes(node)} />,
+  a: ({ href, children }) =>
+    isSafeHref(href) ? (
+      <a
+        className="font-semibold text-[var(--accent)] underline underline-offset-4"
+        href={markdownAssetURL(href)}
+        rel="noreferrer"
+        target={href?.startsWith("http") ? "_blank" : undefined}
+      >
+        {children}
+      </a>
+    ) : (
+      <span>{children}</span>
+    ),
+  table: ({ node, children }) => <table {...sourceLineAttributes(node)} className="w-full min-w-96 text-left text-sm">{children}</table>,
+  th: ({ children }) => <th className="border-b border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2">{children}</th>,
+  td: ({ children }) => <td className="border-b border-[var(--line)] px-3 py-2">{children}</td>,
+  pre: ({ children }) => <>{children}</>,
+  time: ({ dateTime, className, children }) =>
+    String(className ?? "").includes("markdown-local-time") && dateTime ? (
+      <LocalizedMarkdownTime fallback={reactNodeToText(children)} instant={dateTime} />
+    ) : (
+      <time className={className} dateTime={dateTime}>{children}</time>
+    ),
+  span: function MarkdownSpan({ className, children }) {
+    const { actorKey, referencePath } = useContext(ReferenceContext);
+    const classes = String(className ?? "");
+    const referenceId = reactNodeToText(children).trim().toLowerCase();
+    if (classes.includes("markdown-geogebra-embed")) return <GeoGebraZoomEmbed>{children}</GeoGebraZoomEmbed>;
+    if (classes.includes("markdown-blueprint-reference")) return <MarkdownBlueprintReference key={`${actorKey}:${referenceId}`} publicId={referenceId} />;
+    if (classes.includes("markdown-intro-reference")) return <MarkdownIntroReference key={`${actorKey}:${referenceId}`} publicId={referenceId} referencePath={referencePath} />;
+    if (classes.includes("markdown-recipe-reference")) return <MarkdownRecipeReference key={`${actorKey}:${referenceId}`} publicId={referenceId} />;
+    return <span className={className}>{children}</span>;
+  },
+  code: ({ node, className, children }) => {
+    const language = /language-(\S+)/.exec(className ?? "")?.[1] ?? "";
+    const code = reactNodeToText(children).replace(/\n$/, "");
+    if (!language) return <code>{children}</code>;
+    const sourcePosition = sourceLineAttributes(node);
+    if (language.toLowerCase() === "drawio") return <DrawioDiagramPreview key={code} sourcePosition={sourcePosition} xml={code} />;
+    return (
+      <CopyableCodeBlock code={code} language={language} sourcePosition={sourcePosition}>
+        {children}
+      </CopyableCodeBlock>
+    );
+  },
+  img: function MarkdownImage({ src, alt, width, height, className }) {
+    const { t } = useI18n();
+    const safeSrc = typeof src === "string" ? src : "";
+    const renderedSrc = markdownAssetURL(safeSrc);
+    const isMcIcon = safeSrc.startsWith("/mc-icons/") || String(className ?? "").includes("mc-icon-image");
+    const isSticker = String(className ?? "").includes("markdown-sticker");
+    if (isSticker) {
+      return isSafeHref(safeSrc) ? <img alt={typeof alt === "string" ? alt : ""} className="markdown-sticker" loading="lazy" src={renderedSrc} title={typeof alt === "string" ? alt : ""} /> : <span>{t("tools.playground.stickerUnavailable")}</span>;
+    }
+    if (isMcIcon) {
+      return isSafeHref(safeSrc) ? (
+        <img alt={typeof alt === "string" ? alt : ""} className="mc-icon-image" src={renderedSrc} />
+      ) : null;
+    }
+    return isSafeHref(safeSrc) ? (
+      <img
+        alt={typeof alt === "string" ? alt : ""}
+        className="max-w-full rounded-lg border border-[var(--line)]"
+        height={typeof height === "number" || typeof height === "string" ? height : undefined}
+        src={renderedSrc}
+        width={typeof width === "number" || typeof width === "string" ? width : undefined}
+      />
+    ) : null;
+  },
+};
 
 function MarkdownBlueprintReference({ publicId }: { publicId: string }) {
   const { locale, t } = useI18n();
@@ -456,7 +408,7 @@ function markdownReferenceError(reason: unknown) {
   return reason instanceof Error ? reason.message : String(reason);
 }
 
-function sourceLineAttributes(node?: SourcePositionNode) {
+function sourceLineAttributes(node?: ExtraProps["node"]) {
   const startLine = node?.position?.start?.line;
   const endLine = node?.position?.end?.line;
   return {
@@ -679,36 +631,15 @@ function reactNodeToText(node: ReactNode): string {
   return "";
 }
 
-function remarkDetailsDirective(defaultTitle: string) {
-  return (tree: MdastNode) => {
-    visitMarkdownTree(tree, "containerDirective", (node) => {
-      if (node.name !== "details") return;
-      const title = node.label || defaultTitle;
-      node.data = { ...(node.data ?? {}), hName: "details", hProperties: { className: ["markdown-details"] } };
-      node.children = [
-        {
-          type: "paragraph",
-          data: { hName: "summary", hProperties: { className: ["markdown-details-summary"] } },
-          children: [{ type: "text", value: title }],
-        },
-        ...(node.children ?? []),
-      ];
-    });
-  };
-}
-
 function rehypeMcmodsExtensions(config: MarkdownRendererConfig, abbreviations: Map<string, string>, isMainlandChina: boolean) {
-  return (tree: Root) => {
+  return (tree: HastRoot) => {
     const slugger = new GithubSlugger();
     const protectedText = new WeakSet<Text>();
     const matcher = markdownTokenMatcher(config, abbreviations);
 
-    visitTree(tree, "element", (node) => {
-      if (node.type !== "element") return;
+    visit(tree, "element", (node) => {
       if (["a", "code", "pre", "annotation", "script", "style"].includes(node.tagName)) {
-        visitTree(node, "text", child => {
-          if (child.type === "text") protectedText.add(child);
-        });
+        visit(node, "text", child => { protectedText.add(child); });
       }
       if (/^h[1-6]$/.test(node.tagName)) {
         node.properties = { ...node.properties, id: slugger.slug(restoreMarkdownMarkerLiterals(textContent(node))) };
@@ -724,25 +655,22 @@ function rehypeMcmodsExtensions(config: MarkdownRendererConfig, abbreviations: M
       }
     });
 
-    visitTree(tree, "text", (node, index, parent) => {
-      if (node.type !== "text") return;
-      if (protectedText.has(node)) return;
-      if (!parent || typeof index !== "number") return;
-      if (["a", "code", "pre", "annotation", "script", "style"].includes(parent.tagName ?? "")) return;
+    visit(tree, "text", (node, index, parent) => {
+      if (protectedText.has(node) || !parent || index === undefined) return;
+      if (parent.type === "element" && ["a", "code", "pre", "annotation", "script", "style"].includes(parent.tagName)) return;
       const replacements = splitTextNode(node.value, matcher, abbreviations, isMainlandChina);
-      if (replacements.length > 1 || replacements[0] !== node) {
-        parent.children.splice(index, 1, ...replacements);
-        if (parent.tagName === "p" && replacements.some((replacement) => isMarkdownReferenceNode(replacement as Text | Element))) {
-          parent.tagName = "div";
-          const properties = (parent as Element).properties ?? {};
-          (parent as Element).properties = { ...properties, className: ["markdown-reference-line"] };
-        }
+      if (!replacements) return;
+      parent.children.splice(index, 1, ...replacements);
+      if (parent.type === "element" && parent.tagName === "p" && replacements.some(isMarkdownReferenceNode)) {
+        parent.tagName = "div";
+        parent.properties.className = ["markdown-reference-line"];
       }
+      return index + replacements.length;
     });
     // A user-provided marker becomes ordinary text only after markers created
     // by protectCustomSyntax have been interpreted.
-    visitTree(tree, "text", (node) => {
-      if (node.type === "text") node.value = restoreMarkdownMarkerLiterals(node.value);
+    visit(tree, "text", (node) => {
+      node.value = restoreMarkdownMarkerLiterals(node.value);
     });
   };
 }
@@ -819,8 +747,9 @@ function splitTextNode(value: string, matcher: RegExp, abbreviations: Map<string
     else if (groups.recipe) nodes.push(createMarkdownReferenceNode("recipe", decoded!));
     lastIndex = matcher.lastIndex;
   }
+  if (!lastIndex) return null;
   if (lastIndex < value.length) nodes.push({ type: "text", value: value.slice(lastIndex) });
-  return nodes.length > 0 ? nodes : [{ type: "text", value }];
+  return nodes;
 }
 
 function protectCustomSyntax(markdown: string) {
@@ -925,7 +854,7 @@ function createVideoEmbedNode(payload: string, isMainlandChina: boolean): Elemen
             allowFullScreen: true,
             loading: "lazy",
             referrerPolicy: "strict-origin-when-cross-origin",
-            sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation",
+            sandbox: ["allow-scripts", "allow-same-origin", "allow-forms", "allow-presentation"],
             src: embed.src,
             title: embed.title,
           },
@@ -1023,7 +952,7 @@ function createGeoGebraEmbedNode(payload: string): Element | null {
           allowFullScreen: true,
           loading: "lazy",
           referrerPolicy: "strict-origin-when-cross-origin",
-          sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation",
+          sandbox: ["allow-scripts", "allow-same-origin", "allow-forms", "allow-presentation"],
           src,
           title: `GeoGebra ${id}`,
         },
@@ -1058,7 +987,7 @@ function createIconNode(rawName: string, rawValue?: string, rawUnit?: string): E
   if (numericValue !== null && Number.isFinite(numericValue)) {
     const icons = createAdaptiveIconNodes(name, numericValue);
     const unit = rawUnit?.trim();
-    const children: HastNode[] = unit
+    const children: ElementContent[] = unit
       ? [
           { type: "text", value: `${rawValue}${unit} (` },
           { type: "element", tagName: "span", properties: { className: ["mc-icon-stack"] }, children: icons },
@@ -1082,7 +1011,7 @@ function createIconNode(rawName: string, rawValue?: string, rawUnit?: string): E
   };
 }
 
-function createAdaptiveIconNodes(name: string, value: number): HastNode[] {
+function createAdaptiveIconNodes(name: string, value: number): ElementContent[] {
   const normalizedValue = Math.max(0, value);
   const iconCount = normalizedValue / 2;
   if (iconCount > 10) {
@@ -1131,24 +1060,6 @@ function resolveIconVariant(name: string, variant: "full" | "half") {
 function normalizeIconName(name: string) {
   return name.trim().replace(/^icon-/, "").replace(/\.svg$/i, "").toLowerCase();
 }
-
-function extractAbbreviations(markdown: string) {
-  const map = new Map<string, string>();
-  transformMarkdownOutsideCode(markdown, text => {
-    for (const line of text.split("\n")) {
-      const match = line.match(/^\*\[([^\]]+)]:\s+(.+)$/);
-      if (match) map.set(match[1], match[2]);
-    }
-    return text;
-  });
-  return map;
-}
-
-function stripAbbreviationDefinitions(markdown: string) {
-  return transformMarkdownOutsideCode(markdown, text => text.split("\n")
-    .filter(line => !/^\*\[([^\]]+)]:\s+(.+)$/.test(line)).join("\n"));
-}
-
 
 function applyImageSize(node: Element) {
   const alt = String(node.properties?.alt ?? "");
@@ -1216,10 +1127,10 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function isElement(node: HastNode | undefined): node is Element {
-  return Boolean(node && node.type === "element" && "tagName" in node);
+function isElement(node: ElementContent | undefined): node is Element {
+  return node?.type === "element";
 }
 
-function isText(node: HastNode | undefined): node is Text {
-  return Boolean(node && node.type === "text" && "value" in node);
+function isText(node: ElementContent | undefined): node is Text {
+  return node?.type === "text";
 }

@@ -94,9 +94,9 @@ export function loadProjectChangelog(id: string, token = "", signal?: AbortSigna
   return apiRequest<{ target: ChangelogTarget; item: ChangelogItem }>(`/api/v1/changelogs/${encodeURIComponent(id)}`, { cache: "no-store", signal }, token || undefined);
 }
 
-export function saveProjectChangelog(draft: ChangelogDraft, token: string, target?: { type: ChangelogTargetType; id: string }, id = "") {
-  if (id) return apiRequest<{ id: string; reviewStatus: "pending" | "approved"; changeRequestId: string }>(`/api/v1/changelogs/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(draft) }, token);
+export function saveProjectChangelog(draft: ChangelogDraft, token: string, target?: { type: ChangelogTargetType; id: string }, id = "", signal?: AbortSignal) {
+  if (id) return apiRequest<{ id: string; reviewStatus: "pending" | "approved"; changeRequestId: string }>(`/api/v1/changelogs/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(draft), signal }, token);
   if (!target) throw new Error("changelog target is required");
   const query = new URLSearchParams({ targetType: target.type, targetId: target.id });
-  return apiRequest<{ id: string; reviewStatus: "pending" | "approved"; changeRequestId: string }>(`/api/v1/changelogs?${query}`, { method: "POST", body: JSON.stringify(draft) }, token);
+  return apiRequest<{ id: string; reviewStatus: "pending" | "approved"; changeRequestId: string }>(`/api/v1/changelogs?${query}`, { method: "POST", body: JSON.stringify(draft), signal }, token);
 }

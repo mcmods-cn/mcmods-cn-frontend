@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../_lib/api";
 import { hasPermission, useAuthSnapshot } from "../_lib/auth";
-import { defaultMarkdownConfig } from "../_lib/markdown-config";
 import { ModCatalogEntry } from "../_lib/mod-catalog-data";
 import { useI18n } from "../_lib/i18n-provider";
 import { MarkdownRenderer } from "./markdown-renderer";
@@ -159,7 +158,7 @@ function ModDataTab({ mod, canEdit, token }: { mod: ModCatalogEntry; canEdit: bo
 function ModIntroductionTab({ mod }: { mod: ModCatalogEntry }) {
   const { t } = useI18n();
   const summary = mod.summary || (mod.descriptionKey ? t(mod.descriptionKey) : "");
-  return <DetailSection title={t("mods.detail.introduction")}>{mod.bodyMarkdown ? <div className="markdown-preview min-w-0"><MarkdownRenderer config={defaultMarkdownConfig} emptyText={t("mods.detail.noIntroduction")} markdown={mod.bodyMarkdown} /></div> : <p className="leading-7 text-[var(--muted)]">{summary || t("mods.detail.noIntroduction")}</p>}</DetailSection>;
+  return <DetailSection title={t("mods.detail.introduction")}>{mod.bodyMarkdown ? <div className="markdown-preview min-w-0"><MarkdownRenderer emptyText={t("mods.detail.noIntroduction")} markdown={mod.bodyMarkdown} /></div> : <p className="leading-7 text-[var(--muted)]">{summary || t("mods.detail.noIntroduction")}</p>}</DetailSection>;
 }
 
 function ModRelationshipsTab({ mod }: { mod: ModCatalogEntry }) {

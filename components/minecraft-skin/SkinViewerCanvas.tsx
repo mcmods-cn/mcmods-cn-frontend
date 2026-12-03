@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { createRenderFrames } from "@/lib/mcmods-exporter/renderer/renderFrames.mts";
 import { useI18n } from "@/app/_lib/i18n-provider";
 import { skinTextureCrossOrigin } from "@/app/_lib/skin-texture-access.mts";
 import { SkinModel } from "@/app/_lib/skin-api";
@@ -26,17 +27,21 @@ export function SkinViewerCanvas({
 }: Props) {
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
+  const renderRequest = useRef<(() => void) | undefined>(undefined);
   const autoRotateRef = useRef(autoRotate);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => { autoRotateRef.current = autoRotate; }, [autoRotate]);
+  useEffect(() => {
+    autoRotateRef.current = autoRotate;
+    renderRequest.current?.();
+  }, [autoRotate]);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     let cancelled = false;
-    let frame = 0;
+    let frames: ReturnType<typeof createRenderFrames> | undefined;
     let avatar: THREE.Group | undefined;
     const loadedTextures = new Set<THREE.Texture>();
     let textureLoadFailed = false;
@@ -55,7 +60,11 @@ export function SkinViewerCanvas({
     let observer: ResizeObserver | undefined;
     let ground: THREE.Mesh | undefined;
     const release = () => {
-      cancelAnimationFrame(frame);
+      if (frames) {
+        controls?.removeEventListener("change", frames.request);
+        frames.dispose();
+        renderRequest.current = undefined;
+      }
       observer?.disconnect();
       controls?.dispose();
       if (avatar) { disposeGroup(avatar); avatar = undefined; }
@@ -107,6 +116,7 @@ export function SkinViewerCanvas({
           activeRenderer.setSize(width, height, false);
           camera.aspect = width / height;
           camera.updateProjectionMatrix();
+          frames?.request();
         };
         observer = new ResizeObserver(resize);
         observer.observe(host);
@@ -114,15 +124,18 @@ export function SkinViewerCanvas({
         avatar = buildAvatar(skinTexture, capeTexture, model, showOuterLayer);
         avatar.rotation.y = -0.34;
         scene.add(avatar);
-        const clock = new THREE.Clock();
-        const render = () => {
-          const delta = Math.min(clock.getDelta(), 0.1);
+        let previousTime: number | undefined;
+        frames = createRenderFrames(time => {
+          const delta = previousTime === undefined ? 0 : Math.min((time - previousTime) / 1000, 0.1);
+          previousTime = time;
           if (avatar && autoRotateRef.current) avatar.rotation.y += delta * 0.18;
-          activeControls.update();
+          const changed = activeControls.update();
           activeRenderer.render(scene, camera);
-          frame = requestAnimationFrame(render);
-        };
-        render();
+          return autoRotateRef.current || changed;
+        });
+        activeControls.addEventListener("change", frames.request);
+        renderRequest.current = frames.request;
+        frames.request();
         setLoading(false);
       })
       .catch((reason: unknown) => {

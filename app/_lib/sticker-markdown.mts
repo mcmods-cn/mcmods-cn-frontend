@@ -1,12 +1,4 @@
-export type StickerMarkdownNode = {
-  type: string;
-  url?: string;
-  alt?: string;
-  title?: string;
-  value?: string;
-  data?: Record<string, unknown>;
-  children?: StickerMarkdownNode[];
-};
+import type { Nodes, PhrasingContent, RootContent } from "mdast";
 
 export type StickerMarkdownItem = {
   imageURL: string;
@@ -14,7 +6,7 @@ export type StickerMarkdownItem = {
 };
 
 export function replaceStickerTokensInTree(
-  tree: StickerMarkdownNode,
+  tree: Nodes,
   resolve: (packCode: string, stickerCode: string) => StickerMarkdownItem | undefined,
   unavailableText = "[表情不可用]",
   maxTokens = 50,
@@ -23,7 +15,7 @@ export function replaceStickerTokensInTree(
   replaceMarkdownTextNodes(tree, (value) => {
     if (tokenCount >= maxTokens) return null;
     const pattern = /\[sticker:([a-z0-9][a-z0-9_-]{0,47}):([a-z0-9][a-z0-9_-]{0,47})]/g;
-    const children: StickerMarkdownNode[] = [];
+    const children: PhrasingContent[] = [];
     let lastIndex = 0;
     let match: RegExpExecArray | null;
     while (tokenCount < maxTokens && (match = pattern.exec(value))) {
@@ -51,16 +43,17 @@ export function replaceStickerTokensInTree(
 }
 
 export function replaceMarkdownTextNodes(
-  node: StickerMarkdownNode,
-  replace: (value: string) => StickerMarkdownNode[] | null,
+  node: Nodes,
+  replace: (value: string) => PhrasingContent[] | null,
 ) {
-  if (["link", "linkReference", "code", "inlineCode"].includes(node.type) || !node.children) return;
-  for (let index = 0; index < node.children.length; index += 1) {
-    const child = node.children[index];
-    if (child.type === "text" && typeof child.value === "string") {
+  if (["link", "linkReference", "code", "inlineCode"].includes(node.type) || !("children" in node)) return;
+  const children: RootContent[] = node.children;
+  for (let index = 0; index < children.length; index += 1) {
+    const child = children[index];
+    if (child.type === "text") {
       const replacement = replace(child.value);
       if (replacement) {
-        node.children.splice(index, 1, ...replacement);
+        children.splice(index, 1, ...replacement);
         index += replacement.length - 1;
       }
       continue;

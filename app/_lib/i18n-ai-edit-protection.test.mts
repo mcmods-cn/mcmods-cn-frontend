@@ -13,11 +13,10 @@ async function controls() {
   const key = `i18n-edit-test-${crypto.randomUUID()}`;
   const values = new Map<string, string>();
   Reflect.set(globalThis, key, { values });
-  const react = moduleURL(`export const createContext=()=>({Provider:'fixture'});export const useCallback=(fn)=>fn;export const useContext=()=>null;export const useEffect=()=>{};export const useMemo=(fn)=>fn();export const useSyncExternalStore=(_subscribe,get)=>get();`);
+  const react = moduleURL(`export const use=()=>{throw Error("unexpected dictionary load")};export const useDeferredValue=value=>value;export const createContext=()=>({Provider:'fixture'});export const useCallback=(fn)=>fn;export const useContext=()=>null;export const useEffect=()=>{};export const useMemo=(fn)=>fn();export const useSyncExternalStore=(_subscribe,get)=>get();`);
   const storage = moduleURL(`const m=globalThis[${JSON.stringify(key)}].values;export const readBrowserStorage=(key)=>m.get(key)??null;export const writeBrowserStorage=(key,value)=>{m.set(key,value);return true;};`);
   let source = await readFile(new URL("./i18n-provider.tsx", import.meta.url), "utf8");
   source = source.replace('from "react"', `from ${JSON.stringify(react)}`).replace('from "./browser-storage.mts"', `from ${JSON.stringify(storage)}`)
-    .replace(/from "\.\.\/_locales\/[^"]+"/g, `from ${JSON.stringify(moduleURL('export default {common:{greeting:"Hello {name}"}};'))}`)
     .replace(/from "\.\/([^\"]+\.mts)"/g, (_match, path: string) => `from ${JSON.stringify(new URL(path, import.meta.url).href)}`);
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText.replace('from "react/jsx-runtime"', `from ${JSON.stringify(import.meta.resolve("react/jsx-runtime"))}`);
   const originalWindow = Reflect.get(globalThis, "window");
@@ -25,7 +24,7 @@ async function controls() {
   Reflect.set(globalThis, "window", new EventTarget());
   Reflect.set(globalThis, "document", { cookie: "mcmods-ui-locale=en-US" });
   const provider = await import(moduleURL(compiled));
-  const element = provider.I18nProvider({ children: null }) as { props: { value: Controls } };
+  const element = provider.I18nProvider({ children: null, initialLocale: "en-US", initialMessages: {} }) as { props: { value: Controls } };
   return { controls: element.props.value, values, close() { Reflect.set(globalThis, "window", originalWindow); Reflect.set(globalThis, "document", originalDocument); Reflect.deleteProperty(globalThis, key); } };
 }
 

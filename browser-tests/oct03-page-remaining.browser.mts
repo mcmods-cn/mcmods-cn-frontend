@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { after, before, test } from "node:test";
+import { expect } from "playwright/test";
 import { ProductionBrowserFixture, type APIHandler, type APIReply } from "./fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
@@ -246,7 +247,7 @@ test("SEC046 IndexedDB import recovery never gives another account a persisted j
     await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[accept=".zip,application/zip"]')?.disabled===false);
     late.resolve({data:job("ready")});await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     assert.deepEqual(reads,[{account:"actor0001",path:"/api/v1/mods/fixture-mod/export-imports/private-job"}]);
-    const keys=await page.evaluate(()=>new Promise<IDBValidKey[]>((resolve,reject)=>{const req=indexedDB.open("mcmods-cn-import-uploads",1);req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,r=db.transaction("tasks").objectStore("tasks").getAllKeys();r.onsuccess=()=>{resolve(r.result);db.close();};r.onerror=()=>reject(r.error);};}));
+    const keys=await page.evaluate(()=>new Promise<IDBValidKey[]>((resolve,reject)=>{const req=indexedDB.open("mcmods-cn-import-uploads");req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,r=db.transaction("tasks").objectStore("tasks").getAllKeys();r.onsuccess=()=>{resolve(r.result);db.close();};r.onerror=()=>reject(r.error);};}));
     assert.deepEqual(keys,["exporter:actor0001:fixture-mod:version01"]);
     assert.equal(await page.getByText("private-owner-a.zip",{exact:true}).count(),0);
   } finally {late.resolve({data:job("ready")});await browser.close();}
@@ -297,12 +298,13 @@ function resourceSnapshot(kind:string,definition:Record<string,unknown>){
 const rootSection={publicId:"section01",versionPublicId:"version01",templatePublicId:"template01",templateCode:"items",templateBuiltin:true,templateI18nKey:"",parentPublicId:"",defaultLocale:"en-US",displayMode:"compact",ordinal:0,status:"active",localizations:[{locale:"en-US",name:"Items",summary:"",contentMarkdown:""}],resourceCount:1};
 const rangeTemplate={publicId:"template01",code:"items",builtin:true,i18nKey:"",defaultLocale:"en-US",defaultDisplayMode:"compact",status:"active",localizations:[],definition:{resourceKinds:["minecraft.item"],entryTypes:[{code:"default",kindCodes:["minecraft.item"],names:{"en-US":"Test item"},groups:[{code:"testing",names:{"en-US":"Fields"},fields:[{code:"syntheticRange",type:"range",format:"range",names:{"en-US":"Synthetic range"},paths:[["syntheticRange"]],editable:true}]}]}]}};
 
-test("FP043 a late draft restore replaces an invalid range and draft-completion failure remains distinct from its saved content",{timeout:30_000},async()=>{
+test("FP043 an invalid local range survives a late restore until the saved copy is explicitly chosen",{timeout:30_000},async()=>{
   const pending=Promise.withResolvers<APIReply>(),started=Promise.withResolvers<void>();const writes:Array<Record<string,unknown>>=[];let completions=0;
-  const restored={activeVersionId:"version01",canonicalId:"fixture:resource",defaultLocale:"en-US",definition:{syntheticRange:[2,6]},entryTypeCode:"default",iconFilePublicId:"",iconSmallFilePublicId:"",kindCode:"minecraft.item",localizations:[{locale:"en-US",provenance:"human",reviewStatus:"approved",editable:true,fields:{name:"Restored range resource",summary:"",contentMarkdown:""}}],reason:"Restored reason",renderFilePublicId:"",selectedSectionId:"section01"};
+  const restored={activeVersionId:"version01",canonicalId:"fixture:resource",defaultLocale:"en-US",definition:{syntheticRange:[2,6]},entryTypeCode:"default",iconFilePublicId:"selected1",iconSmallFilePublicId:"selected2",kindCode:"minecraft.item",localizations:[{locale:"en-US",provenance:"human",reviewStatus:"approved",editable:true,fields:{name:"Restored range resource",summary:"",contentMarkdown:""}}],reason:"Restored reason",renderFilePublicId:"",selectedSectionId:"section01"};
   const browser=await controlled(({path,method,body})=>{
     if(path==="/api/v1/mods/fixture-mod/content-sections")return {data:{items:[rootSection]}};
     if(path==="/api/v1/mods/fixture-mod/content-templates")return {data:{items:[rangeTemplate]}};
+    if(path==="/api/v1/users/me/files/presign"){assert.deepEqual(JSON.parse(body),{fileId:"selected1"});return {status:403,error:"Cannot preview this file"};}
     if(path==="/api/v1/users/me/drafts/restore01"){started.resolve();return pending.promise;}
     if(path==="/api/v1/users/me/drafts/complete"){completions++;return {status:503,error:"Controlled draft completion failure"};}
     if(path==="/api/v1/mods/fixture-mod/content-resources/resource01"){
@@ -315,10 +317,15 @@ test("FP043 a late draft restore replaces an invalid range and draft-completion 
     const minimum=page.getByRole("spinbutton",{name:"Synthetic range minimum",exact:true}),maximum=page.getByRole("spinbutton",{name:"Synthetic range maximum",exact:true});
     await minimum.fill("20");assert.equal(await page.getByRole("button",{name:"Save",exact:true}).first().isDisabled(),true);assert.equal(writes.length,0);
     pending.resolve({data:{draftKey:"mod-resource:fixture-mod:edit:resource01",updatedAt:stamp,payload:restored}});
+    const chooseCopy=page.getByRole("button",{name:"Use saved copy",exact:true});
+    await chooseCopy.waitFor();
+    assert.equal(await minimum.inputValue(),"20");
+    await chooseCopy.click();
     await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[aria-label="Synthetic range minimum"]')?.value==="2");assert.equal(await maximum.inputValue(),"6");
+    await page.getByText("Selected file selected1 · preview unavailable", {exact:true}).waitFor();
     const warning=Promise.withResolvers<string>();page.once("dialog",async dialog=>{warning.resolve(dialog.message());await dialog.accept();});
     await page.getByRole("button",{name:"Save",exact:true}).first().click();assert.match(await warning.promise,/Content was saved, but the draft status could not be updated/);
-    assert.equal(writes.length,1);assert.deepEqual(writes[0].definition,{syntheticRange:[2,6]});assert.equal(completions,1);await page.getByText(/Submitted for review|submitted for review|pending review/).first().waitFor();
+    assert.equal(writes.length,1);assert.equal(writes[0].iconFilePublicId,"selected1");assert.deepEqual(writes[0].definition,{syntheticRange:[2,6]});assert.equal(completions,1);await page.getByText(/Submitted for review|submitted for review|pending review/).first().waitFor();
   }finally{pending.resolve({status:503,error:"Released"});await browser.close();}
 });
 
@@ -401,24 +408,45 @@ test("loot quantity edits preserve additive functions and the following conditio
     if (path === "/api/v1/mods/fixture-mod/content-sections") return { data: { items: [{ ...rootSection, templateCode: "loot_table" }] } };
     if (path === "/api/v1/mods/fixture-mod/content-templates") return { data: { items: [{ ...rangeTemplate, code: "loot_table", definition: { resourceKinds: ["minecraft.loot_table"], entryTypes: [{ code: "default", kindCodes: ["minecraft.loot_table"], names: { "en-US": "Loot table" }, groups: [] }] } }] } };
     if (path === "/api/v1/mods/fixture-mod/content-resources/resource01") return { data: resourceSnapshot("minecraft.loot_table", definition) };
+    if (path === "/api/v1/catalog/resources") return { data: { items: [], total: 0, limit: 40, offset: 0 } };
+    if (path === "/api/v1/catalog/resource-presentations") return { data: { items: [], unresolvedInputIndices: [0] } };
   });
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/mods/fixture-mod/resources/resource01/edit?version=version01&section=section01`);
     const advanced = page.locator("details").filter({ has: page.getByText("Advanced loot table JSON", { exact: true }) });
     await advanced.locator("summary").click();
+    const textarea = advanced.locator("textarea");
+    // Visual edits reach the advanced JSON field on a subsequent React render.
+    const readEntry = async () => JSON.parse(await textarea.inputValue()).pools[0].entries[0];
     const quantity = page.locator("div.grid").filter({ has: page.locator(":scope > span", { hasText: /^Quantity$/ }) }).getByRole("spinbutton");
     await quantity.fill("0");
-    const textarea = advanced.locator("textarea");
-    const edited = JSON.parse(await textarea.inputValue()).pools[0].entries[0];
-    assert.deepEqual(edited.functions, [{ ...entry.functions[0], count: 0 }, nextRule]);
+    await expect.poll(readEntry).toEqual({ ...entry, functions: [{ ...entry.functions[0], count: 0 }, nextRule] });
     await page.getByRole("button", { name: "Remove this count rule" }).click();
-    const advancedInput = await textarea.elementHandle();
-    await page.waitForFunction((input) => {
-      const draft = JSON.parse((input as HTMLTextAreaElement).value);
-      return draft.pools[0].entries[0].functions.length === 1;
-    }, advancedInput);
-    assert.deepEqual(JSON.parse(await textarea.inputValue()).pools[0].entries[0].functions, [nextRule]);
+    const remaining = { ...entry, functions: [nextRule] };
+    await expect.poll(readEntry).toEqual(remaining);
+
+    const selectResource = page.getByRole("button", { name: /minecraft:stone.*Select/ });
+    const dialog = page.getByRole("dialog", { name: "Select loot resource" });
+    await selectResource.click();
+    const manual = dialog.getByRole("button", { name: "Can't find the resource?" });
+    await manual.click();
+    assert.equal(await dialog.getByRole("textbox").count(), 1);
+    assert.equal(await dialog.getByRole("button", { name: "Add another ID" }).count(), 0);
+    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await dialog.getByRole("button", { name: "minecraft:stone", exact: true }).waitFor();
+    await dialog.getByRole("button", { name: "Insert", exact: true }).click();
+    await expect.poll(readEntry).toEqual(remaining);
+    await selectResource.click();
+    await manual.click();
+    await dialog.getByRole("textbox").fill("fixture:replacement");
+    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await dialog.getByRole("button", { name: "Insert", exact: true }).click();
+    await expect.poll(readEntry).toEqual({ ...remaining, name: "fixture:replacement" });
+    await page.getByRole("button", { name: /fixture:replacement.*Select/ }).click();
+    await dialog.getByRole("button", { name: "fixture:replacement", exact: true }).click();
+    await dialog.getByRole("button", { name: "Insert", exact: true }).click();
+    await expect.poll(readEntry).toEqual({ ...remaining, name: "" });
   } finally {
     await browser.close();
   }
@@ -494,12 +522,93 @@ test("BUG148 category selects and native drag reject cycles and a subtree deeper
   }finally{await browser.close();}
 });
 
+test("advancement drag previews only incident nodes and edges, cancels and commits a single undo step", async () => {
+  const group = "initial";
+  const node = (id: string, parent: string, x: number, y: number, groupId = group) => ({
+    versionPublicId: "version01", sectionPublicId: "section01", resourcePublicId: id, label: id,
+    ordinal: 0, advancement: { parentResourcePublicId: parent, groupId, x, y },
+  });
+  const items = [node("parent001", "", 0, 0), node("child0001", "parent001", 1, 0), node("other0001", "", 0, 0, "other")];
+  const writes: { resources: typeof items }[] = [];
+  const browser = await controlled(({ path, method, body }) => {
+    if (path !== "/api/v1/mods/fixture-mod/content-sections/section01/layout") return;
+    if (method === "PATCH") { writes.push(JSON.parse(body)); return { status: 503, error: "Preview write captured" }; }
+    return { data: { section: { ...rootSection, templateCode: "advancement" }, items, categories: [], total: items.length,
+      limit: 500, hasMore: false, nextCursor: "", capabilities: { manageLayout: true } } };
+  });
+  try {
+    const { page } = browser;
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.goto(fixture.origin + "/mods/fixture-mod/data/sections/section01/arrange");
+    const parent = page.locator('[data-advancement-node="parent001"]');
+    const child = page.locator('[data-advancement-node="child0001"]');
+    const edge = page.locator('[data-advancement-child="child0001"] path').first();
+    const undo = page.getByRole("button", { name: "Undo last step" });
+    await parent.waitFor();
+    const originalPath = await edge.getAttribute("d");
+    const handle = parent.locator("div.touch-none");
+    async function beginDrag() {
+      const pos = await handle.boundingBox();
+      assert.ok(pos);
+      const start = { x: pos.x + pos.width / 2, y: pos.y + pos.height / 2 };
+      assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-advancement-node]")?.getAttribute("data-advancement-node"), start), "parent001");
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      return start;
+    }
+    async function drag() {
+      const start = await beginDrag();
+      await page.mouse.move(start.x + 140, start.y + 66, { steps: 3 });
+      await page.waitForFunction(() => document.querySelector<HTMLElement>('[data-advancement-node="parent001"]')?.style.transform);
+    }
+    await drag();
+    assert.equal(await child.evaluate((el) => (el as HTMLElement).style.transform), "");
+    assert.notEqual(await edge.getAttribute("d"), originalPath);
+    assert.equal(await undo.isDisabled(), true);
+    await parent.locator("div.touch-none").dispatchEvent("pointercancel", { pointerId: 1, bubbles: true });
+    await page.mouse.up();
+    assert.equal(await edge.getAttribute("d"), originalPath);
+    assert.equal(await undo.isDisabled(), true);
+
+    await drag();
+    await page.mouse.up();
+    assert.equal(await undo.isEnabled(), true);
+    await undo.click();
+    assert.equal(await undo.isDisabled(), true);
+    assert.equal(await edge.getAttribute("d"), originalPath);
+
+    const target = await page.locator('[data-advancement-group-id="other"]').boundingBox();
+    assert.ok(target);
+    await beginDrag();
+    await page.mouse.move(target.x + 90, target.y + 50, { steps: 4 });
+    await page.mouse.up();
+    await page.locator('[data-advancement-group-id="other"] [data-advancement-node="parent001"]').waitFor();
+    await page.getByRole("button", { name: "Submit layout for review", exact: true }).first().click();
+    await page.getByText("Preview write captured", { exact: true }).waitFor();
+    const layouts = new Map(writes[0].resources.map((r) => [r.resourcePublicId, r.advancement]));
+    assert.equal(layouts.get("parent001")?.groupId, "other");
+    assert.equal(layouts.get("child0001")?.parentResourcePublicId, "");
+  } finally { await browser.close(); }
+});
+
 test("FP041 combining a 200k-entry catalog reaches its upload contract and successful version creation is not repeated after refresh fails",{timeout:35_000},async()=>{
   let tickets=0;const entries=Array.from({length:200_000},(_,index)=>index),expected=Buffer.byteLength(entries.map(value=>JSON.stringify(value)).join("\n"));
   const browser=await controlled(request=>{
     if(request.path==="/api/v1/mods/fixture-mod/catalog-imports/uploads/presign"){tickets++;assert.equal(JSON.parse(request.body).sizeBytes,expected);return {status:503,error:"Controlled combined-catalog upload failure"};}return baseWorkspace(request);
   });
-  try{const {page}=browser;await page.goto(`${fixture.origin}/mods/fixture-mod/data/edit?version=version01&import=iconrenderer`);await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[accept=".json,application/json,application/x-ndjson"]')?.disabled===false);await page.locator('input[accept=".json,application/json,application/x-ndjson"]').first().setInputFiles({name:"synthetic-200k.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(entries))});await page.getByText("Controlled combined-catalog upload failure",{exact:true}).waitFor();assert.equal(tickets,1);}finally{await browser.close();}
+  try{const {page}=browser;
+    await page.addInitScript(() => {
+      Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
+        apply(post, worker, args) {
+          const files: unknown = args[0];
+          if (Array.isArray(files) && files[0] instanceof File && files[0].name === "synthetic-200k.json") {
+            document.documentElement.dataset.catalogWorker = "started";
+          }
+          return Reflect.apply(post, worker, args);
+        },
+      });
+    });
+    await page.goto(`${fixture.origin}/mods/fixture-mod/data/edit?version=version01&import=iconrenderer`);await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[accept=".json,application/json,application/x-ndjson"]')?.disabled===false);await page.locator('input[accept=".json,application/json,application/x-ndjson"]').first().setInputFiles({name:"synthetic-200k.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(entries))});await page.getByText("Controlled combined-catalog upload failure",{exact:true}).waitFor();assert.equal(tickets,1);assert.equal(await page.locator("html").getAttribute("data-catalog-worker"), "started");}finally{await browser.close();}
   let writes=0;
   const second=await controlled(request=>{if(request.path==="/api/v1/mods/fixture-mod/content-versions"){if(request.method==="POST"){writes++;return {data:{publicId:"version02",reviewStatus:"approved"}};}if(writes)return {status:503,error:"Controlled post-create refresh failure"};return {data:{items:[]}};}return baseWorkspace(request);});
   try{const {page}=second;await page.goto(`${fixture.origin}/mods/fixture-mod/data/edit?new=1`);await page.getByRole("button",{name:"fabric",exact:true}).click();await page.getByTitle("Select Minecraft versions",{exact:true}).click();await page.getByRole("dialog").getByRole("button",{name:/^1\.21 Release$/}).click();await page.getByRole("dialog").getByRole("button",{name:"Confirm",exact:true}).click();await page.getByRole("button",{name:"Add version",exact:true}).evaluate(node=>{(node as HTMLButtonElement).click();(node as HTMLButtonElement).click();});await page.getByText("Controlled post-create refresh failure",{exact:true}).waitFor();assert.equal(writes,1);assert.equal(await page.getByRole("button",{name:"Add version",exact:true}).isDisabled(),true,"the persisted form must already be reset and unable to repeat its write before refresh fails");assert.equal(await page.getByTitle("Select Minecraft versions",{exact:true}).count(),1);}finally{await second.close();}
@@ -641,6 +750,62 @@ test("changing resource editors cancels the previous write before draft completi
     assert.match(page.url(), /resource01\/edit\?/);
     assert.equal(completions, 0);
   } finally { held.resolve({ status: 503, error: "Fixture closed" }); await browser.close(); }
+});
+
+test("four community resource cards share one rotation clock, release it and respect reduced motion", async () => {
+  const items = Array.from({ length: 4 }, (_, i) => ({
+    id: "post0000" + i, kind: "news", category: "", title: "Card " + i, sourceLocale: "en-US", summary: "",
+    reviewStatus: "approved", minecraftVersions: [], authorName: "Author", projects: [], createdAt: stamp,
+    resources: [{ identifier: "first", name: "AA first" }, { identifier: "second", name: "BB second" }],
+  }));
+  const browser = await controlled(({ path, url }) => {
+    if (path === "/api/v1/community/posts") return { data: { items: url.searchParams.get("q") ? [] : items,
+      hasMore: false, nextCursor: "", categories: [] } };
+  });
+  try {
+    const { page } = browser;
+    await page.addInitScript(() => {
+      const clocks = new Map<number, () => void>();
+      let id = -1;
+      window.setInterval = new Proxy(window.setInterval, {
+        apply(start, receiver, args) {
+          if (args[1] !== 1000 || typeof args[0] !== "function") return Reflect.apply(start, receiver, args);
+          clocks.set(--id, args[0]);
+          document.documentElement.dataset.resourceClocks = String(clocks.size);
+          return id;
+        },
+      });
+      window.clearInterval = new Proxy(window.clearInterval, {
+        apply(stop, receiver, args) {
+          if (!clocks.delete(args[0])) return Reflect.apply(stop, receiver, args);
+          document.documentElement.dataset.resourceClocks = String(clocks.size);
+        },
+      });
+      window.addEventListener("advance-card-clock", () => { for (const tick of clocks.values()) tick(); });
+    });
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto(fixture.origin + "/news");
+      await page.getByRole("heading", { name: "Card 3" }).waitFor();
+      assert.equal(await page.getByText("AA", { exact: true }).count(), 4);
+      const active = () => page.locator("html").getAttribute("data-resource-clocks");
+      if (reducedMotion === "no-preference") {
+        assert.equal(await active(), "1");
+        await page.evaluate(() => dispatchEvent(new Event("advance-card-clock")));
+        await page.getByText("BB", { exact: true }).first().waitFor();
+        assert.equal(await page.getByText("BB", { exact: true }).count(), 4);
+        const search = page.locator('main input[type="search"]').first();
+        await search.fill("empty");
+        await search.press("Enter");
+        await page.getByRole("heading", { name: "Card 3" }).waitFor({ state: "detached" });
+        await page.waitForFunction(() => document.documentElement.dataset.resourceClocks === "0");
+      } else {
+        assert.equal(Number(await active()), 0);
+        await page.evaluate(() => dispatchEvent(new Event("advance-card-clock")));
+        assert.equal(await page.getByText("AA", { exact: true }).count(), 4);
+      }
+    }
+  } finally { await browser.close(); }
 });
 
 test("resource properties display reported zero, fractional and missing values distinctly", async () => {

@@ -10,6 +10,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { advancementBoardLinkPath, advancementColumnWidth, advancementNodeHeight, advancementNodeWidth, advancementRowHeight, createAdvancementDragPreview, draggedCoordinates, roundGraphCoordinate } from "../_lib/advancement-drag.mts";
+import { advancementOrigin } from "../_lib/advancement-graph";
 import { useEditorWrite } from "./editor/use-editor-write";
 import { useAuthSnapshot } from "../_lib/auth";
 import { normalizeContentLanguage } from "../_lib/content-language";
@@ -29,8 +31,6 @@ type DraggedAdvancement = {
   pointerId: number;
   startClientX: number;
   startClientY: number;
-  startX: number;
-  startY: number;
   startPositions: Record<string, { x: number; y: number }>;
 };
 
@@ -53,11 +53,6 @@ type DraggedAdvancementLink = {
   currentClientX: number;
   currentClientY: number;
 };
-
-const advancementColumnWidth = 280;
-const advancementRowHeight = 132;
-const advancementNodeWidth = 240;
-const advancementNodeHeight = 96;
 
 export function ModContentLayoutEditorPage(props: { siteId: string; sectionId: string }) {
   const { error, ready, token, user } = useAuthSnapshot();
@@ -287,7 +282,6 @@ function ModContentLayoutEditorSession({ siteId, sectionId }: { siteId: string; 
             resources={resources}
             onDrag={setDraggedAdvancement}
             onLayoutsCommit={commitAdvancementLayouts}
-            onLayoutsPreview={(next) => { if (!busy) setAdvancementLayouts(next); }}
             onUndo={undoAdvancementLayout}
             onError={setError}
           />
@@ -632,7 +626,6 @@ function AdvancementLayoutEditor({
   layouts,
   dragged,
   canUndo,
-  onLayoutsPreview,
   onLayoutsCommit,
   onUndo,
   onDrag,
@@ -642,7 +635,6 @@ function AdvancementLayoutEditor({
   layouts: AdvancementLayouts;
   dragged?: DraggedAdvancement;
   canUndo: boolean;
-  onLayoutsPreview: (value: AdvancementLayouts) => void;
   onLayoutsCommit: (value: AdvancementLayouts, previous?: AdvancementLayouts) => void;
   onUndo: () => void;
   onDrag: (value: DraggedAdvancement | undefined) => void;
@@ -791,7 +783,7 @@ function AdvancementLayoutEditor({
         {t("modContent.sectionActions.undoAdvancementLayout")}
       </button>
     </div>
-    <div ref={groupWorkspaceRef} className="relative space-y-4" onPointerCancel={finishGroupSelection} onPointerDown={beginGroupSelection} onPointerMove={moveGroupSelection} onPointerUp={finishGroupSelection}>
+    <div ref={groupWorkspaceRef} data-advancement-workspace className="relative space-y-4" onPointerCancel={finishGroupSelection} onPointerDown={beginGroupSelection} onPointerMove={moveGroupSelection} onPointerUp={finishGroupSelection}>
       {groups.map((group) => <AdvancementLayoutBoard
         dragged={dragged}
         group={group}
@@ -806,7 +798,6 @@ function AdvancementLayoutEditor({
         onFinishLinkDrag={finishLinkDrag}
         onKeyboardPort={activateKeyboardPort}
         onLayoutsCommit={onLayoutsCommit}
-        onLayoutsPreview={onLayoutsPreview}
         onMoveLinkDrag={moveLinkDrag}
         onUnlink={(childResourcePublicId) => onLayoutsCommit({
           ...layouts,
@@ -843,7 +834,6 @@ function AdvancementLayoutBoard({
   linkDrag,
   keyboardPort,
   selectedGroupIDs,
-  onLayoutsPreview,
   onLayoutsCommit,
   onDrag,
   onBeginLinkDrag,
@@ -859,7 +849,6 @@ function AdvancementLayoutBoard({
   linkDrag?: DraggedAdvancementLink;
   keyboardPort?: { resourcePublicId: string; side: AdvancementPortSide };
   selectedGroupIDs: ReadonlySet<string>;
-  onLayoutsPreview: (value: AdvancementLayouts) => void;
   onLayoutsCommit: (value: AdvancementLayouts, previous?: AdvancementLayouts) => void;
   onDrag: (value: DraggedAdvancement | undefined) => void;
   onBeginLinkDrag: (event: ReactPointerEvent<HTMLButtonElement>, resourcePublicId: string, side: AdvancementPortSide) => void;
@@ -871,8 +860,16 @@ function AdvancementLayoutBoard({
 }) {
   const { t } = useI18n();
   const groupId = group[0]?.layout.groupId || "";
-  const minX = Math.min(0, ...group.map((item) => item.layout.x));
-  const minY = Math.min(0, ...group.map((item) => item.layout.y));
+  const preview = useRef<ReturnType<typeof createAdvancementDragPreview> | undefined>(undefined);
+  function clearPreview() {
+    preview.current?.reset();
+    preview.current = undefined;
+  }
+  useEffect(() => {
+    const activePreview = preview.current;
+    if (dragged && activePreview) return () => activePreview.reset();
+  }, [dragged]);
+  const { x: minX, y: minY } = advancementOrigin(group.map(item => item.layout));
   const offsetX = -minX + 0.25;
   const offsetY = -minY + 0.25;
   const pointByID = new Map(group.map((item) => [item.resource.resourcePublicId, {
@@ -884,40 +881,38 @@ function AdvancementLayoutBoard({
   const height = Math.max(240, ...[...pointByID.values()].map((point) => point.y + advancementNodeHeight + 60));
 
   function beginDrag(event: ReactPointerEvent<HTMLDivElement>, resourcePublicId: string) {
-    if (event.button !== 0 || linkDrag) return;
+    if (event.button !== 0 || linkDrag || dragged) return;
     const layout = layouts[resourcePublicId];
     if (!layout) return;
+    event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     const selectedLayouts = selectedGroupIDs.has(groupId)
       ? Object.entries(layouts).filter(([, candidate]) => selectedGroupIDs.has(candidate.groupId))
       : [[resourcePublicId, layout] as const];
+    const startPositions = Object.fromEntries(selectedLayouts.map(([id, candidate]) => [id, { x: candidate.x, y: candidate.y }]));
+    const workspace = event.currentTarget.closest<HTMLElement>("[data-advancement-workspace]");
+    if (workspace) preview.current = createAdvancementDragPreview(workspace, startPositions);
     onDrag({
       resourcePublicId,
       pointerId: event.pointerId,
       startClientX: event.clientX,
       startClientY: event.clientY,
-      startX: layout.x,
-      startY: layout.y,
-      startPositions: Object.fromEntries(selectedLayouts.map(([publicID, candidate]) => [publicID, { x: candidate.x, y: candidate.y }])),
+      startPositions,
     });
   }
 
   function moveDrag(event: ReactPointerEvent<HTMLDivElement>) {
     if (!dragged || dragged.pointerId !== event.pointerId) return;
-    const deltaX = (event.clientX - dragged.startClientX) / advancementColumnWidth;
-    const deltaY = (event.clientY - dragged.startClientY) / advancementRowHeight;
-    const next = cloneAdvancementLayouts(layouts);
-    for (const [publicID, start] of Object.entries(dragged.startPositions)) {
-      next[publicID] = { ...next[publicID], x: roundGraphCoordinate(start.x + deltaX), y: roundGraphCoordinate(start.y + deltaY) };
-    }
-    onLayoutsPreview(next);
+    preview.current?.move(event.clientX - dragged.startClientX, event.clientY - dragged.startClientY);
   }
 
   function finishDrag(event: ReactPointerEvent<HTMLDivElement>) {
     if (!dragged || dragged.pointerId !== event.pointerId) return;
-    const previous = cloneAdvancementLayouts(layouts);
-    for (const [publicID, start] of Object.entries(dragged.startPositions)) previous[publicID] = { ...previous[publicID], ...start };
-    let next = cloneAdvancementLayouts(layouts);
+    let next = { ...layouts };
+    for (const [id, start] of Object.entries(dragged.startPositions)) {
+      const point = draggedCoordinates(start, event.clientX - dragged.startClientX, event.clientY - dragged.startClientY);
+      next[id] = { ...layouts[id], ...point };
+    }
     const targetGroupID = document.elementsFromPoint(event.clientX, event.clientY)
       .map((element) => element.closest<HTMLElement>("[data-advancement-group-id]")?.dataset.advancementGroupId || "")
       .find((candidate) => candidate && candidate !== groupId) || groupId;
@@ -942,15 +937,14 @@ function AdvancementLayoutBoard({
     }
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     onDrag(undefined);
-    onLayoutsCommit(next, previous);
+    clearPreview();
+    onLayoutsCommit(next, layouts);
   }
 
   function cancelDrag(event: ReactPointerEvent<HTMLDivElement>) {
     if (!dragged || dragged.pointerId !== event.pointerId) return;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    const next = cloneAdvancementLayouts(layouts);
-    for (const [publicID, start] of Object.entries(dragged.startPositions)) next[publicID] = { ...next[publicID], ...start };
-    onLayoutsPreview(next);
+    clearPreview();
     onDrag(undefined);
   }
 
@@ -971,7 +965,7 @@ function AdvancementLayoutBoard({
           const parentName = parent.name;
           const childName = resourceName(resource);
           const label = t("modContent.sectionActions.removeAdvancementLink", { parent: parentName, child: childName });
-          return <g className="group" key={resource.resourcePublicId}>
+          return <g className="group" data-advancement-child={resource.resourcePublicId} data-advancement-parent={layout.parentResourcePublicId} key={resource.resourcePublicId}>
             <title>{label}</title>
             <path
               aria-label={label}
@@ -1002,6 +996,7 @@ function AdvancementLayoutBoard({
         const name = resourceName(resource);
         return <article
           className="absolute rounded-lg border-2 border-[#777064] bg-[var(--panel)] text-[var(--foreground)] shadow-lg"
+          data-advancement-node={resource.resourcePublicId}
           key={resource.resourcePublicId}
           style={{ left: point.x, top: point.y, width: advancementNodeWidth, minHeight: advancementNodeHeight }}
         >
@@ -1017,7 +1012,7 @@ function AdvancementLayoutBoard({
             onMoveLinkDrag={onMoveLinkDrag}
           />
           <div
-            className="flex min-h-[92px] touch-none cursor-grab items-center gap-3 overflow-hidden rounded-md px-3 py-3 active:cursor-grabbing"
+            className="flex min-h-[92px] touch-none select-none cursor-grab items-center gap-3 overflow-hidden rounded-md px-3 py-3 active:cursor-grabbing"
             onPointerDown={(event) => beginDrag(event, resource.resourcePublicId)}
             onPointerMove={moveDrag}
             onPointerUp={finishDrag}
@@ -1169,15 +1164,6 @@ function sameAdvancementLayouts(left: AdvancementLayouts, right: AdvancementLayo
   });
 }
 
-function advancementBoardLinkPath(parent: { x: number; y: number }, child: { x: number; y: number }) {
-  const parentX = parent.x + advancementNodeWidth;
-  const parentY = parent.y + advancementNodeHeight / 2;
-  const childX = child.x;
-  const childY = child.y + advancementNodeHeight / 2;
-  const middleX = (parentX + childX) / 2;
-  return `M ${parentX} ${parentY} C ${middleX} ${parentY}, ${middleX} ${childY}, ${childX} ${childY}`;
-}
-
 function advancementScreenLinkPath(link: DraggedAdvancementLink) {
   const direction = link.side === "output" ? 1 : -1;
   const distance = Math.max(60, Math.abs(link.currentClientX - link.startClientX) / 2);
@@ -1252,9 +1238,6 @@ function localizedSectionName(section: ModContentSection, locale: string) {
     || section.templateCode;
 }
 
-function roundGraphCoordinate(value: number) {
-  return Math.round(Math.max(-100, Math.min(100, value)) * 10) / 10;
-}
 
 
 function errorText(reason: unknown) {

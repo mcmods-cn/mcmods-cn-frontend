@@ -367,12 +367,34 @@ test("OSS-001 creator preview decodes authorized bytes, recovers expiration, and
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/authors/new`);
+    await page.evaluate(() => {
+      const pending = new Set<string>();
+      const owned = new Set<string>();
+      Object.assign(window, { avatarCropURLs: { pending, owned } });
+      const create = URL.createObjectURL.bind(URL);
+      const revoke = URL.revokeObjectURL.bind(URL);
+      URL.createObjectURL = file => {
+        const url = create(file);
+        if (file instanceof File && (file.name === "synthetic-avatar.png" || file.name === "crop-256x256.png")) {
+          pending.add(url);
+          owned.add(url);
+        }
+        return url;
+      };
+      URL.revokeObjectURL = url => { pending.delete(url); revoke(url); };
+    });
     await page.locator('input[maxlength="160"]').fill("Avatar test author");
     await page.locator('input[type="file"]').first().setInputFiles({ name: "synthetic-avatar.png", mimeType: "image/png", buffer: png });
     await page.getByRole("button", { name: "Crop and upload", exact: true }).click();
     const preview = page.locator('img[src="https://oss.mcmods.cn/private-avatar.png?preview=fresh"]');
     await preview.waitFor();
     await page.waitForFunction(() => { const image = document.querySelector<HTMLImageElement>('img[src="https://oss.mcmods.cn/private-avatar.png?preview=fresh"]'); return Boolean(image?.complete && image.naturalWidth > 0); });
+    const cropURLs = await page.evaluate(() => {
+      const { pending, owned }: { pending: Set<string>; owned: Set<string> } = Reflect.get(window, "avatarCropURLs");
+      return { pending: pending.size, owned: owned.size };
+    });
+    assert(cropURLs.owned >= 2, "input and cropped preview URLs are tracked");
+    assert.equal(cropURLs.pending, 0, "both input and unused avatar preview URLs have been released");
     assert.equal(refreshes, 1);
     assert.equal(unsignedReads, 0);
     await page.locator('main form').first().locator('button[type="submit"]').first().click();
@@ -625,5 +647,42 @@ test("manual map, shader and resource-pack forms start with no unreported attrib
       await field.selectOption({ label: "Not provided" });
       assert.equal(await field.inputValue(), "");
     }
+  } finally { await browser.close(); }
+});
+
+test("guest project, resource and recipient links retain their query after sign-in", { timeout: 30_000 }, async () => {
+  const browser = await fixture.page(request => request.path === "/api/v1/auth/me"
+    ? { status: 401, error: "Sign in required" } : common(request));
+  try {
+    for (const target of [
+      "/mods/fixture/resources/new?version=version01&section=section01",
+      "/mods/fixture/resources/item00001/edit?version=version01&section=section01",
+      "/mods/new?method=github&url=https%3A%2F%2Fgithub.com%2Fowner%2Frepo",
+      "/modpacks/new?method=modrinth&url=https%3A%2F%2Fmodrinth.com%2Fmodpack%2Fpack",
+      "/messages?to=recipient",
+    ]) {
+      await browser.page.goto(fixture.origin + target);
+      const links = browser.page.locator('a[href^="/login?next="]');
+      await links.nth(1).waitFor();
+      for (const href of await links.evaluateAll(list => list.map(node => node.getAttribute("href") || ""))) {
+        assert.equal(new URL(href, fixture.origin).searchParams.get("next"), target);
+      }
+    }
+  } finally { await browser.close(); }
+});
+
+test("duplicate Next import URL and provider parameters leave the user a manual entry", { timeout: 30_000 }, async () => {
+  const jobs: string[] = [];
+  const browser = await fixture.page(request => {
+    if (request.method === "POST" && request.path.includes("imports")) jobs.push(request.path);
+    return common(request);
+  });
+  try {
+    for (const path of ["/mods/new?method=github&url=a&url=b", "/plugins/new?provider=modrinth&provider=curseforge&url=a", "/modpacks/new?method=curseforge&method=modrinth&url=a"]) {
+      await browser.page.goto(fixture.origin + path);
+      await browser.page.getByRole("heading", { name: "The import link must contain one source and one URL." }).waitFor();
+      assert.equal(await browser.page.locator('section a').last().getAttribute("href"), path.split("?")[0]);
+    }
+    assert.deepEqual(jobs, []);
   } finally { await browser.close(); }
 });

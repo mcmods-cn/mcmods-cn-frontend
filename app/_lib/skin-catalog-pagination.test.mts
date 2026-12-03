@@ -7,7 +7,7 @@ test("skin catalog consumes opaque cursor pages without total or offset", async 
     readFile(new URL("../_components/skin-library.tsx", import.meta.url), "utf8"),
     readFile(new URL("./skin-api.ts", import.meta.url), "utf8"),
   ]);
-  for (const required of ["cursorHistory", "nextCursor", "hasMore", "skins.cursorResults"]) {
+  for (const required of ["useHistoryPage", "pages.canGoNext", "pages.previous", "pages.retry", "skins.cursorResults"]) {
     assert.match(component, new RegExp(required));
   }
   assert.doesNotMatch(component, /\boffset\b|records\?\.total|records\.total/);

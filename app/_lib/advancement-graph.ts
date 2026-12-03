@@ -36,3 +36,13 @@ export function advancementConnectedGroups<T>(
   }
   return groups;
 }
+
+export function advancementOrigin(points: readonly { x: number; y: number }[]) {
+  let x = 0;
+  let y = 0;
+  for (const point of points) {
+    x = Math.min(x, point.x);
+    y = Math.min(y, point.y);
+  }
+  return { x, y };
+}

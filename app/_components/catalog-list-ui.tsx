@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { PickerDialog } from "./picker-dialog";
 import { useState } from "react";
 import { type CatalogSortDirection, type CatalogSortField } from "../_lib/catalog-sort";
 import { useI18n } from "../_lib/i18n-provider";
@@ -127,12 +129,11 @@ export function CatalogMobileFilterDrawer({
 }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[80] flex" role="dialog" aria-modal="true" aria-label={title}>
-      <button className="absolute inset-0 bg-black/45" aria-label={title} type="button" onClick={onClose} />
+    <PickerDialog aria-label={title} layout="drawer" className="p-0 backdrop:bg-black/45" onDismiss={onClose}>
       <aside className="relative h-full w-[min(90vw,360px)] overflow-y-auto bg-[var(--panel)] shadow-2xl">
         {children}
       </aside>
-    </div>
+    </PickerDialog>
   );
 }
 
@@ -208,16 +209,16 @@ export function CatalogEmptyState({
   onClear,
 }: {
   title: string;
-  description: string;
-  clearLabel: string;
-  onClear: () => void;
+  description?: string;
+  clearLabel?: string;
+  onClear?: () => void;
 }) {
   return (
     <div className="mt-4 border-y border-[var(--line)] py-16 text-center">
       <div className="mx-auto grid h-14 w-14 place-items-center rounded-lg bg-[var(--panel-subtle)] text-2xl font-black text-[var(--muted)]" aria-hidden="true">0</div>
       <h2 className="mt-4 text-xl font-black">{title}</h2>
-      <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-[var(--muted)]">{description}</p>
-      <button className="button-primary focus-ring mt-5" type="button" onClick={onClear}>{clearLabel}</button>
+      {description && <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-[var(--muted)]">{description}</p>}
+      {onClear && clearLabel && <button className="button-primary focus-ring mt-5" type="button" onClick={onClear}>{clearLabel}</button>}
     </div>
   );
 }
@@ -278,6 +279,7 @@ export function CatalogPagination({
   labels,
   pageSizes = [20, 40, 60],
   onPageChange,
+  pageHref,
   onPageSizeChange,
 }: {
   currentPage: number;
@@ -285,19 +287,23 @@ export function CatalogPagination({
   pageSize: number;
   labels: CatalogPaginationLabels;
   pageSizes?: number[];
-  onPageChange: (page: number) => void;
   onPageSizeChange?: (size: number) => void;
-}) {
+} & ({ onPageChange: (page: number) => void; pageHref?: never } | { pageHref: (page: number) => string; onPageChange?: never })) {
   const pages = paginationPages(currentPage, totalPages);
+  function pageControl(page: number, label: string | number, className: string, disabled = false) {
+    if (pageHref && !disabled) return <Link key={page} className={className} href={pageHref(page)}
+      aria-current={page === currentPage ? "page" : undefined}>{label}</Link>;
+    return <button key={page} className={className} disabled={disabled} type="button" onClick={() => onPageChange?.(page)}>{label}</button>;
+  }
   return (
     <div className="mt-6 border-t border-[var(--line)] pt-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-1">
-          <button className="button-secondary focus-ring px-3 py-2 text-sm" disabled={currentPage <= 1} type="button" onClick={() => onPageChange(currentPage - 1)}>{labels.previous}</button>
+          {pageControl(currentPage - 1, labels.previous, "button-secondary focus-ring px-3 py-2 text-sm", currentPage <= 1)}
           {pages.map((page, index) => page === "ellipsis"
             ? <span key={`ellipsis-${index}`} className="px-2 text-[var(--muted)]">…</span>
-            : <button key={page} className={`focus-ring h-9 min-w-9 rounded-md border px-2 text-sm font-bold ${page === currentPage ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--line)] bg-[var(--panel)]"}`} type="button" onClick={() => onPageChange(page)}>{page}</button>)}
-          <button className="button-secondary focus-ring px-3 py-2 text-sm" disabled={currentPage >= totalPages} type="button" onClick={() => onPageChange(currentPage + 1)}>{labels.next}</button>
+            : pageControl(page, page, `focus-ring grid h-9 min-w-9 place-items-center rounded-md border px-2 text-sm font-bold ${page === currentPage ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--line)] bg-[var(--panel)]"}`))}
+          {pageControl(currentPage + 1, labels.next, "button-secondary focus-ring px-3 py-2 text-sm", currentPage >= totalPages)}
         </div>
         {onPageSizeChange && <label className="flex items-center gap-2 text-sm font-bold text-[var(--muted)]">
           {labels.pageSize}

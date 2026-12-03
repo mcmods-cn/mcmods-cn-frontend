@@ -1,13 +1,15 @@
 "use client";
 
+import { PickerDialog } from "./picker-dialog";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { hasPermission, useAuthSnapshot } from "../_lib/auth";
+import { useOwnedFileUpload } from "./use-owned-file-upload";
 import { useI18n } from "../_lib/i18n-provider";
-import { formatBytes, uploadUserFileToOSS, type OSSFileRecord } from "../_lib/oss-upload";
+import { formatBytes, type OSSFileRecord } from "../_lib/oss-upload";
 import { FileDropZone } from "./file-drop-zone";
 import { createOSSUploadBatchTasks, processOSSUploadBatch, type OSSUploadBatchTask } from "../_lib/oss-upload-batch.mts";
 import { OSSUploadBatchStatus } from "./oss-upload-batch-status";
@@ -43,7 +45,7 @@ export function ProjectEditorApplicationButton({
   projectType,
   returnPath,
 }: ProjectEditorApplicationButtonProps) {
-  const { token, user } = useAuthSnapshot();
+  const { generation, token, user } = useAuthSnapshot();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
 
@@ -54,7 +56,7 @@ export function ProjectEditorApplicationButton({
   if (!hasPermission(user, "project.editor.apply")) return null;
   return <>
     <button className="button-secondary focus-ring" type="button" onClick={() => setOpen(true)}>{t("mods.applications.applyEditor")}</button>
-    {open ? <ProjectEditorApplicationDialog key={`${user.id}:${token}:${projectType}:${projectId}`} projectId={projectId} projectName={projectName} projectType={projectType} token={token} onClose={() => setOpen(false)} /> : null}
+    {open ? <ProjectEditorApplicationDialog key={`${generation}:${user.id}:${token}:${projectType}:${projectId}`} projectId={projectId} projectName={projectName} projectType={projectType} token={token} onClose={() => setOpen(false)} /> : null}
   </>;
 }
 
@@ -66,6 +68,7 @@ function ProjectEditorApplicationDialog({ projectId, projectName, projectType, t
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const ownedFiles = useOwnedFileUpload(token);
   const [proofMarkdown, setProofMarkdown] = useState("");
   const [attachments, setAttachments] = useState<Array<{ id: string; name: string; size: number }>>([]);
   const attachmentsRef = useRef(attachments);
@@ -109,7 +112,7 @@ function ProjectEditorApplicationDialog({ projectId, projectName, projectType, t
       await processOSSUploadBatch(tasks, {
         upload: (file) => {
           if (!mounted.current) throw new DOMException("The application dialog was closed", "AbortError");
-          return uploadUserFileToOSS(file, token, "project-editor-application");
+          return ownedFiles.upload(file, "project-editor-application");
         },
         shouldProcess: retryKey ? (task) => task.key === retryKey : undefined,
         onChange: (next) => { if (mounted.current) setUploadTasks(next); },
@@ -137,7 +140,7 @@ function ProjectEditorApplicationDialog({ projectId, projectName, projectType, t
       await apiRequest<ProjectEditorApplication>(
         `/api/v1/projects/${encodeURIComponent(projectType)}/${encodeURIComponent(projectId)}/editor-applications`,
         {
-          method: "POST",
+          method: "POST", signal: ownedFiles.signal(),
           body: JSON.stringify({
             proofMarkdown,
             attachmentIds: attachmentsRef.current.map((item) => item.id),
@@ -156,8 +159,8 @@ function ProjectEditorApplicationDialog({ projectId, projectName, projectType, t
     }
   }
 
-  return <div className="fixed inset-0 z-[70] grid place-items-center bg-black/45 p-4" role="presentation" onMouseDown={closeDialog}>
-    <form className="surface max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-lg border border-[var(--line)] p-5 shadow-2xl" role="dialog" aria-modal="true" aria-label={t("mods.applications.editorTitle")} onMouseDown={(event) => event.stopPropagation()} onSubmit={submit}>
+  return <PickerDialog aria-label={t("mods.applications.editorTitle")} className="p-4 backdrop:bg-black/45" onDismiss={closeDialog}>
+    <form className="surface max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-lg border border-[var(--line)] p-5 shadow-2xl" onSubmit={submit}>
       <div className="flex items-start justify-between gap-3">
         <div><h2 className="text-xl font-black">{t("mods.applications.editorTitle")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{projectName}</p></div>
         <button className="button-secondary focus-ring" type="button" disabled={uploading || submitting} onClick={closeDialog}>{t("common.close")}</button>
@@ -191,5 +194,5 @@ function ProjectEditorApplicationDialog({ projectId, projectName, projectType, t
         <button className="button-primary focus-ring" disabled={submitting || uploading || submittedSuccessfully} type="submit">{submitting ? t("mods.submission.actions.submitting") : t("mods.applications.submit")}</button>
       </div>
     </form>
-  </div>;
+  </PickerDialog>;
 }

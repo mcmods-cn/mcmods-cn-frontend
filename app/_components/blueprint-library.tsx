@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useEffectEvent, useState } from "react";
 import { API_BASE_URL, apiRequest, backendFetch, isBearerAccessToken } from "../_lib/api";
 import { type BlueprintRequiredMod, type BlueprintSummary } from "../_lib/blueprint-api";
 import { useAuthSnapshot } from "../_lib/auth";
+import { useCursorCollection } from "./use-cursor-collection";
 import { loadBlueprintPage, mergeBlueprintPageItems } from "../_lib/blueprint-pagination.mts";
 import { type CatalogSortDirection, type CatalogSortField, coreCatalogSortFields } from "../_lib/catalog-sort";
 import { useI18n } from "../_lib/i18n-provider";
@@ -24,78 +25,24 @@ function BlueprintLibrarySession({ ready, token }: { ready: boolean; token: stri
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [sort, setSort] = useState<CatalogSortField>("updated");
   const [sortDirection, setSortDirection] = useState<CatalogSortDirection>("desc");
-  const [records, setRecords] = useState<BlueprintSummary[]>([]);
-  const [nextCursor, setNextCursor] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const requestGeneration = useRef(0);
-
-  useEffect(() => {
-    if (!ready) return;
-	const generation = ++requestGeneration.current;
-    let cancelled = false;
-    const controller = new AbortController();
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setLoading(true);
-        setLoadingMore(false);
-        setRecords([]);
-        setNextCursor("");
-      }
-    });
-    loadBlueprintPage<BlueprintSummary>(
-      (path, signal) => apiRequest(path, { signal }, token),
-      { limit: 36, query: submittedQuery, sort, order: sortDirection },
-      "",
-      controller.signal,
-    )
-      .then((result) => {
-        if (!cancelled && requestGeneration.current === generation) {
-          setRecords(result.items);
-          setNextCursor(result.hasMore ? result.nextCursor : "");
-        }
-      })
-      .catch((error) => {
-        if (!cancelled && requestGeneration.current === generation) {
-          setRecords([]);
-          setNextCursor("");
-          notifySite(cleanError(error), t("blueprints.title"), "danger");
-        }
-      })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => {
-      cancelled = true;
-      requestGeneration.current += 1;
-      controller.abort();
-    };
-  }, [ready, sort, sortDirection, submittedQuery, t, token]);
+  const loadPage = useCallback(async (cursor: string, signal: AbortSignal) => {
+    const page = await loadBlueprintPage<BlueprintSummary>(
+      (path, requestSignal) => apiRequest(path, { signal: requestSignal }, token),
+      { limit: 36, query: submittedQuery, sort, order: sortDirection }, cursor, signal,
+    );
+    return { ...page, nextCursor: page.hasMore ? page.nextCursor : "" };
+  }, [sort, sortDirection, submittedQuery, token]);
+  const { page, error, refresh, loadMore, loading, loadingMore } = useCursorCollection({
+    scope: JSON.stringify([sort, sortDirection, submittedQuery, token]), ready, loadPage,
+    mergeItems: mergeBlueprintPageItems<BlueprintSummary>,
+  });
+  const records = page?.items ?? [];
+  const notifyLoadError = useEffectEvent((reason: unknown) => notifySite(cleanError(reason), t("blueprints.title"), "danger"));
+  useEffect(() => { if (error) notifyLoadError(error); }, [error]);
 
   function search(event: FormEvent) {
     event.preventDefault();
     setSubmittedQuery(query.trim());
-  }
-
-  async function loadMore() {
-    const cursor = nextCursor;
-    if (!cursor || loadingMore) return;
-    const generation = requestGeneration.current;
-    setLoadingMore(true);
-    try {
-      const result = await loadBlueprintPage<BlueprintSummary>(
-        (path, signal) => apiRequest(path, { signal }, token),
-        { limit: 36, query: submittedQuery, sort, order: sortDirection },
-        cursor,
-      );
-      if (requestGeneration.current !== generation) return;
-      setRecords((current) => mergeBlueprintPageItems(current, result.items));
-      setNextCursor(result.hasMore ? result.nextCursor : "");
-    } catch (error) {
-      if (requestGeneration.current === generation) {
-        notifySite(cleanError(error), t("blueprints.title"), "danger");
-      }
-    } finally {
-      if (requestGeneration.current === generation) setLoadingMore(false);
-    }
   }
 
   return (
@@ -115,7 +62,9 @@ function BlueprintLibrarySession({ ready, token }: { ready: boolean; token: stri
 
       <section className="mx-auto max-w-7xl px-4 py-7">
         {loading ? <p className="py-16 text-center text-[var(--muted)]">{t("common.loading")}</p> : null}
-        {!loading && records.length === 0 ? <p className="surface rounded-lg border border-[var(--line)] p-12 text-center text-[var(--muted)]">{t("blueprints.empty")}</p> : null}
+        {error ? <div className="mb-4 rounded-lg border border-[var(--red)] p-4"><p role="alert">{cleanError(error)}</p>
+          <button className="button-secondary focus-ring mt-2" type="button" onClick={page ? loadMore : refresh}>{t("common.retry")}</button></div> : null}
+        {!loading && !error && records.length === 0 ? <p className="surface rounded-lg border border-[var(--line)] p-12 text-center text-[var(--muted)]">{t("blueprints.empty")}</p> : null}
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {records.map((item) => (
             <article key={item.id} className="surface flex min-h-64 flex-col overflow-hidden rounded-lg border border-[var(--line)] transition hover:-translate-y-0.5 hover:border-[var(--accent)]">
@@ -132,7 +81,7 @@ function BlueprintLibrarySession({ ready, token }: { ready: boolean; token: stri
             </article>
           ))}
         </div>
-        {nextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={loadingMore} type="button" onClick={() => void loadMore()}>{loadingMore ? t("common.loading") : t("blueprints.loadMore")}</button> : null}
+        {page?.nextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={loadingMore} type="button" onClick={() => void loadMore()}>{loadingMore ? t("common.loading") : t("blueprints.loadMore")}</button> : null}
       </section>
     </main>
   );

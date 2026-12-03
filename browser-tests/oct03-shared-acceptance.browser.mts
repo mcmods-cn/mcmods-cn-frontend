@@ -369,7 +369,8 @@ test("OCT03 FS024 economy, task, permission-default and role-track drafts surviv
       } else {
         await panel(page, "role-tracks", "permission");
         await page.getByRole("button", { name: /Synthetic track/ }).click();
-        input = page.locator("input").nth(1);
+        input = page.getByRole("textbox", { name: /^(Track name|线路名称)$/ });
+        assert.equal(await input.inputValue(), "Synthetic track");
         await input.fill("Manual track"); dataPath = "/api/v1/admin/role-tracks";
       }
       const expected = kind === "economy" ? "37" : kind === "task" ? "manual_task" : kind === "defaults" ? "fixture_role" : "Manual track";
@@ -387,7 +388,11 @@ test("OCT03 FS024 economy, task, permission-default and role-track drafts surviv
       if (kind === "economy") assert.equal((writes[0].body.checkin as { amount: number }).amount, 37);
       if (kind === "task") assert.equal(writes[0].body.code, "manual_task");
       if (kind === "defaults") assert.equal(writes[0].path, "/api/v1/admin/levels/config", "existing sequential save starts with levels, without clearing default selection on failure");
-      if (kind === "track") assert.equal(writes[0].body.name, "Manual track");
+      if (kind === "track") {
+        assert.equal(writes[0].path, "/api/v1/admin/role-tracks/fixture_track");
+        assert.equal(writes[0].body.code, "fixture_track");
+        assert.equal(writes[0].body.name, "Manual track");
+      }
     } finally { await browser.close(); }
   }
 });
@@ -1014,5 +1019,71 @@ test("mod import settings load again after a read failure and stay read-only for
     assert.equal(await field.isDisabled(), true);
     assert.equal(await browser.page.getByRole("button", { name: "Save source settings" }).isDisabled(), true);
     assert.equal(reads, 2);
+  } finally { await browser.close(); }
+});
+
+test("different project downloads keep independent ticket locks through out-of-order completion", { timeout: 30_000 }, async () => {
+  const ids = ["first-file", "second-file"];
+  const tickets = ids.map(() => Promise.withResolvers<void>());
+  const started = ids.map(() => Promise.withResolvers<void>());
+  const calls = [0, 0];
+  const browser = await fixture.page(async ({ path, method, url }) => {
+    if (path === "/api/v1/auth/me") return { status: 401, error: "Guest" };
+    const detail = downloadProjectReply(path);
+    if (detail) return detail;
+    if (path === "/api/v1/projects/mod/m00000011/files") {
+      const source = url.searchParams.get("source");
+      const items = source === "internal" ? ids.map(id => ({
+        id, source, displayName: id, fileName: id + ".jar", versionName: "1", releaseChannel: "release", gameVersions: ["1.21"],
+        loaders: ["fabric"], publishedAt: "2026-12-03T00:00:00Z", sizeBytes: 10, downloadCount: 0, scanStatus: "clean", downloadPath: "/downloads/" + id,
+      })) : [];
+      return { data: { source, items, limit: 20, hasMore: false, nextCursor: "", versions: ["1.21"], loaders: ["fabric"], providers: { internal: true }, warnings: {}, canUpload: false } };
+    }
+    const index = ids.findIndex(id => path === "/downloads/" + id);
+    if (index >= 0 && method === "POST") {
+      calls[index]++;
+      started[index].resolve();
+      await tickets[index].promise;
+      return { data: { filename: ids[index] + ".jar", url: "data:application/octet-stream;base64,QQ==" } };
+    }
+  });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/mods/upload-notice?tab=downloads`);
+    const rows = ids.map(id => page.getByText(id, { exact: true }).locator("xpath=../../..").getByRole("button", { name: /Download|Preparing/ }));
+    await rows[0].click();
+    await rows[1].click();
+    await Promise.all(started.map(item => item.promise));
+    assert.equal(await rows[0].isDisabled(), true);
+    assert.equal(await rows[1].isDisabled(), true);
+    tickets[0].resolve();
+    await page.getByRole("button", { name: "Download", exact: true }).first().waitFor();
+    assert.equal(await rows[1].isDisabled(), true);
+    tickets[1].resolve();
+    await page.getByRole("button", { name: "Preparing...", exact: true }).waitFor({ state: "hidden" });
+    assert.deepEqual(calls, [1, 1]);
+  } finally { for (const ticket of tickets) ticket.resolve(); await browser.close(); }
+});
+
+test("a cookie-selected dictionary hydrates the same login heading and resource binding labels follow the UI locale", { timeout: 30_000 }, async () => {
+  const browser = await fixture.page(({ path }) => {
+    if (path === "/api/v1/admin/global-resources") return { data: {
+      items: [{ publicId: "resource1", id: "fixture:stone", kind: "item", names: {}, bindingCount: 3 }], total: 1, limit: 36, offset: 0,
+    } };
+    if (path === "/api/v1/auth/oauth/providers") return { data: { providers: [] } };
+  });
+  try {
+    const { page } = browser;
+    await page.context().addCookies([{ name: "mcmods-ui-locale", value: "de-DE", url: fixture.origin }]);
+    const response = await page.goto(`${fixture.origin}/login`);
+    assert.ok(response);
+    const serverHTML = await response.text();
+    const serverHeading = await page.evaluate(html => new DOMParser().parseFromString(html, "text/html").querySelector("h1")?.textContent, serverHTML);
+    assert.ok(serverHeading);
+    assert.equal(await page.locator("h1").first().textContent(), serverHeading);
+    assert.equal(await page.locator("html").getAttribute("lang"), "de-DE");
+    await page.goto(`${fixture.origin}/admin/global-resources`);
+    await page.getByText("Verknüpfungen: 3", { exact: true }).waitFor();
+    assert.ok(await page.getByText("Ressourcenverknüpfungen", { exact: true }).isVisible());
   } finally { await browser.close(); }
 });

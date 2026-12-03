@@ -1,5 +1,6 @@
 "use client";
 
+import { apiRecord as record, apiText as stringValue, apiStringRecord as stringRecord } from "../../_lib/api-normalizers.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { catalogRegistryForKind } from "../../_lib/catalog-resource-identifiers";
 import type { CatalogResourceRef } from "../../_lib/editor-types";
@@ -516,20 +517,8 @@ function replaceItem<T>(items: T[], index: number, value: T) {
   return items.map((item, itemIndex) => itemIndex === index ? value : item);
 }
 
-function record(value: unknown): LootTableRecord {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as LootTableRecord : {};
-}
-
 function arrayRecords(value: unknown): LootTableRecord[] {
   return Array.isArray(value) ? value.map(record) : [];
-}
-
-function stringRecord(value: unknown): Record<string, string> {
-  return Object.fromEntries(Object.entries(record(value)).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
-}
-
-function stringValue(value: unknown) {
-  return typeof value === "string" ? value : "";
 }
 
 function finiteNumber(value: unknown, fallback: number) {

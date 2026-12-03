@@ -7,7 +7,7 @@ import { useI18n } from "../_lib/i18n-provider";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { createFileLogShares, createPastedLogShare, deleteLogShare, loadMyLogShares, logShareURL, type CreatedLogShare, type LogShareHistoryItem } from "../_lib/log-share-api";
 import { mergeLogUploadTasks, processLogUploadBatch, type LogUploadTask } from "../_lib/log-upload-batch.mts";
-import { uploadUserFileToOSS } from "../_lib/oss-upload";
+import { useOwnedFileUpload } from "./use-owned-file-upload";
 import { FileDropZone } from "./file-drop-zone";
 
 const retentionOptions = [1, 3, 7, 30, 90, 365, 1095];
@@ -16,7 +16,7 @@ const logFileAccept = ".zip,.log,.txt,application/zip,text/plain";
 
 export function LogShareTool() {
   const auth = useAuthSnapshot();
-  return <LogShareForm key={`${auth.user?.id || "guest"}:${auth.token}`} auth={auth} />;
+  return <LogShareForm key={`${auth.generation}:${auth.user?.id || "guest"}:${auth.token}`} auth={auth} />;
 }
 
 function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
@@ -44,6 +44,7 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
   const busyRef = useRef(false);
   const mounted = useRef(true);
   const generation = useRef(0);
+  const ownedFiles = useOwnedFileUpload(token, user?.id);
   const historyScope = JSON.stringify([historyDirection, historyOffset, historyQuery, historySourceType, historyStatus]);
   const historyCurrent = historyState.scope === historyScope;
 
@@ -106,11 +107,11 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
       const completed = await processLogUploadBatch(fileTasks, {
         upload: (file) => {
           if (!current(run)) throw new DOMException("Request cancelled", "AbortError");
-          return uploadUserFileToOSS(file, token, "log_share");
+          return ownedFiles.upload(file, "log_share");
         },
         createShares: (fileIds) => {
           if (!current(run)) throw new DOMException("Request cancelled", "AbortError");
-          return createFileLogShares(fileIds, retentionDays, token);
+          return createFileLogShares(fileIds, retentionDays, token, ownedFiles.signal());
         },
         onChange: (tasks) => { if (current(run)) setFileTasks(tasks); },
         messages: {

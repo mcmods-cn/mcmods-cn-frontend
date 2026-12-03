@@ -8,7 +8,6 @@ import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage
 import { useAuthSnapshot } from "../_lib/auth";
 import { DRAWIO_ORIGIN, parseDrawioMessage, type DrawioEditorMessage } from "../_lib/drawio";
 import { type Locale, useI18n } from "../_lib/i18n-provider";
-import { defaultMarkdownConfig, MarkdownRendererConfig, normalizeMarkdownConfig } from "../_lib/markdown-config";
 import {
   applyMarkdownDraftSaveResult,
   createMarkdownDraftSaveCoordinator,
@@ -21,6 +20,7 @@ import { createMarkdownEditorSession, editMarkdownEditorSession, synchronizeMark
 import { markdownForUploadedFile, uploadUserFileToOSS } from "../_lib/oss-upload";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { StickerPicker } from "./sticker-picker";
+import { indexMarkdownPreview, previewTargetForLine, markdownLineStarts, markdownLineAtOffset } from "../_lib/markdown-preview-position.mts";
 import { useTextareaSelection } from "../_lib/use-textarea-selection";
 
 type ViewMode = "edit" | "preview";
@@ -112,6 +112,18 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
   const selectAfterChange = useTextareaSelection(textareaRef);
   const blueprintInputRef = useRef<HTMLInputElement | null>(null);
   const previewRef = useRef<HTMLElement | null>(null);
+  const previewIndex = useRef<ReturnType<typeof indexMarkdownPreview> | null>(null);
+  const sourceIndex = useRef<{ text: string; starts: number[] } | null>(null);
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (!preview) return;
+    const observer = new MutationObserver(() => { previewIndex.current = null; });
+    observer.observe(preview, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ["data-source-start-line", "data-source-end-line"],
+    });
+    return () => observer.disconnect();
+  }, []);
   const previewPositionFrameRef = useRef<number | null>(null);
   const drawioFrameRef = useRef<HTMLIFrameElement | null>(null);
   const onChangeRef = useRef(onChange);
@@ -137,7 +149,6 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
   const markdownRef = useRef(markdown);
   const controlledSessionRef = useRef(createMarkdownEditorSession(documentId ?? "", markdown));
   const [viewMode, setViewMode] = useState<ViewMode>("edit");
-  const [rendererConfig, setRendererConfig] = useState<MarkdownRendererConfig>(defaultMarkdownConfig);
   const [editorMessage, setEditorMessage] = useState("");
   const [drawioSession, setDrawioSession] = useState<DrawioEditSession | null>(null);
   const [mediaInsertSession, setMediaInsertSession] = useState<MediaInsertSession | null>(null);
@@ -209,19 +220,6 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
     };
   }, [isFullscreen]);
 
-  useEffect(() => {
-    let cancelled = false;
-    apiRequest<MarkdownRendererConfig>("/api/v1/markdown/config")
-      .then((config) => {
-        if (!cancelled) setRendererConfig(normalizeMarkdownConfig(config));
-      })
-      .catch(() => {
-        if (!cancelled) setRendererConfig(defaultMarkdownConfig);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (embedded || !authReady) return;
@@ -502,24 +500,14 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
     setCursorPosition(editor.selectionStart);
     const preview = previewRef.current;
     if (!preview) return;
-    const sourceLine = editor.value.slice(0, editor.selectionStart).split("\n").length;
     if (previewPositionFrameRef.current !== null) window.cancelAnimationFrame(previewPositionFrameRef.current);
     previewPositionFrameRef.current = window.requestAnimationFrame(() => {
       previewPositionFrameRef.current = null;
-      const candidates = Array.from(preview.querySelectorAll<HTMLElement>("[data-source-start-line]"))
-        .map((element) => ({
-          depth: elementDepthWithin(element, preview),
-          element,
-          end: Number(element.dataset.sourceEndLine || element.dataset.sourceStartLine),
-          start: Number(element.dataset.sourceStartLine),
-        }))
-        .filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end));
-      const containing = candidates
-        .filter((item) => item.start <= sourceLine && item.end >= sourceLine)
-        .sort((left, right) => (left.end - left.start) - (right.end - right.start) || right.depth - left.depth);
-      const target = containing[0] ?? candidates
-        .filter((item) => item.start <= sourceLine)
-        .sort((left, right) => right.start - left.start || right.depth - left.depth)[0] ?? candidates[0];
+      const text = editor.value;
+      if (sourceIndex.current?.text !== text) sourceIndex.current = { text, starts: markdownLineStarts(text) };
+      const sourceLine = markdownLineAtOffset(sourceIndex.current.starts, editor.selectionStart);
+      const entries = previewIndex.current ??= indexMarkdownPreview(preview);
+      const target = previewTargetForLine(entries, sourceLine);
       if (!target) return;
 
       const editorRect = editor.getBoundingClientRect();
@@ -787,7 +775,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
               <span className="text-xs font-semibold text-[var(--muted)]">{t("tools.playground.safeRender")}</span>
             </div>
             <article ref={previewRef} className="markdown-preview min-h-0 flex-1 overflow-auto p-4">
-              <MarkdownRenderer config={rendererConfig} emptyText={t("tools.playground.empty")} markdown={markdown} />
+              <MarkdownRenderer emptyText={t("tools.playground.empty")} markdown={markdown} />
             </article>
           </section>
         </div>
@@ -810,16 +798,6 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
       ) : null}
     </main>
   );
-}
-
-function elementDepthWithin(element: HTMLElement, container: HTMLElement) {
-  let depth = 0;
-  let current: HTMLElement | null = element;
-  while (current && current !== container) {
-    depth++;
-    current = current.parentElement;
-  }
-  return depth;
 }
 
 function estimateTextareaCaretViewportY(editor: HTMLTextAreaElement, sourceLine: number, editorRect: DOMRect) {
@@ -1035,6 +1013,7 @@ function MediaInsertModal({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    event.stopPropagation();
     if (canInsert) onInsert(values);
   }
 

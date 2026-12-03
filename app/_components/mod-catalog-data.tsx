@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAuthSnapshot } from "../_lib/auth";
-import { normalizeContentLanguage } from "../_lib/content-language";
+import { buildCatalogCategories, type UnifiedCatalogCategory } from "../_lib/mod-content-catalog.mts";
 import {
   cancelModExportJob,
   cancelModExportUpload,
@@ -20,13 +20,14 @@ import {
   createPersistedModExportUploadTask,
   deletePersistedModExportUploadTask,
   modExportUploadTaskKey,
+  uploadResumeIdentity,
   persistedModExportUploadTaskBelongsToSubject,
   type PersistedModExportUploadTask,
   readPersistedModExportUploadTask,
   updatePersistedModExportUploadTask,
 } from "../_lib/mod-export-upload-store";
 import { loadModContentSections, loadModContentTemplates, loadModContentVersions, type ModContentSection, type ModContentTemplate, type ModContentVersion } from "../_lib/mod-content-api";
-import { formatBytes } from "../_lib/oss-upload";
+import { ImportProgress } from "./import-progress";
 import { useI18n } from "../_lib/i18n-provider";
 import { IconFont } from "./iconfont";
 import { FileDropZone } from "./file-drop-zone";
@@ -105,93 +106,9 @@ function ModCatalogDataSession({ siteId, token, canEdit }: Props) {
   </section>;
 }
 
-type UnifiedCatalogCategory = {
-  key: string;
-  title: string;
-  description: string;
-  icon: string;
-  tone: string;
-  count: number;
-  section: ModContentSection;
-};
-
-const contentTemplateCategoryMap: Record<string, string> = {
-  item_block: "itemsBlocks",
-  fluid: "fluids",
-  dimension: "dimensions",
-  biome: "biomes",
-  entity: "entities",
-  enchantment: "enchantments",
-  mob_effect: "buffs",
-  natural_generation: "naturalGeneration",
-  world_structure: "worldStructures",
-  key_mapping: "keybinds",
-  advancement: "achievements",
-  loot_table: "lootTables",
-  game_setting: "gameSettings",
-  chemical: "industrialMedia",
-  multiblock: "multiblocks",
-  command: "commands",
-  skill: "skills",
-  element: "elements",
-};
-
-const contentCategoryAppearance: Record<string, { icon: string; tone: string }> = {
-  itemsBlocks: { icon: "cube", tone: "text-emerald-600 bg-emerald-500/10" },
-  fluids: { icon: "fluid", tone: "text-cyan-700 bg-cyan-500/10" },
-  dimensions: { icon: "database", tone: "text-indigo-700 bg-indigo-500/10" },
-  biomes: { icon: "biome", tone: "text-lime-700 bg-lime-500/10" },
-  entities: { icon: "entity", tone: "text-blue-600 bg-blue-500/10" },
-  enchantments: { icon: "enchantment", tone: "text-violet-600 bg-violet-500/10" },
-  buffs: { icon: "effect", tone: "text-rose-600 bg-rose-500/10" },
-  naturalGeneration: { icon: "biome", tone: "text-green-700 bg-green-500/10" },
-  worldStructures: { icon: "structure", tone: "text-amber-700 bg-amber-500/10" },
-  keybinds: { icon: "keyboard", tone: "text-sky-700 bg-sky-500/10" },
-  achievements: { icon: "achievement", tone: "text-yellow-700 bg-yellow-500/10" },
-  lootTables: { icon: "database", tone: "text-yellow-700 bg-yellow-500/10" },
-  gameSettings: { icon: "database", tone: "text-slate-700 bg-slate-500/10" },
-  industrialMedia: { icon: "fluid", tone: "text-cyan-700 bg-cyan-500/10" },
-  multiblocks: { icon: "structure", tone: "text-orange-700 bg-orange-500/10" },
-  commands: { icon: "code", tone: "text-slate-700 bg-slate-500/10" },
-  skills: { icon: "achievement", tone: "text-violet-700 bg-violet-500/10" },
-  elements: { icon: "effect", tone: "text-rose-700 bg-rose-500/10" },
-};
-
-function buildCatalogCategories(sections: ModContentSection[], templates: ModContentTemplate[], locale: string, t: (key: string, values?: Record<string, string | number>) => string) {
-  const merged = new Map<string, UnifiedCatalogCategory>();
-  for (const section of sections) {
-    if (section.parentPublicId) continue;
-    const key = Object.hasOwn(contentTemplateCategoryMap, section.templateCode) ? contentTemplateCategoryMap[section.templateCode] : `custom:${section.publicId}`;
-    const template = templates.find((item) => item.publicId === section.templatePublicId);
-    const localization = localizedSection(section, template, locale);
-    const appearance = contentCategoryAppearance[key] ?? { icon: "database", tone: "text-emerald-700 bg-emerald-500/10" };
-    const standardCategory = !key.startsWith("custom:");
-    merged.set(key, {
-      key,
-      title: localization?.name || (standardCategory ? t(`mods.detail.dataCategories.${key}`) : localizedSectionName(section, template, locale, t)),
-      description: localization?.summary || (standardCategory ? t(`mods.detail.dataDescriptions.${key}`) : t("mods.detail.dataDescriptions.customPages")),
-      icon: appearance.icon,
-      tone: appearance.tone,
-      count: section.resourceCount,
-      section,
-    });
-  }
-  return [...merged.values()];
-}
-
-function localizedSectionName(section: ModContentSection, template: ModContentTemplate | undefined, locale: string, t: (key: string, values?: Record<string, string | number>) => string) {
-  const values = section.localizations.length ? section.localizations : template?.localizations || [];
-  return values.find((item) => item.locale === locale)?.name || values.find((item) => normalizeContentLanguage(item.locale) === "en-US")?.name || values[0]?.name || t(`modContent.templates.${section.templateCode}`);
-}
-
-function localizedSection(section: ModContentSection, template: ModContentTemplate | undefined, locale: string) {
-  const values = section.localizations.length ? section.localizations : template?.localizations || [];
-  return values.find((item) => item.locale === locale) || values.find((item) => normalizeContentLanguage(item.locale) === "en-US") || values[0];
-}
-
 function UnifiedCategoryCard({ category, onClick }: { category: UnifiedCatalogCategory; onClick: () => void }) {
   const { t } = useI18n();
-  const content = <><span className="flex items-start gap-3"><span className={`grid h-10 w-10 shrink-0 place-items-center rounded-md text-xl ${category.tone}`}><IconFont name={category.icon} fallback={category.key.slice(0, 1).toUpperCase()} /></span><span className="min-w-0"><strong className="block text-lg">{category.title}</strong><small className="mt-2 block line-clamp-2 leading-6 text-[var(--muted)]">{category.description}</small></span></span><span className="mt-4 block text-xs font-bold text-[var(--muted)]">{t("mods.detail.entries", { count: category.count })}</span></>;
+  const content = <><span className="flex items-start gap-3"><span className={`grid h-10 w-10 shrink-0 place-items-center rounded-md text-xl ${category.tone}`}><IconFont name={category.icon} fallback={category.title.slice(0, 1).toUpperCase()} /></span><span className="min-w-0"><strong className="block text-lg">{category.title}</strong><small className="mt-2 block line-clamp-2 leading-6 text-[var(--muted)]">{category.description}</small></span></span><span className="mt-4 block text-xs font-bold text-[var(--muted)]">{t("mods.detail.entries", { count: category.count })}</span></>;
   const className = "focus-ring relative min-h-36 overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4 text-left transition-transform";
   return <button className={`${className} hover:-translate-y-0.5 hover:border-[var(--accent)]`} type="button" onClick={onClick}>{content}</button>;
 }
@@ -330,7 +247,7 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
         completedPartNumbers: completedParts.current,
         onTicket: async (ticket) => {
           if (activeSubject.current !== subjectId) return;
-          await persistTaskPatch({ ticket });
+          await persistTaskPatch({ ticket: uploadResumeIdentity(ticket) });
         },
         onPartComplete: (partNumber) => {
           if (activeSubject.current !== subjectId) return;
@@ -547,10 +464,10 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
       onFiles={([file]) => void importFile(file)}
       onRejected={() => setError(t("mods.exportImport.errors.zipOnly"))}
     />
-    {upload && !job ? <Progress label={t(`mods.exportImport.uploadPhases.${upload.phase}`)} percent={upload.percent} upload={upload} /> : null}
+    {upload && !job ? <ImportProgress label={t(`mods.exportImport.uploadPhases.${upload.phase}`)} percent={upload.percent} upload={upload} /> : null}
     {job && <>
       {running && <p className="mt-4 rounded-md bg-[var(--accent-soft)] p-3 text-sm">{t("mods.exportImport.importInBackground")}</p>}
-      <Progress label={t(`mods.exportImport.stages.${stage}`)} percent={job.progress} />
+      <ImportProgress label={t(`mods.exportImport.stages.${stage}`)} percent={job.progress} />
       {job.status === "confirmation_required" && <MODIDConfirmationCard busy={busy} job={job} onCancel={() => void cancelImport()} onConfirm={() => void confirmMODIDMismatch()} />}
       {imported && job.reviewRequired && <p className="mt-3 text-sm text-[var(--warning)]">{t("mods.exportImport.reviewNotice")}</p>}
     </>}
@@ -559,25 +476,6 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
   </>;
   if (inline) return <section className="mt-6"><h3 className="text-lg font-black">{t("mods.exportImport.modalTitle")}</h3><p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("mods.exportImport.targetDescription", { version: targetVersionLabel })}</p>{form}</section>;
   return <div className="fixed inset-0 z-[80] grid place-items-center bg-black/55 p-4" role="presentation" onMouseDown={closeModal}><div className="surface max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-[var(--line)] p-5 shadow-2xl" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}><header className="flex items-start justify-between gap-3"><div><h2 className="text-xl font-black">{t("mods.exportImport.modalTitle")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("mods.exportImport.modalDescription")}</p></div><button className="button-secondary focus-ring" disabled={busy && !job} type="button" onClick={closeModal}>{t("common.close")}</button></header><p className="mt-5 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm"><strong>{t("mods.exportImport.dataVersion")}：</strong>{targetVersionLabel}</p>{form}</div></div>;
-}
-
-function Progress({ label, percent, upload }: { label: string; percent: number; upload?: ModExportUploadProgress }) {
-  const { t } = useI18n();
-  const details = upload?.phase === "uploading" && upload.totalBytes
-    ? t("mods.exportImport.uploadStats", {
-      loaded: formatBytes(upload.loadedBytes || 0),
-      total: formatBytes(upload.totalBytes),
-      speed: formatBytes(upload.bytesPerSecond || 0),
-      eta: formatUploadETA(upload.etaSeconds || 0),
-    })
-    : "";
-  return <div className="mt-4"><div className="flex justify-between gap-3 text-sm font-bold"><span>{label}</span><span>{percent}%</span></div>{details ? <p className="mt-1 text-xs text-[var(--muted)]">{details}{upload?.multipart ? ` · ${t("mods.exportImport.multipartMode")}` : ""}{upload?.retryCount ? ` · ${t("mods.exportImport.retrying", { count: upload.retryCount })}` : ""}{upload?.stalled ? ` · ${t("mods.exportImport.stalled")}` : ""}</p> : null}<div className="mt-2 h-2 overflow-hidden rounded bg-[var(--panel-subtle)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${percent}%` }} /></div></div>;
-}
-
-function formatUploadETA(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "0s";
-  if (seconds < 60) return `${Math.ceil(seconds)}s`;
-  return `${Math.floor(seconds / 60)}m ${Math.ceil(seconds % 60)}s`;
 }
 
 function errorText(reason: unknown, fallback: string) {

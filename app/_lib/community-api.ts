@@ -223,7 +223,7 @@ export type LevelConfig = {
   };
 };
 
-export type TaskDefinition = {
+export type TaskDefinition<Amount extends string | number = number> = {
   publicId: string;
   code: string;
   name: string;
@@ -235,12 +235,12 @@ export type TaskDefinition = {
     action?: string;
     objectType?: string;
     metric?: "count" | "markdown_bytes";
-    target?: number;
+    target?: Amount;
     objectPublicId?: string;
   };
   rewards: {
-    experience?: number;
-    currencies?: Record<string, number>;
+    experience?: Amount;
+    currencies?: Record<string, Amount>;
   };
   status: "active" | "disabled";
   periodKey?: string;

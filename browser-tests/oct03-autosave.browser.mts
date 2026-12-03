@@ -227,3 +227,77 @@ test("draft completion waits for a pending autosave before closing the active dr
     await browser.close();
   }
 });
+
+test("saved draft content never adopts a newer published revision without comparison", { timeout: 30_000 }, async () => {
+  const submissions: string[] = [];
+  const browser = await fixture.page(request => {
+    if (request.path === "/api/v1/users/me/drafts/resumable") return { data: {
+      draftKey: "community:news:oct03edit", updatedAt, payload: { ...payload("Old working copy"), baseRevisionId: "earlier01" },
+    } };
+    if (request.path === "/api/v1/community/posts/oct03edit" && request.method === "PUT") {
+      submissions.push(JSON.parse(request.body).baseRevisionId);
+      return { status: 409, code: "COMMUNITY_POST_EDIT_CONFLICT", error: "Controlled revision race" };
+    }
+    if (request.path === "/api/v1/users/me/drafts") return { data: { updatedAt } };
+    return providers(request);
+  });
+  try {
+    const { page } = browser;
+    await startEditing(page, "?draft=resumable");
+    await page.getByText("Draft restored", { exact: true }).waitFor();
+    assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), "Old working copy");
+    const submit = page.getByRole("button", { name: "Submit", exact: true });
+    assert.equal(await submit.isDisabled(), true);
+    await page.getByText("View published version", { exact: true }).click();
+    const shown = page.locator("details[open] pre");
+    assert.match(await shown.innerText(), /"title": "A"/);
+    await page.getByRole("button", { name: "Use this published revision as my baseline" }).click();
+    const reply = page.waitForResponse(r => r.request().method() === "PUT");
+    await submit.click();
+    await reply;
+    assert.deepEqual(submissions, ["oct03rev"]);
+  } finally { await browser.close(); }
+});
+
+test("the editor flushes unsampled input on in-app navigation before the fifteen-second timer", { timeout: 30_000 }, async () => {
+  const posted = Promise.withResolvers<{ draftKey: string; payload: { title: string } }>();
+  const browser = await fixture.page(request => {
+    if (request.path === "/api/v1/users/me/drafts" && request.method === "POST") {
+      posted.resolve(JSON.parse(request.body));
+      return { data: { updatedAt } };
+    }
+    if (request.path === "/api/v1/community/posts") return { data: { items: [], hasMore: false, nextCursor: "" } };
+    if (request.path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
+    return providers(request);
+  });
+  try {
+    const { page } = browser;
+    await startEditing(page);
+    await page.getByLabel("Title", { exact: true }).fill("Last keystrokes before navigation");
+    await page.locator('main a[href="/news"]').first().click();
+    const receipt = await posted.promise;
+    assert.match(receipt.draftKey, /^community:news:oct03edit~/);
+    assert.equal(receipt.payload.title, "Last keystrokes before navigation");
+  } finally { await browser.close(); }
+});
+
+test("a failed exit save can be recovered by its owner after reloading the editor", { timeout: 30_000 }, async () => {
+  const browser = await fixture.page(request => {
+    if (request.path === "/api/v1/users/me/drafts" && request.method === "POST") return { status: 503, error: "Offline during exit" };
+    if (request.path === "/api/v1/community/posts") return { data: { items: [], hasMore: false } };
+    if (request.path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
+    return providers(request);
+  });
+  try {
+    const { page } = browser;
+    await startEditing(page);
+    await page.getByLabel("Title", { exact: true }).fill("Recover this copy");
+    const failed = page.waitForResponse(reply => reply.status() === 503 && new URL(reply.url()).pathname === "/api/v1/users/me/drafts");
+    await page.locator('main a[href="/news"]').first().click();
+    await failed;
+    await page.goto(fixture.origin + editPath);
+    await page.getByText("A local copy from an interrupted save is available.").waitFor();
+    await page.getByRole("button", { name: "Use saved copy", exact: true }).click();
+    assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), "Recover this copy");
+  } finally { await browser.close(); }
+});

@@ -13,11 +13,11 @@ export type AdminContentAttributeTemplate = {
   updatedAt: string;
 };
 
-export function loadAdminContentAttributeTemplates(token: string, query = "") {
+export function loadAdminContentAttributeTemplates(token: string, query = "", signal?: AbortSignal) {
   const parameters = new URLSearchParams();
   if (query.trim()) parameters.set("q", query.trim());
   const suffix = parameters.size ? `?${parameters}` : "";
-  return apiRequest<{ items: AdminContentAttributeTemplate[] }>(`/api/v1/admin/mod-content-attribute-templates${suffix}`, {}, token)
+  return apiRequest<{ items: AdminContentAttributeTemplate[] }>(`/api/v1/admin/mod-content-attribute-templates${suffix}`, { signal }, token)
     .then((result) => result.items);
 }
 
@@ -25,10 +25,11 @@ export function saveAdminContentAttributeTemplate(
   templatePublicId: string,
   payload: { definition: ModContentTemplateDefinition; localizations: ModContentLocalization[] },
   token: string,
+  signal?: AbortSignal,
 ) {
   return apiRequest<Pick<AdminContentAttributeTemplate, "templatePublicId" | "definition" | "pageNames" | "pageDescriptions" | "updatedAt">>(
     `/api/v1/admin/mod-content-attribute-templates/${encodeURIComponent(templatePublicId)}`,
-    { method: "PUT", body: JSON.stringify(payload) },
+    { method: "PUT", body: JSON.stringify(payload), signal },
     token,
   );
 }

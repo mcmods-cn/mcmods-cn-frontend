@@ -11,6 +11,8 @@ const oldAPIBase = process.env.NEXT_PUBLIC_API_BASE_URL;
 const apiPrefix = "/service";
 let accessStatus = 204;
 let uploadStatus = 201;
+let probeHeaders: Record<string, string> = {};
+let storageHeaders: Record<string, string> = {};
 let returnedURL = "/site-assets/site-logo-abc123xyz.png";
 let assetStatus = 307;
 let assetLocation = "https://storage.example.test/immutable-logo.png?signature=test-only";
@@ -18,14 +20,14 @@ const uploads: Array<{ authorization: string; cookie: string; contentType: strin
 let assetReads = 0;
 const backend = createServer(async (request, response) => {
   if (request.url === `${apiPrefix}/api/v1/admin/config/general/logo-upload-access`) {
-    response.writeHead(accessStatus).end();
+    response.writeHead(accessStatus, { "Content-Type": "application/json", ...probeHeaders }).end(accessStatus === 204 ? undefined : JSON.stringify({ error: "access check", code: "HTTP_" + accessStatus }));
     return;
   }
   if (request.method === "POST" && request.url === `${apiPrefix}/api/v1/admin/config/general/logo`) {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     uploads.push({ authorization: String(request.headers.authorization ?? ""), cookie: String(request.headers.cookie ?? ""), contentType: String(request.headers["content-type"]), bytes: Buffer.concat(chunks) });
-    response.writeHead(uploadStatus, { "Content-Type": "application/json" }).end(JSON.stringify(
+    response.writeHead(uploadStatus, { "Content-Type": "application/json", ...storageHeaders }).end(JSON.stringify(
       uploadStatus === 201 ? { data: { url: returnedURL } } : { error: "shared storage unavailable", code: "SITE_LOGO_STORAGE_UNAVAILABLE" },
     ));
     return;
@@ -63,8 +65,11 @@ test("actual logo route sanitizes before shared upload, preserves failures, and 
     form.set("file", new File([Uint8Array.from(bytes).buffer], "logo.jpg", { type: mime }));
     return new Request("https://frontend.example.test/api/site-logo", { method: "POST", headers: { Authorization: "Bearer logo-test-only" }, body: form });
   };
-  accessStatus = 403;
-  assert.equal((await uploadRoute.POST(request())).status, 403);
+  for (accessStatus of [401, 403, 503]) {
+    const denied = await uploadRoute.POST(request());
+    assert.equal(denied.status, accessStatus);
+    assert.deepEqual(await denied.json(), { error: "access check", code: "HTTP_" + accessStatus });
+  }
   assert.equal(uploads.length, 0);
   accessStatus = 204;
   const accepted = await uploadRoute.POST(request());
@@ -98,7 +103,7 @@ test("the logo authorization probe requires the backend's exact 204 response", a
     const result = await uploadRoute.POST(new Request("https://frontend.example.test/api/site-logo", {
       method: "POST", headers: { Authorization: "SiteLogo controlled-scope" },
     }));
-    assert.equal(result.status, 403);
+    assert.equal(result.status, 502);
     assert.equal(uploads.length, originalUploadCount);
   } finally {
     accessStatus = 204;
@@ -155,4 +160,53 @@ test("TEST024 actual logo BFF accepts a real cookie session without exposing its
 
 test("site metadata uses the same deployment prefix as the browser API", async () => {
   assert.equal(await loadMetadataSiteName(), "Fixture Site");
+});
+
+test("logo probe connection failure and timeout preserve gateway semantics before reading the upload", async t => {
+  let failure: Error = new TypeError("fixture connection reset");
+  t.mock.method(globalThis, "fetch", async () => { throw failure; });
+  const post = () => uploadRoute.POST(new Request("https://frontend.example.test/api/site-logo", {
+    method: "POST", headers: { Authorization: "SiteLogo test-scope" },
+  }));
+  assert.equal((await post()).status, 502);
+  failure = new DOMException("fixture timeout", "TimeoutError");
+  assert.equal((await post()).status, 504);
+});
+
+test("the logo proxy relays verified version headers from the access probe and the final write", async () => {
+  const version = "X-MCMods-Project-ACL-Version";
+  const legacy = { "X-MCMods-Permission-Version": "2", "X-MCMods-RBAC-Version": "3" };
+  const bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#334455" } }).png().toBuffer();
+  const post = () => {
+    const body = new FormData();
+    body.set("file", new File([Uint8Array.from(bytes).buffer], "logo.png", { type: "image/png" }));
+    return uploadRoute.POST(new Request("https://frontend.example.test/api/site-logo", {
+      method: "POST", headers: { Authorization: "SiteLogo authorized" }, body,
+    }));
+  };
+  try {
+    probeHeaders = { ...legacy, [version]: "4", "Set-Cookie": "probe-only=1" };
+    storageHeaders = { ...legacy, [version]: "5", "X-Upstream-Private": "private" };
+    const current = await post();
+    assert.equal(current.status, 201);
+    assert.equal(current.headers.get(version), "5");
+    assert.equal(current.headers.get("X-MCMods-Permission-Version"), "2");
+    assert.equal(current.headers.get("X-MCMods-RBAC-Version"), "3");
+    assert.equal(current.headers.get("Set-Cookie"), null);
+    assert.equal(current.headers.get("X-Upstream-Private"), null);
+    storageHeaders = legacy;
+    assert.equal((await post()).headers.get(version), "4");
+    probeHeaders = legacy;
+    assert.equal((await post()).headers.get(version), null);
+    accessStatus = 401;
+    probeHeaders = { "Retry-After": "5", "X-MCMods-Auth-State": "invalid" };
+    const denied = await post();
+    assert.equal(denied.status, 401);
+    assert.equal(denied.headers.get("X-MCMods-Auth-State"), null);
+    assert.equal(denied.headers.get("Retry-After"), "5");
+  } finally {
+    probeHeaders = {};
+    storageHeaders = {};
+    accessStatus = 204;
+  }
 });

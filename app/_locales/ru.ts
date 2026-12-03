@@ -1,20 +1,19 @@
-import en from "./en-US";
-const ru = {
-  ...en,
+import { messagesWithFallback } from "./messages-with-fallback.ts";
+import en from "./en-US.ts";
+export const ownMessages = {
   importReceipt: { statusUnavailable: "Задача импорта {id} принята. Её статус временно недоступен.", refresh: "Проверить статус импорта" },
   commentFeedback: {
-    ...en.commentFeedback,
     bodyLimit: "В комментарии может быть до {count} символов. Сократите текст, чтобы продолжить.",
     unconfirmed: "Не удалось подтвердить отправку. Черновик сохранён. Попробуйте ещё раз.",
     publishedWithoutDetails: "Комментарий опубликован. Подробности временно недоступны.",
     noLongerVisible: "Запрос уже обработан. Комментарий больше не виден.",
   },
-  tools: { ...en.tools,
-    playground: { ...en.tools.playground,
+  tools: {
+    playground: {
       sendDiagramPreview: "Отправить диаграмму на diagrams.net для предпросмотра",
     },
   },
-  user: { ...en.user,
+  user: {
     transferRecipientType: "Тип идентификатора получателя",
     transferRecipientUsernameOrEmail: "Имя пользователя или почта",
     transferRecipientPublicId: "Публичный ID пользователя",
@@ -23,7 +22,7 @@ const ru = {
     transferRecipientAmbiguous: "Найдено несколько аккаунтов. Выберите публичный ID пользователя и введите ID из профиля получателя.",
     transferRecipientPlaceholder: "Имя пользователя или почта",
   },
-  logShare: { ...en.logShare,
+  logShare: {
     tool: {
       "kicker": "Инструменты",
       "title": "Просмотр журналов и обмен ими",
@@ -93,9 +92,8 @@ const ru = {
       "invalidStatus": "Ответ общего журнала содержит неподдерживаемый статус."
     },
   },
-  common: { ...en.common, home: "Главная", login: "Войти", register: "Регистрация", logout: "Выйти", admin: "Админ", save: "Сохранить", delete: "Удалить", language: "Язык" },
+  common: { home: "Главная", login: "Войти", register: "Регистрация", logout: "Выйти", admin: "Админ", save: "Сохранить", delete: "Удалить", language: "Язык" },
   site: {
-    ...en.site,
     logoutCheckHelp: "Сервер не смог определить исходный сеанс. Проверьте, какая учётная запись сейчас используется.",
     logoutCheck: "Проверить текущую учётную запись",
     logoutBrowserSession: "Завершить текущий сеанс браузера",
@@ -105,7 +103,6 @@ const ru = {
     logoutRevoked: "Сеанс отозван. Некоторые сервисы ещё обновляют статус входа. Проверьте ещё раз чуть позже.",
   },
   home: {
-    ...en.home,
     title: "Навигация по ресурсам",
     heroTitle: "Библиотека Minecraft",
     searchCategory: "Категория поиска",
@@ -117,24 +114,39 @@ const ru = {
     categoryTitle: "Категории",
     sectionUnavailable: "Не удалось загрузить часть материалов.",
   },
-  skins: { ...en.skins, title: "Библиотека скинов", subtitle: "Просматривайте и назначайте скины и плащи сообщества своим игровым профилям.", upload: "Загрузить внешний вид", kindSkin: "Скин", kindCape: "Плащ", playerProfiles: "Профили игроков", wardrobe: "Мой гардероб", launcherLogin: "Вход через сторонний лаунчер", saveProfile: "Сохранить профиль", deleteProfile: "Удалить профиль", visibilityPublic: "Публичный", visibilityUnlisted: "По ссылке", visibilityPrivate: "Приватный", copyAddress: "Копировать", copied: "Скопировано" },
-  assetEditor: { ...en.assetEditor, back: "Назад к подробностям", skinTitle: "Редактировать скин", blueprintTitle: "Редактировать чертёж", submit: "Отправить изменения", name: "Название", introduction: "Описание", tags: "Теги", visibility: "Видимость", visibilityPublic: "Публичный", visibilityUnlisted: "По ссылке", visibilityPrivate: "Приватный", armModel: "Модель рук", modelClassic: "Классическая", modelSlim: "Тонкая", reason: "Описание изменений", loginRequired: "Войдите перед редактированием.", submitted: "Изменения отправлены. Языковые версии, требующие проверки, будут опубликованы после одобрения.", saveFailed: "Не удалось сохранить изменения.", loadFailed: "Не удалось загрузить данные редактора.", defaultReason: "Изменение локализованного содержимого" },
-  mods: { ...en.mods,
-    card: { ...en.mods.card, siteDownloads: "Загрузки на сайте" },
+  skins: { title: "Библиотека скинов", subtitle: "Просматривайте и назначайте скины и плащи сообщества своим игровым профилям.", upload: "Загрузить внешний вид", kindSkin: "Скин", kindCape: "Плащ", playerProfiles: "Профили игроков", wardrobe: "Мой гардероб", launcherLogin: "Вход через сторонний лаунчер", saveProfile: "Сохранить профиль", deleteProfile: "Удалить профиль", visibilityPublic: "Публичный", visibilityUnlisted: "По ссылке", visibilityPrivate: "Приватный", copyAddress: "Копировать", copied: "Скопировано" },
+  assetEditor: { back: "Назад к подробностям", skinTitle: "Редактировать скин", blueprintTitle: "Редактировать чертёж", submit: "Отправить изменения", name: "Название", introduction: "Описание", tags: "Теги", visibility: "Видимость", visibilityPublic: "Публичный", visibilityUnlisted: "По ссылке", visibilityPrivate: "Приватный", armModel: "Модель рук", modelClassic: "Классическая", modelSlim: "Тонкая", reason: "Описание изменений", loginRequired: "Войдите перед редактированием.", submitted: "Изменения отправлены. Языковые версии, требующие проверки, будут опубликованы после одобрения.", saveFailed: "Не удалось сохранить изменения.", loadFailed: "Не удалось загрузить данные редактора.", defaultReason: "Изменение локализованного содержимого" },
+  mods: {
+    detail: { downloads: {
+      title: "Файлы проекта", subtitle: "Выберите версию Minecraft и загрузчик, затем скачайте файл напрямую с Mcmods-cn, Modrinth или CurseForge без перехода на внешнюю страницу проекта.",
+      minecraftVersion: "Версия Minecraft", all: "Все", loader: "Загрузчик", allLoaders: "Все загрузчики", source: "Источник", allSources: "Все источники", externalSources: "Внешние источники",
+      noFiles: "Нет файлов, соответствующих фильтрам.", loadFailed: "Не удалось загрузить файлы проекта.", downloadFailed: "Не удалось подготовить скачивание.", downloadCount: "Скачиваний: {count}", updated: "Обновлено {date}", preparing: "Подготовка…", download: "Скачать",
+      deleteConfirm: "Удалить {name} из загрузок сайта?", deleteFailed: "Не удалось удалить файл проекта.", providerUnavailable: "{source} временно недоступен.",
+      uploadTitle: "Загрузить файл выпуска", uploadDescription: "Загрузите доверенный файл выпуска для {project}. Требуется отдельное разрешение проекта на загрузку файлов.", projectFile: "Файл выпуска ({formats})", displayName: "Отображаемое имя", versionName: "Версия проекта", gameVersions: "Версии Minecraft", loaders: "Загрузчики", releaseChannel: "Канал выпуска",
+      channels: { release: "Релиз", beta: "Бета", alpha: "Альфа" }, unsupportedFileFormat: "Выберите поддерживаемый файл: {formats}.", metadataRequired: "Необходимо указать версию проекта, версию Minecraft и загрузчик.", upload: "Загрузить файл", uploading: "Загрузка…", uploaded: "Файл загружен. Скачивание станет доступно после успешной проверки безопасности.", uploadFailed: "Не удалось загрузить файл.",
+    } },
+    card: { siteDownloads: "Загрузки на сайте" },
     exportImport: {
-      ...en.mods.exportImport,
       modalDescription: "Перед импортом проверяются ZIP и выбранная версия материалов.",
       dropHint: "Исходный ZIP остаётся закрытым. После успешного импорта файл ставится в очередь на удаление. Сохраните локальную копию.",
       importInBackground: "Файл загружен. Можно закрыть окно. Результат придёт в уведомлении.",
       reviewNotice: "Импорт ожидает проверки. После одобрения материалы будут опубликованы.",
-      uploadPhases: { ...en.mods.exportImport.uploadPhases, preparing: "Подготовка загрузки", uploading: "Загрузка файла" },
+      uploadPhases: { preparing: "Подготовка загрузки", uploading: "Загрузка файла" },
     },
-    submission: { ...en.mods.submission, autoPending: "Проверьте и дополните импортированные сведения перед отправкой на проверку.", defaultLocale: "Язык содержимого по умолчанию", galleryUploadFailed: "Не удалось загрузить изображение галереи.", modIds: { title: "ID мода", hint: "Для разных версий Minecraft можно зарегистрировать текущие и прежние ID. Основной ID используется для канонического отображения, а все ID указывают на один глобальный ресурс.", add: "Добавить ID", identifier: "ID мода", minecraftVersions: "Подходящие версии Minecraft", allSupportedVersions: "Все поддерживаемые версии Minecraft", primary: "Основной ID" }, sections: { ...en.mods.submission.sections, gallery: "Галерея", galleryHint: "Изображения загружаются напрямую в приватное OSS и проверяются вместе с полной редакцией мода." }, actions: { ...en.mods.submission.actions, uploadGallery: "Загрузить изображения галереи", uploadingGallery: "Загрузка…" } } },
-  catalogEditor: { ...en.catalogEditor },
-  modContent: { ...en.modContent, managerBack: "Назад к {name}", templates: { ...en.modContent.templates, loot_table: "Таблицы добычи", game_setting: "Настройки игры" } },
+    submission: { autoPending: "Проверьте и дополните импортированные сведения перед отправкой на проверку.", defaultLocale: "Язык содержимого по умолчанию", galleryUploadFailed: "Не удалось загрузить изображение галереи.", modIds: { title: "ID мода", hint: "Для разных версий Minecraft можно зарегистрировать текущие и прежние ID. Основной ID используется для канонического отображения, а все ID указывают на один глобальный ресурс.", add: "Добавить ID", identifier: "ID мода", minecraftVersions: "Подходящие версии Minecraft", allSupportedVersions: "Все поддерживаемые версии Minecraft", primary: "Основной ID" }, sections: { gallery: "Галерея", galleryHint: "Изображения загружаются напрямую в приватное OSS и проверяются вместе с полной редакцией мода." }, actions: { uploadGallery: "Загрузить изображения галереи", uploadingGallery: "Загрузка…" } } },
+  modContent: { managerBack: "Назад к {name}", templates: { loot_table: "Таблицы добычи", game_setting: "Настройки игры" } },
   resourceEditor: {
-    ...en.resourceEditor,
-    lootEditor: { ...en.resourceEditor.lootEditor, clearQuantity: "Удалить это правило количества" },
+    bindingsTitle: "Связанные ресурсы",
+    bindingsVisibility: "Связей: {count}. Видны администраторам с правом просмотра технических связей.",
+    bindingsSearch: "Поиск по моду или версии данных",
+    bindingActive: "Активно",
+    bindingMod: "Мод",
+    bindingsEmpty: "Связанных ресурсов нет",
+    bindingFilter: "Связи ресурсов",
+    hasBindings: "Со связями",
+    noBindings: "Без связей",
+    bindingCount: "Связей: {count}",
+    lootEditor: { clearQuantity: "Удалить это правило количества" },
     catalogShort: "Ресурсы", catalogTitle: "Глобальный каталог ресурсов", catalogDescription: "Ищите игровые ресурсы по названию, идентификатору или типу.",
     versionedDefinition: "Изменяйте определение ресурса в связанной версии мода.",
     search: "Поиск ресурсов", searchPlaceholder: "Локализованное имя или ID ресурса", allKinds: "Все типы", allRegistries: "Все пространства имён", empty: "Подходящих ресурсов нет.", globalResource: "Глобальный ресурс",
@@ -148,7 +160,6 @@ const ru = {
     extensionTitle: "Данные расширения мода", extensionDescription: "Добавьте будущие или специфичные для мода свойства объектом JSON.", applyExtensions: "Применить JSON", extensionInvalid: "Введите корректный объект JSON без зарезервированных имён разделов.",
   },
   contentTranslation: {
-    ...en.contentTranslation,
     pollTimedOut: "Перевод ещё обрабатывается. Автоматическая проверка остановлена; обновите статус позже.",
     refreshStatus: "Обновить статус",
     loading: "Определение языка содержимого…", aiBadge: "Переведено ИИ", humanCorrectedBadge: "Исправлено вручную", showingFallback: "Показан резервный текст на языке {locale}",
@@ -156,13 +167,12 @@ const ru = {
     paidExplanation: "Перевести содержимое на язык {locale} и сохранить. Операция расходует дневной лимит токенов ИИ.", translate: "Перевести", requesting: "Запрос…", loginToTranslate: "Войдите для перевода", noPermission: "Перевод недоступен", readOnly: "Версия {locale} доступна только для перевода ИИ и не редактируется вручную.", failed: "Не удалось выполнить перевод ИИ. Повторите попытку позже.",
   },
   contentLanguage: {
-    ...en.contentLanguage,
     title: "Языки содержимого", description: "В качестве первого языка содержимого можно выбрать любой язык из списка Minecraft. В качестве второго выберите один из языков, поддерживаемых сайтом.",
     primary: "Первый язык содержимого", primaryHint: "Сайт сначала ищет этот язык; неподдерживаемый язык доступен как цель перевода только для чтения.", secondary: "Второй язык содержимого", secondaryHint: "Используется, если версия на первом языке отсутствует.",
     chineseFallbackHint: "Упрощённый и традиционный китайский подменяют друг друга до перехода к английскому.", editablePrimary: "Редактируемый язык", translationOnlyPrimary: "Только перевод", save: "Сохранить языки", saved: "Языковые настройки сохранены.", required: "Укажите первый и второй языки.", loadFailed: "Не удалось загрузить языковые настройки.", saveFailed: "Не удалось сохранить языковые настройки.",
   },
-  admin: { ...en.admin, title: "Панель администрирования", i18n: "Управление языками", translationManager: "Управление переводами",
-    automation: { ...en.admin.automation,
+  admin: { title: "Панель администрирования", i18n: "Управление языками", translationManager: "Управление переводами",
+    automation: {
       draftUnavailable: "Черновик недоступен",
       draftUnavailableHelp: "Срок действия учтённого в квоте черновика истёк или он удалён. Проверьте, существует ли проект, или восстановите исходный черновик.",
       batchSize: "Проектов в пакете",
@@ -172,8 +182,8 @@ const ru = {
       maxConcurrency: "Одновременные запуски сборщика",
       aiDailyTokenBudget: "Суточный бюджет токенов ИИ",
     },
-    nats: { ...en.admin.nats, newStreamCapacity: "Ёмкость новых потоков (МиБ)" },
-    ai: { ...en.admin.ai,
+    nats: { newStreamCapacity: "Ёмкость новых потоков (МиБ)" },
+    ai: {
       reviewHiddenKey: "Сохранённые ключи скрыты. При повторном применении изменения текущий ключ будет заменён или удалён.",
       reviewKeyDestination: "Новый адрес для {provider} — {origin}. Чтобы использовать там ключ, перейдите к текущим настройкам и введите его заново.",
       configSaveFailed: "Не удалось сохранить настройки. Ваш черновик сохранён.",
@@ -199,13 +209,4 @@ const ru = {
     },
   },
 };
-ru.mods = { ...ru.mods, detail: { ...ru.mods.detail, downloads: {
-  ...en.mods.detail.downloads,
-  title: "Файлы проекта", subtitle: "Выберите версию Minecraft и загрузчик, затем скачайте файл напрямую с Mcmods-cn, Modrinth или CurseForge без перехода на внешнюю страницу проекта.",
-  minecraftVersion: "Версия Minecraft", all: "Все", loader: "Загрузчик", allLoaders: "Все загрузчики", source: "Источник", allSources: "Все источники", externalSources: "Внешние источники",
-  noFiles: "Нет файлов, соответствующих фильтрам.", loadFailed: "Не удалось загрузить файлы проекта.", downloadFailed: "Не удалось подготовить скачивание.", downloadCount: "Скачиваний: {count}", updated: "Обновлено {date}", preparing: "Подготовка…", download: "Скачать",
-  deleteConfirm: "Удалить {name} из загрузок сайта?", deleteFailed: "Не удалось удалить файл проекта.", providerUnavailable: "{source} временно недоступен.",
-  uploadTitle: "Загрузить файл выпуска", uploadDescription: "Загрузите доверенный файл выпуска для {project}. Требуется отдельное разрешение проекта на загрузку файлов.", projectFile: "Файл выпуска ({formats})", displayName: "Отображаемое имя", versionName: "Версия проекта", gameVersions: "Версии Minecraft", loaders: "Загрузчики", releaseChannel: "Канал выпуска",
-  channels: { release: "Релиз", beta: "Бета", alpha: "Альфа" }, unsupportedFileFormat: "Выберите поддерживаемый файл: {formats}.", metadataRequired: "Необходимо указать версию проекта, версию Minecraft и загрузчик.", upload: "Загрузить файл", uploading: "Загрузка…", uploaded: "Файл загружен. Скачивание станет доступно после успешной проверки безопасности.", uploadFailed: "Не удалось загрузить файл.",
-} } };
-export default ru;
+export default messagesWithFallback(en, ownMessages);

@@ -25,7 +25,7 @@ export interface StructureCanvasProps {
   autoRotate?: boolean
   showGrid?: boolean
   onLoaded?: (result: StructureRendererLoadResult) => void
-  onRenderedCover?: (cover: Blob) => void | Promise<void>
+  onRenderedCover?: (cover: Blob, signal: AbortSignal) => void | Promise<void>
   onSelectBlock?: (block: BlueprintBlock | null) => void
   layerMin?: number
   layerMax?: number
@@ -96,7 +96,7 @@ export function StructureCanvas({
               onLoadedRef.current?.(value)
               if (onRenderedCoverRef.current) {
                 activeRenderer.captureImage()
-                  .then((cover) => { if (!cancelled) return onRenderedCoverRef.current?.(cover) })
+                  .then((cover) => { if (!cancelled) return onRenderedCoverRef.current?.(cover, controller.signal) })
                   .catch(() => undefined)
               }
             }

@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
-import { useAuthSnapshot } from "../_lib/auth";
+import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import {
   createPlayerProfile,
@@ -38,10 +38,10 @@ const playerProfileNamePattern = /^[A-Za-z0-9_]{3,16}$/;
 
 export function UserPlayerProfilesPanel(props: { token: string }) {
   const { user } = useAuthSnapshot();
-  return <UserPlayerProfilesSession key={`${user?.id || "guest"}:${props.token}`} {...props} />;
+  return <UserPlayerProfilesSession key={`${user?.id || "guest"}:${props.token}`} {...props} canAdd={hasPermission(user, "skin.profile.create")} canWrite={hasPermission(user, "skin.profile.write")} canSetCredential={hasPermission(user, "skin.launcher.login")} />;
 }
 
-function UserPlayerProfilesSession({ token }: { token: string }) {
+function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }: { token: string; canAdd: boolean; canWrite: boolean; canSetCredential: boolean }) {
   const { locale, t } = useI18n();
   const bioId = useId();
   const [service, setService] = useState<SkinServiceInfo | null>(null);
@@ -68,7 +68,7 @@ function UserPlayerProfilesSession({ token }: { token: string }) {
   const validBio = Array.from(draft.bio.trim()).length <= 500;
   const passwordBytes = new TextEncoder().encode(launcherPassword).length;
   const validPassword = passwordBytes >= 12 && passwordBytes <= 256;
-  const canCreate = readable.profiles && readable.service && (!service?.profileLimit || profiles.length < service.profileLimit) && playerProfileNamePattern.test(newProfileName.trim());
+  const canCreate = canAdd && readable.profiles && readable.service && (!service?.profileLimit || profiles.length < service.profileLimit) && playerProfileNamePattern.test(newProfileName.trim());
   const inFlight = useRef(false);
   const refreshing = useRef(false);
 
@@ -175,7 +175,7 @@ function UserPlayerProfilesSession({ token }: { token: string }) {
   }
 
   async function saveProfile() {
-    if (busy || inFlight.current || refreshing.current || !selected || !validBio || !playerProfileNamePattern.test(draft.name.trim())) return;
+    if (!canWrite || busy || inFlight.current || refreshing.current || !selected || !validBio || !playerProfileNamePattern.test(draft.name.trim())) return;
     inFlight.current = true;
     setBusy("profile");
     try {
@@ -196,7 +196,7 @@ function UserPlayerProfilesSession({ token }: { token: string }) {
   }
 
   async function saveTextures() {
-    if (!selected || busy || inFlight.current || refreshing.current) return;
+    if (!canWrite || !selected || busy || inFlight.current || refreshing.current) return;
     inFlight.current = true;
     setBusy("textures");
     try {
@@ -214,7 +214,7 @@ function UserPlayerProfilesSession({ token }: { token: string }) {
   }
 
   async function removeProfile() {
-    if (busy || inFlight.current || refreshing.current || !selected || !window.confirm(t("skins.deleteProfileConfirm", { name: selected.name }))) return;
+    if (!canWrite || busy || inFlight.current || refreshing.current || !selected || !window.confirm(t("skins.deleteProfileConfirm", { name: selected.name }))) return;
     inFlight.current = true;
     setBusy("delete-profile");
     try {
@@ -255,7 +255,7 @@ function UserPlayerProfilesSession({ token }: { token: string }) {
   }
 
   async function updateCredential() {
-    if (busy || inFlight.current || refreshing.current) return;
+    if (!canSetCredential || busy || inFlight.current || refreshing.current) return;
     if (service?.enabled !== true) {
       setMessage(t("skins.launcherServiceUnavailable"));
       return;
@@ -368,7 +368,7 @@ function UserPlayerProfilesSession({ token }: { token: string }) {
         <div className="mt-5 grid gap-5 xl:grid-cols-[300px_minmax(0,1fr)]">
           <aside className="space-y-3">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-              <input className="field" maxLength={16} minLength={3} pattern="[A-Za-z0-9_]{3,16}" placeholder={t("skins.profileName")} value={newProfileName} onChange={(event) => setNewProfileName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createProfile(); } }} />
+              <input className="field" disabled={!canAdd} maxLength={16} minLength={3} pattern="[A-Za-z0-9_]{3,16}" placeholder={t("skins.profileName")} value={newProfileName} onChange={(event) => setNewProfileName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createProfile(); } }} />
               <button aria-label={t("common.create")} className="button-primary focus-ring" disabled={!canCreate || busy === "create"} type="button" onClick={() => void createProfile()}>+</button>
             </div>
             {readable.profiles && readable.service && service?.profileLimit ? <p className="text-xs text-[var(--muted)]">{t("skins.profileLimit", { used: profiles.length, limit: service.profileLimit })}</p> : null}
@@ -388,7 +388,7 @@ function UserPlayerProfilesSession({ token }: { token: string }) {
               <SkinViewerCanvas capeUrl={skinTextureURL(selected.cape)} className="h-[480px]" model={selected.skin?.model || "default"} skinUrl={skinTextureURL(selected.skin)} />
               <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] bg-[var(--panel)] p-3"><span className="min-w-0 truncate font-mono text-xs text-[var(--muted)]">{selected.publicId}</span><Link className="text-sm font-black text-[var(--accent)]" href={`/players/${selected.publicId}`}>{t("skins.openPublicProfile")}</Link></div>
             </section>
-            <div className="space-y-4">
+            <fieldset className="min-w-0 space-y-4" disabled={!canWrite}>
               <section className="rounded-lg border border-[var(--line)] p-4">
                 <h3 className="font-black">{t("skins.profileSettings")}</h3>
                 <div className="mt-3 grid gap-3">
@@ -412,7 +412,7 @@ function UserPlayerProfilesSession({ token }: { token: string }) {
                 </div>
               </section>
               <button className="text-sm font-bold text-[var(--red)] hover:underline" disabled={busy === "delete-profile"} type="button" onClick={() => void removeProfile()}>{t("skins.deleteProfile")}</button>
-            </div>
+            </fieldset>
           </div> : null}
         </div>
       </div>
@@ -434,10 +434,10 @@ function UserPlayerProfilesSession({ token }: { token: string }) {
             {launcherServiceEnabled ? <><CopyCard copied={copied === "root"} label={t("skins.serviceAddress")} value={apiRoot} onCopy={() => void copyValue("root", apiRoot)} /><CopyCard copied={copied === "authlib"} draggable label={t("skins.authlibValue")} value={authlibValue} onCopy={() => void copyValue("authlib", authlibValue)} /></> : null}
             <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-6 text-amber-800 dark:text-amber-200">{t("skins.launcherPasswordSecurity")}</p>
             <label className="text-sm font-black">{t("skins.launcherPassword")}
-              <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2"><input autoComplete="new-password" className="field" disabled={!launcherServiceEnabled} aria-invalid={Boolean(launcherPassword) && !validPassword} type={showPassword ? "text" : "password"} value={launcherPassword} onChange={(event) => setLauncherPassword(event.target.value)} /><button className="button-secondary focus-ring" disabled={!launcherServiceEnabled} type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? t("login.hidePassword") : t("login.showPassword")}</button></div>
+              <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2"><input autoComplete="new-password" className="field" disabled={!canSetCredential || !launcherServiceEnabled} aria-invalid={Boolean(launcherPassword) && !validPassword} type={showPassword ? "text" : "password"} value={launcherPassword} onChange={(event) => setLauncherPassword(event.target.value)} /><button className="button-secondary focus-ring" disabled={!canSetCredential || !launcherServiceEnabled} type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? t("login.hidePassword") : t("login.showPassword")}</button></div>
               <span className="mt-2 block text-xs font-normal text-[var(--muted)]">{t("skins.launcherPasswordHint")}</span>
             </label>
-            <div className="flex flex-wrap gap-2"><button className="button-primary focus-ring" disabled={!launcherServiceEnabled || !validPassword || busy === "credential"} type="button" onClick={() => void updateCredential()}>{t("skins.saveCredential")}</button><button className="button-secondary focus-ring border-[var(--red)] text-[var(--red)]" disabled={!service?.launcher?.enabled || busy === "revoke-credential"} type="button" onClick={() => void revokeCredential()}>{t("skins.revokeCredential")}</button></div>
+            <div className="flex flex-wrap gap-2"><button className="button-primary focus-ring" disabled={!canSetCredential || !launcherServiceEnabled || !validPassword || busy === "credential"} type="button" onClick={() => void updateCredential()}>{t("skins.saveCredential")}</button><button className="button-secondary focus-ring border-[var(--red)] text-[var(--red)]" disabled={!service?.launcher?.enabled || busy === "revoke-credential"} type="button" onClick={() => void revokeCredential()}>{t("skins.revokeCredential")}</button></div>
           </div>
           <div>
             <h3 className="font-black">{t("skins.launcherSessions")}</h3>

@@ -30,13 +30,22 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
   const resourceReads: Array<{offset:number;locale:string}> = [];
   const batches: Array<Record<string, unknown>> = [];
   let filteredAttempts = 0;
+  let versionReads = 0;
   const browser = await controlled(({ path, method, body, url }) => {
     if (path === `/api/v1/catalog/recipes/${recipeId}`) {
       if (method === "PUT") { writes.push(JSON.parse(body)); return { status: 503, error: "Controlled recipe save failure" }; }
       return { data: { publicId: recipeId, recipeTypePublicId: typeId, templatePublicId: templateId, canonicalSourceId: "fixture:crafting_source", applicableVersions: ["1.21"], defaultLocale: "en-US", localizations: [{ locale: "en-US", name: "Synthetic recipe", summary: "", contentMarkdown: "", provenance: "human", reviewStatus: "approved", editable: true }], publishedRevisionId: "revision-before", reviewStatus: "approved", definition: nested, bindings: { coolant: { candidates: [rawInput] }, result: { definition: bindingDefinition, candidates: [{ resourcePublicId: "resource01", canonicalId: "fixture:item", kindCode: "minecraft.item", amount: 1, definition: candidateDefinition }] } } } };
     }
     if (path === "/api/v1/recipe-types") return { data: { items: [{ publicId: typeId, canonicalId: "minecraft:crafting", name: "Synthetic crafting" }], total: 1 } };
-    if (path === "/api/v1/catalog/recipe-source-versions") return { data: { items: [] } };
+    if (path === "/api/v1/minecraft/versions") {
+      if (++versionReads === 1) return { status: 503, error: "Version service briefly unavailable" };
+      return { data: { versions: [{ code: "1.22", type: "release" }], loaders: [] } };
+    }
+    if (path === "/api/v1/catalog/recipe-source-versions") {
+      assert.equal(url.searchParams.get("limit"), "50");
+      return { data: { items: url.searchParams.get("q") === "late edition"
+        ? [{ publicId: "source099", modPublicId: "project99", modName: "Late edition", label: "Late edition 99", minecraftVersions: [], loaders: [] }] : [] } };
+    }
     if (path === `/api/v1/recipe-types/${typeId}/templates`) return { data: { items: [template] } };
     if (path === `/api/v1/recipe-templates/${templateId}`) return { data: template };
     if (path === "/api/v1/catalog/resource-presentations") { batches.push(JSON.parse(body)); return { data: { items: [{ ...resource, names: { "en-US": "Hydrated item", "zh-CN": "水合物品" } }] } }; }
@@ -57,10 +66,24 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
     await name.waitFor();
     await page.getByLabel(/^Recipe methods/).locator(`option[value="${typeId}"]`).waitFor({ state: "attached" });
     await page.getByLabel("Amount", { exact: true }).fill("3");
+    const searchSource = page.getByRole("searchbox", { name: /Search by mod name/ });
+    await searchSource.fill("late edition");
+    const sourceSelect = page.getByRole("combobox", { name: /Source mod data version/ });
+    await sourceSelect.selectOption("source099");
+    const filtered = page.waitForResponse(response => response.url().includes("recipe-source-versions?q=unmatched"));
+    await searchSource.fill("unmatched");
+    await (await filtered).finished();
+    assert.equal(await sourceSelect.inputValue(), "source099");
+    await page.locator("button[aria-haspopup=dialog]").filter({ hasText: "1.21" }).click();
+    const versionDialog = page.getByRole("dialog", { name: "Select Minecraft versions" });
+    await versionDialog.getByRole("button", { name: "Retry", exact: true }).click();
+    await versionDialog.getByRole("button", { name: /1.22 Release/ }).waitFor();
+    await versionDialog.getByRole("button", { name: "Close", exact: true }).click();
     await name.fill("Changed recipe with imported extensions");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByText("Controlled recipe save failure", { exact: true }).waitFor();
     assert.equal(writes.length, 1);
+    assert.equal(writes[0].sourceVersionPublicId, "source099");
     assert.deepEqual(writes[0].definition, nested);
     const input = (writes[0].bindings as Record<string, { candidates: Array<Record<string, unknown>> }>).coolant.candidates;
     assert.equal(input.length, 1);
@@ -188,6 +211,18 @@ test("BUG147 addon parent facets preserve an off-page selection and load more wi
     await page.getByRole("button", { name: "Load more parent projects", exact: true }).click();
     await page.getByRole("checkbox", { name: "Second-page parent", exact: true }).waitFor();
     assert.equal(await selected.isChecked(), true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const trigger = page.getByRole("button", { name: /^Filters \(1\)$/ });
+    const previousOverflow = await page.evaluate(() => document.body.style.overflow);
+    await trigger.click();
+    const drawer = page.getByRole("dialog", { name: "Filter projects" });
+    assert.equal(await drawer.getByRole("checkbox", { name: "Selected off-page parent" }).isChecked(), true);
+    await drawer.getByRole("checkbox", { name: "Second-page parent" }).waitFor();
+    assert.equal(await drawer.evaluate(node => node.matches(":modal")), true);
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "detached" });
+    assert.equal(await trigger.evaluate(node => node === document.activeElement), true);
+    assert.equal(await page.evaluate(() => document.body.style.overflow), previousOverflow);
     assert.deepEqual(calls, [{cursor:"",selected:["selected-last"]},{cursor:"parent-next",selected:["selected-last"]}]);
   } finally { await browser.close(); }
 });

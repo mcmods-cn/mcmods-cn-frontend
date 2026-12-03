@@ -37,6 +37,12 @@ test("real HTTP 204 mutations complete and malformed successful envelopes fail e
     const cancelled = new AbortController();
     cancelled.abort();
     await assert.rejects(rating.getRatingSummary("mod", "cancelled", undefined, cancelled.signal), { name: "AbortError" });
+    const delayed = new AbortController();
+    const reason = new DOMException("superseded body", "AbortError");
+    await assert.rejects(api.apiRequest("/valid", { signal: delayed.signal }, undefined, async () => {
+      const body = new ReadableStream({ pull(controller) { delayed.abort(reason); controller.error(reason); } });
+      return new Response(body);
+    }), (error: unknown) => error === reason);
     assert.deepEqual(await api.apiRequest("/valid"), { saved: true });
     await assert.rejects(api.apiRequest("/malformed"), { code: "API_RESPONSE_EMPTY" });
   } finally {

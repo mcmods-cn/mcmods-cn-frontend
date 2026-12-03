@@ -63,8 +63,8 @@ type UserOverview = {
 };
 
 export function UserHome() {
-  const { token, user } = useAuthSnapshot();
-  return <UserHomeSession key={`${user?.id || "guest"}:${token || "guest"}`} />;
+  const { generation, token, user } = useAuthSnapshot();
+  return <UserHomeSession key={`${generation}:${user?.id || "guest"}:${token || "guest"}`} />;
 }
 
 function UserHomeSession() {
@@ -325,32 +325,13 @@ function UserHomeSession() {
     }
   }
 
-  async function updateEmailNotifications(enabled: boolean) {
+  async function updateNotificationSettings(patch: Partial<{ emailEnabled: boolean; projectUpdatesEnabled: boolean }>) {
     if (!token || savingSettings || !notificationSettingsLoaded) return;
     setSavingSettings(true);
     try {
       const settings = await apiRequest<{ emailEnabled: boolean; projectUpdatesEnabled: boolean }>(
         "/api/v1/users/me/notification-settings",
-        { method: "PUT", body: JSON.stringify({ emailEnabled: enabled }) },
-        token,
-      );
-      setEmailNotifications(settings.emailEnabled);
-      setProjectUpdateNotifications(settings.projectUpdatesEnabled);
-      setMessage(t("user.notificationSettingsSaved"));
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("user.notificationSettingsFailed"));
-    } finally {
-      setSavingSettings(false);
-    }
-  }
-
-  async function updateProjectNotifications(enabled: boolean) {
-    if (!token || savingSettings || !notificationSettingsLoaded) return;
-    setSavingSettings(true);
-    try {
-      const settings = await apiRequest<{ emailEnabled: boolean; projectUpdatesEnabled: boolean }>(
-        "/api/v1/users/me/notification-settings",
-        { method: "PUT", body: JSON.stringify({ projectUpdatesEnabled: enabled }) },
+        { method: "PUT", body: JSON.stringify(patch) },
         token,
       );
       setEmailNotifications(settings.emailEnabled);
@@ -527,7 +508,7 @@ function UserHomeSession() {
                   checked={emailNotifications}
                   disabled={savingSettings || !notificationSettingsLoaded}
                   type="checkbox"
-                  onChange={(event) => void updateEmailNotifications(event.target.checked)}
+                  onChange={(event) => void updateNotificationSettings({ emailEnabled: event.target.checked })}
                 />
               </label>
               <label className="mt-3 flex items-center justify-between gap-4 rounded-lg border border-[var(--line)] p-4">
@@ -535,7 +516,7 @@ function UserHomeSession() {
                   <span className="block font-semibold">{t("user.projectUpdateNotifications")}</span>
                   <span className="mt-1 block text-sm text-[var(--muted)]">{t("user.projectUpdateNotificationsDescription")}</span>
                 </span>
-                <input checked={projectUpdateNotifications} disabled={savingSettings || !notificationSettingsLoaded} type="checkbox" onChange={(event) => void updateProjectNotifications(event.target.checked)} />
+                <input checked={projectUpdateNotifications} disabled={savingSettings || !notificationSettingsLoaded} type="checkbox" onChange={(event) => void updateNotificationSettings({ projectUpdatesEnabled: event.target.checked })} />
               </label>
             </section> : activeSection === "statistics" ? <UserStatisticsPanel token={token} /> : activeSection === "drafts" ? <UserDraftsPanel token={token} /> : activeSection === "favorites" ? <FavoriteCollectionsPanel token={token} /> : activeSection === "project-follows" ? <ProjectFollowsPanel token={token} /> : null}
 
@@ -603,6 +584,7 @@ function UserHomeSession() {
             {activeSection === "economy" ? (
               <UserEconomyPanel
                 token={token}
+                user={user}
                 onBackgroundChange={(profileBackgroundUrl) =>
                   setProfile((current) => current ? { ...current, profileBackgroundUrl } : current)
                 }
@@ -640,10 +622,11 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
   const [collections, setCollections] = useState<FavoriteCollection[]>([]);
   const [collectionPage, setCollectionPage] = useState<FavoritePage<FavoriteCollection> | null>(null);
   const [favoriteCollectionCursorHistory, setFavoriteCollectionCursorHistory] = useState<string[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string | null; cursors: string[] }>({ id: null, cursors: [] });
+  const { id: selectedId, cursors: favoriteItemCursorHistory } = selection;
   const [items, setItems] = useState<FavoriteCollectionItem[]>([]);
   const [itemPage, setItemPage] = useState<FavoritePage<FavoriteCollectionItem> | null>(null);
-  const [favoriteItemCursorHistory, setFavoriteItemCursorHistory] = useState<string[]>([]);
+  const [collectionVersion, setCollectionVersion] = useState(0);
   const [name, setName] = useState("");
   const [newCollectionPublic, setNewCollectionPublic] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -655,41 +638,21 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
     setMessage(error instanceof Error ? error.message : t("favorites.loadFailed"));
   });
 
-  const refreshCollections = useCallback(async () => {
+  function refreshCollections() {
     setLoading(true);
-    setItems([]);
-    setItemPage(null);
-    try {
-      const next = await loadFavoriteCollections(token, currentCollectionCursor);
-      setCollections(next.items);
-      setCollectionPage(next);
-      setMessage("");
-      setSelectedId((current) => current && next.items.some((item) => item.id === current) ? current : next.items[0]?.id ?? null);
-      setFavoriteItemCursorHistory([]);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("favorites.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [currentCollectionCursor, t, token]);
+    setCollectionVersion(value => value + 1);
+  }
 
   useEffect(() => {
     let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setLoading(true);
-        setItems([]);
-        setItemPage(null);
-      }
-    });
+    queueMicrotask(() => { if (!cancelled) setLoading(true); });
     loadFavoriteCollections(token, currentCollectionCursor)
       .then((next) => {
         if (cancelled) return;
         setCollections(next.items);
         setCollectionPage(next);
-        setSelectedId((current) => current && next.items.some((item) => item.id === current) ? current : next.items[0]?.id ?? null);
+        setSelection(current => next.items.some(item => item.id === current.id) ? current : { id: next.items[0]?.id ?? null, cursors: [] });
         setMessage("");
-        setFavoriteItemCursorHistory([]);
       })
       .catch((error) => {
         if (!cancelled) showLoadError(error);
@@ -698,7 +661,7 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [currentCollectionCursor, token]);
+  }, [currentCollectionCursor, collectionVersion, token]);
   useEffect(() => {
     if (!selectedId) {
       queueMicrotask(() => {
@@ -727,7 +690,7 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
     setMessage("");
     try {
       await createFavoriteCollection(token, nextName, newCollectionPublic);
-      await refreshCollections();
+      refreshCollections();
       setName("");
       setNewCollectionPublic(false);
     } catch (error) {
@@ -743,7 +706,7 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
     setMessage("");
     try {
       await deleteFavoriteCollection(token, collection.id);
-      await refreshCollections();
+      refreshCollections();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("favorites.deleteFailed"));
     } finally {
@@ -802,7 +765,7 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
         <aside className="grid content-start gap-2">
           {loading ? <p className="p-3 font-bold text-[var(--muted)]">{t("common.loading")}</p> : collections.map((collection) => (
             <div className={`flex items-center rounded-lg border ${selectedId === collection.id ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`} key={collection.id}>
-              <button className="focus-ring min-w-0 flex-1 px-3 py-3 text-left" type="button" onClick={() => { setSelectedId(collection.id); setFavoriteItemCursorHistory([]); }}>
+              <button className="focus-ring min-w-0 flex-1 px-3 py-3 text-left" type="button" onClick={() => { setSelection({ id: collection.id, cursors: [] }); }}>
                 <span className="block truncate font-bold">{collection.isDefault ? t("favorites.defaultFolder") : collection.name}</span>
                 <span className="text-xs text-[var(--muted)]">{collection.isPublic ? t("favorites.public") : t("favorites.private")}</span>
               </button>
@@ -820,7 +783,7 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
             {selected ? <div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-[var(--line)] px-2 py-1 text-xs font-bold">{selected.isPublic ? t("favorites.public") : t("favorites.private")}</span><FavoriteModpackExport collectionId={selected.id} collectionName={selected.isDefault ? t("favorites.defaultFolder") : selected.name} initialTaskId={exportTaskId} token={token} /></div> : null}
           </div>
           {items.length ? <div className="mt-3 grid gap-3 sm:grid-cols-2">{items.map((item) => <Link className="focus-ring rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={favoriteItemHref(item)} key={`${item.entityType}:${item.entityPublicId}`}><span className="block truncate font-bold">{item.metadata.primaryName || item.metadata.secondaryName || item.metadata.title || item.entityPublicId}</span><span className="mt-1 block truncate text-xs text-[var(--muted)]">{item.entityType} · {item.entityPublicId}</span></Link>)}</div> : <p className="py-12 text-center text-sm text-[var(--muted)]">{t("favorites.empty")}</p>}
-          {itemPage && (favoriteItemCursorHistory.length > 0 || itemPage.hasMore) ? <div className="mt-4 flex items-center justify-between gap-2"><button className="button-secondary focus-ring" disabled={favoriteItemCursorHistory.length === 0} type="button" onClick={() => setFavoriteItemCursorHistory((history) => history.slice(0, -1))}>{t("common.previous")}</button><span className="text-xs font-bold text-[var(--muted)]">{t("favorites.page", { page: favoriteItemCursorHistory.length + 1 })}</span><button className="button-secondary focus-ring" disabled={!itemPage.hasMore || !itemPage.nextCursor} type="button" onClick={() => setFavoriteItemCursorHistory((history) => [...history, itemPage.nextCursor])}>{t("common.next")}</button></div> : null}
+          {itemPage && (favoriteItemCursorHistory.length > 0 || itemPage.hasMore) ? <div className="mt-4 flex items-center justify-between gap-2"><button className="button-secondary focus-ring" disabled={favoriteItemCursorHistory.length === 0} type="button" onClick={() => setSelection(current => ({ ...current, cursors: current.cursors.slice(0, -1) }))}>{t("common.previous")}</button><span className="text-xs font-bold text-[var(--muted)]">{t("favorites.page", { page: favoriteItemCursorHistory.length + 1 })}</span><button className="button-secondary focus-ring" disabled={!itemPage.hasMore || !itemPage.nextCursor} type="button" onClick={() => setSelection(current => ({ ...current, cursors: [...current.cursors, itemPage.nextCursor] }))}>{t("common.next")}</button></div> : null}
         </section>
       </div>
     </section>

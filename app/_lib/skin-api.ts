@@ -126,7 +126,7 @@ export function loadSkinService(token?: string) {
   return apiRequest<SkinServiceInfo>("/api/v1/skin-service", {}, token);
 }
 
-export function loadSkins(query: SkinQuery, token?: string) {
+export function loadSkins(query: SkinQuery, token?: string, signal?: AbortSignal) {
   const params = new URLSearchParams();
   if (query.q) params.set("q", query.q);
   if (query.kind) params.set("kind", query.kind);
@@ -135,7 +135,7 @@ export function loadSkins(query: SkinQuery, token?: string) {
   if (query.order) params.set("order", query.order);
   params.set("limit", String(query.limit ?? 36));
   if (query.cursor) params.set("cursor", query.cursor);
-  return apiRequest<SkinListResponse>(`/api/v1/skins?${params}`, {}, token);
+  return apiRequest<SkinListResponse>(`/api/v1/skins?${params}`, { signal }, token);
 }
 
 export function loadSkin(publicId: string, token?: string, signal?: AbortSignal) {

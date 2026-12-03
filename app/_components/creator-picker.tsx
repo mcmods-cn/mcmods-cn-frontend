@@ -1,12 +1,14 @@
 "use client";
 
+import { PickerDialog } from "./picker-dialog";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { CreatorDetail, CreatorKind, CreatorRole, CreatorSummary } from "../_lib/community-api";
+import { useCursorCollection } from "./use-cursor-collection";
 import { loadCreatorPage, mergeCreatorPageItems } from "../_lib/creator-pagination.mts";
 import { useI18n } from "../_lib/i18n-provider";
 import type { BackendModAuthor } from "../_lib/mod-api";
@@ -20,12 +22,14 @@ export function CreatorPicker({
   onChange,
   allowedKinds = allCreatorKinds,
   allowTitle = false,
+  allowMultipleRoles = false,
   initialRoles = noInitialRoles,
 }: {
   value: BackendModAuthor[];
   onChange: (authors: BackendModAuthor[]) => void;
   allowedKinds?: CreatorKind[];
   allowTitle?: boolean;
+  allowMultipleRoles?: boolean;
   initialRoles?: CreatorRole[];
 }) {
   const { t } = useI18n();
@@ -77,7 +81,7 @@ export function CreatorPicker({
                 }}
               >
                 <option value="">{t("creators.noRole")}</option>
-                {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                {roles.map((role) => <option disabled={allowMultipleRoles && value.some((member, i) => i !== index && member.creatorId === author.creatorId && member.roleId === role.id)} key={role.id} value={role.id}>{role.name}</option>)}
               </select>
               {allowTitle ? (
                 <input className="field min-w-0" placeholder={t("creators.memberTitle")} value={author.title ?? ""} onChange={(event) => update(index, { ...author, title: event.target.value })} />
@@ -86,6 +90,11 @@ export function CreatorPicker({
                 {t("common.delete")}
               </button>
               </div>
+              {allowMultipleRoles && author.roleId && roles.some((role) => !value.some((member) => member.creatorId === author.creatorId && (!member.roleId || member.roleId === role.id))) && (
+                <button className="button-secondary focus-ring mt-2" type="button" onClick={() => onChange([...value, { ...author, roleId: undefined, role: "", title: "" }])}>
+                  + {t("creators.addMemberRole")}
+                </button>
+              )}
               {author.kind === "team" && author.members?.length ? <div className="mt-3 border-t border-[var(--line)] pt-3"><CreatorTeamMemberGroup linkMembers={false} members={author.members} /></div> : null}
             </div>
           ))}
@@ -150,20 +159,19 @@ function CreatorPickerDialog({
   const { token } = useAuthSnapshot();
   const [kind, setKind] = useState<"" | CreatorKind>(allowedKinds.length === 1 ? allowedKinds[0] : "");
   const [query, setQuery] = useState("");
-  const [items, setItems] = useState<CreatorSummary[]>([]);
-  const [nextCursor, setNextCursor] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [message, setMessage] = useState("");
+  const scope = JSON.stringify([allowedKinds, kind, query, token]);
+  const loadPage = useCallback((cursor: string, signal: AbortSignal) => loadCreatorPage<CreatorSummary>(
+    (path, requestSignal) => apiRequest(path, { signal: requestSignal }, token || undefined),
+    { limit: 40, kind, query, sort: "name", order: "asc" }, cursor, signal,
+  ), [kind, query, token]);
+  const { page, error, refresh, loading, loadingMore, loadMore } = useCursorCollection({
+    scope, loadPage, debounceMs: 180, mergeItems: mergeCreatorPageItems<CreatorSummary>,
+  });
   const [selected, setSelected] = useState<CreatorSummary[]>([]);
-  const [refreshKey, setRefreshKey] = useState(0);
   const [inserting, setInserting] = useState(false);
-  const requestGeneration = useRef(0);
-
-  const scope = JSON.stringify([allowedKinds, kind, query, refreshKey, token]);
-  const [loadedScope, setLoadedScope] = useState("");
+  const [insertError, setInsertError] = useState("");
+  const message = insertError || (error ? apiErrorMessage(error, t, t("creators.loadFailed")) : "");
   const insertRequest = useRef<AbortController | null>(null);
-  const moreRequest = useRef<AbortController | null>(null);
 
   useEffect(() => () => insertRequest.current?.abort(), []);
 
@@ -171,88 +179,21 @@ function CreatorPickerDialog({
     if (!selected.length || insertRequest.current) return;
     const controller = new AbortController();
     insertRequest.current = controller;
-    setInserting(true); setMessage("");
+    setInserting(true); setInsertError("");
     try { await onInsert(selected, controller.signal); }
-    catch (error) { if (!controller.signal.aborted) setMessage(apiErrorMessage(error, t, t("creators.loadFailed"))); }
+    catch (error) { if (!controller.signal.aborted) setInsertError(apiErrorMessage(error, t, t("creators.loadFailed"))); }
     finally {
       insertRequest.current = null;
       if (!controller.signal.aborted) setInserting(false);
     }
   }
 
-  useEffect(() => {
-    const generation = ++requestGeneration.current;
-    let cancelled = false;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setLoading(true);
-      setLoadingMore(false);
-      loadCreatorPage<CreatorSummary>(
-        (path, signal) => apiRequest(path, { signal }, token || undefined),
-        { limit: 40, kind, query, sort: "name", order: "asc" },
-        "",
-        controller.signal,
-      )
-        .then((result) => {
-          if (!cancelled && requestGeneration.current === generation) {
-            setLoadedScope(scope);
-            setItems(result.items.filter((item) => allowedKinds.includes(item.kind)));
-            setNextCursor(result.nextCursor);
-            setMessage("");
-          }
-        })
-        .catch((error) => {
-          if (!cancelled) { setLoadedScope(""); setMessage(apiErrorMessage(error, t, t("creators.loadFailed"))); }
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
-    }, 180);
-    return () => {
-      cancelled = true;
-      controller.abort();
-      moreRequest.current?.abort();
-      moreRequest.current = null;
-      window.clearTimeout(timer);
-    };
-  }, [allowedKinds, kind, query, scope, t, token]);
-
-  async function loadMore() {
-    const cursor = nextCursor;
-    if (!cursor || loadedScope !== scope || moreRequest.current) return;
-    const controller = new AbortController();
-    moreRequest.current = controller;
-    const generation = requestGeneration.current;
-    setLoadingMore(true);
-    setMessage("");
-    try {
-      const result = await loadCreatorPage<CreatorSummary>(
-        (path, signal) => apiRequest(path, { signal }, token || undefined),
-        { limit: 40, kind, query, sort: "name", order: "asc" },
-        cursor,
-        controller.signal,
-      );
-      if (controller.signal.aborted || requestGeneration.current !== generation) return;
-      setItems((current) => mergeCreatorPageItems(
-        current,
-        result.items.filter((item) => allowedKinds.includes(item.kind)),
-      ));
-      setNextCursor(result.nextCursor);
-    } catch (error) {
-      if (!controller.signal.aborted && requestGeneration.current === generation) {
-        setMessage(apiErrorMessage(error, t, t("creators.loadFailed")));
-      }
-    } finally {
-      if (moreRequest.current === controller) { moreRequest.current = null; setLoadingMore(false); }
-    }
-  }
-
   const selectedIDs = useMemo(() => new Set(selected.map((item) => item.publicId)), [selected]);
-  const available = useMemo(() => loadedScope === scope ? items.filter((item) => !existing.has(item.publicId)) : [], [existing, items, loadedScope, scope]);
+  const available = useMemo(() => page?.items.filter(item => allowedKinds.includes(item.kind) && !existing.has(item.publicId)) ?? [], [allowedKinds, existing, page]);
 
   return (
-    <div className="fixed inset-0 z-[90] grid place-items-center bg-black/50 p-4" role="presentation" onMouseDown={onClose}>
-      <section className="surface flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-lg" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}>
+    <PickerDialog aria-label={t("creators.selectTitle")} className="p-4 backdrop:bg-black/50" onDismiss={onClose}>
+      <section className="surface flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-lg">
         <header className="flex items-center justify-between gap-3 border-b border-[var(--line)] p-4">
           <div>
             <h2 className="text-xl font-black">{t("creators.selectTitle")}</h2>
@@ -279,8 +220,8 @@ function CreatorPickerDialog({
               </button>
             ))}
           </div>
-          {nextCursor ? <button className="button-secondary focus-ring w-full" disabled={loadingMore || loadedScope !== scope} type="button" onClick={() => void loadMore()}>{loadingMore ? t("common.loading") : t("creators.loadMore")}</button> : null}
-          {!loading && !message && loadedScope === scope && available.length === 0 ? <p className="py-5 text-center text-sm text-[var(--muted)]">{t("creators.noResults")}</p> : null}
+          {page?.nextCursor ? <button className="button-secondary focus-ring w-full" disabled={loadingMore} type="button" onClick={() => void loadMore()}>{loadingMore ? t("common.loading") : t("creators.loadMore")}</button> : null}
+          {!loading && !message && available.length === 0 ? <p className="py-5 text-center text-sm text-[var(--muted)]">{t("creators.noResults")}</p> : null}
           {loading ? <p className="py-5 text-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
           <section className="border-t border-[var(--line)] pt-4">
             <h3 className="font-black">{t("creators.selected", { count: selected.length })}</h3>
@@ -303,18 +244,18 @@ function CreatorPickerDialog({
                 <Link className="button-primary focus-ring" href={allowedKinds.length === 1 && allowedKinds[0] === "team" ? "/teams/new" : "/authors/new"} rel="noopener noreferrer" target="_blank">
                   {t("creators.openCreatePage")}
                 </Link>
-                <button className="button-secondary focus-ring" type="button" onClick={() => setRefreshKey((current) => current + 1)}>{t("common.refresh")}</button>
+                <button className="button-secondary focus-ring" type="button" onClick={refresh}>{t("common.refresh")}</button>
               </div>
             </section>
           ) : null}
           {message ? <div className="rounded-lg border border-[var(--red)] p-3" role="alert"><p>{message}</p>
-            {loadedScope !== scope && <button className="button-secondary focus-ring mt-2" type="button" onClick={() => setRefreshKey(key => key + 1)}>{t("common.retry")}</button>}</div> : null}
+            {!page && <button className="button-secondary focus-ring mt-2" type="button" onClick={refresh}>{t("common.retry")}</button>}</div> : null}
         </div>
         <footer className="flex justify-end gap-2 border-t border-[var(--line)] p-4">
           <button className="button-secondary focus-ring" type="button" onClick={onClose}>{t("common.cancel")}</button>
           <button className="button-primary focus-ring" disabled={!selected.length || inserting} type="button" onClick={() => void insert()}>{inserting ? t("common.loading") : t("creators.insertSelected")}</button>
         </footer>
       </section>
-    </div>
+    </PickerDialog>
   );
 }

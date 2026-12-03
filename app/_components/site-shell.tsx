@@ -13,6 +13,7 @@ import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
 import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage.mts";
 import { realtimeQueryCoordinator, realtimeQueryKeys } from "../_lib/realtime-query-cache.mts";
 import { useTheme } from "./theme-provider";
+import { LoginReturnLink } from "./page-feedback";
 import { useSiteBrand } from "./site-brand-provider";
 
 type SiteShellProps = {
@@ -532,9 +533,7 @@ function SiteHeader() {
               </Link>
             </>
           ) : (
-            <Link className="button-primary focus-ring px-4 py-2 text-sm" href={`/login?next=${encodeURIComponent(pathname || "/")}`}>
-              {t("common.login")}
-            </Link>
+            <LoginReturnLink className="button-primary focus-ring px-4 py-2 text-sm" nextPath={pathname || "/"} />
           )}
         </div>
       </div>

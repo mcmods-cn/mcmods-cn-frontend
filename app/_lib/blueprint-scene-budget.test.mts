@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   assertStructureSceneUsage,
   packInstanceLayers,
+  packedMeshUsage,
   selectPackedInstanceLayers,
   structureSceneTrackedBytes,
 } from "../../lib/mcmods-exporter/renderer/structureSceneBudget.mts";
@@ -26,6 +27,7 @@ test("joint browser budget rejects a sparse six-face 600k structure", () => {
   const sparseCube = {
     blockCount: 600_000,
     instanceCount: 3_600_000,
+    packedIndexCount: 3_600_000,
     contextCapacity: 0,
     layerEntryCount: 6,
     drawCallCount: 6,
@@ -34,6 +36,7 @@ test("joint browser budget rejects a sparse six-face 600k structure", () => {
   assert.doesNotThrow(() => assertStructureSceneUsage({
     ...sparseCube,
     instanceCount: 600_000,
+    packedIndexCount: 600_000,
     contextCapacity: 6_000,
     layerEntryCount: 200,
     drawCallCount: 1,
@@ -46,10 +49,40 @@ test("joint browser budget rejects a sparse six-face 600k structure", () => {
   assert.ok(structureSceneTrackedBytes({
     ...sparseCube,
     instanceCount: 600_000,
+    packedIndexCount: 600_000,
     contextCapacity: 6_000,
     layerEntryCount: 200,
     drawCallCount: 1,
   }) < 128 * 1024 * 1024);
+});
+
+test("slicing 300k checkerboard column blocks budgets all 1.8M indices and only the matrices that can be displayed", () => {
+  // 100 x 100 checkerboard, 60 blocks high. Each column has four exposed sides and two exposed ends.
+  const columns = 5_000;
+  const height = 60;
+  const blockCount = columns * height;
+  const indices = Uint32Array.from({ length: blockCount }, (_, index) => index);
+  const layers = Int32Array.from(indices, index => Math.floor(index / columns));
+  const side = packedMeshUsage(packInstanceLayers(indices, layers), false);
+  const end = packedMeshUsage(packInstanceLayers(indices.subarray(0, columns), layers), false);
+  const cut = packedMeshUsage(packInstanceLayers(indices.subarray(columns), layers), true);
+  assert.equal(cut.packedIndexCount, (height - 1) * columns);
+  assert.equal(cut.instanceCount, columns);
+  assert.equal(cut.contextCapacity, columns);
+  const parts = [side, side, side, side, end, end, cut, cut];
+  const usage = {
+    blockCount,
+    instanceCount: parts.reduce((total, part) => total + part.instanceCount, 0),
+    packedIndexCount: parts.reduce((total, part) => total + part.packedIndexCount, 0),
+    contextCapacity: parts.reduce((total, part) => total + part.contextCapacity, 0),
+    layerEntryCount: parts.reduce((total, part) => total + part.layerEntryCount, 0),
+    drawCallCount: parts.length,
+  };
+  assert.equal(usage.packedIndexCount, 1_800_000);
+  assert.equal(usage.instanceCount, 1_220_000);
+  assert.equal(structureSceneTrackedBytes(usage), 90_562_912);
+  assert.doesNotThrow(() => assertStructureSceneUsage(usage));
+  assert.throws(() => assertStructureSceneUsage({ ...usage, packedIndexCount: 34_000_000 }), /bytes/);
 });
 
 test("600k layer index stays compact and layer selection does not scan the full scene", () => {

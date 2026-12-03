@@ -22,16 +22,24 @@ type MinecraftVersionPickerProps = {
 
 const emptyConfig: MinecraftVersionConfig = { versions: [], loaders: [] };
 
-export function useMinecraftVersionConfig() {
-  const [config, setConfig] = useState<MinecraftVersionConfig>(() => getCachedMinecraftVersionConfig() ?? emptyConfig);
+export function useMinecraftVersionConfig(provided?: MinecraftVersionConfig) {
+  const [config, setConfig] = useState<MinecraftVersionConfig | undefined>(getCachedMinecraftVersionConfig);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    let cancelled = false;
-    loadMinecraftVersionConfig()
-      .then((result) => { if (!cancelled) setConfig(result); })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
-  }, []);
-  return config;
+    if (provided) return;
+    let active = true;
+    loadMinecraftVersionConfig({ refresh: attempt > 0 })
+      .then(result => { if (active) { setConfig(result); setError(""); } })
+      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : String(reason)); });
+    return () => { active = false; };
+  }, [attempt, provided]);
+  return {
+    config: provided ?? config,
+    loading: !provided && !config && !error,
+    error: provided ? "" : error,
+    retry: () => { setError(""); setAttempt(value => value + 1); },
+  };
 }
 
 export function MinecraftVersionPicker({
@@ -47,14 +55,14 @@ export function MinecraftVersionPicker({
 }: MinecraftVersionPickerProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const remoteConfig = useMinecraftVersionConfig();
+  const remote = useMinecraftVersionConfig(config);
   const [showSnapshots, setShowSnapshots] = useState(false);
   const [showAprilFools, setShowAprilFools] = useState(false);
   const [search, setSearch] = useState("");
   const [pendingValues, setPendingValues] = useState<string[]>([]);
   const dialogRef = usePickerDialog(open);
 
-  const effectiveConfig = config ?? remoteConfig;
+  const effectiveConfig = remote.config ?? emptyConfig;
   const disabledSet = useMemo(() => new Set(disabledCodes), [disabledCodes]);
 
   const available = useMemo(() => {
@@ -175,7 +183,8 @@ export function MinecraftVersionPicker({
                     </div>
                   </section>
                 ))}
-                {groups.length === 0 ? <p className="py-12 text-center font-bold text-[var(--muted)]">{t("minecraftVersionPicker.empty")}</p> : null}
+                {remote.error ? <div role="alert"><p>{remote.error}</p><button className="button-secondary focus-ring mt-2" type="button" onClick={remote.retry}>{t("common.retry")}</button></div> : remote.loading ? <p role="status">{t("common.loading")}</p> : null}
+                {!remote.loading && !remote.error && groups.length === 0 ? <p className="py-12 text-center font-bold text-[var(--muted)]">{t("minecraftVersionPicker.empty")}</p> : null}
               </div>
             </div>
             {multiple ? <footer className="flex items-center justify-between gap-3 border-t border-[var(--line)] p-4"><span className="text-sm font-bold text-[var(--muted)]">{t("minecraftVersionPicker.selected", { count: selectedValues.length })}</span><button className="button-primary focus-ring" type="button" onClick={confirmSelection}>{t("common.confirm")}</button></footer> : null}

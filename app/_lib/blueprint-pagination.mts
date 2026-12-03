@@ -1,3 +1,5 @@
+import { appendUniquePage } from "./append-unique-page.mts";
+
 export type BlueprintPage<T> = {
   items: T[];
   hasMore: boolean;
@@ -26,6 +28,5 @@ export async function loadBlueprintPage<T>(
 }
 
 export function mergeBlueprintPageItems<T extends { id: string }>(current: T[], incoming: T[]) {
-  const seen = new Set(current.map((item) => item.id));
-  return [...current, ...incoming.filter((item) => !seen.has(item.id))];
+  return appendUniquePage(current, incoming, (item) => item.id);
 }

@@ -38,10 +38,12 @@ export function switchChangelogLocaleDraft(input: {
   nextLocale: string;
   translations: Record<string, ChangelogTranslation>;
 }) {
-  const drafts = {
-    ...input.drafts,
-    [input.currentLocale]: { ...input.currentDraft },
-  };
+  const drafts = { ...input.drafts };
+  const saved = changelogDraftForLocale(input.translations, input.currentLocale);
+  const draft = input.currentDraft;
+  if (draft.title === saved.title && draft.bodyMarkdown === saved.bodyMarkdown && draft.publish === saved.publish) {
+    delete drafts[input.currentLocale];
+  } else drafts[input.currentLocale] = { ...draft };
   return {
     drafts,
     nextDraft: changelogDraftForLocale(input.translations, input.nextLocale, drafts),

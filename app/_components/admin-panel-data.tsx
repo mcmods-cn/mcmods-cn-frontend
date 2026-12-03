@@ -1,13 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { apiRequest } from "../_lib/api";
-import { apiErrorMessage } from "../_lib/api-error.mts";
+import { useEffect, useState, type ReactNode } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 import { hasCompleteOAuthConfig } from "../_lib/oauth-settings.mts";
 import { hasNATSSettings, type NATSConfig } from "../_lib/nats-config.mts";
 import { defaultMarkdownConfig, type MarkdownRendererConfig } from "../_lib/markdown-config";
 import { validateServerCatalogSettings } from "../_lib/server-api";
 import { AdminDeadLetterPanel } from "./admin-dead-letter-panel";
-import { AdminDashboardPanel, type AdminDashboardData } from "./admin-dashboard-panel";
 import { ServerSettingsPanel } from "./admin-server-panels";
 import { AdminYggdrasilPanel, readYggdrasilSettings } from "./admin-yggdrasil-panel";
 import { AuthPanelV2, GeneralSettingsPanel, MailPanelV2, MarkdownConfigPanel, NATSConfigPanel, PermissionSettingsPanel, ProfileSettingsPanel, RoleTracksPanel } from "./admin-console-infrastructure";
@@ -15,76 +12,9 @@ import { PermissionCatalogEditor, PermissionGroupEditor, UserRolePanel } from ".
 import { emptyCatalog, normalizePermissionCatalog, type AdminConfig, type MailConfig, type PermissionCatalog, type User } from "./admin-console-shared";
 import { UsersPanelV2 } from "./admin-console-users";
 
-type ReadState<T> = {
-  value?: T;
-  error?: unknown;
-};
+import { ReadStatus, usePanelRead } from "./admin-panel-read";
 
-function usePanelRead<T>(path: string, token?: string, normalize?: (value: T) => T) {
-  const [state, setState] = useState<ReadState<T>>({});
-  const pending = useRef<AbortController | null>(null);
-  const mounted = useRef(false);
-
-  const refresh = useCallback(async () => {
-    if (!token || !mounted.current) return;
-    pending.current?.abort();
-    const controller = new AbortController();
-    pending.current = controller;
-    setState(current => current.error ? { value: current.value } : current);
-    try {
-      const data = await apiRequest<T>(path, { signal: controller.signal }, token);
-      if (data == null) throw new Error("Missing panel data");
-      const value = normalize ? normalize(data) : data;
-      if (!controller.signal.aborted) setState({ value });
-    } catch (error) {
-      if (!controller.signal.aborted) setState(current => ({ value: current.value, error }));
-    }
-  }, [normalize, path, token]);
-
-  useEffect(() => {
-    mounted.current = true;
-    void refresh();
-    return () => {
-      mounted.current = false;
-      pending.current?.abort();
-    };
-  }, [refresh]);
-  return { ...state, refresh };
-}
-
-function ReadStatus({ error, retry }: { error?: unknown; retry: () => void }) {
-  const { t } = useI18n();
-  if (!error) return <p role="status" className="p-3 text-sm text-[var(--muted)]">{t("common.loading")}</p>;
-  return <div role="alert" className="surface flex flex-wrap items-center gap-3 p-3 text-sm">
-    <span>{apiErrorMessage(error, t, t("common.loadFailed"))}</span>
-    <button className="button-secondary focus-ring" type="button" onClick={retry}>{t("common.retry")}</button>
-  </div>;
-}
-
-function readFeatures(value: Record<string, boolean>) {
-  if (typeof value !== "object" || Array.isArray(value) || Object.values(value).some(flag => typeof flag !== "boolean")) {
-    throw new Error("Invalid dashboard feature flags");
-  }
-  return value;
-}
-
-function DashboardFeatures({ token }: { token: string }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const flags = usePanelRead("/api/v1/admin/config/features", open ? token : undefined, readFeatures);
-  return <details className="surface rounded-xl p-4" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="focus-ring cursor-pointer text-sm font-black">{t("admin.dashboard.systemState")}</summary>
-    {open && (flags.value && !flags.error ? <div className="mt-3 flex flex-wrap gap-2">
-      {Object.entries(flags.value).map(([key, enabled]) => <span key={key} className={`rounded-full px-2.5 py-1 text-xs font-bold ${enabled ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>{key}</span>)}
-    </div> : <ReadStatus error={flags.error} retry={flags.refresh} />)}
-  </details>;
-}
-
-export function AdminOverview({ token, canReadConfig }: { token: string; canReadConfig: boolean }) {
-  const dashboard = usePanelRead<AdminDashboardData>("/api/v1/admin/dashboard", token);
-  if (!dashboard.value) return <ReadStatus error={dashboard.error} retry={dashboard.refresh} />;
-  return <AdminDashboardPanel initialData={dashboard.value} token={token} featureStatus={canReadConfig && <DashboardFeatures token={token} />} />;
-}
+export { AdminOverview } from "./admin-overview";
 
 type SettingsPanel = "general-settings" | "mail" | "auth" | "profile-settings" | "server-settings" | "yggdrasil" | "markdown" | "nats";
 type AuthConfig = Pick<AdminConfig, "auth" | "oauth">;
@@ -154,9 +84,18 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
   canCreateUsers?: boolean; canAssignInitialRoles?: boolean; canWrite: boolean;
   canReadLevels?: boolean; canWriteLevels?: boolean; canReadBalances?: boolean; canAdjustBalances?: boolean;
 }) {
+  const { t } = useI18n();
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
   const needsUsers = panel === "user-roles" || panel === "users";
+  const showSearch = canReadUsers && (needsUsers || panel === "role-tracks");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const userPath = search ? `/api/v1/admin/users?q=${encodeURIComponent(search)}` : "/api/v1/admin/users";
   const catalog = usePanelRead<PermissionCatalog>("/api/v1/admin/permissions", canReadCatalog ? token : undefined, normalizePermissionCatalog);
-  const users = usePanelRead<User[]>("/api/v1/admin/users", canReadUsers && (needsUsers || panel === "role-tracks") ? token : undefined);
+  const users = usePanelRead<User[]>(userPath, showSearch ? token : undefined);
   if (panel !== "users" && !catalog.value) return <ReadStatus error={catalog.error} retry={catalog.refresh} />;
   if (needsUsers && !users.value) return <ReadStatus error={users.error} retry={users.refresh} />;
 
@@ -182,6 +121,9 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
   }
   return <>
     {catalog.error ? <ReadStatus error={catalog.error} retry={catalog.refresh} /> : null}
+    {showSearch && <label className="mb-3 grid gap-1 text-sm font-semibold">{t("admin.searchUsers")}
+      <input className="field" type="search" placeholder={t("admin.searchUsersPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} />
+    </label>}
     {users.error ? <ReadStatus error={users.error} retry={users.refresh} /> : null}
     {editor}
   </>;

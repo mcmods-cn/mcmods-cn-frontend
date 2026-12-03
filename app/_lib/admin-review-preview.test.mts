@@ -7,6 +7,15 @@ test("review previews accept the typed pending proposal and preserve untrusted t
   const value = envelope();
   assert.deepEqual(parseRevisionPreview(value, value.id), value);
 });
+test("published changelog edits accept the optional baseline only as a public revision ID", () => {
+  const proposal = envelope();
+  const snapshot = { ...proposal.snapshot, baseRevisionId: "oct02base" };
+  const parse = (fields: object) => parseRevisionPreview({ ...proposal, snapshot: { ...snapshot, ...fields } }, proposal.id);
+  assert.deepEqual(parse({}).snapshot, snapshot);
+  for (const baseRevisionId of [null, "", "not/an/id", 123]) assert.throws(() => parse({ baseRevisionId }));
+  assert.throws(() => parse({ extra: "unauthorized" }));
+});
+
 test("review previews reject wrong identities, states, types and unexpected sensitive fields", () => {
   for (const patch of [{ id: "oct02rev2" }, { projectId: 123 }, { projectId: "invalid" }, { status: "approved" }, { entityType: "user" }, { accessKeySecret: "synthetic forbidden field" }]) {
     assert.throws(() => parseRevisionPreview({ ...envelope(), ...patch }, "oct02rev1"));

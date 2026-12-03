@@ -6,9 +6,12 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   buildMinecraftBlockModel,
   disposeStructureGroup,
+  meshTextures,
+  modelTextureReady,
   type AssetSource,
   type ExportedBlockEntityModel,
 } from "@/lib/mcmods-exporter/renderer";
+import { createRenderFrames } from "@/lib/mcmods-exporter/renderer/renderFrames.mts";
 import { useI18n } from "@/app/_lib/i18n-provider";
 
 type Props = {
@@ -30,7 +33,7 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
     if (!host) return;
     let cancelled = false;
     const controller = new AbortController();
-    let frame = 0;
+    let frames: ReturnType<typeof createRenderFrames> | undefined;
     let model: THREE.Group | undefined;
     setLoading(true);
     setError("");
@@ -39,7 +42,10 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
     let controls: OrbitControls | undefined;
     let observer: ResizeObserver | undefined;
     const release = () => {
-      cancelAnimationFrame(frame);
+      if (frames) {
+        controls?.removeEventListener("change", frames.request);
+        frames.dispose();
+      }
       observer?.disconnect();
       controls?.dispose();
       if (model) { disposeStructureGroup(model); model = undefined; }
@@ -78,6 +84,7 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
         activeRenderer.setSize(width, height, false);
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
+        frames?.request();
       };
       observer = new ResizeObserver(resize);
       observer.observe(host);
@@ -94,12 +101,17 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       camera.updateProjectionMatrix();
       camera.lookAt(0, 0, 0);
       activeControls.update();
-      const render = () => {
-        activeControls.update();
+      const renderFrames = createRenderFrames(() => {
+        const changed = activeControls.update();
         activeRenderer.render(scene, camera);
-        frame = requestAnimationFrame(render);
-      };
-      render();
+        return changed;
+      });
+      frames = renderFrames;
+      activeControls.addEventListener("change", renderFrames.request);
+      for (const texture of meshTextures(built)) {
+        void modelTextureReady(texture).then(renderFrames.request);
+      }
+      renderFrames.request();
       setLoading(false);
     }).catch((reason: unknown) => {
       release();

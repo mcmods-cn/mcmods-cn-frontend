@@ -6,8 +6,14 @@ const fixture = new ProductionBrowserFixture();
 before(async () => { await fixture.start(); });
 after(async () => { await fixture.close(); });
 const currency = { publicId: "currency1", code: "audit", name: "Audit", icon: "", description: "Synthetic test currency", translations: {}, transferTaxBps: 0, status: "active", displayOrder: 0 };
+function transferPayload(request: Parameters<APIHandler>[0]) {
+  const { idempotencyKey, ...payload } = JSON.parse(request.body);
+  assert.match(idempotencyKey, /^[!-~]{1,128}$/);
+  assert.equal(request.headers["idempotency-key"], idempotencyKey);
+  return payload;
+}
 const common: APIHandler = ({ path }) => {
-  if (path === "/api/v1/auth/me") return { data: { id: "sender001", username: "Ordinary sender", roleCodes: [], permissionRules: [], permissionVersion: 1, rbacVersion: 1 } };
+  if (path === "/api/v1/auth/me") return { data: { id: "sender001", username: "Ordinary sender", roleCodes: [], permissionRules: [{ code: "economy.transfer", allow: true, priority: 1 }], permissionVersion: 1, rbacVersion: 1 } };
   if (path === "/api/v1/users/me/economy") return { data: { balances: [{ ...currency, balance: 100 }], experience: 0, level: 1, timezone: "UTC", checkin: { enabled: false, currency: "audit", amount: 0, checkedInToday: false }, inventory: [] } };
   if (path === "/api/v1/economy/currencies") return { data: { items: [currency] } };
   if (path === "/api/v1/shop/items" || path === "/api/v1/users/me/tasks") return { data: { items: [] } };
@@ -17,17 +23,21 @@ const common: APIHandler = ({ path }) => {
   if (path === "/api/v1/users/me/overview") return { data: { followers: 0, following: 0, blocked: 0, aiBalance: { balance: 0, held: 0, available: 0 } } };
 };
 
-for (const recipientPublicId of ["000012345", "9007199254740993"]) test(`FID-001 explicit public ID preserves string ${recipientPublicId} and sends only its named field`, { timeout: 30_000 }, async () => {
+for (const recipientPublicId of ["000012345", "abc123456"]) test(`FID-001 explicit public ID preserves string ${recipientPublicId} and sends only its named field`, { timeout: 30_000 }, async () => {
   const requests: unknown[] = [];
   const browser = await fixture.page(request => {
-    if (request.path === "/api/v1/users/me/economy/transfer" && request.method === "POST") { requests.push(JSON.parse(request.body)); return { data: { received: 1, tax: 0 } }; }
+    if (request.path === "/api/v1/users/me/economy/transfer" && request.method === "POST") { requests.push(transferPayload(request)); return { data: { received: 1, tax: 0 } }; }
     return common(request);
   });
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/user?section=economy`);
     await page.getByLabel("Recipient identifier", { exact: true }).selectOption("public_id");
-    await page.getByLabel("Recipient", { exact: true }).fill(recipientPublicId);
+    const recipient = page.getByLabel("Recipient", { exact: true });
+    await recipient.fill("9007199254740993");
+    assert.equal(await page.getByRole("button", { name: "Confirm transfer", exact: true }).isDisabled(), true);
+    assert.deepEqual(requests, []);
+    await recipient.fill(recipientPublicId);
     await page.getByRole("button", { name: "Confirm transfer", exact: true }).click();
     await page.getByText("Transfer complete. The recipient received 1; tax: 0.", { exact: true }).waitFor();
     assert.deepEqual(requests, [{ recipientPublicId, currency: "audit", amount: 1 }]);
@@ -38,7 +48,7 @@ test("FID-001 ambiguous text keeps its input and interpretation until the user e
   const requests: Record<string, unknown>[] = [];
   const browser = await fixture.page(request => {
     if (request.path === "/api/v1/users/me/economy/transfer" && request.method === "POST") {
-      const body = JSON.parse(request.body);
+      const body = transferPayload(request);
       requests.push(body);
       return body.recipientPublicId ? { data: { received: 1, tax: 0 } } : { status: 409, code: "TRANSFER_RECIPIENT_AMBIGUOUS", error: "Synthetic collision requires explicit identity" };
     }
@@ -69,7 +79,7 @@ test("FID-001 ambiguous text keeps its input and interpretation until the user e
 test("FID-001 username or email keeps the existing explicitly named text contract", { timeout: 30_000 }, async () => {
   const requests: unknown[] = [];
   const browser = await fixture.page(request => {
-    if (request.path === "/api/v1/users/me/economy/transfer" && request.method === "POST") { requests.push(JSON.parse(request.body)); return { data: { received: 1, tax: 0 } }; }
+    if (request.path === "/api/v1/users/me/economy/transfer" && request.method === "POST") { requests.push(transferPayload(request)); return { data: { received: 1, tax: 0 } }; }
     return common(request);
   });
   try {
@@ -112,4 +122,25 @@ test("a failed ledger leaves available balances intact and retries only that rea
     await page.getByText("Transfer complete. The recipient received 1; tax: 0.", { exact: true }).waitFor();
     assert.equal(transfers, 1);
   } finally { release.resolve(); await browser.close(); }
+});
+
+test("switching the cookie before a transfer cannot debit the replacement account", { timeout: 30_000 }, async () => {
+  let switched = false;
+  const writes: string[] = [];
+  const browser = await fixture.page(request => {
+    if (request.path === "/api/v1/auth/me" && switched) {
+      return { data: { id: "sender002", username: "Replacement", roleCodes: [], permissionRules: [], permissionVersion: 1, rbacVersion: 1 } };
+    }
+    if (request.path === "/api/v1/users/me/economy/transfer") { writes.push(request.path); return { data: { received: 1, tax: 0 } }; }
+    return common(request);
+  });
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/user?section=economy");
+    await page.getByLabel("Recipient", { exact: true }).fill("ordinary@example.invalid");
+    switched = true;
+    await page.getByRole("button", { name: "Confirm transfer", exact: true }).click();
+    await page.getByRole("alertdialog").getByText("The signed-in account changed.").waitFor();
+    assert.deepEqual(writes, []);
+  } finally { await browser.close(); }
 });

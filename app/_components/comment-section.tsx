@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CSSProperties, Dispatch, FormEvent, SetStateAction, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type AuthSnapshot, useAuthSnapshot } from "../_lib/auth";
+import { hasPermission, type AuthSnapshot, useAuthSnapshot } from "../_lib/auth";
 import { API_BASE_URL, ApiError } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { challengeFromDetails, loadAntiAbuseFormToken, type AntiAbuseChallenge, type AntiAbuseFormToken } from "../_lib/anti-abuse-api";
@@ -26,7 +26,6 @@ import {
 } from "../_lib/comment-api";
 import { exceedsCommentTextLimit, maxCommentCharacters, maxCommentDraftUnits, trimCommentBody } from "../_lib/comment-text-limit.mts";
 import { useI18n } from "../_lib/i18n-provider";
-import { defaultMarkdownConfig } from "../_lib/markdown-config";
 import { formatBytes } from "../_lib/oss-upload";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { UserCardAvatar } from "./user-avatar";
@@ -68,8 +67,13 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
   const [total, setTotal] = useState(0);
   const [nextCursor, setNextCursor] = useState("");
   const [sort, setSort] = useState("latest");
-  const activeSort = useRef(sort);
-  useLayoutEffect(() => { activeSort.current = sort; }, [sort]);
+  const listRequest = useRef<AbortController | null>(null);
+  const floorRequest = useRef<AbortController | null>(null);
+  const locatedCommentId = useRef("");
+  const [listError, setListError] = useState("");
+  const [floorError, setFloorError] = useState("");
+  useLayoutEffect(() => () => { listRequest.current?.abort(); }, [sort]);
+  useLayoutEffect(() => () => { floorRequest.current?.abort(); }, []);
   const [body, setBody] = useState("");
   const [replyDraft, setReplyDraft] = useState<ReplyDraft | null>(null);
   const replyTo = replyDraft?.target ?? null;
@@ -120,27 +124,30 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
   }, [cooldown]);
 
   const load = useCallback(async (cursor = "", append = false) => {
-    const requestedSort = sort;
+    listRequest.current?.abort();
+    const request = new AbortController();
+    listRequest.current = request;
     setLoading(true);
     try {
-      const result = await loadComments(targetType, targetKey, { sort, cursor }, token || undefined);
-      if (activeSort.current !== requestedSort) return;
-      setItems((current) => append ? mergeComments(current, result.items) : result.items);
+      const result = await loadComments(targetType, targetKey, { sort, cursor, signal: request.signal }, token || undefined);
+      if (request.signal.aborted) return;
+      // The floor can be outside this page and may already have been edited locally.
+      setItems(current => mergeComments(append ? current : current.filter(item => item.id === locatedCommentId.current), result.items));
       setTotal(result.total);
       setNextCursor(result.nextCursor || "");
       setCanCreate(Boolean(result.capabilities?.canCreate));
-      setMessage("");
+      setListError("");
     } catch (error) {
-      setMessage(apiErrorMessage(error, t, t("mods.comments.loadFailed")));
+      if (!request.signal.aborted) setListError(apiErrorMessage(error, t, t("mods.comments.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
   }, [sort, t, targetKey, targetType, token]);
 
   useEffect(() => {
     if (!ready) return;
     const timer = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(timer);
+    return () => { window.clearTimeout(timer); listRequest.current?.abort(); };
   }, [load, ready]);
 
   async function submitComment(attempt: CommentAttempt, challengeProof = "", challengeKey?: string) {
@@ -233,19 +240,23 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
   }
 
   const jumpToFloor = useCallback(async (rawFloor: string) => {
+    floorRequest.current?.abort();
+    const request = new AbortController();
+    floorRequest.current = request;
     const floor = Number(rawFloor);
     if (!Number.isInteger(floor) || floor <= 0 || floor > 1_000_000_000) {
-      setMessage(t("commentFeedback.floorInvalid"));
+      setFloorError(t("commentFeedback.floorInvalid"));
       return;
     }
     try {
-      const result = await loadCommentFloor(targetType, targetKey, floor, token || undefined);
+      const result = await loadCommentFloor(targetType, targetKey, floor, token || undefined, request.signal);
+      if (request.signal.aborted) return;
+      locatedCommentId.current = result.comment.id;
       setItems((current) => mergeComments(current, [result.comment]));
-      window.history.replaceState(null, "", `#floor-${floor}`);
-      window.setTimeout(() => document.getElementById(`floor-${floor}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
-      setMessage("");
+      window.history.replaceState(window.history.state, "", `#floor-${floor}`);
+      setFloorError("");
     } catch (error) {
-      setMessage(apiErrorMessage(error, t, t("commentFeedback.floorNotFound")));
+      if (!request.signal.aborted) setFloorError(apiErrorMessage(error, t, t("commentFeedback.floorNotFound")));
     }
   }, [t, targetKey, targetType, token]);
 
@@ -254,10 +265,11 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
     const locateHashFloor = () => {
       const match = window.location.hash.match(/^#floor-([1-9]\d{0,8})$/);
       if (match) void jumpToFloor(match[1]);
+      else floorRequest.current?.abort();
     };
     locateHashFloor();
     window.addEventListener("hashchange", locateHashFloor);
-    return () => window.removeEventListener("hashchange", locateHashFloor);
+    return () => { window.removeEventListener("hashchange", locateHashFloor); floorRequest.current?.abort(); };
   }, [jumpToFloor, ready]);
 
   return (
@@ -298,7 +310,7 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
         <Link className="button-primary focus-ring mt-5 inline-flex" href={`/login?next=${encodeURIComponent(currentPath())}`}>{t("mods.comments.loginToComment")}</Link>
       ) : <p className="mt-5 text-sm font-bold text-[var(--muted)]">{t("mods.comments.noCreatePermission")}</p>}
 
-      {message ? <p className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold">{message}</p> : null}
+      {[message, listError, floorError].filter(Boolean).map((notice, index) => <p key={index} className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold">{notice}</p>)}
       {challenge ? <AntiAbuseChallengeDialog key={challenge.value.id} challenge={challenge.value} busy={submitting} onCancel={() => { setChallenge(null); setMessage(""); }} onSubmit={(proof) => void submitComment(challenge.attempt, proof, challenge.idempotencyKey)} /> : null}
       <CommentTree
         items={items}
@@ -349,6 +361,7 @@ function CommentTree(props: CommentTreeProps) {
   const replyInput = useRef<HTMLTextAreaElement>(null);
   const { t } = useI18n();
   const { user, token, generation } = props.auth;
+  const canWithdrawDeletedReaction = hasPermission(user, "comment.react");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [highlighted, setHighlighted] = useState("");
   const [returnTo, setReturnTo] = useState("");
@@ -392,6 +405,7 @@ function CommentTree(props: CommentTreeProps) {
       props.onMessage(t("mods.comments.loginRequired"));
       return;
     }
+    if (!comment.canReact && !(comment.deleted && canWithdrawDeletedReaction && comment.userReactions.includes(reaction))) return;
     const mutationKey = `react:${comment.id}:${reaction}`;
     if (mutationsInFlight.current.has(mutationKey)) return;
     mutationsInFlight.current.add(mutationKey);
@@ -495,6 +509,19 @@ function CommentTree(props: CommentTreeProps) {
       props.onItemsChange((items) => items.map((item) => item.id === result.id ? result : item));
       props.onMessage(t(result.pinned ? "mods.comments.pinned" : "mods.comments.unpinned"));
     } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          const thread = await loadCommentThread(comment.id, undefined, token);
+          const current = thread.items.find(item => item.id === comment.id);
+          if (current) props.onItemsChange(items => {
+            const refreshed = current.deleted ? applyCommentDeletion(items, current.id) : items;
+            return refreshed.map(item => item.id === current.id ? current : item);
+          });
+        } catch (refreshError) {
+          props.onMessage(apiErrorMessage(refreshError, t, t("mods.comments.loadFailed")));
+          return;
+        }
+      }
       props.onMessage(apiErrorMessage(error, t, t("mods.comments.pinFailed")));
     }
   }
@@ -553,6 +580,7 @@ function CommentTree(props: CommentTreeProps) {
             ) : null}
             <CommentCard
               comment={item}
+              canWithdrawReaction={item.deleted && canWithdrawDeletedReaction}
               acceptedAnswer={props.acceptedCommentId === item.id}
               canAcceptAnswer={props.canAcceptAnswer && !item.deleted && item.author.id !== user?.id}
               highlighted={highlighted === item.id}
@@ -591,6 +619,7 @@ function CommentTree(props: CommentTreeProps) {
 
 function CommentCard({
   comment,
+  canWithdrawReaction,
   acceptedAnswer,
   canAcceptAnswer,
   highlighted,
@@ -606,6 +635,7 @@ function CommentCard({
   onAcceptAnswer,
 }: {
   comment: CommentItem;
+  canWithdrawReaction: boolean;
   acceptedAnswer: boolean;
   canAcceptAnswer: boolean;
   highlighted: boolean;
@@ -637,7 +667,7 @@ function CommentCard({
             <time className="text-xs text-[var(--muted)]">{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(comment.createdAt))}</time>
           </div>
           {comment.parent ? <button className="mt-2 block max-w-full truncate rounded border-l-2 border-[var(--accent)] bg-[var(--panel-subtle)] px-3 py-2 text-left text-xs text-[var(--muted)] hover:text-[var(--accent)]" type="button" onClick={() => onJumpParent(comment.parent!.id)}>@{comment.parent.authorName} · {comment.parent.deleted ? t("mods.comments.deleted") : comment.parent.bodySummary}</button> : null}
-          {comment.deleted ? <p className="mt-3 text-sm italic text-[var(--muted)]">{t("mods.comments.deleted")}</p> : <div className="markdown-preview mt-3 text-sm leading-7"><MarkdownRenderer commentFloorLinks config={defaultMarkdownConfig} emptyText="" markdown={comment.body} /></div>}
+          {comment.deleted ? <p className="mt-3 text-sm italic text-[var(--muted)]">{t("mods.comments.deleted")}</p> : <div className="markdown-preview mt-3 text-sm leading-7"><MarkdownRenderer commentFloorLinks emptyText="" markdown={comment.body} /></div>}
           {comment.attachments?.length ? <div className="mt-3 flex flex-wrap gap-2">{comment.attachments.map((attachment) => {
             const label = `${attachment.kind === "log" ? t("mods.comments.editor.logAttachment") : t("mods.comments.editor.fileAttachment")} · ${attachment.fileName} · ${formatBytes(attachment.sizeBytes)}`;
             if (attachment.url && attachment.kind === "log") return <Link className="rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm font-bold text-[var(--accent)] hover:border-[var(--accent)]" href={attachment.url} key={attachment.fileId}>{label}</Link>;
@@ -647,7 +677,8 @@ function CommentCard({
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {reactionOptions.map(([reaction, emoji]) => {
               const count = comment.reactions[reaction] || 0;
-              return count ? <button key={reaction} className={`focus-ring rounded-full border px-2.5 py-1 text-xs ${comment.userReactions.includes(reaction) ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`} disabled={!comment.canReact} type="button" onClick={() => onReact(reaction)}>{emoji} {count}</button> : null;
+              const selected = comment.userReactions.includes(reaction);
+              return count || selected ? <button key={reaction} className={`focus-ring rounded-full border px-2.5 py-1 text-xs ${selected ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`} disabled={!comment.canReact && !(canWithdrawReaction && selected)} type="button" onClick={() => onReact(reaction)}>{emoji} {count}</button> : null;
             })}
             {comment.canReact ? <div className="relative"><button className="focus-ring grid h-8 w-8 place-items-center rounded-full border border-[var(--line)]" title={t("mods.comments.addReaction")} type="button" onClick={() => setPickerOpen((current) => !current)}>☺</button>{pickerOpen ? <div className="absolute bottom-full left-0 z-30 mb-2 flex gap-1 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-2 shadow-xl">{reactionOptions.map(([reaction, emoji]) => <button className="focus-ring grid h-9 w-9 place-items-center rounded-md text-lg hover:bg-[var(--panel-subtle)]" key={reaction} type="button" onClick={() => { setPickerOpen(false); onReact(reaction); }}>{emoji}</button>)}</div> : null}</div> : null}
             {comment.canReply ? <button className="text-xs font-bold text-[var(--accent)] hover:underline" type="button" onClick={onReply}>{t("mods.comments.reply")}</button> : null}

@@ -45,23 +45,28 @@ test("OCT02 header submenu is keyboard reachable and notices contain and restore
   } finally { await browser.close(); }
 });
 
-test("OCT02 custom page retry reuses its saved template after the section request fails", { timeout: 30_000 }, async () => {
+for (const moderated of [false, true]) test(`OCT02 custom page retry reuses its saved template ${moderated ? "after approval and a page reload" : "after a section failure"}`, { timeout: 30_000 }, async () => {
   let templates = 0;
   let sections = 0;
+  let published = !moderated;
   const pending = Promise.withResolvers<APIReply>();
   const started = Promise.withResolvers<void>();
-  const template = { publicId: "customtmpl", code: "custom_oct02", builtin: false, i18nKey: "", defaultLocale: "en-US", defaultDisplayMode: "compact", status: "active", definition: { resourceKinds: ["import.document"], entryTypes: [] }, localizations: [{ locale: "en-US", name: "Retry page", summary: "", contentMarkdown: "" }] };
-  const browser = await controlled(({ path, method }) => {
+  const template = { publicId: "custom001", code: "custom_oct02", builtin: false, i18nKey: "", defaultLocale: "en-US", defaultDisplayMode: "compact", status: "active", definition: { resourceKinds: ["import.document"], entryTypes: [] }, localizations: [{ locale: "en-US", name: "Retry page", summary: "", contentMarkdown: "" }] };
+  const browser = await controlled(({ path, method, body }) => {
     if (path === "/api/v1/mods/fixture-mod/editor") return { data: { uniqueId: "fixturemod", siteId: "fixture-mod", primaryName: "Fixture mod", compatibilities: [] } };
     if (path === "/api/v1/mods/fixture-mod/export-imports/active") return { data: { job: null } };
     if (path === "/api/v1/mods/fixture-mod/content-versions") return { data: { items: [{ publicId: "version01", label: "Fixture version", minecraftVersions: ["1.21"], loaders: [], modVersion: "1", status: "active" }] } };
     if (path === "/api/v1/mods/fixture-mod/content-templates") {
-      if (method === "POST") { templates++; return { data: { publicId: template.publicId, reviewStatus: "approved" } }; }
-      return { data: { items: templates ? [template] : [] } };
+      if (method === "POST") { templates++; return { data: { publicId: template.publicId, reviewStatus: moderated ? "pending" : "approved" } }; }
+      return { data: { items: templates && published ? [template] : [] } };
     }
     if (path === "/api/v1/mods/fixture-mod/content-sections") {
       if (method === "POST") {
         sections++;
+        const payload = JSON.parse(body);
+        assert.equal(payload.versionPublicId, "version01");
+        assert.equal(payload.templatePublicId, template.publicId);
+        assert.equal(payload.displayMode, "compact");
         if (sections === 1) return { status: 503, error: "Controlled second-step failure" };
         started.resolve();
         return pending.promise;
@@ -77,14 +82,23 @@ test("OCT02 custom page retry reuses its saved template after the section reques
     await dialog.getByRole("button", { name: "Custom content type", exact: true }).click();
     await dialog.getByPlaceholder("Localized name", { exact: true }).fill("Retry page");
     await dialog.getByRole("button", { name: "Add to this version", exact: true }).click();
+    if (moderated) {
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(sections, 0);
+      published = true;
+      await page.reload();
+      await page.getByRole("button", { name: /^Add data page(?:\s|$)/ }).click();
+      await dialog.getByRole("button", { name: "Retry page", exact: true }).waitFor();
+      await dialog.getByRole("button", { name: "Add to this version", exact: true }).click();
+    }
     await dialog.getByRole("alert").filter({ hasText: "Controlled second-step failure" }).waitFor();
     assert.equal(templates, 1);
-    assert.equal(await dialog.getByPlaceholder("Localized name", { exact: true }).inputValue(), "Retry page");
+    if (!moderated) assert.equal(await dialog.getByPlaceholder("Localized name", { exact: true }).inputValue(), "Retry page");
     await dialog.getByRole("button", { name: "Add to this version", exact: true }).click();
     await started.promise;
     assert.equal(templates, 1, "Retry must use the saved template ID");
     assert.equal(sections, 2);
-    assert.equal(await dialog.getByPlaceholder("Localized name", { exact: true }).isDisabled(), true);
+    assert.equal(await dialog.getByRole("button", { name: "Add to this version", exact: true }).isDisabled(), true);
     await page.keyboard.press("Escape");
     assert.equal(await dialog.isVisible(), true);
     pending.resolve({ data: { publicId: "section01", reviewStatus: "approved" } });
@@ -95,17 +109,29 @@ test("OCT02 custom page retry reuses its saved template after the section reques
 test("OCT02 global catalogs normalize out-of-range URL pages and fetch the actual page", { timeout: 30_000 }, async () => {
   for (const [route, path] of [["/mods-tag", "/api/v1/tags"], ["/recipe-types", "/api/v1/recipe-types"]]) {
     const offsets: number[] = [];
-    const browser = await controlled(({ path: requested, url }) => {
-      if (requested === path) { offsets.push(Number(url.searchParams.get("offset"))); return { data: { items: [], total: 1 } }; }
+    const waiting = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const browser = await controlled(async ({ path: requested, url }) => {
+      if (requested === path) {
+        const offset = Number(url.searchParams.get("offset"));
+        offsets.push(offset);
+        if (offset === 0) { waiting.resolve(); await release.promise; }
+        return { data: { items: [], total: 1 } };
+      }
     });
     try {
       const actualPage = browser.page.waitForResponse(response => new URL(response.url()).pathname === path && new URL(response.url()).searchParams.get("offset") === "0");
       await browser.page.goto(`${fixture.origin}${route}?page=999&q=retained-query`);
+      await waiting.promise;
+      const empty = browser.page.getByRole("heading", { name: route === "/mods-tag" ? "No matching tags." : "No matching recipe methods.", exact: true });
+      assert.equal(await empty.count(), 0, "a pending request cannot report an empty page");
+      release.resolve();
       await actualPage;
+      await empty.waitFor();
       await browser.page.waitForURL(url => !url.searchParams.has("page") && url.searchParams.get("q") === "retained-query");
       assert.deepEqual(offsets, [23952, 0]);
       assert.equal(await browser.page.getByRole("searchbox").inputValue(), "retained-query");
-    } finally { await browser.close(); }
+    } finally { release.resolve(); await browser.close(); }
   }
 });
 
@@ -415,16 +441,17 @@ test("OCT02 mod import recovery failures block new uploads and offer a read-only
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/mods/fixture-mod/data/edit?version=version01`);
-    const input = page.locator('input[accept=".zip,application/zip"]').first();
-    await input.waitFor({ state: "attached" });
+    // The active-job query starts after authentication, workspace loading and IndexedDB recovery.
     await started.promise;
     await page.getByRole("button", { name: "mcmods_exporter", exact: true }).click();
+    const inputSelector = 'label:visible input[accept=".zip,application/zip"]';
+    const input = page.locator(inputSelector);
     assert.equal(await input.isDisabled(), true);
     pending.resolve({ status: 503, error: "Controlled recovery read failure" });
     await page.getByText("Controlled recovery read failure", { exact: true }).waitFor();
     assert.equal(await input.isDisabled(), true);
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await page.waitForFunction(() => (document.querySelector('input[accept=".zip,application/zip"]') as HTMLInputElement | null)?.disabled === false);
+    await page.locator(inputSelector + ":enabled").waitFor({ state: "attached" });
     assert.equal(reads, 2);
     assert.equal(uploads, 0);
   } finally { pending.resolve({ status: 503, error: "Controlled recovery read failure" }); await browser.close(); }

@@ -1,3 +1,5 @@
+import { appendUniquePage } from "./append-unique-page.mts";
+
 export type ServerCursorPage<T> = {
   items: T[];
   limit: number;
@@ -28,6 +30,5 @@ export async function loadServerCursorPage<T>(
 }
 
 export function mergeServerCursorItems<T extends { id: string }>(current: T[], incoming: T[]) {
-  const seen = new Set(current.map((item) => item.id));
-  return [...current, ...incoming.filter((item) => !seen.has(item.id))];
+  return appendUniquePage(current, incoming, (item) => item.id);
 }

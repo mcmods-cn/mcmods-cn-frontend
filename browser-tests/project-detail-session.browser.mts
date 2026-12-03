@@ -153,15 +153,22 @@ test("a changelog category link pages its project group and follows browser hist
   const browser = await fixture.page(request => {
     if (request.path === "/api/v1/auth/me") return { status: 401, error: "Guest" };
     if (request.path === `/api/v1/mods/${publicSlug}`) return { data: syntheticMod(false) };
+    if (request.path === "/api/v1/changelogs/categories") {
+      assert.equal(request.url.searchParams.get("cursor"), "category/cursor+=");
+      return { data: { categories: [{ ...other, id: "cat000003", name: "Historical releases" }], hasMore: false, nextCursor: "" } };
+    }
     if (request.path === "/api/v1/changelogs") {
       assert.equal(request.url.searchParams.get("targetId"), "r3publicmod");
       const group = request.url.searchParams.get("categoryId") ?? "";
       const cursor = request.url.searchParams.get("cursor") ?? "";
       requests.push([group, cursor]);
       const older = cursor === "opaque+/=";
-      const items = group === category.id ? [item(older ? "entry02" : "entry01", older ? "Previous LTS" : "Current LTS", category)] : [item("other01", "Stable release", other)];
+      const items = !group && older
+        ? [{ ...item("version02", "An older version-only release", other), minecraftVersions: ["1.18"], category: undefined }]
+        : group === category.id ? [item(older ? "entry02" : "entry01", older ? "Previous LTS" : "Current LTS", category)] : [item("other01", "Stable release", other)];
       return { data: { target: { id: "r3publicmod", type: "mod", canEdit: false }, categories: cursor ? [] : [category, other],
-        items, limit: 20, hasMore: group === category.id && !older, nextCursor: group === category.id && !older ? "opaque+/=" : "" } };
+        categoriesHasMore: !cursor, categoriesNextCursor: cursor ? "" : "category/cursor+=",
+        items, limit: 20, hasMore: group !== other.id && !older, nextCursor: group !== other.id && !older ? "opaque+/=" : "" } };
     }
     return supportEndpoints(request);
   });
@@ -184,6 +191,13 @@ test("a changelog category link pages its project group and follows browser hist
     await page.goBack();
     await page.getByRole("link", { name: "Current LTS", exact: true }).waitFor();
     assert.equal(await groups.getByRole("button", { name: category.name }).getAttribute("aria-pressed"), "true");
+    await page.goto(`${fixture.origin}/mods/${publicSlug}?tab=changelog&changelogVersion=1.18#changelog`);
+    await page.getByText("No matches in the loaded pages. Load more entries to continue searching.", { exact: true }).waitFor();
+    await groups.getByRole("button", { name: "Load more categories", exact: true }).click();
+    await groups.getByRole("button", { name: "Historical releases", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Load more changelogs" }).click();
+    await page.getByRole("link", { name: "An older version-only release", exact: true }).waitFor();
+    assert.equal(await groups.getByRole("button", { name: "Historical releases", exact: true }).isVisible(), true);
     assert.ok(requests.some(([group, cursor]) => group === category.id && cursor === "opaque+/="));
   } finally { await browser.close(); }
 });

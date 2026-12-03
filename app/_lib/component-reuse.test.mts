@@ -7,9 +7,9 @@ test("project editor applications reuse the shared file selection boundary", asy
   assert.match(source, /import \{ FileDropZone \} from "\.\/file-drop-zone";/);
   assert.equal(source.match(/<FileDropZone\b/g)?.length, 1);
   assert.match(source, /disabled=\{uploading \|\| submitting \|\| submittedSuccessfully \|\| attachments\.length >= 10\}/);
-  assert.match(source, /\n\s+multiple\n/);
+  assert.match(source, /\n\s+multiple\r?\n/);
   assert.equal(source.includes('type="file"'), false);
-  assert.equal(source.match(/uploadUserFileToOSS\(/g)?.length, 1);
+  assert.equal(source.match(/ownedFiles\.upload\(/g)?.length, 1);
   assert.equal(source.match(/"project-editor-application"/g)?.length, 1);
 });
 
@@ -21,6 +21,6 @@ test("creator claims reuse the shared file selection boundary", async () => {
   assert.match(source, /multiple title=/);
   assert.equal(source.includes('type="file"'), false);
   assert.equal(source.includes("fileInput"), false);
-  assert.equal(source.match(/uploadUserFileToOSS\(/g)?.length, 1);
+  assert.equal(source.match(/ownedFiles\.upload\(/g)?.length, 1);
   assert.equal(source.match(/"creator-claim"/g)?.length, 1);
 });

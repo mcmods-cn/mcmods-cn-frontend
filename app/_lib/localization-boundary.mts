@@ -1,3 +1,4 @@
+import { apiText } from "./api-normalizers.ts";
 import type {
   LocalizedContentFields,
   LocalizationVersion,
@@ -61,10 +62,6 @@ export function parseLocalizedContentVersions(value: unknown, field = "localizat
 function apiRecord(value: unknown, field: string): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
   throw protocolError(field, value, ["object"]);
-}
-
-function apiText(value: unknown) {
-  return typeof value === "string" ? value : "";
 }
 
 function protocolError(field: string, value: unknown, expected: string[]) {

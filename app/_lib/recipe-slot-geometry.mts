@@ -1,3 +1,4 @@
+import { apiRecord as record } from "./api-normalizers.ts";
 type UnknownRecord = Record<string, unknown>;
 
 export type RecipeSlotPresentation = {
@@ -36,10 +37,6 @@ export function recipeSlotPresentation(slot: UnknownRecord, alternative: Unknown
       height: numberValue(selectedRect.height, numberValue(rect.height, 16)) * scale,
     },
   };
-}
-
-function record(value: unknown): UnknownRecord {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as UnknownRecord : {};
 }
 
 function numberValue(value: unknown, fallback: number) {

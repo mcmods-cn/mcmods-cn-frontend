@@ -15,8 +15,8 @@ const resolvedScene = scene.replace(/from '([^']+)'/g, (_, name: string) => {
   return `from ${JSON.stringify(new URL(name + suffix, rendererDirectory).href)}`;
 });
 const { outputText } = ts.transpileModule(resolvedScene, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
-const { buildStructureScene, disposeStructureGroup } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
-const { buildMinecraftBlockModel } = await import(new URL("minecraftBlockModel.ts", rendererDirectory).href);
+const { buildStructureScene, disposeStructureGroup, setStructureMeshLayerView } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+const { buildMinecraftBlockModel, modelTexturesReady } = await import(new URL("minecraftBlockModel.ts", rendererDirectory).href);
 
 function assets(files: Record<string, string | object>, textureURLs: Record<string, string>): AssetSource {
   return {
@@ -93,4 +93,124 @@ test("a fully occluded modeled state creates no fallback block or draw call", as
     disposeStructureGroup(visible.group);
     disposeStructureGroup(culled.group);
   }
+});
+
+test("slicing stacked modeled blocks exposes both cut faces and restores full-model culling", async t => {
+  t.mock.method(THREE.ImageLoader.prototype, "load", () => ({} as HTMLImageElement));
+  const face = (cullface: string) => ({ texture: "test:block/slab", cullface });
+  const bundle = assets({
+    "assets/test/blockstates/slab.json": { variants: { "": { model: "test:block/slab" } } },
+    "assets/test/models/block/slab.json": { elements: [{ from: [0, 0, 0], to: [16, 16, 16], faces: { up: face("up"), down: face("down") } }] },
+  }, { "assets/test/textures/block/slab.png": "blob:slab" });
+  const blueprint: StructureBlueprint = {
+    format: "normalized_json", name: "stack", size: [1, 3, 1], paletteSize: 1, blockEntityCount: 0, entityCount: 0, warnings: [],
+    blocks: [0, 1, 2].map(y => ({ position: [0, y, 0], state: { id: "test:slab", properties: {} } })),
+  };
+  const built = await buildStructureScene(bundle, blueprint);
+  const meshes: THREE.InstancedMesh[] = [];
+  built.group.traverse((mesh: THREE.Object3D) => { if (mesh instanceof THREE.InstancedMesh) meshes.push(mesh); });
+  const mainFaces = () => meshes.reduce((count, mesh) => count + mesh.count, 0);
+  try {
+    assert.equal(mainFaces(), 2);
+    for (const mode of ["hidden", "transparent"] as const) {
+      for (const mesh of meshes) setStructureMeshLayerView(mesh, blueprint.blocks, 1, 1, mode, true, true);
+      assert.equal(mainFaces(), 2, "top and bottom of the middle block appear at the cut");
+      const cuts = meshes.filter(mesh => mesh.count && mesh.userData.structureInstanceData.boundaryDirection);
+      assert.deepEqual(cuts.map(mesh => mesh.userData.structureInstanceData.boundaryDirection).sort(), [-1, 1]);
+      for (const mesh of cuts) assert.deepEqual([...mesh.userData.structureActiveBlockIndices], [1]);
+    }
+    for (const mesh of meshes) setStructureMeshLayerView(mesh, blueprint.blocks, 0, 2, "visible", true, true);
+    assert.equal(mainFaces(), 2);
+    assert.ok(meshes.filter(mesh => mesh.userData.structureInstanceData.boundaryDirection).every(mesh => mesh.count === 0));
+  } finally {
+    disposeStructureGroup(built.group);
+  }
+});
+
+test("cover texture readiness waits for the material map and rejects failed or disposed assets", async t => {
+  let resolveImage!: (image: HTMLImageElement) => void;
+  let rejectImage!: (reason: Error) => void;
+  t.mock.method(THREE.ImageLoader.prototype, "load", function(_url: string, onLoad: typeof resolveImage, _progress: unknown, onError: typeof rejectImage) {
+    resolveImage = onLoad;
+    rejectImage = onError;
+    return {} as HTMLImageElement;
+  });
+  const bundle = assets({}, { "assets/minecraft/textures/block/oak_planks.png": "blob:chest" });
+  for (const outcome of ["load", "error", "dispose"]) {
+    const group = await buildMinecraftBlockModel(bundle, "minecraft:chest");
+    try {
+      const mesh = group.getObjectByProperty("isMesh", true) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      assert.ok(mesh.material.map);
+      let settled = false;
+      const ready = modelTexturesReady([mesh.material.map]).then((ok: boolean) => { settled = true; return ok; });
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(settled, false);
+      if (outcome === "load") resolveImage({} as HTMLImageElement);
+      if (outcome === "error") rejectImage(new Error("fixture texture unavailable"));
+      if (outcome === "dispose") disposeStructureGroup(group);
+      assert.equal(await ready, outcome === "load");
+    } finally {
+      disposeStructureGroup(group);
+    }
+  }
+});
+
+test("a stationary block draws once, wakes for a late material texture and releases its frame", async t => {
+  const key = `block-render-${crypto.randomUUID()}`;
+  const texture = new THREE.Texture();
+  const group = new THREE.Group();
+  group.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ map: texture })));
+  const loaded = Promise.withResolvers<boolean>();
+  const effects: Array<() => () => void> = [];
+  const pending = new Map<number, FrameRequestCallback>();
+  const state = { draws: 0, host: { clientWidth: 320, clientHeight: 320, appendChild() {} }, group, loaded, effects };
+  const moduleURL = (code: string) => `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+  const fixture = `const f = globalThis[${JSON.stringify(key)}];`;
+  Reflect.set(globalThis, key, state);
+  t.after(() => { Reflect.deleteProperty(globalThis, key); });
+  let sequence = 0;
+  const globals = {
+    window: { devicePixelRatio: 1 },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: (fn: FrameRequestCallback) => { pending.set(++sequence, fn); return sequence; },
+    cancelAnimationFrame: (frame: number) => pending.delete(frame),
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => { if (old) Object.defineProperty(globalThis, name, old); else Reflect.deleteProperty(globalThis, name); });
+  }
+  const assets = `export { meshTextures, disposeMeshResources as disposeStructureGroup } from ${JSON.stringify(new URL("meshResources.mts", rendererDirectory).href)};
+    ${fixture} export const buildMinecraftBlockModel = async () => f.group; export const modelTextureReady = () => f.loaded.promise;`;
+  const modules: Record<string, string> = {
+    react: moduleURL(`${fixture} export const useEffect=fn=>f.effects.push(fn), useRef=()=>({current:f.host}), useState=x=>[x,()=>{}];`),
+    three: moduleURL(`export * from ${JSON.stringify(import.meta.resolve("three"))}; ${fixture}
+      export class WebGLRenderer { domElement={remove(){}}; setPixelRatio(){} setClearColor(){} setSize(){} render(){ f.draws++; } dispose(){} }`),
+    "three/examples/jsm/controls/OrbitControls.js": moduleURL(`import {EventDispatcher} from ${JSON.stringify(import.meta.resolve("three"))}; export class OrbitControls extends EventDispatcher { target={set(){}}; update(){return false;} dispose(){} }`),
+    "@/app/_lib/i18n-provider": moduleURL('export const useI18n=()=>({t:key=>key});'),
+    "@/lib/mcmods-exporter/renderer": moduleURL(assets),
+    "@/lib/mcmods-exporter/renderer/renderFrames.mts": new URL("renderFrames.mts", rendererDirectory).href,
+    "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
+  };
+  const source = await readFile(new URL("../../components/mcmods-exporter/BlockModelCanvas.tsx", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const { BlockModelCanvas } = await import(moduleURL(compiled.replace(/from "([^"]+)"/g, (_, name: string) => `from ${JSON.stringify(modules[name])}`)));
+  BlockModelCanvas({ blockId: "minecraft:stone", assetSource: {} });
+  const close = effects[0]();
+  const draw = () => {
+    const frames = [...pending.values()];
+    pending.clear();
+    frames.forEach(callback => callback(0));
+  };
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    for (let frame = 0; frame < 120; frame++) draw();
+    assert.equal(state.draws, 1);
+    assert.equal(pending.size, 0);
+    loaded.resolve(true);
+    await loaded.promise;
+    draw();
+    assert.equal(state.draws, 2);
+    assert.equal(pending.size, 0);
+  } finally { close(); }
 });

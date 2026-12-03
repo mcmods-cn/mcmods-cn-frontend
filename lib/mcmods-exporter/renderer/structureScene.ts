@@ -1,9 +1,11 @@
+import { disposeMeshResources as disposeStructureGroup } from './meshResources.mts'
 import * as THREE from 'three'
 import { buildMinecraftBlockModel } from './minecraftBlockModel'
 import { stateKey, type BlueprintBlock, type BlueprintState, type StructureBlueprint } from './blueprint'
 import {
   assertStructureSceneUsage,
   packInstanceLayers,
+  packedMeshUsage,
   selectPackedInstanceLayers,
   structureSceneTrackedBytes,
   type PackedInstanceLayers,
@@ -67,6 +69,7 @@ export async function buildStructureScene(
   let usage: StructureSceneUsage = {
     blockCount: blueprint.blocks.length,
     instanceCount: 0,
+    packedIndexCount: 0,
     contextCapacity: 0,
     layerEntryCount: 0,
     drawCallCount: 0,
@@ -156,14 +159,10 @@ export async function buildStructureScene(
   }
 }
 
-interface PrototypeInstanceStats {
+interface PrototypeInstanceStats extends Omit<StructureSceneUsage, 'blockCount'> {
   cullableFaceInstances: number
   renderedCullableFaceInstances: number
   culledFaceInstances: number
-  drawCallCount: number
-  instanceCount: number
-  contextCapacity: number
-  layerEntryCount: number
 }
 
 function addPrototypeInstances(
@@ -181,16 +180,32 @@ function addPrototypeInstances(
   throwIfAborted(signal)
   prototype.scale.setScalar(1 / 16)
   prototype.updateMatrixWorld(true)
-  let cullableFaceInstances = 0
-  let renderedCullableFaceInstances = 0
-  let culledFaceInstances = 0
-  let pendingInstanceCount = 0
-  const parts: Array<{ object: THREE.Mesh; packed: PackedInstanceLayers }> = []
+  let stats: PrototypeInstanceStats = {
+    cullableFaceInstances: 0, renderedCullableFaceInstances: 0, culledFaceInstances: 0,
+    instanceCount: 0, packedIndexCount: 0, contextCapacity: 0, layerEntryCount: 0, drawCallCount: 0,
+  }
+  const parts: Array<{ object: THREE.Mesh; packed: PackedInstanceLayers; boundaryDirection: number }> = []
+  function addPart(object: THREE.Mesh, indices: number[], boundaryDirection = 0) {
+    if (!indices.length) return
+    const pending = addInstanceUsage(usage, stats)
+    // Reserve all CPU indices before packing. Cut matrices depend on the largest layer.
+    assertStructureSceneUsage({
+      ...pending,
+      instanceCount: pending.instanceCount + (boundaryDirection ? 0 : indices.length),
+      packedIndexCount: pending.packedIndexCount + indices.length,
+      drawCallCount: pending.drawCallCount + 1,
+    })
+    const packed = packInstanceLayers(indices, blockLayers, signal)
+    stats = addInstanceUsage(stats, packedMeshUsage(packed, Boolean(boundaryDirection)))
+    assertStructureSceneUsage(addInstanceUsage(usage, stats))
+    parts.push({ object, packed, boundaryDirection })
+  }
   prototype.traverse((object) => {
     throwIfAborted(signal)
     if (!(object instanceof THREE.Mesh) || !object.visible) return
     const cullable = Boolean(object.userData.cullFace)
     const neighborOffset = cullInvisibleFaces && cullable ? cullingNeighborOffset(object) : undefined
+    const boundaryIndices: number[] = []
     let visibleBlockIndices = blockIndices
     if (neighborOffset) {
       visibleBlockIndices = []
@@ -199,33 +214,27 @@ function addPrototypeInstances(
         const blockIndex = blockIndices[position]!
         if (!hasCullingNeighbor(blueprint.blocks[blockIndex]!, neighborOffset, occupied, blueprint.size)) {
           visibleBlockIndices.push(blockIndex)
+        } else if (neighborOffset[1]) {
+          boundaryIndices.push(blockIndex)
         }
       }
     }
     if (cullable) {
-      cullableFaceInstances += blockIndices.length
-      renderedCullableFaceInstances += visibleBlockIndices.length
-      culledFaceInstances += blockIndices.length - visibleBlockIndices.length
+      stats.cullableFaceInstances += blockIndices.length
+      stats.renderedCullableFaceInstances += visibleBlockIndices.length
+      stats.culledFaceInstances += blockIndices.length - visibleBlockIndices.length
     }
-    if (!visibleBlockIndices.length) return
-    assertStructureSceneUsage({
-      ...usage,
-      instanceCount: usage.instanceCount + pendingInstanceCount + visibleBlockIndices.length,
-      drawCallCount: usage.drawCallCount + parts.length + 1,
-    })
-    parts.push({ object, packed: packInstanceLayers(visibleBlockIndices, blockLayers, signal) })
-    pendingInstanceCount += visibleBlockIndices.length
+    addPart(object, visibleBlockIndices)
+    addPart(object, boundaryIndices, neighborOffset?.[1])
   })
   if (!parts.length) {
-    if (!culledFaceInstances) throw new Error('方块模型没有可实例化 Mesh')
+    if (!stats.culledFaceInstances) throw new Error('方块模型没有可实例化 Mesh')
     disposeStructureGroup(prototype)
-    return instanceStats(cullableFaceInstances, 0, culledFaceInstances, [])
+    return stats
   }
-  const stats = instanceStats(cullableFaceInstances, renderedCullableFaceInstances, culledFaceInstances, parts.map((part) => part.packed))
-  assertStructureSceneUsage(addInstanceUsage(usage, stats))
   for (let index = 0; index < parts.length; index++) {
     throwIfAborted(signal)
-    const { object, packed } = parts[index]!
+    const { object, packed, boundaryDirection } = parts[index]!
     const mesh = createStructureInstancedMesh(
       object.geometry,
       object.material,
@@ -234,6 +243,7 @@ function addPrototypeInstances(
       object.matrixWorld,
       `${key}#${index}`,
       signal,
+      boundaryDirection,
     )
     target.add(mesh)
   }
@@ -291,7 +301,10 @@ function addFallbackInstances(
 ): PrototypeInstanceStats {
   throwIfAborted(signal)
   const packed = packInstanceLayers(blockIndices, blockLayers, signal)
-  const stats = instanceStats(0, 0, 0, [packed])
+  const stats = {
+    ...packedMeshUsage(packed, false),
+    cullableFaceInstances: 0, renderedCullableFaceInstances: 0, culledFaceInstances: 0,
+  }
   assertStructureSceneUsage(addInstanceUsage(usage, stats))
   const fluid = state.id.includes('water') || state.id.includes('lava') || state.id.includes('fluid')
   const material = new THREE.MeshStandardMaterial({
@@ -310,6 +323,7 @@ function addFallbackInstances(
 }
 
 interface StructureMeshInstanceData {
+  boundaryDirection: number
   packed: PackedInstanceLayers
   prototypeMatrix: THREE.Matrix4
   contextBlockIndices: Uint32Array
@@ -327,20 +341,24 @@ function createStructureInstancedMesh(
   prototypeMatrix: THREE.Matrix4,
   name: string,
   signal?: AbortSignal,
+  boundaryDirection = 0,
 ) {
   throwIfAborted(signal)
-  const mesh = new THREE.InstancedMesh(geometry, material, packed.blockIndices.length)
+  const capacity = packedMeshUsage(packed, Boolean(boundaryDirection))
+  const mesh = new THREE.InstancedMesh(geometry, material, capacity.instanceCount)
   mesh.name = name
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   const data: StructureMeshInstanceData = {
+    boundaryDirection,
     packed,
     prototypeMatrix: prototypeMatrix.clone(),
-    contextBlockIndices: new Uint32Array(packed.maxContextInstances),
+    contextBlockIndices: new Uint32Array(capacity.contextCapacity),
     viewKey: 'visible',
   }
   mesh.userData.structureInstanceData = data
-  mesh.userData.structureActiveBlockIndices = packed.blockIndices
-  writeBlockInstances(mesh, blocks, packed.blockIndices, data.prototypeMatrix, signal)
+  const initial = boundaryDirection ? emptyBlockIndices : packed.blockIndices
+  mesh.userData.structureActiveBlockIndices = initial
+  writeBlockInstances(mesh, blocks, initial, data.prototypeMatrix, signal)
   updateInstanceBounds(mesh)
   return mesh
 }
@@ -361,15 +379,23 @@ export function setStructureMeshLayerView(
     : `${outsideMode}:${Math.min(minLayer, maxLayer)}:${Math.max(minLayer, maxLayer)}:${showBelow}:${showAbove}`
   if (data.viewKey === viewKey) return
   if (outsideMode === 'visible') {
-    writeBlockInstances(mesh, blocks, data.packed.blockIndices, data.prototypeMatrix)
-    mesh.userData.structureActiveBlockIndices = data.packed.blockIndices
+    const active = data.boundaryDirection ? emptyBlockIndices : data.packed.blockIndices
+    writeBlockInstances(mesh, blocks, active, data.prototypeMatrix)
+    mesh.userData.structureActiveBlockIndices = active
     updateInstanceBounds(mesh)
     clearContextMesh(data)
     data.viewKey = viewKey
     return
   }
 
-  const selection = selectPackedInstanceLayers(data.packed, minLayer, maxLayer, showBelow, showAbove)
+  const lower = Math.min(minLayer, maxLayer)
+  const upper = Math.max(minLayer, maxLayer)
+  // An occluded upper/lower face is exposed at the cut. A translucent
+  // context layer also needs its outward face at the next cut.
+  const selection = selectPackedInstanceLayers(data.packed,
+    data.boundaryDirection > 0 ? upper : lower,
+    data.boundaryDirection < 0 ? lower : upper,
+    showBelow && data.boundaryDirection <= 0, showAbove && data.boundaryDirection >= 0)
   const primary = data.packed.blockIndices.subarray(selection.primaryStart, selection.primaryEnd)
   writeBlockInstances(mesh, blocks, primary, data.prototypeMatrix)
   mesh.userData.structureActiveBlockIndices = primary
@@ -449,27 +475,11 @@ function updateInstanceBounds(mesh: THREE.InstancedMesh) {
   mesh.computeBoundingSphere()
 }
 
-function instanceStats(
-  cullableFaceInstances: number,
-  renderedCullableFaceInstances: number,
-  culledFaceInstances: number,
-  packed: PackedInstanceLayers[],
-): PrototypeInstanceStats {
+function addInstanceUsage<T extends Omit<StructureSceneUsage, 'blockCount'>>(usage: T, stats: Omit<StructureSceneUsage, 'blockCount'>): T {
   return {
-    cullableFaceInstances,
-    renderedCullableFaceInstances,
-    culledFaceInstances,
-    drawCallCount: packed.length,
-    instanceCount: packed.reduce((total, item) => total + item.blockIndices.length, 0),
-    contextCapacity: packed.reduce((total, item) => total + item.maxContextInstances, 0),
-    layerEntryCount: packed.reduce((total, item) => total + item.layers.length, 0),
-  }
-}
-
-function addInstanceUsage(usage: StructureSceneUsage, stats: PrototypeInstanceStats): StructureSceneUsage {
-  return {
-    blockCount: usage.blockCount,
+    ...usage,
     instanceCount: usage.instanceCount + stats.instanceCount,
+    packedIndexCount: usage.packedIndexCount + stats.packedIndexCount,
     contextCapacity: usage.contextCapacity + stats.contextCapacity,
     layerEntryCount: usage.layerEntryCount + stats.layerEntryCount,
     drawCallCount: usage.drawCallCount + stats.drawCallCount,
@@ -508,26 +518,7 @@ function fallbackColor(id: string): THREE.Color {
   return new THREE.Color().setHSL(((hash >>> 0) % 360) / 360, 0.32, 0.48)
 }
 
-export function disposeStructureGroup(root: THREE.Object3D) {
-  const geometries = new Set<THREE.BufferGeometry>()
-  const materials = new Set<THREE.Material>()
-  const textures = new Set<THREE.Texture>()
-  root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return
-    if (object instanceof THREE.InstancedMesh) object.dispose()
-    geometries.add(object.geometry)
-    const entries = Array.isArray(object.material) ? object.material : [object.material]
-    entries.forEach((material) => {
-      materials.add(material)
-      Object.values(material).forEach((value) => {
-        if (value instanceof THREE.Texture) textures.add(value)
-      })
-    })
-  })
-  textures.forEach((texture) => texture.dispose())
-  materials.forEach((material) => material.dispose())
-  geometries.forEach((geometry) => geometry.dispose())
-}
+export { disposeStructureGroup }
 
 function abortCheckpoint(signal: AbortSignal | undefined, position: number) {
   if ((position & 2047) === 0) throwIfAborted(signal)

@@ -517,7 +517,7 @@ function editableLocalizedText(
   value: { name?: string; description?: string; translations?: LocalizedTexts },
   locale: Locale,
 ) {
-  const localized = normalizeLocalizedTexts(value.translations)[locale];
+  const localized = value.translations?.[locale];
   if (localized) {
     return {
       name: localized.name ?? "",
@@ -532,13 +532,13 @@ function editableLocalizedText(
 }
 
 function setLocalizedText(translations: LocalizedTexts | undefined, locale: Locale, patch: LocalizedText): LocalizedTexts {
-  return normalizeLocalizedTexts({
+  return {
     ...(translations ?? {}),
     [locale]: {
       ...(translations?.[locale] ?? {}),
       ...patch,
     },
-  });
+  };
 }
 
 function normalizeLocalizedTexts(translations: LocalizedTexts | undefined): LocalizedTexts {

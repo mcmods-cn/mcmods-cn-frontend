@@ -191,3 +191,20 @@ test("a failed mod revision continuation keeps the confirmed page and comparison
     assert.deepEqual(reads, ["", "opaque+/=", "opaque+/="]);
   } finally { await browser.close(); }
 });
+
+test("the six simple-project history routes preserve their entity and encode the site ID once", { timeout: 35_000 }, async () => {
+  const routes = { addons: "addon", plugins: "plugin", datapacks: "datapack", maps: "map", "resource-packs": "resource_pack", shaders: "shader_pack" };
+  const browser = await fixture.page(({ path, url }) => {
+    const match = /^\/api\/v1\/content-projects\/([^/]+)\/sample-id\/history$/.exec(path);
+    if (!match) return;
+    assert.equal(url.searchParams.get("limit"), "50");
+    return result(`History for ${match[1]}`, 3);
+  });
+  try {
+    for (const [segment, type] of Object.entries(routes)) {
+      await browser.page.goto(`${fixture.origin}/${segment}/sample%2Did/history`);
+      await browser.page.getByText(`History for ${type}`, { exact: true }).waitFor();
+      assert.equal(await browser.page.getByRole("link", { name: /Back to details/ }).getAttribute("href"), `/${segment}/sample-id`);
+    }
+  } finally { await browser.close(); }
+});

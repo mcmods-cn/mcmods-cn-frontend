@@ -1,16 +1,9 @@
 ﻿"use client";
 
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
-import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
-import en from "../_locales/en-US";
-import zhCN from "../_locales/zh-CN";
-import zhTW from "../_locales/zh-TW";
-import ja from "../_locales/ja";
-import fr from "../_locales/fr";
-import de from "../_locales/de";
-import es from "../_locales/es";
-import ru from "../_locales/ru";
-import { formatI18nMessage, parseI18nOverrides } from "./i18n-message.mts";
+import { createContext, use, useDeferredValue, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+import { loadLocaleDictionary, readMessage, type Messages } from "./locale-dictionaries.mts";
+import { formatI18nMessage, parseI18nOverrides, type I18nOverrides } from "./i18n-message.mts";
 import {
   defaultUILocale,
   readUILocaleCookie,
@@ -21,21 +14,10 @@ import {
 } from "./ui-locale.mts";
 
 export type Locale = UILocale;
-export type TranslationValue = string | { [key: string]: TranslationValue };
+export type TranslationValue = string | Messages;
 
 const defaultLocale = defaultUILocale;
 export const supportedLocales = supportedUILocales;
-
-const dictionaries: Record<Locale, TranslationValue> = {
-  "zh-CN": zhCN,
-  "zh-TW": zhTW,
-  "en-US": en,
-  "ja-JP": ja,
-  "fr-FR": fr,
-  "de-DE": de,
-  "es-ES": es,
-  "ru-RU": ru,
-};
 
 const localeSyncStorageKey = "mcmods-ui-locale-sync";
 let localeSyncChangedAt = 0;
@@ -54,22 +36,22 @@ const I18nContext = createContext<{
   getTranslationEditVersion: () => string;
   setTranslationsIfUnchanged: (version: string, locale: Locale, values: Record<string, string>) => boolean;
   resetTranslation: (locale: Locale, key: string) => void;
-  getTranslation: (locale: Locale, key: string) => string;
-  getBaseTranslation: (locale: Locale, key: string) => string;
-  getOwnTranslation: (locale: Locale, key: string) => string;
-  translationKeys: string[];
+  overrides: I18nOverrides;
 } | null>(null);
 
-export function I18nProvider({ children, initialLocale = defaultLocale }: { children: React.ReactNode; initialLocale?: Locale }) {
-  const locale = useSyncExternalStore(subscribeLocale, getLocaleSnapshot, () => initialLocale);
+export function I18nProvider({ children, initialLocale, initialMessages }: {
+  children: React.ReactNode;
+  initialLocale: Locale;
+  initialMessages: Messages;
+}) {
+  const requestedLocale = useSyncExternalStore(subscribeLocale, getLocaleSnapshot, () => initialLocale);
+  const locale = useDeferredValue(requestedLocale);
+  const messages = locale === initialLocale ? initialMessages : use(loadLocaleDictionary(locale)).default;
   const overrideSnapshot = useSyncExternalStore(subscribeLocale, getOverrideSnapshot, () => "{}");
   const overrides = useMemo(() => parseI18nOverrides(overrideSnapshot), [overrideSnapshot]);
-  const translationKeys = useMemo(() => flattenKeys(en), []);
 
   const setLocale = useCallback((nextLocale: Locale) => {
     document.cookie = serializeUILocaleCookie(nextLocale);
-    document.documentElement.lang = nextLocale;
-    document.documentElement.dir = "ltr";
     localeSyncChangedAt = Date.now();
     writeBrowserStorage(localeSyncStorageKey, `${localeSyncChangedAt}:${nextLocale}`);
     window.dispatchEvent(new Event("mcmods-locale-change"));
@@ -79,27 +61,6 @@ export function I18nProvider({ children, initialLocale = defaultLocale }: { chil
     document.documentElement.lang = locale;
     document.documentElement.dir = "ltr";
   }, [locale]);
-
-  const getBaseTranslation = useCallback((nextLocale: Locale, key: string) => {
-    return readMessage(dictionaries[nextLocale], key) ?? readMessage(en, key) ?? key;
-  }, []);
-
-  const getTranslation = useCallback(
-    (nextLocale: Locale, key: string) => overrides[nextLocale]?.[key] ?? getBaseTranslation(nextLocale, key),
-    [getBaseTranslation, overrides],
-  );
-
-  const getOwnTranslation = useCallback(
-    (nextLocale: Locale, key: string) => {
-      if (typeof overrides[nextLocale]?.[key] === "string") return overrides[nextLocale]?.[key] ?? "";
-      const value = readMessage(dictionaries[nextLocale], key);
-      if (!value) return "";
-      if (nextLocale !== "en-US" && value === readMessage(en, key)) return "";
-      if (nextLocale !== "zh-CN" && value === readMessage(zhCN, key)) return "";
-      return value;
-    },
-    [overrides],
-  );
 
   const setTranslation = useCallback((nextLocale: Locale, key: string, value: string) => {
     overrideEditVersion += 1;
@@ -136,13 +97,13 @@ export function I18nProvider({ children, initialLocale = defaultLocale }: { chil
   }, []);
 
   const t = useCallback(
-    (key: string, params?: Record<string, string | number>) => formatI18nMessage(getTranslation(locale, key), params),
-    [getTranslation, locale],
+    (key: string, params?: Record<string, string | number>) => formatI18nMessage(overrides[locale]?.[key] ?? readMessage(messages, key) ?? key, params),
+    [locale, messages, overrides],
   );
 
   const value = useMemo(
-    () => ({ locale, setLocale, t, setTranslation, setTranslations, getTranslationEditVersion, setTranslationsIfUnchanged, resetTranslation, getTranslation, getBaseTranslation, getOwnTranslation, translationKeys }),
-    [getBaseTranslation, getOwnTranslation, getTranslation, locale, resetTranslation, setLocale, setTranslation, setTranslations, getTranslationEditVersion, setTranslationsIfUnchanged, t, translationKeys],
+    () => ({ locale, setLocale, t, setTranslation, setTranslations, getTranslationEditVersion, setTranslationsIfUnchanged, resetTranslation, overrides }),
+    [overrides, locale, resetTranslation, setLocale, setTranslation, setTranslations, getTranslationEditVersion, setTranslationsIfUnchanged, t],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
@@ -180,18 +141,4 @@ function getLocaleSnapshot(): Locale {
 
 function getOverrideSnapshot() {
   return readBrowserStorage(overrideStorageKey) ?? "{}";
-}
-
-function readMessage(messages: TranslationValue, key: string): string | undefined {
-  let current: TranslationValue | undefined = messages;
-  for (const segment of key.split(".")) {
-    if (!current || typeof current === "string") return undefined;
-    current = current[segment];
-  }
-  return typeof current === "string" ? current : undefined;
-}
-
-function flattenKeys(messages: TranslationValue, prefix = ""): string[] {
-  if (typeof messages === "string") return [prefix];
-  return Object.entries(messages).flatMap(([key, value]) => flattenKeys(value, prefix ? `${prefix}.${key}` : key));
 }

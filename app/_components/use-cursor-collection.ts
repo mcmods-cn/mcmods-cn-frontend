@@ -1,0 +1,68 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+
+type CursorPage<T> = { items: T[]; nextCursor: string };
+
+export function useCursorCollection<T, P extends CursorPage<T>>({
+  scope, ready = true, debounceMs = 0, loadPage, mergeItems,
+}: {
+  scope: string;
+  ready?: boolean;
+  debounceMs?: number;
+  loadPage: (cursor: string, signal: AbortSignal) => Promise<P>;
+  mergeItems: (current: T[], incoming: T[]) => T[];
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const key = useMemo(() => ({ scope, attempt, ready }), [scope, attempt, ready]);
+  const [result, setResult] = useState<{ key: typeof key; page?: P; error?: unknown; loadingMore?: boolean }>();
+  const appendRequest = useRef<AbortController | null>(null);
+  const current = ready && result?.key === key ? result : undefined;
+
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new AbortController();
+    async function firstPage() {
+      try {
+        const page = await loadPage("", controller.signal);
+        if (!controller.signal.aborted) setResult({ key, page: { ...page, items: mergeItems([], page.items) } });
+      } catch (error) {
+        if (!controller.signal.aborted) setResult({ key, error });
+      }
+    }
+    const timer = window.setTimeout(firstPage, debounceMs);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      appendRequest.current?.abort();
+      appendRequest.current = null;
+    };
+  }, [debounceMs, key, loadPage, mergeItems, ready]);
+
+  async function loadMore() {
+    const cursor = current?.page?.nextCursor;
+    if (!cursor || appendRequest.current) return;
+    const controller = new AbortController();
+    appendRequest.current = controller;
+    setResult({ ...current, key, loadingMore: true, error: undefined });
+    try {
+      const next = await loadPage(cursor, controller.signal);
+      if (controller.signal.aborted) return;
+      setResult(previous => {
+        if (previous?.key !== key || !previous.page) return previous;
+        const items = mergeItems(previous.page.items, next.items);
+        return { key, page: { ...previous.page, ...next, items } };
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) setResult(previous => previous?.key === key ? { ...previous, error, loadingMore: false } : previous);
+    } finally {
+      if (appendRequest.current === controller) appendRequest.current = null;
+    }
+  }
+
+  return {
+    page: current?.page, error: current?.error, loading: !current,
+    loadingMore: !!current?.loadingMore, loadMore,
+    refresh: () => setAttempt(value => value + 1),
+  };
+}

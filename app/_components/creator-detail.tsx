@@ -1,5 +1,6 @@
 "use client";
 
+import { CreatorIdentityAvatar } from "./creator-identity";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 /* eslint-disable @next/next/no-img-element */
 
@@ -15,8 +16,9 @@ import {
   creatorHref,
   translatedRecord,
 } from "../_lib/community-api";
+import { useOwnedFileUpload } from "./use-owned-file-upload";
 import { useI18n } from "../_lib/i18n-provider";
-import { formatBytes, OSSFileRecord, uploadUserFileToOSS } from "../_lib/oss-upload";
+import { formatBytes, OSSFileRecord } from "../_lib/oss-upload";
 import { notifySite } from "../_lib/site-notice";
 import { CommentSection } from "./comment-section";
 import { FileDropZone } from "./file-drop-zone";
@@ -29,8 +31,8 @@ const claimMaximumFiles = 5;
 const claimMaximumBytes = 10 << 20;
 
 export function CreatorDetail({ kind, publicId }: { kind: CreatorKind; publicId: string }) {
-  const { token, user } = useAuthSnapshot();
-  return <CreatorDetailContent key={`${user?.id || "guest"}:${token}:${kind}:${publicId}`} kind={kind} publicId={publicId} />;
+  const { generation, token, user } = useAuthSnapshot();
+  return <CreatorDetailContent key={`${generation}:${user?.id || "guest"}:${token}:${kind}:${publicId}`} kind={kind} publicId={publicId} />;
 }
 
 function CreatorDetailContent({ kind, publicId }: { kind: CreatorKind; publicId: string }) {
@@ -101,7 +103,7 @@ function CreatorDetailContent({ kind, publicId }: { kind: CreatorKind; publicId:
           <Link className="focus-ring inline-flex rounded-sm text-sm font-bold text-[var(--accent)] hover:underline" href={listHref}>← {t("creators.backToList")}</Link>
           <div className="mt-5 flex flex-wrap items-start justify-between gap-5">
             <div className="flex min-w-0 items-center gap-5">
-              <CreatorAvatar creator={creator} size="large" />
+              <CreatorIdentityAvatar creator={creator} size="large" />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-md bg-[var(--accent-soft)] px-2 py-1 text-xs font-black text-[var(--accent)]">{t(`creators.kinds.${creator.kind}`)}</span>
@@ -126,17 +128,17 @@ function CreatorDetailContent({ kind, publicId }: { kind: CreatorKind; publicId:
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-7 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-7">
           <DetailSection title={t("creators.introduction")}><MarkdownRenderer emptyText={t("creators.noIntroduction")} markdown={descriptionMarkdown} /></DetailSection>
-          {creator.kind === "team" ? <DetailSection title={t("creators.members")}>{record.members.length ? <div className="grid gap-3 sm:grid-cols-2">{record.members.map((member) => <Link className="focus-ring flex min-w-0 items-center gap-3 rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={`/authors/${member.creatorId}`} key={`${member.creatorId}:${member.role.id}`}><CreatorAvatar creator={member} /><span className="min-w-0 flex-1"><span className="block truncate font-black">{member.name}</span><span className="mt-1 block truncate text-sm text-[var(--muted)]">{member.title || roleDisplayName(member.role, roles, locale)}</span></span></Link>)}</div> : <EmptyLine>{t("creators.noMembers")}</EmptyLine>}</DetailSection> : null}
-          {creator.kind === "author" ? <DetailSection title={t("creators.teams")}>{record.teams?.length ? <div className="grid gap-3 sm:grid-cols-2">{record.teams.map((membership) => <Link className="focus-ring flex min-w-0 items-center gap-3 rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={creatorHref(membership.team)} key={`${membership.team.publicId}:${membership.role.id}`}><CreatorAvatar creator={membership.team} /><span className="min-w-0 flex-1"><span className="block truncate font-black">{membership.team.name}</span><span className="mt-1 block truncate text-sm text-[var(--muted)]">{membership.title || roleDisplayName(membership.role, roles, locale)}</span></span></Link>)}</div> : <EmptyLine>{t("creators.noTeams")}</EmptyLine>}</DetailSection> : null}
+          {creator.kind === "team" ? <DetailSection title={t("creators.members")}>{record.members.length ? <div className="grid gap-3 sm:grid-cols-2">{record.members.map((member) => <Link className="focus-ring flex min-w-0 items-center gap-3 rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={`/authors/${member.creatorId}`} key={`${member.creatorId}:${member.role.id}`}><CreatorIdentityAvatar size="member" creator={member} /><span className="min-w-0 flex-1"><span className="block truncate font-black">{member.name}</span><span className="mt-1 block truncate text-sm text-[var(--muted)]">{member.title || roleDisplayName(member.role, roles, locale)}</span></span></Link>)}</div> : <EmptyLine>{t("creators.noMembers")}</EmptyLine>}</DetailSection> : null}
+          {creator.kind === "author" ? <DetailSection title={t("creators.teams")}>{record.teams?.length ? <div className="grid gap-3 sm:grid-cols-2">{record.teams.map((membership) => <Link className="focus-ring flex min-w-0 items-center gap-3 rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={creatorHref(membership.team)} key={`${membership.team.publicId}:${membership.role.id}`}><CreatorIdentityAvatar size="member" creator={membership.team} /><span className="min-w-0 flex-1"><span className="block truncate font-black">{membership.team.name}</span><span className="mt-1 block truncate text-sm text-[var(--muted)]">{membership.title || roleDisplayName(membership.role, roles, locale)}</span></span></Link>)}</div> : <EmptyLine>{t("creators.noTeams")}</EmptyLine>}</DetailSection> : null}
           {usesRoles && !!rolesError && <div role="alert" className="surface grid gap-2 p-4"><p>{apiErrorMessage(rolesError, t, t("creators.loadFailed"))}</p>
             <button className="button-secondary focus-ring w-fit" type="button" onClick={() => { setRolesError(undefined); setRoleAttempt(value => value + 1); }}>{t("common.retry")}</button></div>}
           <DetailSection title={t("creators.works")}>{record.works.length ? <div className="grid gap-3 sm:grid-cols-2">{record.works.map((work) => <Link className="focus-ring flex min-w-0 gap-4 rounded-lg border border-[var(--line)] p-4 transition hover:-translate-y-0.5 hover:border-[var(--accent)]" href={`/mods/${work.siteId}`} key={work.uniqueId}><span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--panel-subtle)] font-black text-[var(--muted)]">{work.iconUrl ? <img alt="" className="h-full w-full object-cover" src={work.iconUrl} /> : "MOD"}</span><span className="min-w-0"><span className="block truncate font-black text-[var(--accent)]">{work.secondaryName || work.primaryName}</span>{work.secondaryName ? <span className="mt-0.5 block truncate text-xs text-[var(--muted)]">{work.primaryName}</span> : null}<span className="mt-2 line-clamp-2 text-sm leading-6 text-[var(--muted)]">{work.summary}</span></span></Link>)}</div> : <EmptyLine>{t("creators.noWorks")}</EmptyLine>}</DetailSection>
         </div>
 
         <aside className="space-y-4">
-          {record.claimedUser ? <section className="surface rounded-lg p-4"><h2 className="font-black">{t("creators.claimedAccount")}</h2><Link className="focus-ring mt-3 flex items-center gap-3 rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={`/user/${record.claimedUser.id}`}><CreatorAvatar creator={{ name: record.claimedUser.username, avatarUrl: record.claimedUser.avatarUrl }} /><span className="min-w-0"><span className="block truncate font-black">{record.claimedUser.username}</span><span className="block truncate text-xs text-[var(--muted)]">@{record.claimedUser.username}</span></span></Link></section> : null}
+          {record.claimedUser ? <section className="surface rounded-lg p-4"><h2 className="font-black">{t("creators.claimedAccount")}</h2><Link className="focus-ring mt-3 flex items-center gap-3 rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={`/user/${record.claimedUser.id}`}><CreatorIdentityAvatar size="member" creator={{ name: record.claimedUser.username, avatarUrl: record.claimedUser.avatarUrl }} /><span className="min-w-0"><span className="block truncate font-black">{record.claimedUser.username}</span><span className="block truncate text-xs text-[var(--muted)]">@{record.claimedUser.username}</span></span></Link></section> : null}
           <section className="surface rounded-lg p-4"><h2 className="font-black">{t("creators.relatedLinks")}</h2>{record.links.length ? <div className="mt-3 grid gap-2">{record.links.map((link) => <a className="focus-ring flex items-center justify-between gap-3 rounded-md border border-[var(--line)] px-3 py-2 text-sm font-bold hover:border-[var(--accent)] hover:text-[var(--accent)]" href={link.url} key={`${link.type}:${link.url}`} rel="noreferrer" target="_blank"><span className="truncate">{link.label || link.type}</span><span aria-hidden="true">↗</span></a>)}</div> : <EmptyLine>{t("creators.noLinks")}</EmptyLine>}</section>
-          <section className="surface rounded-lg p-4"><h2 className="font-black">{t("creators.collaborators")}</h2><p className="mt-1 text-xs leading-5 text-[var(--muted)]">{t("creators.collaboratorsHint")}</p>{record.collaborators.length ? <div className="mt-3 grid gap-2">{record.collaborators.map((collaborator) => <Link className="focus-ring flex min-w-0 items-center gap-3 rounded-md border border-[var(--line)] p-2 hover:border-[var(--accent)]" href={creatorHref(collaborator)} key={collaborator.publicId}><CreatorAvatar creator={collaborator} /><span className="min-w-0"><span className="block truncate font-black">{collaborator.name}</span><span className="block text-xs text-[var(--muted)]">{t(`creators.kinds.${collaborator.kind}`)}</span></span></Link>)}</div> : <EmptyLine>{t("creators.noCollaborators")}</EmptyLine>}</section>
+          <section className="surface rounded-lg p-4"><h2 className="font-black">{t("creators.collaborators")}</h2><p className="mt-1 text-xs leading-5 text-[var(--muted)]">{t("creators.collaboratorsHint")}</p>{record.collaborators.length ? <div className="mt-3 grid gap-2">{record.collaborators.map((collaborator) => <Link className="focus-ring flex min-w-0 items-center gap-3 rounded-md border border-[var(--line)] p-2 hover:border-[var(--accent)]" href={creatorHref(collaborator)} key={collaborator.publicId}><CreatorIdentityAvatar size="member" creator={collaborator} /><span className="min-w-0"><span className="block truncate font-black">{collaborator.name}</span><span className="block text-xs text-[var(--muted)]">{t(`creators.kinds.${collaborator.kind}`)}</span></span></Link>)}</div> : <EmptyLine>{t("creators.noCollaborators")}</EmptyLine>}</section>
         </aside>
       </div>
       <div className="mx-auto max-w-7xl px-4 pb-8"><CommentSection targetKey={publicId} targetType="creator" /></div>
@@ -147,6 +149,7 @@ function CreatorDetailContent({ kind, publicId }: { kind: CreatorKind; publicId:
 
 function ClaimCreatorDialog({ creator, token, onClose, onSubmitted }: { creator: CreatorSummary; token: string; onClose: () => void; onSubmitted: (status: "pending" | "approved") => void }) {
   const { t } = useI18n();
+  const ownedFiles = useOwnedFileUpload(token);
   const [proofMarkdown, setProofMarkdown] = useState("");
   const [proofFiles, setProofFiles] = useState<OSSFileRecord[]>([]);
   const proofFilesRef = useRef(proofFiles);
@@ -197,7 +200,7 @@ function ClaimCreatorDialog({ creator, token, onClose, onSubmitted }: { creator:
       await processOSSUploadBatch(tasks, {
         upload: (file) => {
           if (!mounted.current) throw new DOMException("The application dialog was closed", "AbortError");
-          return uploadUserFileToOSS(file, token, "creator-claim");
+          return ownedFiles.upload(file, "creator-claim");
         },
         shouldProcess: retryKey ? (task) => task.key === retryKey : undefined,
         onChange: (next) => { if (mounted.current) setUploadTasks(next); },
@@ -221,7 +224,7 @@ function ClaimCreatorDialog({ creator, token, onClose, onSubmitted }: { creator:
     operationInFlight.current = true;
     setSubmitting(true);
     try {
-      const result = await apiRequest<{ status: "pending" | "approved" }>(`/api/v1/creators/${encodeURIComponent(creator.publicId)}/claims`, { method: "POST", body: JSON.stringify({ proofMarkdown, proofFileIds: proofFilesRef.current.map((file) => file.id) }) }, token);
+      const result = await apiRequest<{ status: "pending" | "approved" }>(`/api/v1/creators/${encodeURIComponent(creator.publicId)}/claims`, { method: "POST", signal: ownedFiles.signal(), body: JSON.stringify({ proofMarkdown, proofFileIds: proofFilesRef.current.map((file) => file.id) }) }, token);
       submitted.current = true;
       if (mounted.current) setSubmittedSuccessfully(true);
       if (mounted.current) onSubmitted(result.status);
@@ -248,10 +251,6 @@ function CreatorPageState({ text, action }: { text: string; action?: React.React
   return <main className="grid min-h-[65vh] place-items-center bg-[var(--background)] px-4"><div className="surface w-full max-w-lg rounded-lg p-6 text-center text-sm text-[var(--muted)]"><p>{text}</p>{action ? <div className="mt-3">{action}</div> : null}</div></main>;
 }
 
-function CreatorAvatar({ creator, size = "normal" }: { creator: Pick<CreatorSummary, "avatarUrl" | "name">; size?: "normal" | "large" }) {
-  const sizes = size === "large" ? "h-24 w-24 text-3xl" : "h-11 w-11 text-base";
-  return <span className={`grid shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--accent-soft)] font-black text-[var(--accent)] ${sizes}`}>{creator.avatarUrl ? <img alt="" className="h-full w-full object-cover" src={creator.avatarUrl} /> : creator.name.trim().slice(0, 1).toUpperCase()}</span>;
-}
 
 function roleDisplayName(role: Pick<CreatorRole, "id" | "name">, roles: CreatorRole[], locale: string) {
   const full = roles.find((item) => item.id === role.id);
