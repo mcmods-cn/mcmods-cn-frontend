@@ -36,8 +36,8 @@ export function loadUserDrafts(token: string, category: UserDraftCategory, curso
   return apiRequest<UserDraftList>(`/api/v1/users/me/drafts?${query}`, { cache: "no-store" }, token);
 }
 
-export function loadUserDraft<T extends object>(id: string, token: string) {
-  return apiRequest<UserDraftDetail<T>>(`/api/v1/users/me/drafts/${encodeURIComponent(id)}`, { cache: "no-store" }, token);
+export function loadUserDraft<T extends object>(id: string, token: string, signal?: AbortSignal) {
+  return apiRequest<UserDraftDetail<T>>(`/api/v1/users/me/drafts/${encodeURIComponent(id)}`, { cache: "no-store", signal }, token);
 }
 
 export function saveUserDraft<T extends object>(request: {
@@ -48,10 +48,11 @@ export function saveUserDraft<T extends object>(request: {
   editUrl: string;
   payload: T;
 }, token: string, keepalive = false) {
+  const body = JSON.stringify(request);
   return apiRequest<UserDraftSummary>("/api/v1/users/me/drafts", {
     method: "POST",
-    body: JSON.stringify(request),
-    keepalive,
+    body,
+    keepalive: keepalive && new TextEncoder().encode(body).length <= 60_000,
   }, token);
 }
 
@@ -67,10 +68,11 @@ export function completeUserDraft<T extends object>(request: {
   reviewTargetType?: "server";
   reviewTargetPublicId?: string;
   payload: T;
-}, token: string) {
+}, token: string, signal?: AbortSignal) {
   return apiRequest<{ completed: boolean }>("/api/v1/users/me/drafts/complete", {
     method: "POST",
     body: JSON.stringify(request),
+    signal,
   }, token);
 }
 

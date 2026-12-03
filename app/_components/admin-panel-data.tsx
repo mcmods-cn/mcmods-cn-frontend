@@ -154,9 +154,18 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
   canCreateUsers?: boolean; canAssignInitialRoles?: boolean; canWrite: boolean;
   canReadLevels?: boolean; canWriteLevels?: boolean; canReadBalances?: boolean; canAdjustBalances?: boolean;
 }) {
+  const { t } = useI18n();
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
   const needsUsers = panel === "user-roles" || panel === "users";
+  const showSearch = canReadUsers && (needsUsers || panel === "role-tracks");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const userPath = search ? `/api/v1/admin/users?q=${encodeURIComponent(search)}` : "/api/v1/admin/users";
   const catalog = usePanelRead<PermissionCatalog>("/api/v1/admin/permissions", canReadCatalog ? token : undefined, normalizePermissionCatalog);
-  const users = usePanelRead<User[]>("/api/v1/admin/users", canReadUsers && (needsUsers || panel === "role-tracks") ? token : undefined);
+  const users = usePanelRead<User[]>(userPath, showSearch ? token : undefined);
   if (panel !== "users" && !catalog.value) return <ReadStatus error={catalog.error} retry={catalog.refresh} />;
   if (needsUsers && !users.value) return <ReadStatus error={users.error} retry={users.refresh} />;
 
@@ -182,6 +191,9 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
   }
   return <>
     {catalog.error ? <ReadStatus error={catalog.error} retry={catalog.refresh} /> : null}
+    {showSearch && <label className="mb-3 grid gap-1 text-sm font-semibold">{t("admin.searchUsers")}
+      <input className="field" type="search" placeholder={t("admin.searchUsersPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} />
+    </label>}
     {users.error ? <ReadStatus error={users.error} retry={users.refresh} /> : null}
     {editor}
   </>;

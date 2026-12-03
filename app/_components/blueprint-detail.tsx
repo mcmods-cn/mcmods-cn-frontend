@@ -10,7 +10,6 @@ import { useAuthSnapshot } from "../_lib/auth";
 import { loadFavoriteMembershipSummary } from "../_lib/favorite-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { loadOwnedResolvedContent, loadResolvedContent } from "../_lib/editor-api";
-import { defaultMarkdownConfig } from "../_lib/markdown-config";
 import { minecraftLocale, modExportAssetURL } from "../_lib/mod-export-api";
 import { formatBytes, uploadUserFileToOSS } from "../_lib/oss-upload";
 import { notifySite } from "../_lib/site-notice";
@@ -38,7 +37,7 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [favoriteOpen, setFavoriteOpen] = useState(false);
   const [favorited, setFavorited] = useState(false);
-  const coverUploadRef = useRef(false);
+  const coverUploadRef = useRef<AbortSignal | null>(null);
   const loadGeneration = useRef(0);
   const loadController = useRef<AbortController | null>(null);
   const processing = Boolean(record && ["uploading", "queued", "processing"].includes(record.status));
@@ -120,17 +119,18 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
     } catch (error) { notifySite(cleanError(error), t("blueprints.title"), "danger"); }
   }
 
-  async function saveRenderedCover(cover: Blob) {
-    if (!token || !record?.canEdit || !record.coverGenerated || coverUploadRef.current) return;
-    coverUploadRef.current = true;
+  async function saveRenderedCover(cover: Blob, signal: AbortSignal) {
+    if (!token || !record?.canEdit || !record.coverGenerated || signal.aborted || (coverUploadRef.current && !coverUploadRef.current.aborted)) return;
+    coverUploadRef.current = signal;
     try {
       const file = new File([cover], `${publicId}-rendered-cover.webp`, { type: "image/webp" });
-      await uploadUserFileToOSS(file, token, `blueprint_cover:${publicId}`);
-      setRecord((current) => current ? { ...current, coverGenerated: false } : current);
+      await uploadUserFileToOSS(file, token, `blueprint_cover:${publicId}`, undefined, signal);
+      if (signal.aborted) return;
+      setRecord((current) => current?.id === publicId && current.updatedAt === record.updatedAt ? { ...current, coverGenerated: false } : current);
     } catch {
       // The lightweight generated cover remains available when a browser-side refresh fails.
     } finally {
-      coverUploadRef.current = false;
+      if (coverUploadRef.current === signal) coverUploadRef.current = null;
     }
   }
 
@@ -159,7 +159,7 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
 
     {record.renderAvailable ? <BlueprintViewer publicId={publicId} record={record} token={token} onRenderedCover={record.canEdit && record.coverGenerated ? saveRenderedCover : undefined} /> : null}
 
-    <div className="mx-auto grid max-w-7xl gap-10 px-4 py-10 lg:grid-cols-[minmax(0,1fr)_360px]"><div className="min-w-0"><section><h2 className="text-2xl font-black">{t("blueprints.introduction")}</h2><div className="mt-4 border-t border-[var(--line)] pt-5"><MarkdownRenderer markdown={record.description} config={defaultMarkdownConfig} emptyText={t("blueprints.noIntroduction")} /></div></section><section className="mt-10"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-black">{t("blueprints.materials")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materials.length })}</p></div><button className="button-secondary focus-ring" type="button" onClick={exportMaterialsCSV}>{t("blueprints.exportCSV")}</button></div><MaterialList items={visibleMaterials} />{record.materials.length > visibleMaterials.length ? <button className="button-secondary focus-ring mt-4 w-full" type="button" onClick={() => setMaterialsOpen(true)}>{t("blueprints.showAllMaterials", { count: record.materials.length })}</button> : null}</section></div>
+    <div className="mx-auto grid max-w-7xl gap-10 px-4 py-10 lg:grid-cols-[minmax(0,1fr)_360px]"><div className="min-w-0"><section><h2 className="text-2xl font-black">{t("blueprints.introduction")}</h2><div className="mt-4 border-t border-[var(--line)] pt-5"><MarkdownRenderer markdown={record.description} emptyText={t("blueprints.noIntroduction")} /></div></section><section className="mt-10"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-black">{t("blueprints.materials")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materials.length })}</p></div><button className="button-secondary focus-ring" type="button" onClick={exportMaterialsCSV}>{t("blueprints.exportCSV")}</button></div><MaterialList items={visibleMaterials} />{record.materials.length > visibleMaterials.length ? <button className="button-secondary focus-ring mt-4 w-full" type="button" onClick={() => setMaterialsOpen(true)}>{t("blueprints.showAllMaterials", { count: record.materials.length })}</button> : null}</section></div>
       <aside className="space-y-8">
         <section>
           <h2 className="text-xl font-black">{t("blueprints.downloadFormats")}</h2>

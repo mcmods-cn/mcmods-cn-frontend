@@ -1,20 +1,19 @@
+import { messagesWithFallback } from "./messages-with-fallback";
 import en from "./en-US";
-const fr = {
-  ...en,
+export const ownMessages = {
   importReceipt: { statusUnavailable: "L’importation {id} a été acceptée. Son état est temporairement indisponible.", refresh: "Vérifier l’état de l’importation" },
   commentFeedback: {
-    ...en.commentFeedback,
     bodyLimit: "Un commentaire peut contenir jusqu’à {count} caractères. Raccourcissez le texte pour continuer.",
     unconfirmed: "L’envoi n’a pas pu être confirmé. Votre brouillon est conservé. Vous pouvez réessayer.",
     publishedWithoutDetails: "Le commentaire a été publié. Les détails sont temporairement indisponibles.",
     noLongerVisible: "Cet envoi a déjà été traité. Le commentaire n’est plus visible.",
   },
-  tools: { ...en.tools,
-    playground: { ...en.tools.playground,
+  tools: {
+    playground: {
       sendDiagramPreview: "Envoyer ce diagramme à diagrams.net pour afficher un aperçu",
     },
   },
-  user: { ...en.user,
+  user: {
     transferRecipientType: "Identifiant du destinataire",
     transferRecipientUsernameOrEmail: "Nom d’utilisateur ou e-mail",
     transferRecipientPublicId: "ID public de l’utilisateur",
@@ -23,7 +22,7 @@ const fr = {
     transferRecipientAmbiguous: "Plusieurs comptes correspondent. Choisissez ID public de l’utilisateur et saisissez l’ID affiché sur son profil.",
     transferRecipientPlaceholder: "Nom d’utilisateur ou e-mail",
   },
-  logShare: { ...en.logShare,
+  logShare: {
     tool: {
       "kicker": "Outils",
       "title": "Consultation et partage de journaux",
@@ -93,9 +92,8 @@ const fr = {
       "invalidStatus": "La réponse de partage contient un état non pris en charge."
     },
   },
-  common: { ...en.common, home: "Accueil", login: "Connexion", register: "Inscription", logout: "Déconnexion", admin: "Admin", save: "Enregistrer", delete: "Supprimer", language: "Langue" },
+  common: { home: "Accueil", login: "Connexion", register: "Inscription", logout: "Déconnexion", admin: "Admin", save: "Enregistrer", delete: "Supprimer", language: "Langue" },
   site: {
-    ...en.site,
     logoutCheckHelp: "Le serveur n’a pas pu identifier la session initiale. Vérifiez quel compte est connecté.",
     logoutCheck: "Vérifier le compte actuel",
     logoutBrowserSession: "Déconnecter la session actuelle du navigateur",
@@ -105,7 +103,6 @@ const fr = {
     logoutRevoked: "Votre session a été révoquée. Certains services mettent encore à jour votre statut de connexion. Réessayez dans un instant.",
   },
   home: {
-    ...en.home,
     title: "Navigation des ressources",
     heroTitle: "Bibliothèque Minecraft",
     searchCategory: "Catégorie de recherche",
@@ -117,24 +114,29 @@ const fr = {
     categoryTitle: "Parcourir les catégories",
     sectionUnavailable: "Certains éléments n’ont pas pu être chargés.",
   },
-  skins: { ...en.skins, title: "Bibliothèque de skins", subtitle: "Parcourez et équipez des skins et capes de la communauté sur vos profils de joueur.", upload: "Importer une apparence", kindSkin: "Skin", kindCape: "Cape", playerProfiles: "Profils de joueur", wardrobe: "Ma garde-robe", launcherLogin: "Connexion via lanceur tiers", saveProfile: "Enregistrer le profil", deleteProfile: "Supprimer le profil", visibilityPublic: "Public", visibilityUnlisted: "Non répertorié", visibilityPrivate: "Privé", copyAddress: "Copier", copied: "Copié" },
-  assetEditor: { ...en.assetEditor, back: "Retour aux détails", skinTitle: "Modifier le skin", blueprintTitle: "Modifier le plan", submit: "Soumettre les modifications", name: "Nom", introduction: "Présentation", tags: "Étiquettes", visibility: "Visibilité", visibilityPublic: "Public", visibilityUnlisted: "Non répertorié", visibilityPrivate: "Privé", armModel: "Modèle des bras", modelClassic: "Classique", modelSlim: "Fin", reason: "Résumé des modifications", loginRequired: "Connectez-vous avant de modifier.", submitted: "Modifications soumises. Les versions linguistiques soumises à validation seront publiées après approbation.", saveFailed: "Échec de l’enregistrement des modifications.", loadFailed: "Échec du chargement des données d’édition.", defaultReason: "Modification du contenu localisé" },
-  mods: { ...en.mods,
-    card: { ...en.mods.card, siteDownloads: "Téléchargements sur le site" },
+  skins: { title: "Bibliothèque de skins", subtitle: "Parcourez et équipez des skins et capes de la communauté sur vos profils de joueur.", upload: "Importer une apparence", kindSkin: "Skin", kindCape: "Cape", playerProfiles: "Profils de joueur", wardrobe: "Ma garde-robe", launcherLogin: "Connexion via lanceur tiers", saveProfile: "Enregistrer le profil", deleteProfile: "Supprimer le profil", visibilityPublic: "Public", visibilityUnlisted: "Non répertorié", visibilityPrivate: "Privé", copyAddress: "Copier", copied: "Copié" },
+  assetEditor: { back: "Retour aux détails", skinTitle: "Modifier le skin", blueprintTitle: "Modifier le plan", submit: "Soumettre les modifications", name: "Nom", introduction: "Présentation", tags: "Étiquettes", visibility: "Visibilité", visibilityPublic: "Public", visibilityUnlisted: "Non répertorié", visibilityPrivate: "Privé", armModel: "Modèle des bras", modelClassic: "Classique", modelSlim: "Fin", reason: "Résumé des modifications", loginRequired: "Connectez-vous avant de modifier.", submitted: "Modifications soumises. Les versions linguistiques soumises à validation seront publiées après approbation.", saveFailed: "Échec de l’enregistrement des modifications.", loadFailed: "Échec du chargement des données d’édition.", defaultReason: "Modification du contenu localisé" },
+  mods: {
+    detail: { downloads: {
+      title: "Fichiers du projet", subtitle: "Choisissez une version de Minecraft et un chargeur, puis téléchargez directement depuis Mcmods-cn, Modrinth ou CurseForge sans ouvrir la page externe du projet.",
+      minecraftVersion: "Version de Minecraft", all: "Toutes", loader: "Chargeur", allLoaders: "Tous les chargeurs", source: "Source", allSources: "Toutes les sources", externalSources: "Sources externes",
+      noFiles: "Aucun fichier ne correspond aux filtres.", loadFailed: "Impossible de charger les fichiers du projet.", downloadFailed: "Impossible de préparer le téléchargement.", downloadCount: "{count} téléchargements", updated: "Mis à jour le {date}", preparing: "Préparation…", download: "Télécharger",
+      deleteConfirm: "Supprimer {name} des téléchargements du site ?", deleteFailed: "Impossible de supprimer le fichier.", providerUnavailable: "{source} est temporairement indisponible.",
+      uploadTitle: "Importer un fichier de publication", uploadDescription: "Importez un fichier de publication fiable pour {project}. Cette action exige l’autorisation d’import propre au projet.", projectFile: "Fichier de publication ({formats})", displayName: "Nom affiché", versionName: "Version du projet", gameVersions: "Versions de Minecraft", loaders: "Chargeurs", releaseChannel: "Canal de publication",
+      channels: { release: "Stable", beta: "Bêta", alpha: "Alpha" }, unsupportedFileFormat: "Choisissez un fichier pris en charge : {formats}.", metadataRequired: "La version du projet, la version de Minecraft et le chargeur sont requis.", upload: "Importer le fichier", uploading: "Import en cours…", uploaded: "Le fichier a été importé. Il sera disponible au téléchargement après validation de l’analyse de sécurité.", uploadFailed: "Échec de l’import du fichier.",
+    } },
+    card: { siteDownloads: "Téléchargements sur le site" },
     exportImport: {
-      ...en.mods.exportImport,
       modalDescription: "Le ZIP et la version cible sont vérifiés avant l’importation.",
       dropHint: "Le ZIP source reste privé. Sa suppression est programmée après une importation réussie. Conservez une copie locale.",
       importInBackground: "Fichier envoyé. Vous pouvez fermer cette fenêtre. Le résultat vous sera notifié.",
       reviewNotice: "Cet import attend une validation avant sa publication.",
-      uploadPhases: { ...en.mods.exportImport.uploadPhases, preparing: "Préparation de l’envoi", uploading: "Envoi du fichier" },
+      uploadPhases: { preparing: "Préparation de l’envoi", uploading: "Envoi du fichier" },
     },
-    submission: { ...en.mods.submission, autoPending: "Vérifiez et complétez les informations importées avant de les soumettre pour validation.", defaultLocale: "Langue de contenu par défaut", galleryUploadFailed: "Échec de l’envoi de l’image de galerie.", modIds: { title: "Identifiants du mod", hint: "Enregistrez les identifiants actuels et historiques selon la version de Minecraft. L’identifiant principal sert à l’affichage canonique et tous pointent vers la même ressource globale.", add: "Ajouter un identifiant", identifier: "Identifiant du mod", minecraftVersions: "Versions Minecraft applicables", allSupportedVersions: "Toutes les versions Minecraft prises en charge", primary: "Identifiant principal" }, sections: { ...en.mods.submission.sections, gallery: "Galerie", galleryHint: "Les images sont envoyées directement vers l’OSS privé et sont validées avec cette révision complète du mod." }, actions: { ...en.mods.submission.actions, uploadGallery: "Ajouter des images à la galerie", uploadingGallery: "Envoi en cours…" } } },
-  catalogEditor: { ...en.catalogEditor },
-  modContent: { ...en.modContent, managerBack: "Retour à {name}", templates: { ...en.modContent.templates, loot_table: "Tables de butin", game_setting: "Paramètres du jeu" } },
+    submission: { autoPending: "Vérifiez et complétez les informations importées avant de les soumettre pour validation.", defaultLocale: "Langue de contenu par défaut", galleryUploadFailed: "Échec de l’envoi de l’image de galerie.", modIds: { title: "Identifiants du mod", hint: "Enregistrez les identifiants actuels et historiques selon la version de Minecraft. L’identifiant principal sert à l’affichage canonique et tous pointent vers la même ressource globale.", add: "Ajouter un identifiant", identifier: "Identifiant du mod", minecraftVersions: "Versions Minecraft applicables", allSupportedVersions: "Toutes les versions Minecraft prises en charge", primary: "Identifiant principal" }, sections: { gallery: "Galerie", galleryHint: "Les images sont envoyées directement vers l’OSS privé et sont validées avec cette révision complète du mod." }, actions: { uploadGallery: "Ajouter des images à la galerie", uploadingGallery: "Envoi en cours…" } } },
+  modContent: { managerBack: "Retour à {name}", templates: { loot_table: "Tables de butin", game_setting: "Paramètres du jeu" } },
   resourceEditor: {
-    ...en.resourceEditor,
-    lootEditor: { ...en.resourceEditor.lootEditor, clearQuantity: "Supprimer cette règle de quantité" },
+    lootEditor: { clearQuantity: "Supprimer cette règle de quantité" },
     catalogShort: "Ressources", catalogTitle: "Catalogue global des ressources", catalogDescription: "Recherchez les ressources de jeu réutilisables par nom, identifiant ou type.",
     versionedDefinition: "Modifiez la définition dans une version liée du mod.",
     search: "Rechercher des ressources", searchPlaceholder: "Nom localisé ou ID de ressource", allKinds: "Tous les types", allRegistries: "Tous les espaces de noms", empty: "Aucune ressource correspondante.", globalResource: "Ressource globale",
@@ -148,7 +150,6 @@ const fr = {
     extensionTitle: "Données d’extension du mod", extensionDescription: "Ajoutez les propriétés futures ou spécifiques au mod sous forme d’objet JSON.", applyExtensions: "Appliquer le JSON", extensionInvalid: "Saisissez un objet JSON valide sans noms de sections réservés.",
   },
   contentTranslation: {
-    ...en.contentTranslation,
     pollTimedOut: "La traduction est encore en cours. Les vérifications automatiques ont été arrêtées ; actualisez le statut plus tard.",
     refreshStatus: "Actualiser le statut",
     loading: "Résolution de la langue…", aiBadge: "Traduit par IA", humanCorrectedBadge: "Corrigé manuellement", showingFallback: "Affichage du contenu de repli en {locale}",
@@ -156,13 +157,12 @@ const fr = {
     paidExplanation: "Traduire ce contenu en {locale} et l’enregistrer. Cette action utilise votre quota quotidien de jetons IA.", translate: "Traduire", requesting: "Demande…", loginToTranslate: "Se connecter pour traduire", noPermission: "Traduction indisponible", readOnly: "La version {locale} est réservée à la traduction IA et n’est pas modifiable.", failed: "Échec de la traduction IA. Réessayez plus tard.",
   },
   contentLanguage: {
-    ...en.contentLanguage,
     title: "Préférences de langue du contenu", description: "Pour la première langue du contenu, choisissez une langue dans la liste de Minecraft. Pour la seconde, choisissez une langue prise en charge par ce site.",
     primary: "Première langue du contenu", primaryHint: "Le site recherche d’abord cette langue ; une langue non prise en charge reste une cible de traduction en lecture seule.", secondary: "Deuxième langue du contenu", secondaryHint: "Utilisée lorsque la première langue n’est pas disponible.",
     chineseFallbackHint: "Le chinois simplifié et traditionnel se remplacent mutuellement avant l’anglais.", editablePrimary: "Langue modifiable", translationOnlyPrimary: "Traduction uniquement", save: "Enregistrer les langues", saved: "Préférences de langue enregistrées.", required: "Saisissez les deux langues du contenu.", loadFailed: "Impossible de charger les préférences de langue.", saveFailed: "Impossible d’enregistrer les préférences de langue.",
   },
-  admin: { ...en.admin, title: "Console admin", i18n: "Gestion multilingue", translationManager: "Gestion des traductions",
-    automation: { ...en.admin.automation,
+  admin: { title: "Console admin", i18n: "Gestion multilingue", translationManager: "Gestion des traductions",
+    automation: {
       draftUnavailable: "Brouillon indisponible",
       draftUnavailableHelp: "Le brouillon déjà décompté du quota a expiré ou a été supprimé. Vérifiez si le projet existe déjà ou restaurez le brouillon initial.",
       batchSize: "Projets par lot",
@@ -172,8 +172,8 @@ const fr = {
       maxConcurrency: "Exécutions simultanées du robot",
       aiDailyTokenBudget: "Budget quotidien de jetons IA",
     },
-    nats: { ...en.admin.nats, newStreamCapacity: "Capacité des nouveaux flux (Mio)" },
-    ai: { ...en.admin.ai,
+    nats: { newStreamCapacity: "Capacité des nouveaux flux (Mio)" },
+    ai: {
       reviewHiddenKey: "Les clés enregistrées sont masquées. Réappliquer votre modification de clé remplacera ou effacera la clé actuellement enregistrée.",
       reviewKeyDestination: "La destination de {provider} est désormais {origin}. Pour y utiliser une clé, reprenez les réglages actuels et saisissez-la à nouveau.",
       configSaveFailed: "Échec de l’enregistrement des réglages. Votre brouillon est conservé.",
@@ -199,13 +199,4 @@ const fr = {
     },
   },
 };
-fr.mods = { ...fr.mods, detail: { ...fr.mods.detail, downloads: {
-  ...en.mods.detail.downloads,
-  title: "Fichiers du projet", subtitle: "Choisissez une version de Minecraft et un chargeur, puis téléchargez directement depuis Mcmods-cn, Modrinth ou CurseForge sans ouvrir la page externe du projet.",
-  minecraftVersion: "Version de Minecraft", all: "Toutes", loader: "Chargeur", allLoaders: "Tous les chargeurs", source: "Source", allSources: "Toutes les sources", externalSources: "Sources externes",
-  noFiles: "Aucun fichier ne correspond aux filtres.", loadFailed: "Impossible de charger les fichiers du projet.", downloadFailed: "Impossible de préparer le téléchargement.", downloadCount: "{count} téléchargements", updated: "Mis à jour le {date}", preparing: "Préparation…", download: "Télécharger",
-  deleteConfirm: "Supprimer {name} des téléchargements du site ?", deleteFailed: "Impossible de supprimer le fichier.", providerUnavailable: "{source} est temporairement indisponible.",
-  uploadTitle: "Importer un fichier de publication", uploadDescription: "Importez un fichier de publication fiable pour {project}. Cette action exige l’autorisation d’import propre au projet.", projectFile: "Fichier de publication ({formats})", displayName: "Nom affiché", versionName: "Version du projet", gameVersions: "Versions de Minecraft", loaders: "Chargeurs", releaseChannel: "Canal de publication",
-  channels: { release: "Stable", beta: "Bêta", alpha: "Alpha" }, unsupportedFileFormat: "Choisissez un fichier pris en charge : {formats}.", metadataRequired: "La version du projet, la version de Minecraft et le chargeur sont requis.", upload: "Importer le fichier", uploading: "Import en cours…", uploaded: "Le fichier a été importé. Il sera disponible au téléchargement après validation de l’analyse de sécurité.", uploadFailed: "Échec de l’import du fichier.",
-} } };
-export default fr;
+export default messagesWithFallback(en, ownMessages);

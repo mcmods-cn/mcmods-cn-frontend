@@ -8,7 +8,6 @@ import { apiRequest } from "../_lib/api";
 import { type AuthSnapshot, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import { formatMinecraftLanguages } from "../_lib/minecraft-languages";
-import { defaultMarkdownConfig } from "../_lib/markdown-config";
 import { ServerDetail as ServerDetailRecord, ServerHistory, ServerHistoryPoint } from "../_lib/server-api";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { ServerSubmissionWizard } from "./server-submission-wizard";
@@ -119,7 +118,7 @@ function ServerDetailSession({ auth, serverId }: { auth: AuthSnapshot; serverId:
             <section>
               <h2 className="text-2xl font-black">{t("servers.detail.introduction")}</h2>
               <div className="markdown-preview mt-4 border-t border-[var(--line)] pt-5">
-                <MarkdownRenderer config={defaultMarkdownConfig} emptyText={t("servers.detail.noIntroduction")} markdown={record.bodyMarkdown} />
+                <MarkdownRenderer emptyText={t("servers.detail.noIntroduction")} markdown={record.bodyMarkdown} />
               </div>
             </section>
 

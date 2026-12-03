@@ -46,10 +46,11 @@ import { FileDropZone } from "./file-drop-zone";
 import { AntiAbuseChallengeDialog } from "./anti-abuse-challenge";
 import { challengeFromDetails, loadAntiAbuseFormToken, type AntiAbuseFormToken, type AntiAbuseChallenge } from "../_lib/anti-abuse-api";
 import { ReviewLockGate } from "./review-edit-lock";
+import { modDraftProject } from "../_lib/draft-project-link.mts";
 import { useAutoDraft } from "../_lib/use-auto-draft";
 import { useProjectImages } from "./editor/use-project-images";
 import { useEditorWrite } from "./editor/use-editor-write";
-import { DraftAutosaveStatus } from "./draft-autosave-status";
+import { DraftAutosaveStatus, useDraftRevisionBaseline } from "./draft-autosave-status";
 import { Field, FormSection, SelectField } from "./project-editor-fields";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
 import { OSSUploadBatchStatus } from "./oss-upload-batch-status";
@@ -106,7 +107,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
   const [draft, setDraft] = useState<ModDraft>(emptyDraft);
   const [loading, setLoading] = useState(Boolean(siteId));
   const [uniqueId, setUniqueId] = useState("");
-  const [baseRevisionId, setBaseRevisionId] = useState<string | undefined>();
+  const { baseRevisionId, loadPublished, restoreBaseline, conflict, comparison } = useDraftRevisionBaseline();
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [defaultNameValidationAttempt, setDefaultNameValidationAttempt] = useState(0);
@@ -176,14 +177,15 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
   }));
   const autoDraft = useAutoDraft({
     draftKey: `mod:${siteId || "new"}`,
-    projectKey: `mod:${siteId || "new"}`,
+    projectKey: `mod:${uniqueId || siteId || "new"}`,
     editUrl: siteId ? `/mods/${encodeURIComponent(siteId)}/edit` : "/mods/new",
     enabled: ready && Boolean(token) && !loading && recordLoaded,
     kind: "mod",
     title: draft.primaryName.trim() || t(siteId ? "mods.submission.editTitle" : "mods.submission.manualTitle"),
     token,
-    value: { draft, changeReason },
+    value: { baseRevisionId, draft, changeReason },
     onRestore: (payload) => {
+      restoreBaseline(payload.baseRevisionId);
       setDraft(payload.draft);
       setChangeReason(payload.changeReason);
       setSelectedLocale((payload.draft.defaultLocale || locale) as Locale);
@@ -213,7 +215,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
           setIconPreviewUrl(record.iconUrl ? `${API_BASE_URL}/api/v1/mods/${encodeURIComponent(record.siteId)}/icon` : "");
           setSelectedLocale((importedDraft.defaultLocale || locale) as Locale);
           setUniqueId(record.uniqueId);
-          setBaseRevisionId(record.publishedRevisionId);
+          loadPublished(record.publishedRevisionId, importedDraft);
         }
       })
       .catch((error) => {
@@ -223,7 +225,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [loadAttempt, locale, ready, setIconPreviewUrl, siteId, t, token]);
+  }, [loadAttempt, loadPublished, locale, ready, setIconPreviewUrl, siteId, t, token]);
 
   useEffect(() => {
     const provider = importMethod === "modrinth" || importMethod === "curseforge" || importMethod === "github" ? importMethod : "";
@@ -277,7 +279,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const snapshot = payloadFromDraft(draft);
+    const snapshot = payloadFromDraft(draftWithGitHubProjectPath(draft, draft.githubProjectPath));
     if (snapshot.localizations.length && !snapshot.localizations.find((item) => item.locale === snapshot.defaultLocale)?.name.trim()) {
       setSelectedLocale(snapshot.defaultLocale as Locale);
       setMessage(t("mods.submission.defaultLocaleNameRequired"));
@@ -293,7 +295,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
   }
 
   async function persistSubmission(snapshot: CreateModPayload, reason: string, challengeProof = "", idempotencyKey = crypto.randomUUID()) {
-    if (submitting || !recordLoaded || iconUploading || galleryUploading || markdownUploading) return;
+    if (submitting || conflict || autoDraft.status === "restoring" || !recordLoaded || iconUploading || galleryUploading || markdownUploading) return;
     if (!token) {
       setMessage(t("mods.submission.loginRequired"));
       return;
@@ -323,9 +325,8 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
         if (request.signal.aborted) return;
         setChallenge(undefined);
         await autoDraft.completeDraft({
-          projectKey: `mod:${snapshot.siteId}`,
+          ...modDraftProject(uniqueId, revision.status === "approved" ? snapshot.siteId : siteId),
           projectTitle: snapshot.primaryName,
-          targetUrl: `/mods/${snapshot.siteId}`,
           changeRequestId: revision.changeRequestId,
         }).catch(() => { if (!request.signal.aborted) window.alert(t("drafts.completionFailed")); });
         if (!request.signal.aborted) router.push(`/mods/${revision.status === "approved" ? snapshot.siteId : siteId}/history`);
@@ -334,9 +335,8 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
         if (request.signal.aborted) return;
         setChallenge(undefined);
         await autoDraft.completeDraft({
-          projectKey: `mod:${created.siteId}`,
+          ...modDraftProject(created.uniqueId, created.siteId),
           projectTitle: created.primaryName,
-          targetUrl: `/mods/${created.siteId}`,
           changeRequestId: created.changeRequestId,
         }).catch(() => { if (!request.signal.aborted) window.alert(t("drafts.completionFailed")); });
         if (!request.signal.aborted) router.push(`/mods/${created.siteId}`);
@@ -370,7 +370,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
 
   const editor = (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <form className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6" onSubmit={submit}><fieldset disabled={submitting || Boolean(challenge)} className="min-w-0">
+      <form onInputCapture={autoDraft.markEdited} className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6" onSubmit={submit}><fieldset disabled={submitting || Boolean(challenge)} className="min-w-0">
         {antiAbuseFormToken ? <input aria-hidden="true" autoComplete="off" className="hidden" name={antiAbuseFormToken.fieldName} tabIndex={-1} value={honeypot} onChange={(event) => setHoneypot(event.target.value)} /> : null}
         <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
           <div>
@@ -379,7 +379,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
             <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("mods.submission.reviewNotice")}</p>
             {importMethod !== "manual" ? <p className="mt-2 text-sm font-bold text-[var(--accent)]">{t("mods.submission.importPrepared", { source: importMethod, url: importURL })}</p> : null}
           </div>
-          <div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} /><button className="button-primary focus-ring" disabled={submitting || iconUploading || galleryUploading || markdownUploading} type="submit">{submitting ? t("mods.submission.actions.submitting") : t(siteId ? "mods.submission.actions.submitRevision" : "mods.submission.actions.submit")}</button></div>
+          <div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} /><button className="button-primary focus-ring" disabled={submitting || conflict || autoDraft.status === "restoring" || iconUploading || galleryUploading || markdownUploading} type="submit">{submitting ? t("mods.submission.actions.submitting") : t(siteId ? "mods.submission.actions.submitRevision" : "mods.submission.actions.submit")}</button></div>
         </header>
 
         <div className="mb-6 grid gap-3 lg:grid-cols-[1fr_260px]">
@@ -492,7 +492,7 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <Field label={t("mods.submission.fields.curseforgeProjectId")}><input className="field font-mono" value={draft.curseforgeProjectId} onChange={(event) => setDraft({ ...draft, curseforgeProjectId: event.target.value })} /></Field>
             <Field label={t("mods.submission.fields.modrinthProjectId")}><input className="field font-mono" value={draft.modrinthProjectId} onChange={(event) => setDraft({ ...draft, modrinthProjectId: event.target.value })} /></Field>
-            <Field label={t("mods.submission.fields.githubProjectPath")} hint={t("mods.submission.hints.githubProjectPath")}><input className="field font-mono" placeholder="FortyTwo/Test" value={draft.githubProjectPath} onChange={(event) => setDraft((current) => draftWithGitHubProjectPath(current, event.target.value))} /></Field>
+            <Field label={t("mods.submission.fields.githubProjectPath")} hint={t("mods.submission.hints.githubProjectPath")}><input className="field font-mono" placeholder="FortyTwo/Test" value={draft.githubProjectPath} onChange={(event) => setDraft({ ...draft, githubProjectPath: event.target.value })} onBlur={(event) => setDraft(draftWithGitHubProjectPath(draft, event.target.value))} /></Field>
           </div>
         </FormSection>
 
@@ -520,8 +520,9 @@ function ModEditorForm({ siteId, importMethod, importURL }: { siteId?: string; i
         </FormSection>
 
         {siteId ? <FormSection title={t("mods.submission.changeReason")}><textarea className="field min-h-24 resize-y" maxLength={500} value={changeReason} onChange={(event) => setChangeReason(event.target.value)} /></FormSection> : null}
+        {comparison}
         {message ? <p className="mb-5 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]" role="alert">{message}</p> : null}
-        <div className="flex justify-end"><button className="button-primary focus-ring px-6" disabled={submitting || iconUploading || galleryUploading || markdownUploading} type="submit">{submitting ? t("mods.submission.actions.submitting") : t(siteId ? "mods.submission.actions.submitRevision" : "mods.submission.actions.submit")}</button></div>
+        <div className="flex justify-end"><button className="button-primary focus-ring px-6" disabled={submitting || conflict || autoDraft.status === "restoring" || iconUploading || galleryUploading || markdownUploading} type="submit">{submitting ? t("mods.submission.actions.submitting") : t(siteId ? "mods.submission.actions.submitRevision" : "mods.submission.actions.submit")}</button></div>
         <SquareImageCropDialog
           file={iconCropFile}
           minimumSize={128}

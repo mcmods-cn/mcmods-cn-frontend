@@ -29,7 +29,7 @@ export function BlueprintViewer({
   token?: string;
   compact?: boolean;
   detailHref?: string;
-  onRenderedCover?: (cover: Blob) => void | Promise<void>;
+  onRenderedCover?: (cover: Blob, signal: AbortSignal) => void | Promise<void>;
 }) {
   const { t } = useI18n();
   const viewerRef = useRef<HTMLDivElement>(null);

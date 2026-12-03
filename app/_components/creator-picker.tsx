@@ -20,12 +20,14 @@ export function CreatorPicker({
   onChange,
   allowedKinds = allCreatorKinds,
   allowTitle = false,
+  allowMultipleRoles = false,
   initialRoles = noInitialRoles,
 }: {
   value: BackendModAuthor[];
   onChange: (authors: BackendModAuthor[]) => void;
   allowedKinds?: CreatorKind[];
   allowTitle?: boolean;
+  allowMultipleRoles?: boolean;
   initialRoles?: CreatorRole[];
 }) {
   const { t } = useI18n();
@@ -77,7 +79,7 @@ export function CreatorPicker({
                 }}
               >
                 <option value="">{t("creators.noRole")}</option>
-                {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                {roles.map((role) => <option disabled={allowMultipleRoles && value.some((member, i) => i !== index && member.creatorId === author.creatorId && member.roleId === role.id)} key={role.id} value={role.id}>{role.name}</option>)}
               </select>
               {allowTitle ? (
                 <input className="field min-w-0" placeholder={t("creators.memberTitle")} value={author.title ?? ""} onChange={(event) => update(index, { ...author, title: event.target.value })} />
@@ -86,6 +88,11 @@ export function CreatorPicker({
                 {t("common.delete")}
               </button>
               </div>
+              {allowMultipleRoles && author.roleId && roles.some((role) => !value.some((member) => member.creatorId === author.creatorId && (!member.roleId || member.roleId === role.id))) && (
+                <button className="button-secondary focus-ring mt-2" type="button" onClick={() => onChange([...value, { ...author, roleId: undefined, role: "", title: "" }])}>
+                  + {t("creators.addMemberRole")}
+                </button>
+              )}
               {author.kind === "team" && author.members?.length ? <div className="mt-3 border-t border-[var(--line)] pt-3"><CreatorTeamMemberGroup linkMembers={false} members={author.members} /></div> : null}
             </div>
           ))}

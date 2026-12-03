@@ -1,20 +1,19 @@
+import { messagesWithFallback } from "./messages-with-fallback";
 import zhCN from "./zh-CN";
-const zhTW = {
-  ...zhCN,
+export const ownMessages = {
   importReceipt: { statusUnavailable: "匯入工作 {id} 已受理，暫時無法讀取狀態。", refresh: "查看匯入狀態" },
   commentFeedback: {
-    ...zhCN.commentFeedback,
     bodyLimit: "評論最多可含 {count} 個字元，請縮短內文後再試。",
     unconfirmed: "暫時無法確認提交結果。草稿已保留，可以重試。",
     publishedWithoutDetails: "留言已發布，暫時無法顯示詳細內容。",
     noLongerVisible: "這筆投稿已處理，留言目前無法顯示。",
   },
-  tools: { ...zhCN.tools,
-    playground: { ...zhCN.tools.playground,
+  tools: {
+    playground: {
       sendDiagramPreview: "將此圖傳送至 diagrams.net 以產生預覽",
     },
   },
-  user: { ...zhCN.user,
+  user: {
     transferRecipientType: "收款人識別類型",
     transferRecipientUsernameOrEmail: "使用者名稱或電子郵件",
     transferRecipientPublicId: "使用者公開 ID",
@@ -23,7 +22,7 @@ const zhTW = {
     transferRecipientAmbiguous: "符合多個帳號。請選擇「使用者公開 ID」，並輸入收款人個人頁面顯示的 ID。",
     transferRecipientPlaceholder: "輸入使用者名稱或電子郵件",
   },
-  logShare: { ...zhCN.logShare,
+  logShare: {
     tool: {
       "kicker": "工具",
       "title": "日誌檢視與分享",
@@ -93,10 +92,9 @@ const zhTW = {
       "invalidStatus": "分享回應包含不支援的狀態。"
     },
   },
-  common: { ...zhCN.common, home: "首頁", login: "登入", register: "註冊", logout: "登出", admin: "後台", save: "儲存", delete: "刪除", language: "語言" },
-  nav: { ...zhCN.nav, plugins: "插件", skins: "皮膚" },
+  common: { home: "首頁", login: "登入", register: "註冊", logout: "登出", admin: "後台", save: "儲存", delete: "刪除", language: "語言" },
+  nav: { plugins: "插件", skins: "皮膚" },
   site: {
-    ...zhCN.site,
     logoutCheckHelp: "伺服器無法識別原工作階段。你可以查看此瀏覽器目前登入的帳號。",
     logoutCheck: "查看目前帳號",
     logoutBrowserSession: "登出瀏覽器目前的工作階段",
@@ -106,7 +104,6 @@ const zhTW = {
     logoutRevoked: "工作階段已撤銷，部分服務仍在更新登入狀態。請稍後重試確認。",
   },
   home: {
-    ...zhCN.home,
     title: "資源導覽",
     heroTitle: "Minecraft 資料庫",
     searchCategory: "搜尋分類",
@@ -118,24 +115,29 @@ const zhTW = {
     categoryTitle: "瀏覽分類",
     sectionUnavailable: "部分內容無法載入。",
   },
-  skins: { ...zhCN.skins, title: "造型庫", subtitle: "瀏覽、收藏並套用社群皮膚與披風，也可透過第三方啟動器登入玩家檔案。", upload: "上傳造型", kindSkin: "皮膚", kindCape: "披風", playerProfiles: "玩家檔案", wardrobe: "我的衣櫃", launcherLogin: "第三方啟動器登入", saveProfile: "儲存檔案", deleteProfile: "刪除玩家檔案", visibilityPublic: "公開", visibilityUnlisted: "不公開列出", visibilityPrivate: "僅自己可見", copyAddress: "複製", copied: "已複製" },
-  assetEditor: { ...zhCN.assetEditor, back: "返回詳情", skinTitle: "編輯皮膚", blueprintTitle: "編輯藍圖", submit: "提交編輯", name: "名稱", introduction: "介紹", tags: "標籤", visibility: "可見性", visibilityPublic: "公開", visibilityUnlisted: "不列出", visibilityPrivate: "私密", armModel: "手臂模型", modelClassic: "經典", modelSlim: "纖細", reason: "修改說明", loginRequired: "請先登入後再編輯。", submitted: "已提交；需要審核的語言版本會在審核通過後發佈。", saveFailed: "儲存失敗。", loadFailed: "讀取編輯資料失敗。", defaultReason: "編輯本地化內容" },
-  mods: { ...zhCN.mods,
-    card: { ...zhCN.mods.card, siteDownloads: "站內下載次數" },
+  skins: { title: "造型庫", subtitle: "瀏覽、收藏並套用社群皮膚與披風，也可透過第三方啟動器登入玩家檔案。", upload: "上傳造型", kindSkin: "皮膚", kindCape: "披風", playerProfiles: "玩家檔案", wardrobe: "我的衣櫃", launcherLogin: "第三方啟動器登入", saveProfile: "儲存檔案", deleteProfile: "刪除玩家檔案", visibilityPublic: "公開", visibilityUnlisted: "不公開列出", visibilityPrivate: "僅自己可見", copyAddress: "複製", copied: "已複製" },
+  assetEditor: { back: "返回詳情", skinTitle: "編輯皮膚", blueprintTitle: "編輯藍圖", submit: "提交編輯", name: "名稱", introduction: "介紹", tags: "標籤", visibility: "可見性", visibilityPublic: "公開", visibilityUnlisted: "不列出", visibilityPrivate: "私密", armModel: "手臂模型", modelClassic: "經典", modelSlim: "纖細", reason: "修改說明", loginRequired: "請先登入後再編輯。", submitted: "已提交；需要審核的語言版本會在審核通過後發佈。", saveFailed: "儲存失敗。", loadFailed: "讀取編輯資料失敗。", defaultReason: "編輯本地化內容" },
+  mods: {
+    detail: { downloads: {
+      title: "專案檔案下載", subtitle: "選擇 Minecraft 版本與載入器後，直接從 Mcmods-cn、Modrinth 或 CurseForge 下載檔案，無需前往第三方專案頁面。",
+      minecraftVersion: "Minecraft 版本", all: "全部", loader: "載入器", allLoaders: "全部載入器", source: "下載來源", allSources: "全部下載來源", externalSources: "第三方下載來源",
+      noFiles: "沒有符合目前篩選條件的可下載檔案。", loadFailed: "讀取專案檔案失敗。", downloadFailed: "準備下載失敗。", downloadCount: "下載 {count} 次", updated: "更新於 {date}", preparing: "正在準備…", download: "下載",
+      deleteConfirm: "確定要從站內下載清單刪除 {name} 嗎？", deleteFailed: "刪除專案檔案失敗。", providerUnavailable: "{source} 暫時無法使用。",
+      uploadTitle: "上傳站內發布檔案", uploadDescription: "為 {project} 上傳可信任的發布檔案。此操作需要該專案專屬的下載檔案上傳權限。", projectFile: "發布檔案（{formats}）", displayName: "顯示名稱", versionName: "專案版本", gameVersions: "Minecraft 版本", loaders: "載入器", releaseChannel: "發布通道",
+      channels: { release: "正式版", beta: "測試版", alpha: "預覽版" }, unsupportedFileFormat: "請選擇支援的檔案：{formats}。", metadataRequired: "必須填寫專案版本、Minecraft 版本與載入器。", upload: "上傳檔案", uploading: "正在上傳…", uploaded: "檔案已上傳，通過安全掃描後將自動開放下載。", uploadFailed: "上傳站內檔案失敗。",
+    } },
+    card: { siteDownloads: "站內下載次數" },
     exportImport: {
-      ...zhCN.mods.exportImport,
       modalDescription: "匯入前會檢查 ZIP 與目標資料版本。",
       dropHint: "原始 ZIP 僅供匯入，不會公開。匯入成功後將安排清理，請保留本機副本。",
       importInBackground: "檔案已上傳。可以關閉視窗，結果會透過通知送達。",
       reviewNotice: "這次匯入正在等待審核，通過後公開。",
-      uploadPhases: { ...zhCN.mods.exportImport.uploadPhases, preparing: "準備上傳", uploading: "正在上傳檔案" },
+      uploadPhases: { preparing: "準備上傳", uploading: "正在上傳檔案" },
     },
-    submission: { ...zhCN.mods.submission, autoPending: "匯入後可檢查並補充資料，再提交審核。", defaultLocale: "預設內容語言", galleryUploadFailed: "畫廊圖片上傳失敗。", modIds: { title: "Mod ID", hint: "可為不同 Minecraft 版本登記目前或歷史 ID；主要 ID 用於標準顯示，所有 ID 都解析到同一個全域資源身分。", add: "新增 ID", identifier: "Mod ID", minecraftVersions: "適用 Minecraft 版本", allSupportedVersions: "所有支援的 Minecraft 版本", primary: "主要 ID" }, sections: { ...zhCN.mods.submission.sections, gallery: "畫廊", galleryHint: "圖片會先直接上傳至私有 OSS，並隨本次完整模組修訂一起進入審核。" }, actions: { ...zhCN.mods.submission.actions, uploadGallery: "上傳畫廊圖片", uploadingGallery: "上傳中……" } } },
-  catalogEditor: { ...zhCN.catalogEditor },
-  modContent: { ...zhCN.modContent, managerBack: "返回{name}", templates: { ...zhCN.modContent.templates, loot_table: "戰利品表", game_setting: "遊戲設定" } },
+    submission: { autoPending: "匯入後可檢查並補充資料，再提交審核。", defaultLocale: "預設內容語言", galleryUploadFailed: "畫廊圖片上傳失敗。", modIds: { title: "Mod ID", hint: "可為不同 Minecraft 版本登記目前或歷史 ID；主要 ID 用於標準顯示，所有 ID 都解析到同一個全域資源身分。", add: "新增 ID", identifier: "Mod ID", minecraftVersions: "適用 Minecraft 版本", allSupportedVersions: "所有支援的 Minecraft 版本", primary: "主要 ID" }, sections: { gallery: "畫廊", galleryHint: "圖片會先直接上傳至私有 OSS，並隨本次完整模組修訂一起進入審核。" }, actions: { uploadGallery: "上傳畫廊圖片", uploadingGallery: "上傳中……" } } },
+  modContent: { managerBack: "返回{name}", templates: { loot_table: "戰利品表", game_setting: "遊戲設定" } },
   resourceEditor: {
-    ...zhCN.resourceEditor,
-    lootEditor: { ...zhCN.resourceEditor.lootEditor, clearQuantity: "移除此數量規則" },
+    lootEditor: { clearQuantity: "移除此數量規則" },
     catalogShort: "資源", catalogTitle: "全域資源目錄", catalogDescription: "依名稱、ID 或類型尋找可重複使用的遊戲資源。",
     versionedDefinition: "請在關聯的模組資料版本中編輯資源定義。",
     search: "搜尋資源", searchPlaceholder: "本地化名稱或資源 ID", allKinds: "全部類型", allRegistries: "全部命名空間", empty: "找不到符合條件的資源。", globalResource: "全域資源",
@@ -158,7 +160,6 @@ const zhTW = {
     translate: "翻譯", requesting: "正在送出…", loginToTranslate: "登入後翻譯", noPermission: "無翻譯權限", readOnly: "{locale} 版本僅支援 AI 翻譯，不允許人工編輯。", failed: "AI 翻譯失敗，請稍後重試。",
   },
   contentLanguage: {
-    ...zhCN.contentLanguage,
     title: "內容語言偏好",
     description: "第一內容語言可從 Minecraft 語言清單中任選，第二內容語言請從本站支援的語言中選擇。",
     primary: "第一內容語言", primaryHint: "系統會優先尋找此語言。不受支援的語言仍可作為唯讀翻譯目標。",
@@ -167,8 +168,8 @@ const zhTW = {
     editablePrimary: "可編輯語言", translationOnlyPrimary: "僅翻譯語言", save: "儲存語言偏好", saved: "內容語言偏好已儲存。",
     required: "請同時填寫第一內容語言與第二內容語言。", loadFailed: "無法載入內容語言偏好。", saveFailed: "無法儲存內容語言偏好。",
   },
-  admin: { ...zhCN.admin, title: "後台管理", i18n: "多語言管理", translationManager: "翻譯管理",
-    automation: { ...zhCN.admin.automation,
+  admin: { title: "後台管理", i18n: "多語言管理", translationManager: "翻譯管理",
+    automation: {
       draftUnavailable: "草稿已無法使用",
       draftUnavailableHelp: "已計入配額的草稿已過期或被刪除。請確認專案是否已存在，或還原原草稿。",
       batchSize: "每批專案數",
@@ -178,8 +179,8 @@ const zhTW = {
       maxConcurrency: "並行擷取任務數",
       aiDailyTokenBudget: "每日 AI Token 預算",
     },
-    nats: { ...zhCN.admin.nats, newStreamCapacity: "新建串流容量（MiB）" },
-    ai: { ...zhCN.admin.ai,
+    nats: { newStreamCapacity: "新建串流容量（MiB）" },
+    ai: {
       reviewHiddenKey: "已儲存的金鑰不會顯示。重新套用金鑰修改會替換或清除該提供者目前儲存的金鑰。",
       reviewKeyDestination: "{provider} 的接收位址已變為 {origin}。若要向該位址提供金鑰，請採用最新設定後重新輸入。",
       configSaveFailed: "設定儲存失敗，草稿已保留。",
@@ -205,13 +206,4 @@ const zhTW = {
     },
   },
 };
-zhTW.mods = { ...zhTW.mods, detail: { ...zhTW.mods.detail, downloads: {
-  ...zhCN.mods.detail.downloads,
-  title: "專案檔案下載", subtitle: "選擇 Minecraft 版本與載入器後，直接從 Mcmods-cn、Modrinth 或 CurseForge 下載檔案，無需前往第三方專案頁面。",
-  minecraftVersion: "Minecraft 版本", all: "全部", loader: "載入器", allLoaders: "全部載入器", source: "下載來源", allSources: "全部下載來源", externalSources: "第三方下載來源",
-  noFiles: "沒有符合目前篩選條件的可下載檔案。", loadFailed: "讀取專案檔案失敗。", downloadFailed: "準備下載失敗。", downloadCount: "下載 {count} 次", updated: "更新於 {date}", preparing: "正在準備…", download: "下載",
-  deleteConfirm: "確定要從站內下載清單刪除 {name} 嗎？", deleteFailed: "刪除專案檔案失敗。", providerUnavailable: "{source} 暫時無法使用。",
-  uploadTitle: "上傳站內發布檔案", uploadDescription: "為 {project} 上傳可信任的發布檔案。此操作需要該專案專屬的下載檔案上傳權限。", projectFile: "發布檔案（{formats}）", displayName: "顯示名稱", versionName: "專案版本", gameVersions: "Minecraft 版本", loaders: "載入器", releaseChannel: "發布通道",
-  channels: { release: "正式版", beta: "測試版", alpha: "預覽版" }, unsupportedFileFormat: "請選擇支援的檔案：{formats}。", metadataRequired: "必須填寫專案版本、Minecraft 版本與載入器。", upload: "上傳檔案", uploading: "正在上傳…", uploaded: "檔案已上傳，通過安全掃描後將自動開放下載。", uploadFailed: "上傳站內檔案失敗。",
-} } };
-export default zhTW;
+export default messagesWithFallback(zhCN, ownMessages);

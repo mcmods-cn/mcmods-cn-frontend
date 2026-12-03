@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useCallback, useMemo } from "react";
 import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
-import { defaultMarkdownConfig } from "../_lib/markdown-config";
 import { useI18n } from "../_lib/i18n-provider";
 import { largeProjectIconURL, largeProjectPath, localizedSimpleProject, simpleProjectConfig, simpleProjectIconURL, type SimpleProjectRecord, type SimpleProjectType } from "../_lib/simple-project-api";
 import { CommentSection } from "./comment-section";
@@ -63,7 +62,7 @@ function SimpleProjectDetail({ record }: { record: SimpleProjectRecord }) {
       <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"><h2 className="text-xl font-black">{t("mods.detail.compatibility")}</h2><div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><Detail label={t("largeProjects.fields.minecraftVersions")} value={record.minecraftVersions.join("、")} /><Detail label={t("largeProjects.fields.loaders")} value={record.loaders.map((value) => t(`largeProjects.options.${value}`)).join("、")} />{information.map((item) => <Detail key={item.label} label={t(item.label)} value={item.values.map((value) => t(`largeProjects.options.${value}`)).join("、")} />)}</div></section>
       <nav className="mt-5 flex overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--panel)]" aria-label={t("largeProjects.detail.sections")}>{PROJECT_DETAIL_TABS.map((item) => <button aria-current={tab === item ? "page" : undefined} className={`focus-ring min-w-36 border-r border-[var(--line)] px-4 py-4 text-left last:border-r-0 ${tab === item ? "text-[var(--accent)]" : "text-[var(--muted)]"}`} key={item} type="button" onClick={() => selectTab(item)}><strong className="block whitespace-nowrap">{t(`largeProjects.detail.tabs.${item}`)}</strong><span className={`mt-2 block h-0.5 ${tab === item ? "bg-[var(--accent)]" : "bg-transparent"}`} /></button>)}</nav>
       <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]"><div className="min-w-0">
-        {tab === "introduction" ? <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"><MarkdownRenderer config={defaultMarkdownConfig} emptyText={localization.summary} markdown={localization.bodyMarkdown} /></section> : null}
+        {tab === "introduction" ? <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"><MarkdownRenderer emptyText={localization.summary} markdown={localization.bodyMarkdown} /></section> : null}
         {tab === "downloads" ? <ProjectDownloads projectType={record.projectType} projectId={record.id} projectName={name} token={token} suggestedVersions={record.minecraftVersions} suggestedLoaders={record.loaders} /> : null}
         {tab === "changelog" ? <ProjectChangelog targetId={record.id} targetType={record.projectType} /> : null}
         {tab === "gallery" ? <ProjectGallery images={record.galleryImages} emptyText={t("mods.detail.emptyGallery")} /> : null}

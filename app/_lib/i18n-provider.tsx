@@ -4,12 +4,12 @@ import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
 import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import en from "../_locales/en-US";
 import zhCN from "../_locales/zh-CN";
-import zhTW from "../_locales/zh-TW";
-import ja from "../_locales/ja";
-import fr from "../_locales/fr";
-import de from "../_locales/de";
-import es from "../_locales/es";
-import ru from "../_locales/ru";
+import zhTW, { ownMessages as zhTWOwn } from "../_locales/zh-TW";
+import ja, { ownMessages as jaOwn } from "../_locales/ja";
+import fr, { ownMessages as frOwn } from "../_locales/fr";
+import de, { ownMessages as deOwn } from "../_locales/de";
+import es, { ownMessages as esOwn } from "../_locales/es";
+import ru, { ownMessages as ruOwn } from "../_locales/ru";
 import { formatI18nMessage, parseI18nOverrides } from "./i18n-message.mts";
 import {
   defaultUILocale,
@@ -35,6 +35,11 @@ const dictionaries: Record<Locale, TranslationValue> = {
   "de-DE": de,
   "es-ES": es,
   "ru-RU": ru,
+};
+
+const ownDictionaries: Record<Locale, TranslationValue> = {
+  "zh-CN": zhCN, "en-US": en, "zh-TW": zhTWOwn, "ja-JP": jaOwn,
+  "fr-FR": frOwn, "de-DE": deOwn, "es-ES": esOwn, "ru-RU": ruOwn,
 };
 
 const localeSyncStorageKey = "mcmods-ui-locale-sync";
@@ -92,11 +97,7 @@ export function I18nProvider({ children, initialLocale = defaultLocale }: { chil
   const getOwnTranslation = useCallback(
     (nextLocale: Locale, key: string) => {
       if (typeof overrides[nextLocale]?.[key] === "string") return overrides[nextLocale]?.[key] ?? "";
-      const value = readMessage(dictionaries[nextLocale], key);
-      if (!value) return "";
-      if (nextLocale !== "en-US" && value === readMessage(en, key)) return "";
-      if (nextLocale !== "zh-CN" && value === readMessage(zhCN, key)) return "";
-      return value;
+      return readMessage(ownDictionaries[nextLocale], key) ?? "";
     },
     [overrides],
   );

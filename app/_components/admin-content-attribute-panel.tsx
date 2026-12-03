@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   loadAdminContentAttributeTemplates,
   saveAdminContentAttributeTemplate,
@@ -52,12 +52,13 @@ const fieldTypeOptions: FieldTypeOption[] = [
   { value: "json", type: "json", format: "json" },
 ];
 
-export function AdminContentAttributePanel({ token }: { token: string }) {
+export function AdminContentAttributePanel({ token, canWrite }: { token: string; canWrite: boolean }) {
   const { locale, t, getBaseTranslation } = useI18n();
   const [items, setItems] = useState<AdminContentAttributeTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [selectedTypeCode, setSelectedTypeCode] = useState("");
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("");
   const [draft, setDraft] = useState<ModContentTemplateDefinition>();
   const [pageLocalizations, setPageLocalizations] = useState<Record<string, PageLocalizationDraft>>({});
   const [selectedEditingLocale, setSelectedEditingLocale] = useState<string>(locale);
@@ -68,51 +69,39 @@ export function AdminContentAttributePanel({ token }: { token: string }) {
   const [newFieldCode, setNewFieldCode] = useState("");
   const [newFieldName, setNewFieldName] = useState("");
   const [newFieldType, setNewFieldType] = useState<FieldInputKind>("integer");
+  const editCache = useRef(new Map<string, {
+    definition: ModContentTemplateDefinition;
+    localizations: Record<string, PageLocalizationDraft>;
+    typeCode: string;
+    newTypeCode: string; newTypeName: string;
+    newFieldCode: string; newFieldName: string; newFieldType: FieldInputKind;
+  }>());
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const saveRequest = useRef<AbortController | null>(null);
+  const selectionVersion = useRef(0);
+  const [savingTemplate, setSavingTemplate] = useState("");
+  const saving = Boolean(savingTemplate);
+  const readOnly = !canWrite || savingTemplate === selectedTemplateId;
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  async function load(search = query) {
-    setLoading(true);
-    setError("");
-    try {
-      const loaded = await loadAdminContentAttributeTemplates(token);
-      const next = filterTemplates(loaded, search, locale, t);
-      setItems(next);
-      const selected = next.find((item) => item.templatePublicId === selectedTemplateId) ?? next[0];
-      if (selected) selectTemplate(selected);
-      else {
-        setSelectedTemplateId("");
-        setDraft(undefined);
-      }
-    } catch (reason) {
-      setError(errorText(reason));
-    } finally {
-      setLoading(false);
+  function selectTemplate(item: AdminContentAttributeTemplate, restore = true) {
+    if (restore && draft && selectedTemplateId === item.templatePublicId) return;
+    if (restore && draft && selectedTemplateId) {
+      editCache.current.set(selectedTemplateId, {
+        definition: draft, localizations: pageLocalizations, typeCode: selectedTypeCode,
+        newTypeCode, newTypeName, newFieldCode, newFieldName, newFieldType,
+      });
     }
-  }
-
-  useEffect(() => {
-    let cancelled = false;
-    loadAdminContentAttributeTemplates(token)
-      .then((next) => {
-        if (cancelled) return;
-        setItems(next);
-        if (next[0]) selectTemplate(next[0]);
-      })
-      .catch((reason) => { if (!cancelled) setError(errorText(reason)); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function selectTemplate(item: AdminContentAttributeTemplate) {
+    const cached = restore ? editCache.current.get(item.templatePublicId) : undefined;
+    selectionVersion.current += 1;
     const definition = structuredClone(item.definition);
     const editableTypes = (definition.entryTypes || []).filter((entryType) => entryType.code !== "default");
     const contentKey = templatePageContentKeys[item.templateI18nKey];
     setSelectedTemplateId(item.templatePublicId);
-    setDraft(definition);
-    setPageLocalizations(Object.fromEntries(supportedLocales.map((language) => {
+    setDraft(cached?.definition ?? definition);
+    setPageLocalizations(cached?.localizations ?? Object.fromEntries(supportedLocales.map((language) => {
       const nameKey = contentKey ? `mods.detail.dataCategories.${contentKey}` : "";
       const descriptionKey = contentKey ? `mods.detail.dataDescriptions.${contentKey}` : "";
       const defaultName = nameKey ? getBaseTranslation(language.code, nameKey) : item.templateCode;
@@ -124,10 +113,30 @@ export function AdminContentAttributePanel({ token }: { token: string }) {
     })));
     setPersistedTypes(new Set(editableTypes.map((entryType) => entryType.code)));
     setPersistedFields(new Set(editableTypes.flatMap((entryType) => entryType.groups.flatMap((group) => group.fields.map((field) => `${entryType.code}\u0000${field.code}`)))));
-    setSelectedTypeCode(editableTypes.find((entryType) => entryType.code === selectedTypeCode)?.code || editableTypes[0]?.code || "");
+    setSelectedTypeCode(cached?.typeCode ?? (editableTypes.find((entryType) => entryType.code === selectedTypeCode)?.code || editableTypes[0]?.code || ""));
+    setNewTypeCode(cached?.newTypeCode ?? "");
+    setNewTypeName(cached?.newTypeName ?? "");
+    setNewFieldCode(cached?.newFieldCode ?? "");
+    setNewFieldName(cached?.newFieldName ?? "");
+    setNewFieldType(cached?.newFieldType ?? "integer");
     setMessage("");
     setError("");
   }
+
+  const selectLoadedTemplate = useEffectEvent(selectTemplate);
+  useEffect(() => {
+    const controller = new AbortController();
+    loadAdminContentAttributeTemplates(token, "", controller.signal)
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        setItems(next);
+        if (next[0]) selectLoadedTemplate(next[0]);
+        setError("");
+      })
+      .catch((reason) => { if (!controller.signal.aborted) setError(errorText(reason)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => { controller.abort(); saveRequest.current?.abort(); };
+  }, [token, loadAttempt]);
 
   const selectedItem = items.find((item) => item.templatePublicId === selectedTemplateId);
   const entryTypes = (draft?.entryTypes || []).filter((entryType) => entryType.code !== "default");
@@ -195,8 +204,11 @@ export function AdminContentAttributePanel({ token }: { token: string }) {
   }
 
   async function save() {
-    if (!draft || !selectedItem) return;
-    setSaving(true);
+    if (!canWrite || !draft || !selectedItem || saveRequest.current) return;
+    const version = selectionVersion.current;
+    const controller = new AbortController();
+    saveRequest.current = controller;
+    setSavingTemplate(selectedItem.templatePublicId);
     setError("");
     setMessage("");
     try {
@@ -208,15 +220,19 @@ export function AdminContentAttributePanel({ token }: { token: string }) {
           summary: pageLocalizations[language.code]?.description.trim() || "",
           contentMarkdown: "",
         })),
-      }, token);
+      }, token, controller.signal);
+      if (controller.signal.aborted) return;
       const nextItem = { ...selectedItem, ...result };
       setItems((current) => current.map((item) => item.templatePublicId === nextItem.templatePublicId ? nextItem : item));
-      selectTemplate(nextItem);
+      editCache.current.delete(nextItem.templatePublicId);
+      if (version !== selectionVersion.current) return;
+      selectTemplate(nextItem, false);
       setMessage(t("admin.resourceAttributes.saved"));
     } catch (reason) {
-      setError(errorText(reason));
+      if (!controller.signal.aborted && version === selectionVersion.current) setError(errorText(reason));
     } finally {
-      setSaving(false);
+      saveRequest.current = null;
+      if (!controller.signal.aborted) setSavingTemplate("");
     }
   }
 
@@ -226,7 +242,7 @@ export function AdminContentAttributePanel({ token }: { token: string }) {
       <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--muted)]">{t("admin.resourceAttributes.description")}</p>
     </header>
 
-    <form className="flex flex-wrap gap-2 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4" onSubmit={(event) => { event.preventDefault(); void load(query); }}>
+    <form className="flex flex-wrap gap-2 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4" onSubmit={(event) => { event.preventDefault(); setFilter(query); if (!items.length && !loading && error) { setLoading(true); setLoadAttempt((attempt) => attempt + 1); } }}>
       <input className="field min-w-64 flex-1" placeholder={t("admin.resourceAttributes.searchPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} />
       <button className="button-secondary focus-ring" type="submit">{t("common.search")}</button>
     </form>
@@ -239,7 +255,7 @@ export function AdminContentAttributePanel({ token }: { token: string }) {
         <h3 className="border-b border-[var(--line)] px-4 py-3 font-black">{t("admin.resourceAttributes.dataPages")}</h3>
         <div className="max-h-[70vh] overflow-y-auto p-2">
           {loading ? <p className="p-3 text-sm text-[var(--muted)]">{t("common.loading")}</p> : <div className="grid gap-1">
-            {items.map((item) => <button
+            {filterTemplates(items, filter, locale, t).map((item) => <button
               className={`focus-ring rounded-lg px-3 py-2 text-left text-sm ${selectedTemplateId === item.templatePublicId ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"}`}
               key={item.templatePublicId}
               type="button"
@@ -264,7 +280,7 @@ export function AdminContentAttributePanel({ token }: { token: string }) {
                 {t("admin.resourceAttributes.resourceKinds")}: {(draft.resourceKinds || []).join(", ")}
               </p>
             </div>
-            <button className="button-primary focus-ring" disabled={saving} type="button" onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button>
+            <button className="button-primary focus-ring" disabled={!canWrite || saving} type="button" onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button>
           </div>
         </section>
 
@@ -281,7 +297,7 @@ export function AdminContentAttributePanel({ token }: { token: string }) {
               </select>
             </label>
           </div>
-          <fieldset className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
+          <fieldset disabled={readOnly} className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
             <legend className="px-1 text-sm font-black">{selectedEditingLanguage.label}</legend>
             <label className="grid gap-1 text-xs font-bold text-[var(--muted)]">
               {t("admin.resourceAttributes.pageName")}
@@ -297,19 +313,19 @@ export function AdminContentAttributePanel({ token }: { token: string }) {
         <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
           <h3 className="font-black">{t("admin.resourceAttributes.attributeTypes")}</h3>
           <div className="mt-3 flex gap-2 overflow-x-auto pb-2">{entryTypes.map((entryType) => <button className={`focus-ring shrink-0 rounded-lg px-3 py-2 font-bold ${selectedTypeCode === entryType.code ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--panel-subtle)]"} ${entryType.enabled === false ? "opacity-55" : ""}`} key={entryType.code} type="button" onClick={() => setSelectedTypeCode(entryType.code)}>{localizedValue(entryType.names, locale) || entryType.code}{entryType.enabled === false ? ` · ${t("admin.resourceAttributes.disabled")}` : ""}</button>)}</div>
-          <div className="mt-4 grid gap-3 border-t border-[var(--line)] pt-4 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)_auto]">
+          <fieldset disabled={readOnly} className="mt-4 grid gap-3 border-t border-[var(--line)] pt-4 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)_auto]">
             <input className="field font-mono" maxLength={64} placeholder={t("admin.resourceAttributes.typeId")} value={newTypeCode} onChange={(event) => setNewTypeCode(event.target.value)} />
             <input className="field" maxLength={160} placeholder={t("admin.resourceAttributes.typeName")} value={newTypeName} onChange={(event) => setNewTypeName(event.target.value)} />
             <button className="button-secondary focus-ring" type="button" onClick={addType}>{t("admin.resourceAttributes.addType")}</button>
-          </div>
+          </fieldset>
         </section>
 
-        {selectedType ? <section className="space-y-4 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
+        {selectedType ? <fieldset disabled={readOnly} className="space-y-4 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
           <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-lg font-black">{localizedValue(selectedType.names, locale) || selectedType.code}</h3><code className="text-xs text-[var(--muted)]">{selectedType.code}</code></div><div className="flex flex-wrap gap-2"><button className="button-secondary focus-ring" type="button" onClick={() => updateSelectedType((entryType) => ({ ...entryType, enabled: entryType.enabled === false }))}>{t(selectedType.enabled === false ? "admin.resourceAttributes.enableType" : "admin.resourceAttributes.disableType")}</button><button className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={deleteSelectedType}>{t("admin.resourceAttributes.deleteType")}</button></div></div>
           <LocalizedNameEditor language={selectedEditingLanguage} names={selectedType.names} onChange={(names) => updateSelectedType((entryType) => ({ ...entryType, names, groups: entryType.groups.map((group, index) => index === 0 ? { ...group, names: { ...names } } : group) }))} />
           <div className="space-y-3">{selectedType.groups.flatMap((group) => group.fields).map((field) => <FieldEditor
             field={field}
-            key={field.code}
+            key={JSON.stringify([selectedTemplateId, selectedType.code, field.code])}
             language={selectedEditingLanguage}
             locked={persistedFields.has(`${selectedType.code}\u0000${field.code}`)}
             onChange={(next) => updateSelectedType((entryType) => ({ ...entryType, groups: entryType.groups.map((group) => ({ ...group, fields: group.fields.map((item) => item.code === field.code ? next : item) })) }))}
@@ -321,7 +337,7 @@ export function AdminContentAttributePanel({ token }: { token: string }) {
             <button className="button-secondary focus-ring" type="button" onClick={addField}>{t("admin.resourceAttributes.addField")}</button>
           </div>
           {persistedTypes.has(selectedType.code) ? <p className="text-xs text-[var(--muted)]">{t("admin.resourceAttributes.immutableHint")}</p> : null}
-        </section> : null}
+        </fieldset> : null}
       </div>}
     </div>
   </section>;
@@ -329,6 +345,7 @@ export function AdminContentAttributePanel({ token }: { token: string }) {
 
 function FieldEditor({ field, language, locked, onChange }: { field: ModContentEntryField; language: SupportedLocale; locked: boolean; onChange: (field: ModContentEntryField) => void }) {
   const { t } = useI18n();
+  const [rawPaths, setRawPaths] = useState<string | null>(null);
   const inputKind = inputKindForField(field);
   const storageSignature = fieldStorageSignature(field);
   return <article className="rounded-xl border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
@@ -358,7 +375,10 @@ function FieldEditor({ field, language, locked, onChange }: { field: ModContentE
       </span>
     </label>
     <div className="mt-4"><LocalizedNameEditor language={language} names={field.names} onChange={(names) => onChange({ ...field, names })} /></div>
-    <label className="mt-4 grid gap-1 text-xs font-bold text-[var(--muted)]">{t("admin.resourceAttributes.importPaths")}<textarea className="field min-h-24 font-mono text-xs text-[var(--foreground)]" value={(field.paths || []).map((path) => path.join(".")).join("\n")} onChange={(event) => onChange({ ...field, paths: parseImportPaths(event.target.value, field.code) })} /></label>
+    <label className="mt-4 grid gap-1 text-xs font-bold text-[var(--muted)]">{t("admin.resourceAttributes.importPaths")}<textarea className="field min-h-24 font-mono text-xs text-[var(--foreground)]" value={rawPaths ?? (field.paths || []).map((path) => path.join(".")).join("\n")} onBlur={() => setRawPaths(null)} onChange={(event) => {
+      setRawPaths(event.target.value);
+      onChange({ ...field, paths: parseImportPaths(event.target.value, field.code) });
+    }} /></label>
   </article>;
 }
 

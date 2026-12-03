@@ -6,7 +6,6 @@ import { useCallback } from "react";
 import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { modpackIconURL, modpackModIconURL, type BackendModpackRecord } from "../_lib/modpack-api";
-import { defaultMarkdownConfig } from "../_lib/markdown-config";
 import { useI18n } from "../_lib/i18n-provider";
 import { CommentSection } from "./comment-section";
 import { RelatedCommunityPosts } from "./community-post-catalog";
@@ -63,7 +62,7 @@ function ModpackDetail({ record }: { record: BackendModpackRecord }) {
       <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5"><h2 className="text-xl font-black">{t("mods.detail.compatibility")}</h2><div className="mt-4 grid gap-4 md:grid-cols-3"><Detail label={t("mods.card.loaders")} value={loaders.join("、")} /><Detail label={t("mods.card.versions")} value={versions.join("、")} /><Detail label={t("mods.card.environment")} value={t(`mods.environments.${record.environment}`)} /><Detail label={t("modpacks.editor.packType")} value={t(`modpacks.packTypes.${record.packType || "native"}`)} /><Detail label={t("modpacks.editor.packagingMethod")} value={t(`modpacks.packagingMethods.${record.packagingMethod || "other"}`)} /><Detail label={t("modpacks.editor.categories")} value={record.tags.map((category) => t(`modpacks.categories.${category}`)).join("、")} /></div></section>
       <nav className="mt-5 flex overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--panel)]" aria-label={t("modpacks.detail.sections")}>{MODPACK_DETAIL_TABS.map((item) => <button aria-current={tab === item ? "page" : undefined} key={item} className={`focus-ring min-w-36 border-r border-[var(--line)] px-4 py-4 text-left last:border-r-0 ${tab === item ? "text-[var(--accent)]" : "text-[var(--muted)]"}`} type="button" onClick={() => selectTab(item)}><strong className="block whitespace-nowrap">{t(`modpacks.detail.tabs.${item}`)}</strong><span className={`mt-2 block h-0.5 ${tab === item ? "bg-[var(--accent)]" : "bg-transparent"}`} /></button>)}</nav>
       <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]"><div className="min-w-0">
-        {tab === "introduction" ? <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5"><MarkdownRenderer config={defaultMarkdownConfig} emptyText={record.summary} markdown={record.bodyMarkdown} /></section> : null}
+        {tab === "introduction" ? <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5"><MarkdownRenderer emptyText={record.summary} markdown={record.bodyMarkdown} /></section> : null}
         {tab === "mods" ? <ModpackMods record={record} /> : null}
         {tab === "downloads" ? <ProjectDownloads projectType="modpack" projectId={record.id} projectName={displayName} token={token} suggestedVersions={versions} suggestedLoaders={loaders} /> : null}
         {tab === "changelog" ? <ProjectChangelog targetId={record.id} targetType="modpack" /> : null}

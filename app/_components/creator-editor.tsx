@@ -327,7 +327,7 @@ function CreatorEditorForm({ detail, initialKind, token }: { detail: CreatorDeta
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <form className="mx-auto max-w-7xl px-4 py-7" aria-busy={busy} onSubmit={submit}>
+      <form onInputCapture={autoDraft.markEdited} className="mx-auto max-w-7xl px-4 py-7" aria-busy={busy} onSubmit={submit}>
         <fieldset className="min-w-0" disabled={busy}>
         <Link className="focus-ring inline-flex rounded-sm text-sm font-bold text-[var(--accent)] hover:underline" href={returnHref}>← {t(editing ? "creators.backToDetail" : "creators.backToList")}</Link>
         <header className="mt-4 flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] pb-5">
@@ -336,7 +336,7 @@ function CreatorEditorForm({ detail, initialKind, token }: { detail: CreatorDeta
             <p className="mt-2 text-sm text-[var(--muted)]">{t("creators.editReviewHint")}</p>
           </div>
           <div className="flex gap-2">
-            <DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} />
+            <DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
             <Link className="button-secondary focus-ring" href={returnHref}>{t("common.cancel")}</Link>
             <button className="button-primary focus-ring" disabled={busy || !name.trim() || nameTooLong || revisionConflict} type="submit">{saving ? t("common.loading") : t(editing ? "common.save" : "common.create")}</button>
           </div>

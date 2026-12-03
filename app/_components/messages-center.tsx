@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEditorWrite } from "./editor/use-editor-write";
 import { waitForPolledJob } from "../_lib/job-polling.mts";
@@ -107,6 +107,8 @@ function MessagesCenterSession() {
   const searchParams = useSearchParams();
   const targetUserID = searchParams.get("user") ?? "";
   const [mode, setMode] = useState<"notifications" | "chats">(targetUserID ? "chats" : "notifications");
+  const activeMode = useRef(mode);
+  const modeRevision = useRef(0);
   const [kind, setKind] = useState<NotificationKind>("system");
   const [notifications, setNotifications] = useState<NotificationPage>(emptyNotificationPage);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
@@ -158,6 +160,25 @@ function MessagesCenterSession() {
     olderMessageRequestAbortRef.current = null;
     messagesLoadingConversationRef.current = "";
   }, []);
+
+  useLayoutEffect(() => () => {
+    selectedConversationIDRef.current = null;
+    modeRevision.current++;
+    invalidateMessageRequests();
+  }, [invalidateMessageRequests]);
+
+  const chooseMode = useCallback((next: "notifications" | "chats") => {
+    modeRevision.current++;
+    activeMode.current = next;
+    if (next !== "chats") {
+      invalidateMessageRequests();
+      setLoadingOlderMessages(false);
+    }
+    setMode(next);
+  }, [invalidateMessageRequests]);
+
+  const canReadConversation = useCallback((id: string) =>
+    activeMode.current === "chats" && selectedConversationIDRef.current === id && document.visibilityState === "visible", []);
 
   const selectConversation = useCallback((conversationID: string) => {
     if (selectedConversationIDRef.current === conversationID) return;
@@ -265,10 +286,10 @@ function MessagesCenterSession() {
     };
   }, [hasCurrentAIBalance, hasTranslatableNotifications, loadBalance, t]);
 
-  const loadMessages = useCallback(async (conversationID: string, initial = false) => {
-    if (!token) return;
+  const loadMessages = useCallback(async (conversationID: string) => {
+    if (!token || !canReadConversation(conversationID)) return;
     const refreshSequence = ++messageRefreshSequenceRef.current;
-    if (!initial && messagesLoadingConversationRef.current === conversationID) return;
+    if (messagesLoadingConversationRef.current === conversationID) return;
     messageRequestAbortRef.current?.abort();
     const requestController = new AbortController();
     messageRequestAbortRef.current = requestController;
@@ -276,10 +297,9 @@ function MessagesCenterSession() {
     messagesLoadingConversationRef.current = conversationID;
     try {
       let observedRefreshSequence = refreshSequence;
-      let loadInitialPage = initial;
       do {
-        let afterID = loadInitialPage ? "" : lastLoadedMessageID.current;
-        loadInitialPage = false;
+        if (!canReadConversation(conversationID)) return;
+        let afterID = lastLoadedMessageID.current;
         if (!afterID) {
           const page = await apiRequest<DirectMessagePage>(`/api/v1/messages/conversations/${conversationID}?limit=100`, { signal: requestController.signal }, token);
           if (requestController.signal.aborted || selectedConversationIDRef.current !== conversationID || requestVersion !== messageRequestVersionRef.current) return;
@@ -289,6 +309,7 @@ function MessagesCenterSession() {
         } else {
           let page: DirectMessagePage;
           do {
+            if (!canReadConversation(conversationID)) return;
             page = await apiRequest<DirectMessagePage>(`/api/v1/messages/conversations/${conversationID}?limit=100&after=${encodeURIComponent(afterID)}`, { signal: requestController.signal }, token);
             if (requestController.signal.aborted || selectedConversationIDRef.current !== conversationID || requestVersion !== messageRequestVersionRef.current) return;
             if (page.items.length > 0) {
@@ -305,13 +326,15 @@ function MessagesCenterSession() {
       if (requestController.signal.aborted) return;
       throw error;
     } finally {
-      if (messageRequestAbortRef.current === requestController) messageRequestAbortRef.current = null;
-      if (messagesLoadingConversationRef.current === conversationID) messagesLoadingConversationRef.current = "";
+      if (messageRequestAbortRef.current === requestController) {
+        messageRequestAbortRef.current = null;
+        messagesLoadingConversationRef.current = "";
+      }
     }
-  }, [token]);
+  }, [canReadConversation, token]);
 
   async function loadOlderMessages() {
-    if (!token || !selectedConversationID || !messageHistory.hasMore || !messageHistory.nextCursor || loadingOlderMessages) return;
+    if (!token || !selectedConversationID || !canReadConversation(selectedConversationID) || !messageHistory.hasMore || !messageHistory.nextCursor || loadingOlderMessages) return;
     const conversationID = selectedConversationID;
     olderMessageRequestAbortRef.current?.abort();
     const requestController = new AbortController();
@@ -367,6 +390,7 @@ function MessagesCenterSession() {
   useEffect(() => {
     if (!token || !user || !targetUserID || targetUserID === user.id) return;
     let cancelled = false;
+    const requestedModeRevision = modeRevision.current;
     Promise.all([
       apiRequest<{ id: string }>(
         "/api/v1/messages/conversations",
@@ -375,8 +399,8 @@ function MessagesCenterSession() {
       ),
       loadPublicUserProfile(targetUserID, token),
     ]).then(async ([result, profile]) => {
-      if (cancelled) return;
-      setMode("chats");
+      if (cancelled || modeRevision.current !== requestedModeRevision) return;
+      chooseMode("chats");
       selectConversation(result.id);
       realtimeQueryCoordinator.invalidate(realtimeQueryKeys.conversations(user.id));
       await loadConversations();
@@ -398,44 +422,57 @@ function MessagesCenterSession() {
     return () => {
       cancelled = true;
     };
-  }, [loadConversations, selectConversation, t, targetUserID, token, user]);
+  }, [chooseMode, loadConversations, selectConversation, t, targetUserID, token, user]);
 
   useEffect(() => {
-    if (!selectedConversationID || !token || !user) return;
-    const initialTimer = window.setTimeout(() => {
-      void loadMessages(selectedConversationID, true).catch((error) => setStatus(error instanceof Error ? error.message : t("messages.loadFailed")));
-    }, 0);
-    const refresh = () => {
-      if (document.visibilityState !== "visible") return;
-      void loadMessages(selectedConversationID).catch(reportLoadError);
-      void loadConversations().catch(reportLoadError);
+    if (mode !== "chats" || !selectedConversationID || !token || !user) return;
+    const controller = new AbortController();
+    const onError = (error: unknown) => { if (!controller.signal.aborted) reportLoadError(error); };
+    const presence = () => {
+      if (!canReadConversation(selectedConversationID)) return;
+      void apiRequest(`/api/v1/messages/conversations/${selectedConversationID}/presence`, { method: "PUT", signal: controller.signal }, token).catch(onError);
     };
+    const refresh = () => {
+      if (!canReadConversation(selectedConversationID)) return;
+      void loadMessages(selectedConversationID).catch(onError);
+      void loadConversations().catch(onError);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refresh();
+        presence();
+      } else {
+        invalidateMessageRequests();
+        setLoadingOlderMessages(false);
+      }
+    };
+    const initialTimer = window.setTimeout(onVisibilityChange, 0);
     const timer = window.setInterval(refresh, 60_000);
-    const presence = window.setInterval(() => {
-      if (document.visibilityState === "visible") void apiRequest(`/api/v1/messages/conversations/${selectedConversationID}/presence`, { method: "PUT" }, token).catch(reportLoadError);
-    }, 20_000);
+    const presenceTimer = window.setInterval(presence, 20_000);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     const unsubscribeMessages = realtimeQueryCoordinator.subscribe(
       realtimeQueryKeys.messages(user.id, selectedConversationID),
       () => {
-        if (document.visibilityState !== "visible") {
+        if (!canReadConversation(selectedConversationID)) {
           realtimeQueryCoordinator.invalidate(realtimeQueryKeys.unreadSummary(user.id));
           return;
         }
-        void loadMessages(selectedConversationID).catch((error) => {
-          setStatus(error instanceof Error ? error.message : t("messages.loadFailed"));
+        void loadMessages(selectedConversationID).catch(error => {
+          onError(error);
           realtimeQueryCoordinator.invalidate(realtimeQueryKeys.unreadSummary(user.id));
         });
       },
     );
-    void apiRequest(`/api/v1/messages/conversations/${selectedConversationID}/presence`, { method: "PUT" }, token).catch(reportLoadError);
     return () => {
+      controller.abort();
       invalidateMessageRequests();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.clearTimeout(initialTimer);
       window.clearInterval(timer);
-      window.clearInterval(presence);
+      window.clearInterval(presenceTimer);
       unsubscribeMessages();
     };
-  }, [invalidateMessageRequests, loadConversations, loadMessages, reportLoadError, selectedConversationID, t, token, user]);
+  }, [canReadConversation, invalidateMessageRequests, loadConversations, loadMessages, mode, reportLoadError, selectedConversationID, token, user]);
 
   async function markRead(item: NotificationItem) {
     if (!token || !user || item.read) return;
@@ -551,8 +588,8 @@ function MessagesCenterSession() {
             <h1 className="text-2xl font-black">{t("messages.title")}</h1>
           </div>
           <div className="flex rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1">
-            <ModeButton active={mode === "notifications"} onClick={() => setMode("notifications")}>{t("messages.notifications")}</ModeButton>
-            <ModeButton active={mode === "chats"} onClick={() => setMode("chats")}>{t("messages.privateChats")}</ModeButton>
+            <ModeButton active={mode === "notifications"} onClick={() => chooseMode("notifications")}>{t("messages.notifications")}</ModeButton>
+            <ModeButton active={mode === "chats"} onClick={() => chooseMode("chats")}>{t("messages.privateChats")}</ModeButton>
           </div>
         </div>
         {status ? <div className="mb-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-4 py-3 text-sm">{status}</div> : null}

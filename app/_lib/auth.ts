@@ -20,6 +20,7 @@ export type AuthUser = {
   permissionRules: AuthPermissionRule[];
   permissionVersion: number;
   rbacVersion: number;
+  projectAclVersion?: number;
   avatarUrl?: string;
   signature?: string;
 };
@@ -49,8 +50,10 @@ const profileSyncKey = "mcmods-profile-update";
 
 let activeToken = "";
 let activeSessionMarker = "";
+let activeLoginBroadcast: string | null = null;
 let activeUser: AuthUser | null = null;
 let bootstrapRequest: Promise<AuthUser | null> | null = null;
+let queuedPermissionRefresh: Promise<AuthUser | null> | null = null;
 let authGeneration = 0;
 let authReady = false;
 let authError = "";
@@ -114,6 +117,23 @@ export function hasUnconfirmedLogout() {
   return Boolean(logoutIntent || pendingLogoutMarker(readAuthSync()));
 }
 
+// Long-running editors can outlive both their React tree and their Cookie.
+// Read the shared login marker synchronously, even before a storage event arrives.
+export function captureAuthenticatedSession(token: string | undefined, expectedSubjectId?: string) {
+  const generation = authGeneration;
+  const subjectId = activeUser?.id || "";
+  const sessionMarker = activeSessionMarker;
+  const marker = activeLoginBroadcast;
+  return {
+    subjectId,
+    sessionMarker,
+    isCurrent: () => Boolean(token && token === activeToken && subjectId && subjectId === activeUser?.id
+      && (expectedSubjectId === undefined || expectedSubjectId === subjectId)
+      && generation === authGeneration && sessionMarker === activeSessionMarker
+      && readAuthSync() === marker && !logoutIntent && !pendingLogoutMarker(marker)),
+  };
+}
+
 function syncLogoutIntent(marker: string | null) {
   const saved = pendingLogoutMarker(marker);
   if (!saved) return false;
@@ -144,7 +164,19 @@ function synchronizeAuthTabs(event: StorageEvent) {
 }
 
 function refreshAuthPermissions() {
-  void bootstrapAuth(true);
+  const pending = bootstrapRequest;
+  if (!pending) {
+    void bootstrapAuth(true);
+    return;
+  }
+  // An ACL can change after the server has already read the pending /me.
+  if (queuedPermissionRefresh === pending) return;
+  queuedPermissionRefresh = pending;
+  const generation = authGeneration;
+  void pending.then(() => {
+    if (queuedPermissionRefresh === pending) queuedPermissionRefresh = null;
+    if (generation === authGeneration && activeUser && !logoutIntent) void bootstrapAuth(true);
+  });
 }
 
 function subscribeAuthSnapshot(subscriber: (snapshot: AuthSnapshot) => void) {
@@ -178,8 +210,9 @@ export function saveAuth(result: AuthResult) {
   activeSessionMarker = validSessionMarker(result.sessionMarker);
   activeUser = normalizeAuthUser(result.user);
   authReady = true;
-  rememberAuthorizationVersion(activeUser.permissionVersion, activeUser.rbacVersion);
-  writeAuthSync(`login:${syncID()}`);
+  rememberAuthorizationVersion(activeUser.permissionVersion, activeUser.rbacVersion, activeUser.projectAclVersion);
+  activeLoginBroadcast = `login:${syncID()}`;
+  writeAuthSync(activeLoginBroadcast);
   publishAuthSnapshot();
 }
 
@@ -343,7 +376,7 @@ export function canAccessAdmin(user: AuthUser | null) {
 }
 
 export function canAccessReviewQueue(user: AuthUser | null) {
-  if (hasPermission(user, "content.review") || hasPermission(user, "project.review") || hasPermission(user, "project.review.*")) return true;
+  if (hasPermission(user, "admin.*") || hasPermission(user, "content.review") || hasPermission(user, "project.review") || hasPermission(user, "project.review.*")) return true;
   return user?.permissionRules.some((rule) => {
     const code = rule.code.toLowerCase().trim();
     return code.startsWith("project.review.")
@@ -386,6 +419,7 @@ async function bootstrapAuth(force = false) {
   if (activeUser && !force) return activeUser;
   if (bootstrapRequest) return bootstrapRequest;
   const generation = authGeneration;
+  const loginBroadcast = readAuthSync();
   const request = backendFetch(`${API_BASE_URL}/api/v1/auth/me`, {
     credentials: "include",
     headers: { Accept: "application/json" },
@@ -409,14 +443,15 @@ async function bootstrapAuth(force = false) {
         return null;
       }
       const envelope = (await response.json()) as { data?: SessionIdentity };
-      if (!envelope.data || generation !== authGeneration) return null;
+      if (!envelope.data || generation !== authGeneration || loginBroadcast !== readAuthSync()) return null;
       authError = "";
       authRetryAt = 0;
       activeToken = cookieSessionToken;
+      activeLoginBroadcast = loginBroadcast;
       const { sessionMarker, ...user } = envelope.data;
       activeSessionMarker = validSessionMarker(sessionMarker);
       activeUser = normalizeAuthUser(user);
-      rememberAuthorizationVersion(activeUser.permissionVersion, activeUser.rbacVersion);
+      rememberAuthorizationVersion(activeUser.permissionVersion, activeUser.rbacVersion, activeUser.projectAclVersion);
       return activeUser;
     })
     .catch(() => { if (generation === authGeneration) authError = "network"; return null; })
@@ -434,6 +469,7 @@ async function bootstrapAuth(force = false) {
 function normalizeAuthUser(user: AuthUser): AuthUser {
   return {
     ...user,
+    projectAclVersion: Number.isSafeInteger(user.projectAclVersion) && Number(user.projectAclVersion) >= 0 ? user.projectAclVersion : undefined,
     roleCodes: Array.isArray(user.roleCodes) ? user.roleCodes : [],
     permissionRules: Array.isArray(user.permissionRules) ? user.permissionRules : [],
     permissionVersion: Number.isSafeInteger(user.permissionVersion) && user.permissionVersion > 0 ? user.permissionVersion : 1,

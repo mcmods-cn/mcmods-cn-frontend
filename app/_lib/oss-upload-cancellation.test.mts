@@ -7,11 +7,11 @@ function inlineModule(source: string) {
   return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 }
 
-async function loadUploadModule(apiModule: string) {
+async function loadUploadModule(apiModule: string, hashModule = 'export function computeFileSHA256(){throw Error("Unexpected hash")}') {
   const source = (await readFile(new URL("./oss-upload.ts", import.meta.url), "utf8"))
     .replaceAll('"./api"', JSON.stringify(inlineModule(apiModule)))
     .replaceAll('"./api-error.mts"', JSON.stringify(new URL("./api-error.mts", import.meta.url).href))
-    .replaceAll('"./oss-file-hash"', JSON.stringify(inlineModule('export function computeFileSHA256(){throw Error("Unexpected hash")}')));
+    .replaceAll('"./oss-file-hash"', JSON.stringify(inlineModule(hashModule)));
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText;
@@ -105,4 +105,24 @@ test("completion retries a temporary gateway failure and returns permanent API e
   await assert.rejects(completeOSSUpload("/complete", ticket, "cookie-session"), (error: unknown) => error === denied);
   assert.equal(received.length, 2);
   assert.equal(received[0], received[1]);
+});
+
+test("changing the form owner during hashing stops signing and handing bytes to object storage", async t => {
+  let finishHash!: (checksum: string) => void;
+  const checksum = new Promise<string>(resolve => { finishHash = resolve; });
+  const apiCalls: string[] = [];
+  const key = "uploadOwnerFixture" + crypto.randomUUID();
+  Reflect.set(globalThis, key, { checksum, apiCalls });
+  t.after(() => Reflect.deleteProperty(globalThis, key));
+  const harness = `globalThis[${JSON.stringify(key)}]`;
+  const { uploadUserFileToOSS } = await loadUploadModule(
+    `export function apiRequest(path){ ${harness}.apiCalls.push(path); throw Error("unexpected write") }`,
+    `export const computeFileSHA256=()=>${harness}.checksum`,
+  );
+  const controller = new AbortController();
+  const pending = uploadUserFileToOSS(new File(["private log"], "old-account.log"), "cookie-session", "log_share", undefined, controller.signal);
+  controller.abort();
+  finishHash("a".repeat(64));
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.deepEqual(apiCalls, []);
 });

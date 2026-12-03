@@ -27,8 +27,7 @@ export function CatalogMinecraftVersionFilter({
   config,
 }: CatalogMinecraftVersionFilterProps) {
   const { t } = useI18n();
-  const remoteConfig = useMinecraftVersionConfig();
-  const effectiveConfig = config ?? remoteConfig;
+  const { config: effectiveConfig } = useMinecraftVersionConfig(config);
 
   function toggleCommonVersion(version: string) {
     onChange(values.includes(version)
@@ -52,9 +51,9 @@ export function CatalogMinecraftVersionFilter({
         ))}
       </div>
 
-      {(effectiveConfig.commonVersions ?? []).length ? (
+      {(effectiveConfig?.commonVersions ?? []).length ? (
         <div className="grid grid-cols-1 gap-1.5">
-          {(effectiveConfig.commonVersions ?? []).map((version) => {
+          {(effectiveConfig?.commonVersions ?? []).map((version) => {
             const selected = values.includes(version);
             return (
               <button

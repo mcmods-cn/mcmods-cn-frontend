@@ -93,6 +93,7 @@ function OpenTimezonePickerDialog({
         </div>
         <form className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]" onSubmit={(event) => {
           event.preventDefault();
+          event.stopPropagation();
           setSubmittedSearch(search.trim());
         }}>
           <input autoFocus className="field" placeholder={t("timezonePicker.search")} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />

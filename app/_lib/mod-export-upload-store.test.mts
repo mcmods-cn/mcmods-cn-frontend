@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {
   modExportUploadTaskKey,
+  uploadResumeIdentity,
   persistedModExportUploadTaskBelongsToSubject,
   type PersistedModExportUploadTask,
 } from "./mod-export-upload-store.ts";
@@ -37,6 +38,16 @@ test("persisted tasks fail closed when the stored subject differs or is missing"
   assert.equal(persistedModExportUploadTaskBelongsToSubject(first, "u00000002"), false);
   assert.equal(persistedModExportUploadTaskBelongsToSubject({ ...first, subjectId: "" }, "u00000001"), false);
   assert.equal(persistedModExportUploadTaskBelongsToSubject({ ...first, key: first.key.replace("u00000001", "u00000002") }, "u00000001"), false);
+});
+
+test("both legacy signed tickets and compact tasks project to the same six renewal fields", () => {
+  const safe = { objectKey: "owner/package.zip", originalName: "package.zip", contentType: "application/zip", sizeBytes: 1024, sha256: "a".repeat(64), multipartUploadId: "original-session" };
+  const { multipartUploadId, ...fields } = safe;
+  const legacy = { ...fields, bucket: "b", category: "old", source: "mcmods_exporter", url: "signed-put", headers: { token: "old" }, storageUrl: "storage", accessUrl: "read-capability",
+    multipart: { uploadId: multipartUploadId, partSize: 1024, parts: [{ partNumber: 1, url: "signed-part", headers: { token: "secret" }, sizeBytes: 1024, method: "PUT" }] } };
+  assert.deepEqual(uploadResumeIdentity(legacy), safe);
+  assert.deepEqual(uploadResumeIdentity({ ...safe }), safe);
+  assert.deepEqual(uploadResumeIdentity({ ...legacy, multipart: undefined }), { ...safe, multipartUploadId: "" });
 });
 
 test("account changes abort recovery and every storage operation carries the subject", async () => {

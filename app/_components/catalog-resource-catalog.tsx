@@ -10,7 +10,6 @@ import { catalogResourceKindCodes, loadCatalogResource, loadGlobalResourceBindin
 import { catalogResourceIconURL, loadCatalogResources } from "../_lib/editor-api";
 import type { CatalogResourcePage, CatalogResourceRef, LocalizedContentFields, LocalizationVersion } from "../_lib/editor-types";
 import { useI18n } from "../_lib/i18n-provider";
-import { defaultMarkdownConfig } from "../_lib/markdown-config";
 import { ContentTranslationControl } from "./editor/content-translation-control";
 import { LocalizationStatusBadge } from "./editor/localization-status-badge";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
@@ -30,7 +29,7 @@ export function CatalogResourceCatalog({ basePath = "/admin/global-resources" }:
   if (!ready) return <PageFeedback title={t("common.loading")} />;
   if (!user || !token) return <LoginRequiredState nextPath={basePath} />;
   if (!hasPermission(user, "global_resource.list")) return <PageFeedback title={t("admin.permissionDeniedBody")} tone="danger" />;
-  return <CatalogResourceList key={JSON.stringify([user.id, token, user.permissionVersion, user.rbacVersion, searchParams.toString()])} basePath={basePath} token={token} canCreate={hasPermission(user, "content.write")} />;
+  return <CatalogResourceList key={JSON.stringify([user.id, token, user.permissionVersion, user.rbacVersion, user.projectAclVersion, searchParams.toString()])} basePath={basePath} token={token} canCreate={hasPermission(user, "content.write")} />;
 }
 
 function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publicId: string }) {
@@ -85,7 +84,7 @@ function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publi
         </div>
         <ContentTranslationControl publicId={publicId} onResolved={setResolvedLocalization} />
         {localization?.fields.summary ? <p className="mt-5 text-base leading-7 text-[var(--muted)]">{localization.fields.summary}</p> : null}
-        {localization?.fields.contentMarkdown ? <div className="markdown-preview mt-5"><MarkdownRenderer config={defaultMarkdownConfig} emptyText="" markdown={localization.fields.contentMarkdown} /></div> : null}
+        {localization?.fields.contentMarkdown ? <div className="markdown-preview mt-5"><MarkdownRenderer emptyText="" markdown={localization.fields.contentMarkdown} /></div> : null}
         <section className="mt-7">
           <h2 className="text-xl font-black">{t("catalogEditor.resourceDefinition")}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("resourceEditor.versionedDefinition")}</p>

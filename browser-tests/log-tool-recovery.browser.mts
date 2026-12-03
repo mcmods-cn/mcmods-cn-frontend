@@ -167,3 +167,40 @@ for (const change of ["switching accounts", "signing out"] as const) {
     }
   });
 }
+
+test("a log selected before a cookie account switch cannot request a ticket or upload any bytes", { timeout: 30_000 }, async () => {
+  let account = "log-actor-a";
+  const writes: string[] = [];
+  const browser = await fixture.page(({ path, method }) => {
+    if (path === "/api/v1/auth/me") return { data: actor(account) };
+    if (path === "/api/v1/log-shares/me") return { data: emptyHistory };
+    if (method === "POST" && (path.includes("/oss/") || path.includes("/log-shares/"))) {
+      writes.push(path);
+      return { status: 403, error: "Unexpected write" };
+    }
+  });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/tools/logs`);
+    await page.locator('a[title="log-actor-a"]').waitFor();
+    await page.getByRole("button", { name: "Upload files", exact: true }).click();
+    await page.locator('input[type="file"]').setInputFiles({ name: "private.log", mimeType: "text/plain", buffer: Buffer.from("fixture private bytes") });
+    await page.evaluate(() => {
+      const original = Blob.prototype.arrayBuffer;
+      Blob.prototype.arrayBuffer = async function() {
+        Blob.prototype.arrayBuffer = original;
+        document.body.dataset.hashing = "held";
+        await new Promise<void>(resolve => window.addEventListener("release-fixture-hash", () => resolve(), { once: true }));
+        return original.call(this);
+      };
+    });
+    const save = page.getByRole("button", { name: "Redact and save", exact: true });
+    await save.click();
+    await page.waitForFunction(() => document.body.dataset.hashing === "held");
+    // A cookie replaced outside this tab can precede delivery of its storage event.
+    account = "log-actor-b";
+    await page.evaluate(() => window.dispatchEvent(new Event("release-fixture-hash")));
+    await page.getByText("The signed-in account changed.", { exact: true }).first().waitFor();
+    assert.deepEqual(writes, []);
+  } finally { await browser.close(); }
+});

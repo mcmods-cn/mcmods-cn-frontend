@@ -10,6 +10,7 @@ const blockIndexBytesPerInstance = Uint32Array.BYTES_PER_ELEMENT;
 export type StructureSceneUsage = {
   blockCount: number;
   instanceCount: number;
+  packedIndexCount: number;
   contextCapacity: number;
   layerEntryCount: number;
   drawCallCount: number;
@@ -19,6 +20,7 @@ export type PackedInstanceLayers = {
   blockIndices: Uint32Array;
   layers: Int32Array;
   offsets: Uint32Array;
+  maxLayerInstances: number;
   maxContextInstances: number;
 };
 
@@ -41,9 +43,21 @@ export class StructureSceneBudgetError extends Error {
 export function structureSceneTrackedBytes(usage: StructureSceneUsage) {
   validateUsage(usage);
   return usage.blockCount * Int32Array.BYTES_PER_ELEMENT
-    + (usage.instanceCount + usage.contextCapacity)
-      * (matrixBufferBytesPerInstance + blockIndexBytesPerInstance)
-    + usage.layerEntryCount * (Int32Array.BYTES_PER_ELEMENT + Uint32Array.BYTES_PER_ELEMENT);
+    + (usage.instanceCount + usage.contextCapacity) * matrixBufferBytesPerInstance
+    + (usage.packedIndexCount + usage.contextCapacity) * blockIndexBytesPerInstance
+    + usage.layerEntryCount * (Int32Array.BYTES_PER_ELEMENT + Uint32Array.BYTES_PER_ELEMENT)
+    + usage.drawCallCount * Uint32Array.BYTES_PER_ELEMENT; // Final offset in each mesh's packed index.
+}
+
+export function packedMeshUsage(packed: PackedInstanceLayers, boundary: boolean): Omit<StructureSceneUsage, "blockCount"> {
+  // A vertical cut uses one primary layer and at most one translucent layer in its direction.
+  return {
+    instanceCount: boundary ? packed.maxLayerInstances : packed.blockIndices.length,
+    contextCapacity: boundary ? packed.maxLayerInstances : packed.maxContextInstances,
+    packedIndexCount: packed.blockIndices.length,
+    layerEntryCount: packed.layers.length,
+    drawCallCount: 1,
+  };
 }
 
 export function assertStructureSceneUsage(usage: StructureSceneUsage) {
@@ -111,7 +125,7 @@ export function packInstanceLayers(
     sorted[cursors[layerPosition]!] = blockIndex;
     cursors[layerPosition]++;
   }
-  return { blockIndices: sorted, layers, offsets, maxContextInstances: largest + secondLargest };
+  return { blockIndices: sorted, layers, offsets, maxLayerInstances: largest, maxContextInstances: largest + secondLargest };
 }
 
 export function selectPackedInstanceLayers(

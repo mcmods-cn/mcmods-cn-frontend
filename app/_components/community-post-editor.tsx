@@ -14,7 +14,7 @@ import { uploadUserFileToOSS } from "../_lib/oss-upload";
 import { useAutoDraft } from "../_lib/use-auto-draft";
 import { AspectImageCropDialog } from "./aspect-image-crop-dialog";
 import { useEditorWrite } from "./editor/use-editor-write";
-import { DraftAutosaveStatus } from "./draft-autosave-status";
+import { DraftAutosaveStatus, useDraftRevisionBaseline } from "./draft-autosave-status";
 import { ResourcePickerDialog } from "./editor/resource-picker-dialog";
 import { ModResourceSelectionField } from "./editor/mod-resource-picker";
 import { SelectedResourceList } from "./editor/selected-resource-list";
@@ -61,7 +61,7 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
   const [recordLoaded, setRecordLoaded] = useState(!id);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [message, setMessage] = useState("");
-  const [baseRevisionId, setBaseRevisionId] = useState("");
+  const { baseRevisionId, loadPublished, restoreBaseline, conflict, comparison } = useDraftRevisionBaseline();
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const selectedCurrency = currencies.find(currency => currency.code === draft.bountyCurrency);
   const projectValues = draft.projects.map(referenceToPickerResource);
@@ -79,8 +79,11 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
     kind: "community_post",
     title: draft.title.trim() || t(`communityPosts.${kind}.create`),
     token,
-    value: draft,
-    onRestore: setDraft,
+    value: { ...draft, baseRevisionId },
+    onRestore: ({ baseRevisionId: restoredRevision, ...restoredDraft }) => {
+      restoreBaseline(restoredRevision);
+      setDraft(restoredDraft);
+    },
   });
 
   useEffect(() => () => { if (coverPreview) URL.revokeObjectURL(coverPreview); }, [coverPreview]);
@@ -113,16 +116,16 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
         bountyCurrency: post.bounty?.currency || "", bountyAmount: post.bounty?.amount || 0,
         projects: post.projects, resources: post.resources,
       });
-      setBaseRevisionId(post.publishedRevisionId || "");
+      loadPublished(post.publishedRevisionId, post);
       setCoverPreview(communityPostCoverURL(post.coverUrl));
       setRecordLoaded(true);
       setMessage("");
     }).catch((error) => { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : String(error)); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [id, kind, loadAttempt, token]);
+  }, [id, kind, loadAttempt, loadPublished, token]);
 
   async function submit() {
-    if (!token || busy || loading || !recordLoaded || markdownUploading) return;
+    if (!token || busy || loading || !recordLoaded || conflict || autoDraft.status === "restoring" || markdownUploading) return;
     if (!draft.title.trim() || !draft.bodyMarkdown.trim()) { setMessage(t("communityPosts.validation.content")); return; }
     if (!draft.sourceLocale) { setMessage(t("communityPosts.validation.sourceLocale")); return; }
     if (draft.projects.length > communityPostProjectReferenceLimit || draft.resources.length > communityPostResourceReferenceLimit) { setMessage(t("communityPosts.validation.referenceLimit", { projects: communityPostProjectReferenceLimit, resources: communityPostResourceReferenceLimit })); return; }
@@ -134,7 +137,7 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
     setBusy(true);
     setMessage("");
     try {
-      const result = await saveCommunityPost(draft, token, id, baseRevisionId, request.signal);
+      const result = await saveCommunityPost(draft, token, id, baseRevisionId ?? "", request.signal);
       if (request.signal.aborted) return;
       const targetUrl = `/${communityPostCollection(kind)}/${result.id}`;
       await autoDraft.completeDraft({
@@ -180,9 +183,10 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
   if (loading) return <PageFeedback title={t("common.loading")} />;
   if (!recordLoaded) return <PageFeedback tone="danger" title={message || t("communityPosts.validation.saveFailed")} action={<button className="button-secondary focus-ring" type="button" onClick={() => { setLoading(true); setMessage(""); setLoadAttempt((attempt) => attempt + 1); }}>{t("communityPosts.catalog.retry")}</button>} />;
 
-  const editor = <main className="min-h-screen bg-[var(--background)] px-4 py-7 text-[var(--foreground)]">
+  const editor = <main onInputCapture={autoDraft.markEdited} className="min-h-screen bg-[var(--background)] px-4 py-7 text-[var(--foreground)]">
     <article className="mx-auto max-w-6xl">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="font-bold text-[var(--accent)] hover:underline" href={`/${communityPostCollection(kind)}`}>← {t(`communityPosts.${kind}.title`)}</Link><h1 className="mt-2 text-3xl font-black">{id ? t("common.edit") : t(`communityPosts.${kind}.create`)}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} /><button className="button-primary focus-ring" disabled={busy || loading || markdownUploading} type="button" onClick={() => void submit()}>{busy ? t("common.loading") : t("common.submit")}</button></div></header>
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="font-bold text-[var(--accent)] hover:underline" href={`/${communityPostCollection(kind)}`}>← {t(`communityPosts.${kind}.title`)}</Link><h1 className="mt-2 text-3xl font-black">{id ? t("common.edit") : t(`communityPosts.${kind}.create`)}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} /><button className="button-primary focus-ring" disabled={busy || loading || conflict || autoDraft.status === "restoring" || markdownUploading} type="button" onClick={() => void submit()}>{busy ? t("common.loading") : t("common.submit")}</button></div></header>
+      {comparison}
       {message ? <p role="alert" className="mt-5 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]">{message}</p> : null}
       <div className="mt-6 grid gap-6">
         <label className="block font-black">{t("communityPosts.fields.title")}<input className="field mt-2" maxLength={160} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>

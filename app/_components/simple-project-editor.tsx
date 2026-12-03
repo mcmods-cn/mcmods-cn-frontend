@@ -27,7 +27,7 @@ import { useAutoDraft } from "../_lib/use-auto-draft";
 import { useProjectImages } from "./editor/use-project-images";
 import { useEditorWrite } from "./editor/use-editor-write";
 import { useProjectSubmissionChallenge, type ProjectSubmission } from "./editor/use-project-submission-challenge";
-import { DraftAutosaveStatus } from "./draft-autosave-status";
+import { DraftAutosaveStatus, useDraftRevisionBaseline } from "./draft-autosave-status";
 import { Field, FormSection, SelectField } from "./project-editor-fields";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
 import { OSSUploadBatchStatus } from "./oss-upload-batch-status";
@@ -45,7 +45,7 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
   const importProviders = simpleProjectImportProviders(projectType);
   const [draft, setDraft] = useState<SimpleProjectPayload>(() => emptySimpleProject(projectType));
   const [publicId, setPublicId] = useState("");
-  const [baseRevisionId, setBaseRevisionId] = useState("");
+  const { baseRevisionId, loadPublished, restoreBaseline, conflict, comparison } = useDraftRevisionBaseline();
   const [selectedLocale, setSelectedLocale] = useState<Locale>("zh-CN");
   const [parentType, setParentType] = useState<ProjectResourceType>("mod");
   const [keywordsInput, setKeywordsInput] = useState("");
@@ -83,14 +83,14 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
         setDraft(normalizeSimpleProjectCollections(record));
         setIconPreviewUrl(simpleProjectIconURL(record));
         setPublicId(record.id);
-        setBaseRevisionId(record.publishedRevisionId || "");
+        loadPublished(record.publishedRevisionId, record);
         setSelectedLocale((record.defaultLocale || "zh-CN") as Locale);
         setKeywordsInput((record.searchKeywords || []).join(", "));
       })
       .catch((error) => { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : t("largeProjects.editor.loadFailed")); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [loadAttempt, projectType, ready, setIconPreviewUrl, siteId, t, token]);
+  }, [loadAttempt, loadPublished, projectType, ready, setIconPreviewUrl, siteId, t, token]);
 
   const localization = useMemo(() => localizationFor(draft, selectedLocale), [draft, selectedLocale]);
   const parentPickerValues = useMemo(() => draft.parentProjects.filter((item) => item.type === parentType).map(parentToPickerResource), [draft.parentProjects, parentType]);
@@ -102,8 +102,9 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
     kind: "simple_project",
     title: localizationFor(draft, draft.defaultLocale).name.trim() || t(siteId ? "largeProjects.editor.editTitle" : "largeProjects.editor.createTitle", { type: t(`largeProjects.types.${projectType}`) }),
     token,
-    value: { changeReason, draft, keywordsInput },
+    value: { baseRevisionId, changeReason, draft, keywordsInput },
     onRestore: (payload) => {
+      restoreBaseline(payload.baseRevisionId);
       setChangeReason(payload.changeReason);
       setDraft(normalizeSimpleProjectCollections(payload.draft));
       setKeywordsInput(payload.keywordsInput);
@@ -171,11 +172,11 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
     event.preventDefault();
     if (challenge) return;
     const snapshot = { ...draft, searchKeywords: splitValues(keywordsInput), projectType };
-    await persistSubmission({ snapshot, baseRevisionId, changeReason });
+    await persistSubmission({ snapshot, baseRevisionId: baseRevisionId ?? undefined, changeReason });
   }
 
   async function persistSubmission(attempt: ProjectSubmission<SimpleProjectPayload>, proof?: string) {
-    if (submitting || !recordLoaded || iconUploading || galleryUploading || markdownUploading) return;
+    if (submitting || conflict || autoDraft.status === "restoring" || !recordLoaded || iconUploading || galleryUploading || markdownUploading) return;
     if (!token) return;
     const request = submission.beginWrite();
     if (!request) return;
@@ -229,8 +230,8 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
   if (!token) return <LoginRequiredState nextPath={siteId ? `${config.path}/${siteId}/edit` : `${config.path}/new`} />;
   if (!recordLoaded) return <PageFeedback title={message || t("common.loadFailed")} tone="danger" action={<button className="button-secondary focus-ring" type="button" onClick={() => { setLoading(true); setMessage(""); setLoadAttempt((attempt) => attempt + 1); }}>{t("common.retry")}</button>} />;
 
-  const editor = <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]"><form className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6" onSubmit={submit}><fieldset disabled={submitting || Boolean(challenge)} className="min-w-0">
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="text-sm font-bold text-[var(--accent)] hover:underline" href={siteId ? `${config.path}/${siteId}` : config.path}>← {t("largeProjects.detail.back")}</Link><h1 className="mt-2 text-3xl font-black">{t(siteId ? "largeProjects.editor.editTitle" : "largeProjects.editor.createTitle", { type: t(`largeProjects.types.${projectType}`) })}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} /><button className="button-primary focus-ring" disabled={submitting || iconUploading || galleryUploading || markdownUploading} type="submit">{submitting ? t("mods.submission.actions.submitting") : t("common.save")}</button></div></header>
+  const editor = <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]"><form onInputCapture={autoDraft.markEdited} className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6" onSubmit={submit}><fieldset disabled={submitting || Boolean(challenge)} className="min-w-0">
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="text-sm font-bold text-[var(--accent)] hover:underline" href={siteId ? `${config.path}/${siteId}` : config.path}>← {t("largeProjects.detail.back")}</Link><h1 className="mt-2 text-3xl font-black">{t(siteId ? "largeProjects.editor.editTitle" : "largeProjects.editor.createTitle", { type: t(`largeProjects.types.${projectType}`) })}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} /><button className="button-primary focus-ring" disabled={submitting || conflict || autoDraft.status === "restoring" || iconUploading || galleryUploading || markdownUploading} type="submit">{submitting ? t("mods.submission.actions.submitting") : t("common.save")}</button></div></header>
 
     <FormSection title={t("mods.submission.sections.identity")}><div className="grid gap-4 md:grid-cols-2"><Field label={t("mods.submission.fields.siteId")}><input className="field font-mono" required value={draft.siteId} onChange={(event) => setDraft({ ...draft, siteId: normalizeProjectSiteIdInput(event.target.value) })} /></Field>{publicId ? <Field label={t("mods.submission.fields.uniqueId")}><input className="field font-mono" readOnly value={publicId} /></Field> : null}<Field label={t("mods.submission.fields.abbreviation")}><input className="field" maxLength={32} value={draft.abbreviation} onChange={(event) => setDraft({ ...draft, abbreviation: event.target.value })} /></Field><Field label={t("mods.submission.defaultLocale")}><select className="field" value={draft.defaultLocale} onChange={(event) => { const locale = event.target.value as Locale; setDraft({ ...draft, defaultLocale: locale }); selectLocale(locale); }}>{supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></Field></div><div className="mt-4 flex items-center gap-4"><div className="grid h-28 w-28 place-items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]">{draft.iconUrl ? <Image unoptimized alt="" className="h-full w-full object-contain" height={128} src={iconPreviewUrl || draft.iconUrl} width={128} /> : "?"}</div><label className="button-secondary focus-ring cursor-pointer">{iconUploading ? t("mods.submission.actions.uploadingIcon") : t("mods.submission.actions.uploadIcon")}<input accept="image/*" className="sr-only" type="file" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) setIconCropFile(file); }} /></label></div></FormSection>
 
@@ -245,7 +246,8 @@ function SimpleProjectEditorForm({ projectType, siteId, importMethod, importURL 
     <FormSection title={t("mods.submission.sections.body")} description={t("mods.submission.sections.bodyHint")}><div className="overflow-hidden rounded-lg border border-[var(--line)]"><ToolsPlayground embedded onBusyChange={setMarkdownUploading} documentId={`simple-project:${projectType}:${siteId || "draft"}:${selectedLocale}:body`} editorTitle={`${t("mods.submission.sections.body")} (${selectedLocale})`} uploadSource={`simple_project_text:${projectType}:${siteId || "draft"}`} value={localization.bodyMarkdown} onChange={(bodyMarkdown) => updateLocalization(setDraft, selectedLocale, { bodyMarkdown })} /></div></FormSection>
     <FormSection title={t("mods.submission.sections.gallery")}><FileDropZone accept="image/*" disabled={galleryUploading} hint={t("mods.submission.hints.galleryDrop")} multiple title={t("mods.submission.actions.uploadGallery")} onFiles={(files) => void uploadGallery(files)} /><OSSUploadBatchStatus busy={galleryUploading} tasks={galleryUploadTasks} onRetry={retryGalleryUpload} /><div className="mt-4 grid gap-3 sm:grid-cols-3">{draft.galleryImages.map((image, index) => <div className="rounded-lg border border-[var(--line)] p-2" key={`${image.fileId}-${index}`}><span className="block truncate text-sm">{image.name}</span><button className="mt-2 text-sm font-bold text-[var(--red)]" type="button" onClick={() => setDraft({ ...draft, galleryImages: draft.galleryImages.filter((_, itemIndex) => itemIndex !== index) })}>{t("common.delete")}</button></div>)}</div></FormSection>
     {siteId ? <FormSection title={t("mods.submission.changeReason")}><textarea className="field min-h-24" value={changeReason} onChange={(event) => setChangeReason(event.target.value)} /></FormSection> : null}
-    {message ? <p className="mb-5 rounded-xl border border-[var(--red)] p-4 font-bold text-[var(--red)]" role="alert">{message}</p> : null}<div className="flex justify-end"><button className="button-primary focus-ring" disabled={submitting || iconUploading || galleryUploading || markdownUploading} type="submit">{t("common.save")}</button></div>
+    {comparison}
+    {message ? <p className="mb-5 rounded-xl border border-[var(--red)] p-4 font-bold text-[var(--red)]" role="alert">{message}</p> : null}<div className="flex justify-end"><button className="button-primary focus-ring" disabled={submitting || conflict || autoDraft.status === "restoring" || iconUploading || galleryUploading || markdownUploading} type="submit">{t("common.save")}</button></div>
     <SquareImageCropDialog file={iconCropFile} minimumSize={128} outputSizes={[128]} onCancel={() => setIconCropFile(undefined)} onConfirm={(output) => { setIconCropFile(undefined); void uploadIcon(output); }} />
   </fieldset></form>
     {challenge ? <AntiAbuseChallengeDialog

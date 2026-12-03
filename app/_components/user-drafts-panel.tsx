@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { deleteUserDraft, draftResumeURL, loadUserDrafts, type UserDraftCategory, type UserDraftSummary } from "../_lib/draft-api";
+import { draftProjectURL } from "../_lib/draft-project-link.mts";
 import { useI18n } from "../_lib/i18n-provider";
 
 type DraftProject = {
@@ -116,7 +117,7 @@ export function UserDraftsPanel({ token }: { token: string }) {
                 {draft.status === "draft" ? (
                   <Link className="button-primary focus-ring" href={draftResumeURL(draft)}>{t("drafts.continueEditing")}</Link>
                 ) : draft.targetUrl ? (
-                  <Link className="button-secondary focus-ring" href={draft.targetUrl}>{t("drafts.viewProject")}</Link>
+                  <Link className="button-secondary focus-ring" href={draftProjectURL(draft)}>{t("drafts.viewProject")}</Link>
                 ) : null}
                 <button className="focus-ring rounded-md px-3 py-2 text-sm font-bold text-[var(--red)]" type="button" onClick={() => void removeDraft(draft)}>{t("common.delete")}</button>
               </div>

@@ -2,7 +2,10 @@
 
 import { FormEvent, ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { captureAuthenticatedSession, hasPermission, type AuthUser } from "../_lib/auth";
+import { beginEconomyIntent, economyIntentRequest, pendingEconomyIntent, settleEconomyIntent, type EconomyIntent, type PendingEconomyIntent } from "../_lib/economy-intent.mts";
 import { ApiError, apiRequest } from "../_lib/api";
+import { withVerifiedSession } from "../_lib/verified-session-write";
 import {
   Currency,
   EconomyOverview,
@@ -48,9 +51,11 @@ type EconomySection = (typeof economySections)[number];
 
 export function UserEconomyPanel({
   token,
+  user,
   onBackgroundChange,
 }: {
   token: string;
+  user: AuthUser;
   onBackgroundChange: (url: string) => void;
 }) {
   const { locale, t } = useI18n();
@@ -58,6 +63,11 @@ export function UserEconomyPanel({
   const targetType = query.get("objectType") || "";
   const targetId = query.get("publicId") || "";
   const targetDOMId = targetId && ["currency", "task", "shop_item"].includes(targetType) ? `economy-${targetType}-${targetId}` : "";
+  const [pendingPayment, setPendingPayment] = useState<PendingEconomyIntent | null>(() => {
+    try { return pendingEconomyIntent(window.sessionStorage, user.id); } catch { return null; }
+  });
+  const canTransfer = hasPermission(user, "economy.transfer");
+  const canPurchase = hasPermission(user, "shop.purchase");
   const [overview, setOverview] = useState<EconomyOverview | null>(null);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [shopItems, setShopItems] = useState<ShopItem[]>([]);
@@ -221,52 +231,56 @@ export function UserEconomyPanel({
     }
   }
 
-  async function transfer(event: FormEvent) {
+  const recipientValue = recipient.trim();
+  const validRecipient = recipientType === "public_id" ? /^[a-z0-9]{9}$/i.test(recipientValue) : Boolean(recipientValue);
+
+  function transfer(event: FormEvent) {
     event.preventDefault();
-    if (!recipient.trim() || !currencyByCode.has(transferCurrency) || !Number.isSafeInteger(transferAmount) || transferAmount <= 0) return;
-    if (!beginOperation("transfer")) return;
-    try {
-      const result = await apiRequest<{ tax: number; received: number }>(
-        "/api/v1/users/me/economy/transfer",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            ...(recipientType === "public_id" ? { recipientPublicId: recipient.trim() } : { recipient: recipient.trim() }),
-            currency: transferCurrency,
-            amount: transferAmount,
-          }),
-        },
-        token,
-      );
-      if (!mounted.current) return;
-      notifySite(
-        t("user.transferSuccess", { received: result.received, tax: result.tax }),
-        t("user.transfer"),
-        "success",
-      );
-      setRecipient("");
-      setTransferAmount(1);
-      await load();
-    } catch (error) {
-      if (mounted.current) notifySite(error instanceof ApiError && error.code === "TRANSFER_RECIPIENT_AMBIGUOUS" ? t("user.transferRecipientAmbiguous") : errorMessage(error, t("user.transferFailed")), t("user.transfer"), "danger");
-    } finally {
-      endOperation();
-    }
+    if (pendingPayment || !canTransfer || !validRecipient || !currencyByCode.has(transferCurrency) || !Number.isSafeInteger(transferAmount) || transferAmount <= 0) return;
+    void pay({ kind: "transfer", payload: {
+      ...(recipientType === "public_id" ? { recipientPublicId: recipientValue.toLowerCase() } : { recipient: recipientValue }),
+      currency: transferCurrency, amount: transferAmount,
+    } });
   }
 
-  async function purchase(item: ShopItem) {
-    if (!beginOperation(`purchase:${item.code}`)) return;
+  function purchase(item: ShopItem) {
+    if (!pendingPayment && canPurchase && item.canPurchase) void pay({ kind: "purchase", payload: { itemCode: item.code, quantity: 1 } });
+  }
+
+  async function pay(intent: EconomyIntent, retryKey?: string) {
+    const session = captureAuthenticatedSession(token, user.id);
+    if (!session.isCurrent() || !(intent.kind === "transfer" ? canTransfer : canPurchase) || !beginOperation(intent.kind)) return;
+    let payment: PendingEconomyIntent | undefined;
+    const title = t(intent.kind === "transfer" ? "user.transfer" : "user.shop");
     try {
-      await apiRequest(
-        "/api/v1/users/me/shop/purchase",
-        { method: "POST", body: JSON.stringify({ itemCode: item.code, quantity: 1 }) },
-        token,
-      );
-      if (!mounted.current) return;
-      notifySite(t("user.purchaseSuccess", { name: localizedName(item, locale) }), t("user.shop"), "success");
+      const previous = pendingEconomyIntent(window.sessionStorage, user.id);
+      if (previous?.key !== retryKey) { setPendingPayment(previous); return; }
+      payment = previous || beginEconomyIntent(window.sessionStorage, user.id, intent);
+      setPendingPayment(payment);
+      const request = economyIntentRequest(payment);
+      const receipt = await withVerifiedSession(token, session, () => apiRequest<{ received?: number; tax?: number }>(request.path, request.options, token));
+      settleEconomyIntent(window.sessionStorage, user.id, payment.key);
+      if (!mounted.current || !session.isCurrent()) return;
+      setPendingPayment(null);
+      if (payment.kind === "transfer") {
+        notifySite(t("user.transferSuccess", { received: receipt.received ?? 0, tax: receipt.tax ?? 0 }), title, "success");
+        setRecipient(""); setTransferAmount(1);
+      } else {
+        const code = payment.payload.itemCode;
+        const item = shopItems.find(candidate => candidate.code === code);
+        notifySite(t("user.purchaseSuccess", { name: item ? localizedName(item, locale) : code }), title, "success");
+      }
       await load();
     } catch (error) {
-      if (mounted.current) notifySite(errorMessage(error, t("user.purchaseFailed")), t("user.shop"), "danger");
+      // A conclusive rejection on the first attempt never occupied the key.
+      // A later 401/403 says nothing about an earlier, unacknowledged commit.
+      if (payment && !retryKey && error instanceof ApiError && error.status >= 400 && error.status < 500
+        && error.status !== 408 && error.code !== "IDEMPOTENCY_KEY_CONFLICT") {
+        settleEconomyIntent(window.sessionStorage, user.id, payment.key);
+        if (mounted.current) setPendingPayment(null);
+      }
+      if (mounted.current && session.isCurrent()) notifySite(error instanceof ApiError && error.code === "TRANSFER_RECIPIENT_AMBIGUOUS"
+        ? t("user.transferRecipientAmbiguous") : payment ? errorMessage(error, t(intent.kind === "transfer" ? "user.transferFailed" : "user.purchaseFailed")) : t("user.paymentStorageFailed"), title, "danger");
     } finally {
       endOperation();
     }
@@ -363,6 +377,19 @@ export function UserEconomyPanel({
 
   return (
     <section className="grid gap-4">
+      {pendingPayment && !busy && <div role="status" className="surface rounded p-4">
+        <p>{t("user.paymentUnconfirmed", { operation: pendingPayment.kind === "purchase"
+          ? pendingPayment.payload.itemCode : `${pendingPayment.payload.amount} ${pendingPayment.payload.currency} → ${pendingPayment.payload.recipient ?? pendingPayment.payload.recipientPublicId}` })}</p>
+        <div className="mt-2 flex gap-3">
+          <button className="button-primary" disabled={actionsBusy || !(pendingPayment.kind === "purchase" ? canPurchase : canTransfer)} type="button" onClick={() => void pay(pendingPayment, pendingPayment.key)}>{t("common.retry")}</button>
+          <button className="button-secondary" disabled={actionsBusy} type="button" onClick={() => {
+            if (window.confirm(t("user.paymentReconciledConfirm"))) {
+              settleEconomyIntent(window.sessionStorage, user.id, pendingPayment.key);
+              setPendingPayment(null);
+            }
+          }}>{t("user.paymentReconciled")}</button>
+        </div>
+      </div>}
       {failedSections.length > 0 && <div role="alert" className="surface rounded p-4">
         <p>{t("user.economyLoadFailed")} {failedSections.map(section => sectionLabels[section]).join(" · ")}</p>
         <button className="button-secondary focus-ring mt-2" disabled={actionsBusy} type="button" onClick={() => void load(failedSections)}>{t("common.retry")}</button>
@@ -483,6 +510,7 @@ export function UserEconomyPanel({
               <input
                 className="field"
                 aria-label={t("user.transferRecipient")}
+                aria-invalid={recipientType === "public_id" && Boolean(recipientValue) && !validRecipient}
                 aria-describedby={recipientType === "public_id" ? recipientHintId : undefined}
                 placeholder={t(recipientType === "public_id" ? "user.transferRecipientPublicIdPlaceholder" : "user.transferRecipientPlaceholder")}
                 value={recipient}
@@ -521,7 +549,7 @@ export function UserEconomyPanel({
             </p>
             <button
               className="button-primary focus-ring justify-self-start"
-              disabled={!recipient.trim() || !currencyByCode.has(transferCurrency) || !Number.isSafeInteger(transferAmount) || transferAmount <= 0 || actionsBusy || failedSections.includes("overview") || failedSections.includes("currencies")}
+              disabled={Boolean(pendingPayment) || !canTransfer || !validRecipient || !currencyByCode.has(transferCurrency) || !Number.isSafeInteger(transferAmount) || transferAmount <= 0 || actionsBusy || failedSections.includes("overview") || failedSections.includes("currencies")}
               type="submit"
             >
               {t("user.confirmTransfer")}
@@ -596,7 +624,7 @@ export function UserEconomyPanel({
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       className="button-primary focus-ring"
-                      disabled={!item.canPurchase || actionsBusy || failedSections.includes("shop")}
+                      disabled={Boolean(pendingPayment) || !canPurchase || !item.canPurchase || actionsBusy || failedSections.includes("shop")}
                       type="button"
                       onClick={() => void purchase(item)}
                     >

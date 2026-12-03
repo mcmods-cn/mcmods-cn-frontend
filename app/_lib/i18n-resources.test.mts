@@ -13,12 +13,22 @@ function flatten(messages: Messages, prefix = ""): Record<string, string> {
   }));
 }
 
-async function loadDictionary(name: string): Promise<Messages> {
+async function loadDictionary(name: string, own = false): Promise<Messages> {
   const url = new URL(`../_locales/${name}.ts`, import.meta.url);
   const source = (await readFile(url, "utf8")).replace(/from "(\.\/[^".]+)"/g, (_, specifier: string) => `from ${JSON.stringify(new URL(`${specifier}.ts`, url).href)}`);
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-  return (await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`)).default as Messages;
+  const messages = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
+  return (own ? messages.ownMessages ?? messages.default : messages.default) as Messages;
 }
+
+test("explicitly translated technical terms retain their provenance even if fallback text is identical", async () => {
+  const explicit = flatten(await loadDictionary("de", true));
+  const effective = flatten(await loadDictionary("de"));
+  assert.equal(explicit["mods.detail.downloads.loader"], "Loader");
+  assert.equal(explicit["common.copyFailed"], undefined);
+  assert.equal(effective["common.copyFailed"], flatten(await loadDictionary("en-US"))["common.copyFailed"]);
+  assert.equal(flatten(await loadDictionary("zh-TW"))["common.copyFailed"], flatten(await loadDictionary("zh-CN"))["common.copyFailed"]);
+});
 
 function placeholders(message: string) {
   // This project's runtime uses simple {name} substitutions, not ICU syntax.

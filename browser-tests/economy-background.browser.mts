@@ -75,3 +75,44 @@ test("a confirmed background use updates inventory and retries only the failed p
     assert.equal(profileReads, 3);
   } finally { await browser.close(); }
 });
+
+test("purchase replays the same receipt after a lost response and reload", { timeout: 30_000 }, async () => {
+  const writes: Array<{ key: string; requestId: string; body: string }> = [];
+  const receipts = new Set<string>();
+  const browser = await fixture.page(({ path, method, body, headers }) => {
+    if (path === "/api/v1/users/me/notification-settings") return { data: { emailEnabled: false, projectUpdatesEnabled: true } };
+    if (path === "/api/v1/users/me/overview") return { data: { followers: 0, following: 0, blocked: 0, aiBalance: null } };
+    if (path === "/api/v1/users/me/profile-settings") return { data: { username: "Test reviewer", publicId: "test048u1", publicCardStatSlots: [], cardStatisticOptions: [], timezone: "UTC" } };
+    if (path === "/api/v1/users/me/economy") return { data: { balances: [], level: 1, experience: 0, timezone: "UTC", checkin: { enabled: false }, inventory: [] } };
+    if (path === "/api/v1/shop/items") return { data: { items: [{ publicId: "shopitem1", code: "ticket", name: "Event pass", description: "", icon: "", translations: {},
+      priceAmount: 1, priceCurrency: "gold", itemType: "project_heat_boost", config: {}, status: "active", purchasePermission: "", usePermission: "", inventoryQuantity: receipts.size, canPurchase: true, canUse: false }] } };
+    if (["/api/v1/economy/currencies", "/api/v1/users/me/tasks", "/api/v1/users/me/economy/transactions", "/api/v1/users/me/experience/transactions"].includes(path)) return { data: { items: [], nextCursor: "" } };
+    if (path === "/api/v1/users/me/shop/purchase" && method === "POST") {
+      const key = headers["idempotency-key"];
+      writes.push({ key, requestId: headers["x-request-id"], body });
+      receipts.add(key);
+      if (writes.length === 1) return { status: 502, error: "Receipt connection lost" };
+      return { data: { quantity: 1 } };
+    }
+  });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/user?section=economy`);
+    await page.getByRole("button", { name: "Purchase", exact: true }).click();
+    await page.getByRole("alertdialog").getByText("Receipt connection lost").waitFor();
+    await page.reload();
+    const pending = page.getByRole("status").filter({ hasText: "receipt for ticket" });
+    await pending.waitFor();
+    assert.equal(writes.length, 1);
+    assert.equal(await page.getByRole("button", { name: "Purchase", exact: true }).isDisabled(), true);
+    await pending.getByRole("button", { name: "Retry", exact: true }).click();
+    await pending.waitFor({ state: "hidden" });
+    await page.getByRole("alertdialog").waitFor();
+    assert.equal(writes.length, 2);
+    assert.equal(receipts.size, 1);
+    assert.match(writes[0].key, /^[!-~]{1,128}$/);
+    assert.notEqual(writes[0].requestId, writes[1].requestId);
+    assert.deepEqual(JSON.parse(writes[0].body), { itemCode: "ticket", quantity: 1, idempotencyKey: writes[0].key });
+    assert.equal(writes[0].body, writes[1].body);
+  } finally { await browser.close(); }
+});

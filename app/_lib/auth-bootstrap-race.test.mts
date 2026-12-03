@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
 
-type User = { id: string; username: string; email: string; roleCodes: string[]; permissionRules: []; permissionVersion: number; rbacVersion: number };
+type User = { id: string; username: string; email: string; roleCodes: string[]; permissionRules: Array<{ code: string; priority: number; allow: boolean }>; permissionVersion: number; rbacVersion: number; projectAclVersion?: number };
 const user = (id: string): User => ({ id, username: id, email: "synthetic@example.test", roleCodes: [], permissionRules: [], permissionVersion: 1, rbacVersion: 1 });
 const marker = (session: string) => createHash("sha256").update(session).digest("base64url");
 const response = (data: User, sessionMarker = marker(data.id)) => Response.json({ data: { ...data, sessionMarker } });
@@ -36,7 +36,7 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
     { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 
   const apiURL = `data:text/javascript;base64,${Buffer.from(apiSource).toString("base64")}`;
-  const api = await import(apiURL) as { API_BASE_URL: string; apiRequest: (path: string, options?: RequestInit) => Promise<unknown> };
+  const api = await import(apiURL) as { API_BASE_URL: string; backendFetch: (path: string, options?: RequestInit & { protectedSession?: boolean }) => Promise<Response>; apiRequest: (path: string, options?: RequestInit) => Promise<unknown> };
   const reactSource = `const harness=globalThis[${JSON.stringify(harnessKey)}];export function useState(initial){const rendered=harness.renderedToken ? {...initial,token:harness.renderedToken} : initial;const state={value:rendered};harness.states.push(state);return [rendered,(next)=>{state.value=next;}];}export function useEffect(effect){harness.effects.push(effect);}`;
   const reactURL = `data:text/javascript;base64,${Buffer.from(reactSource).toString("base64")}`;
   const source = (await readFile(new URL("./auth.ts", import.meta.url), "utf8"))
@@ -46,6 +46,7 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
     .replace('from "./api"', `from ${JSON.stringify(apiURL)}`) + "\nexport { bootstrapAuth };";
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   const auth = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`) as {
+    canAccessReviewQueue: (actor: User | null) => boolean;
     retryAuthentication: () => Promise<User | null>;
     bootstrapAuth: (force?: boolean) => Promise<User | null>;
     useAuthSnapshot: () => { ready: boolean; token: string; user: User | null };
@@ -454,5 +455,65 @@ test("a legacy bearer can revoke its own session without sending or receiving a 
     assert.equal(f.writes[0].options?.credentials, "omit");
     assert.equal(new Headers(f.writes[0].options?.headers).get("Authorization"), `Bearer ${token}`);
     assert(!f.storage.get("mcmods-auth-sync")?.includes(token));
+  } finally { f.cleanup(); }
+});
+
+test("review queue admits an independently effective admin wildcard using normal deny precedence", async () => {
+  const f = await fixture();
+  try {
+    const actor = user("reviewer");
+    actor.permissionRules = ["content.review", "project.review", "project.review.*"].map(code => ({ code, allow: false, priority: 8 }));
+    assert.equal(f.auth.canAccessReviewQueue(actor), false);
+    actor.permissionRules.push({ code: "admin.*", allow: true, priority: 1 });
+    assert.equal(f.auth.canAccessReviewQueue(actor), true);
+    actor.permissionRules.push({ code: "admin.*", allow: false, priority: 2 });
+    assert.equal(f.auth.canAccessReviewQueue(actor), false);
+  } finally { f.cleanup(); }
+});
+
+test("plain binary 401 expires its own session and ignores a response from the previous login", async () => {
+  const f = await fixture();
+  try {
+    f.auth.saveAuth({ user: user("old") });
+    f.mount(1);
+    const download = () => f.api.backendFetch("/api/v1/favorites/download", { protectedSession: true });
+    const first = download();
+    f.auth.saveAuth({ user: user("new") });
+    f.pending.shift()!(new Response(null, { status: 401 }));
+    await first;
+    assert.equal(f.states[0].value.user?.id, "new");
+    const second = download();
+    f.pending.shift()!(new Response(null, { status: 401 }));
+    await second;
+    assert.equal(f.states[0].value.user, null);
+  } finally { f.cleanup(); }
+});
+
+test("a project ACL version change rechecks identity even during an older me read, and legacy headers keep its baseline", async () => {
+  const f = await fixture();
+  try {
+    const actor = { ...user("editor"), projectAclVersion: 4 };
+    f.auth.saveAuth({ user: actor });
+    f.mount(1);
+    const refresh = f.auth.bootstrapAuth(true);
+    const oldRead = f.pending.shift()!;
+    const read = async (acl?: string) => {
+      const pending = f.api.backendFetch("/api/v1/mods/fixture");
+      const headers = new Headers({ "X-MCMods-Permission-Version": "1", "X-MCMods-RBAC-Version": "1" });
+      if (acl) headers.set("X-MCMods-Project-ACL-Version", acl);
+      f.pending.shift()!(new Response(null, { status: 204, headers }));
+      await pending;
+    };
+    await read("5");
+    await read("5");
+    oldRead(response(actor));
+    await refresh;
+    assert.equal(f.pending.length, 1, "one fresh me read is required");
+    f.pending.shift()!(response({ ...actor, projectAclVersion: 5 }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.states[0].value.user?.projectAclVersion, 5);
+    await read();
+    await read("5");
+    assert.equal(f.pending.length, 0);
   } finally { f.cleanup(); }
 });

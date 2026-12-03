@@ -1,5 +1,18 @@
 import type { OSSDirectUploadTicket } from "./oss-upload";
 
+export type UploadResumeIdentity = Pick<OSSDirectUploadTicket, "objectKey" | "originalName" | "contentType" | "sizeBytes" | "sha256"> & { multipartUploadId: string };
+
+export function uploadResumeIdentity(ticket: UploadResumeIdentity | OSSDirectUploadTicket): UploadResumeIdentity {
+  return {
+    objectKey: ticket.objectKey,
+    originalName: ticket.originalName,
+    contentType: ticket.contentType,
+    sizeBytes: ticket.sizeBytes,
+    sha256: ticket.sha256,
+    multipartUploadId: "multipartUploadId" in ticket ? ticket.multipartUploadId : ticket.multipart?.uploadId || "",
+  };
+}
+
 export type PersistedModExportUploadTask = {
   key: string;
   subjectId: string;
@@ -7,7 +20,7 @@ export type PersistedModExportUploadTask = {
   targetVersionId: string;
   overwriteExistingImportData: boolean;
   phase: "uploading" | "importing";
-  ticket?: OSSDirectUploadTicket;
+  ticket?: UploadResumeIdentity;
   completedPartNumbers: number[];
   jobId?: string;
   createdAt: number;
@@ -51,7 +64,7 @@ export async function createPersistedModExportUploadTask(
   }
   await requestPersistentBrowserStorage();
   await withUploadTransaction([taskStore, fileStore], "readwrite", (transaction) => {
-    transaction.objectStore(taskStore).put(task);
+    transaction.objectStore(taskStore).put(sanitizeTask(task));
     transaction.objectStore(fileStore).put({ key: task.key, file } satisfies PersistedModExportUploadFile);
   });
 }
@@ -76,7 +89,7 @@ export async function updatePersistedModExportUploadTask(
     const store = transaction.objectStore(taskStore);
     const current = await requestPromise<PersistedModExportUploadTask | undefined>(store.get(key));
     if (current && persistedModExportUploadTaskBelongsToSubject(current, subjectId)) {
-      store.put({ ...current, ...patch, subjectId: current.subjectId, updatedAt: Date.now() });
+      store.put(sanitizeTask({ ...current, ...patch, subjectId: current.subjectId, updatedAt: Date.now() }));
     }
   });
 }
@@ -92,13 +105,25 @@ export async function deletePersistedModExportUploadTask(key: string, subjectId:
   });
 }
 
+function sanitizeTask(task: PersistedModExportUploadTask): PersistedModExportUploadTask {
+  return { ...task, ticket: task.ticket && uploadResumeIdentity(task.ticket) };
+}
+
 function openUploadDatabase() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(databaseName, 1);
+    const request = indexedDB.open(databaseName, 2);
     request.onupgradeneeded = () => {
       const database = request.result;
       if (!database.objectStoreNames.contains(taskStore)) {
         database.createObjectStore(taskStore, { keyPath: "key" });
+      } else {
+        // Remove live URLs from every account's v1 records in the upgrade transaction.
+        const cursor = request.transaction!.objectStore(taskStore).openCursor();
+        cursor.onsuccess = () => {
+          if (!cursor.result) return;
+          cursor.result.update(sanitizeTask(cursor.result.value as PersistedModExportUploadTask));
+          cursor.result.continue();
+        };
       }
       if (!database.objectStoreNames.contains(fileStore)) {
         database.createObjectStore(fileStore, { keyPath: "key" });

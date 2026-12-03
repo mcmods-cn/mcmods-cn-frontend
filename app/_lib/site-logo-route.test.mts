@@ -18,7 +18,7 @@ const uploads: Array<{ authorization: string; cookie: string; contentType: strin
 let assetReads = 0;
 const backend = createServer(async (request, response) => {
   if (request.url === `${apiPrefix}/api/v1/admin/config/general/logo-upload-access`) {
-    response.writeHead(accessStatus).end();
+    response.writeHead(accessStatus, { "Content-Type": "application/json" }).end(accessStatus === 204 ? undefined : JSON.stringify({ error: "access check", code: "HTTP_" + accessStatus }));
     return;
   }
   if (request.method === "POST" && request.url === `${apiPrefix}/api/v1/admin/config/general/logo`) {
@@ -63,8 +63,11 @@ test("actual logo route sanitizes before shared upload, preserves failures, and 
     form.set("file", new File([Uint8Array.from(bytes).buffer], "logo.jpg", { type: mime }));
     return new Request("https://frontend.example.test/api/site-logo", { method: "POST", headers: { Authorization: "Bearer logo-test-only" }, body: form });
   };
-  accessStatus = 403;
-  assert.equal((await uploadRoute.POST(request())).status, 403);
+  for (accessStatus of [401, 403, 503]) {
+    const denied = await uploadRoute.POST(request());
+    assert.equal(denied.status, accessStatus);
+    assert.deepEqual(await denied.json(), { error: "access check", code: "HTTP_" + accessStatus });
+  }
   assert.equal(uploads.length, 0);
   accessStatus = 204;
   const accepted = await uploadRoute.POST(request());
@@ -98,7 +101,7 @@ test("the logo authorization probe requires the backend's exact 204 response", a
     const result = await uploadRoute.POST(new Request("https://frontend.example.test/api/site-logo", {
       method: "POST", headers: { Authorization: "SiteLogo controlled-scope" },
     }));
-    assert.equal(result.status, 403);
+    assert.equal(result.status, 502);
     assert.equal(uploads.length, originalUploadCount);
   } finally {
     accessStatus = 204;
@@ -155,4 +158,15 @@ test("TEST024 actual logo BFF accepts a real cookie session without exposing its
 
 test("site metadata uses the same deployment prefix as the browser API", async () => {
   assert.equal(await loadMetadataSiteName(), "Fixture Site");
+});
+
+test("logo probe connection failure and timeout preserve gateway semantics before reading the upload", async t => {
+  let failure: Error = new TypeError("fixture connection reset");
+  t.mock.method(globalThis, "fetch", async () => { throw failure; });
+  const post = () => uploadRoute.POST(new Request("https://frontend.example.test/api/site-logo", {
+    method: "POST", headers: { Authorization: "SiteLogo test-scope" },
+  }));
+  assert.equal((await post()).status, 502);
+  failure = new DOMException("fixture timeout", "TimeoutError");
+  assert.equal((await post()).status, 504);
 });

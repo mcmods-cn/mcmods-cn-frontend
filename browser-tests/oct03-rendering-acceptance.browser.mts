@@ -549,8 +549,11 @@ test("FS014 FS016 production first-person survives rebuild, blur stops movement 
       // production canvas, native draws and encoded cover are our readiness gates.
       await browser.page.goto(`${fixture.origin}/blueprints/oct03-render-lifecycle`, { waitUntil: "domcontentloaded" });
       await waitDraw(browser.page, 0, 30);
-      await browser.page.waitForFunction(() => window.oct03RenderObservation.pendingCovers === 1);
       assert.ok(textureRequests > 0);
+      await frames(browser.page, 3);
+      assert.equal((await snapshot(browser.page)).pendingCovers, 0, "Geometry is interactive while texture-dependent capture waits");
+      textureGate.resolve();
+      await browser.page.waitForFunction(() => window.oct03RenderObservation.pendingCovers === 1);
       await browser.page.getByRole("button", { name: "Fullscreen", exact: true }).click();
       await browser.page.getByRole("button", { name: "First person", exact: true }).click();
       assert.equal(await browser.page.locator("canvas").first().evaluate(canvas => canvas.style.cursor), "crosshair");
@@ -577,7 +580,6 @@ test("FS014 FS016 production first-person survives rebuild, blur stops movement 
       await browser.page.evaluate(() => window.oct03ReleaseCover(0));
       await frames(browser.page);
       assert.equal(coverRequests, 0, "A disposed renderer's genuine encoded cover must not upload");
-      textureGate.resolve();
       await browser.page.waitForFunction(() => window.oct03RenderObservation.contexts[1].liveTextures > 5);
       assertReleased((await snapshot(browser.page)).contexts[0]);
       await Promise.all([

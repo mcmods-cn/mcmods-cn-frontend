@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { advancementOrigin } from "../_lib/advancement-graph";
 import { useEditorWrite } from "./editor/use-editor-write";
 import { useAuthSnapshot } from "../_lib/auth";
 import { normalizeContentLanguage } from "../_lib/content-language";
@@ -871,8 +872,7 @@ function AdvancementLayoutBoard({
 }) {
   const { t } = useI18n();
   const groupId = group[0]?.layout.groupId || "";
-  const minX = Math.min(0, ...group.map((item) => item.layout.x));
-  const minY = Math.min(0, ...group.map((item) => item.layout.y));
+  const { x: minX, y: minY } = advancementOrigin(group.map(item => item.layout));
   const offsetX = -minX + 0.25;
   const offsetY = -minY + 0.25;
   const pointByID = new Map(group.map((item) => [item.resource.resourcePublicId, {

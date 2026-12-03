@@ -409,6 +409,30 @@ async function resolveModelJson(
   }
 }
 
+const textureCompletion = new WeakMap<THREE.Texture, Promise<boolean>>()
+
+class ModelTextureLoader extends THREE.TextureLoader {
+  override load(...[url, onLoad, onProgress, onError]: Parameters<THREE.TextureLoader['load']>) {
+    let settle!: (loaded: boolean) => void
+    const ready = new Promise<boolean>(resolve => { settle = resolve })
+    const texture = super.load(url, loaded => {
+      settle(true)
+      onLoad?.(loaded)
+    }, onProgress, reason => {
+      settle(false)
+      onError?.(reason)
+    })
+    texture.addEventListener('dispose', () => settle(false))
+    textureCompletion.set(texture, ready)
+    return texture
+  }
+}
+
+export async function modelTexturesReady(textures: Iterable<THREE.Texture>) {
+  const results = await Promise.all(Array.from(textures, texture => textureCompletion.get(texture) ?? true))
+  return results.every(Boolean)
+}
+
 async function createModelGroup(
   bundle: AssetSource,
   model: ResolvedModel,
@@ -451,7 +475,7 @@ async function createModelGroup(
       const materialKey = `${texturePath}|${tint ?? 'none'}`
       let material = materialCache.get(materialKey)
       if (!material) {
-        const texture = new THREE.TextureLoader().load(url, (loaded) => {
+        const texture = new ModelTextureLoader().load(url, (loaded) => {
           const target = materialCache.get(materialKey)
           // Only opaque independent planes can drop the back/front ordering.
           if (target?.opacity === 1 && hasSmallOpaqueImage(loaded.image)) {
@@ -583,6 +607,7 @@ async function createForgeObjGroup(bundle: AssetSource, model: ResolvedModel, si
   throwIfAborted(signal)
 
   const manager = new THREE.LoadingManager()
+  manager.addHandler(/.*/, new ModelTextureLoader(manager))
   let materialCreator: ReturnType<MTLLoader['parse']> | undefined
   const mtlPath = findMtlPath(bundle, objText, objPath, objLocation.namespace, model.mtlOverride)
   if (mtlPath) {
@@ -884,7 +909,7 @@ function blockTextureMaterial(bundle: AssetSource, textureId: string, fallbackCo
   const texturePath = `assets/${textureLocation.namespace}/textures/${textureLocation.path}.png`
   const url = bundle.url(texturePath)
   if (!url) return new THREE.MeshStandardMaterial({ color: fallbackColor, roughness: 0.86, metalness: 0 })
-  const texture = new THREE.TextureLoader().load(url)
+  const texture = new ModelTextureLoader().load(url)
   texture.colorSpace = THREE.SRGBColorSpace
   texture.magFilter = THREE.NearestFilter
   texture.minFilter = THREE.NearestMipmapNearestFilter

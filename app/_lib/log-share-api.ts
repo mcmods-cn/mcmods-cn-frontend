@@ -60,9 +60,10 @@ export function createPastedLogShare(title: string, content: string, retentionDa
   }, token || undefined);
 }
 
-export function createFileLogShares(fileIds: string[], retentionDays: number, token: string) {
+export function createFileLogShares(fileIds: string[], retentionDays: number, token: string, signal?: AbortSignal) {
   return apiRequest<{ items: CreatedLogShare[] }>("/api/v1/log-shares/files", {
     method: "POST",
+    signal,
     body: JSON.stringify({ fileIds, retentionDays }),
   }, token);
 }

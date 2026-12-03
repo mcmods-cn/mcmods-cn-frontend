@@ -197,6 +197,7 @@ function favoriteModpackExportDownloadURL(taskId: string) {
 
 export async function downloadFavoriteModpackExport(token: string, taskId: string, fallbackName: string) {
   const response = await backendFetch(favoriteModpackExportDownloadURL(taskId), {
+    protectedSession: true,
     credentials: "include",
     headers: isBearerAccessToken(token) ? { Authorization: `Bearer ${token}` } : undefined,
   });

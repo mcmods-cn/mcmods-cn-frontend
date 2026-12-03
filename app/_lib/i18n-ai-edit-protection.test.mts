@@ -15,9 +15,10 @@ async function controls() {
   Reflect.set(globalThis, key, { values });
   const react = moduleURL(`export const createContext=()=>({Provider:'fixture'});export const useCallback=(fn)=>fn;export const useContext=()=>null;export const useEffect=()=>{};export const useMemo=(fn)=>fn();export const useSyncExternalStore=(_subscribe,get)=>get();`);
   const storage = moduleURL(`const m=globalThis[${JSON.stringify(key)}].values;export const readBrowserStorage=(key)=>m.get(key)??null;export const writeBrowserStorage=(key,value)=>{m.set(key,value);return true;};`);
+  const dictionary = moduleURL('export const ownMessages = {common:{greeting:"Hello {name}"}}; export default ownMessages;');
   let source = await readFile(new URL("./i18n-provider.tsx", import.meta.url), "utf8");
   source = source.replace('from "react"', `from ${JSON.stringify(react)}`).replace('from "./browser-storage.mts"', `from ${JSON.stringify(storage)}`)
-    .replace(/from "\.\.\/_locales\/[^"]+"/g, `from ${JSON.stringify(moduleURL('export default {common:{greeting:"Hello {name}"}};'))}`)
+    .replace(/from "\.\.\/_locales\/[^"]+"/g, `from ${JSON.stringify(dictionary)}`)
     .replace(/from "\.\/([^\"]+\.mts)"/g, (_match, path: string) => `from ${JSON.stringify(new URL(path, import.meta.url).href)}`);
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText.replace('from "react/jsx-runtime"', `from ${JSON.stringify(import.meta.resolve("react/jsx-runtime"))}`);
   const originalWindow = Reflect.get(globalThis, "window");

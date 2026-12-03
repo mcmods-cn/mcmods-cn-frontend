@@ -15,8 +15,8 @@ const resolvedScene = scene.replace(/from '([^']+)'/g, (_, name: string) => {
   return `from ${JSON.stringify(new URL(name + suffix, rendererDirectory).href)}`;
 });
 const { outputText } = ts.transpileModule(resolvedScene, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
-const { buildStructureScene, disposeStructureGroup } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
-const { buildMinecraftBlockModel } = await import(new URL("minecraftBlockModel.ts", rendererDirectory).href);
+const { buildStructureScene, disposeStructureGroup, setStructureMeshLayerView } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+const { buildMinecraftBlockModel, modelTexturesReady } = await import(new URL("minecraftBlockModel.ts", rendererDirectory).href);
 
 function assets(files: Record<string, string | object>, textureURLs: Record<string, string>): AssetSource {
   return {
@@ -92,5 +92,65 @@ test("a fully occluded modeled state creates no fallback block or draw call", as
   } finally {
     disposeStructureGroup(visible.group);
     disposeStructureGroup(culled.group);
+  }
+});
+
+test("slicing stacked modeled blocks exposes both cut faces and restores full-model culling", async t => {
+  t.mock.method(THREE.ImageLoader.prototype, "load", () => ({} as HTMLImageElement));
+  const face = (cullface: string) => ({ texture: "test:block/slab", cullface });
+  const bundle = assets({
+    "assets/test/blockstates/slab.json": { variants: { "": { model: "test:block/slab" } } },
+    "assets/test/models/block/slab.json": { elements: [{ from: [0, 0, 0], to: [16, 16, 16], faces: { up: face("up"), down: face("down") } }] },
+  }, { "assets/test/textures/block/slab.png": "blob:slab" });
+  const blueprint: StructureBlueprint = {
+    format: "normalized_json", name: "stack", size: [1, 3, 1], paletteSize: 1, blockEntityCount: 0, entityCount: 0, warnings: [],
+    blocks: [0, 1, 2].map(y => ({ position: [0, y, 0], state: { id: "test:slab", properties: {} } })),
+  };
+  const built = await buildStructureScene(bundle, blueprint);
+  const meshes: THREE.InstancedMesh[] = [];
+  built.group.traverse((mesh: THREE.Object3D) => { if (mesh instanceof THREE.InstancedMesh) meshes.push(mesh); });
+  const mainFaces = () => meshes.reduce((count, mesh) => count + mesh.count, 0);
+  try {
+    assert.equal(mainFaces(), 2);
+    for (const mode of ["hidden", "transparent"] as const) {
+      for (const mesh of meshes) setStructureMeshLayerView(mesh, blueprint.blocks, 1, 1, mode, true, true);
+      assert.equal(mainFaces(), 2, "top and bottom of the middle block appear at the cut");
+      const cuts = meshes.filter(mesh => mesh.count && mesh.userData.structureInstanceData.boundaryDirection);
+      assert.deepEqual(cuts.map(mesh => mesh.userData.structureInstanceData.boundaryDirection).sort(), [-1, 1]);
+      for (const mesh of cuts) assert.deepEqual([...mesh.userData.structureActiveBlockIndices], [1]);
+    }
+    for (const mesh of meshes) setStructureMeshLayerView(mesh, blueprint.blocks, 0, 2, "visible", true, true);
+    assert.equal(mainFaces(), 2);
+    assert.ok(meshes.filter(mesh => mesh.userData.structureInstanceData.boundaryDirection).every(mesh => mesh.count === 0));
+  } finally {
+    disposeStructureGroup(built.group);
+  }
+});
+
+test("cover texture readiness waits for the material map and rejects failed or disposed assets", async t => {
+  let resolveImage!: (image: HTMLImageElement) => void;
+  let rejectImage!: (reason: Error) => void;
+  t.mock.method(THREE.ImageLoader.prototype, "load", function(_url: string, onLoad: typeof resolveImage, _progress: unknown, onError: typeof rejectImage) {
+    resolveImage = onLoad;
+    rejectImage = onError;
+    return {} as HTMLImageElement;
+  });
+  const bundle = assets({}, { "assets/minecraft/textures/block/oak_planks.png": "blob:chest" });
+  for (const outcome of ["load", "error", "dispose"]) {
+    const group = await buildMinecraftBlockModel(bundle, "minecraft:chest");
+    try {
+      const mesh = group.getObjectByProperty("isMesh", true) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      assert.ok(mesh.material.map);
+      let settled = false;
+      const ready = modelTexturesReady([mesh.material.map]).then((ok: boolean) => { settled = true; return ok; });
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(settled, false);
+      if (outcome === "load") resolveImage({} as HTMLImageElement);
+      if (outcome === "error") rejectImage(new Error("fixture texture unavailable"));
+      if (outcome === "dispose") disposeStructureGroup(group);
+      assert.equal(await ready, outcome === "load");
+    } finally {
+      disposeStructureGroup(group);
+    }
   }
 });

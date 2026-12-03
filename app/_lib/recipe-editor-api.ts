@@ -42,9 +42,9 @@ export async function loadRecipeTypeOptions(token = "", signal?: AbortSignal) {
   return items;
 }
 
-export async function loadRecipeSourceVersions(token = "", signal?: AbortSignal): Promise<RecipeSourceVersionOption[]> {
+export async function loadRecipeSourceVersions(token = "", signal?: AbortSignal, query = ""): Promise<RecipeSourceVersionOption[]> {
   const value = await apiRequest<unknown>(
-    "/api/v1/catalog/recipe-source-versions?limit=1000",
+    `/api/v1/catalog/recipe-source-versions?${new URLSearchParams({ q: query.trim(), limit: "50" })}`,
     { signal },
     token || undefined,
   );

@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
+import { invalidateSiteMarkdownConfig } from "../_lib/site-markdown-config";
 import { FormEvent, ReactNode, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import type { LevelConfig, RoleTrack } from "../_lib/community-api";
@@ -685,7 +686,9 @@ function RoleTracksPanel({
   const [tracks, setTracks] = useState<RoleTrack[]>([]);
   const [selectedCode, setSelectedCode] = useState("");
   const [draft, setDraft] = useState<RoleTrack>({ code: "", name: "", description: "", roles: [] });
-  const [selectedUser, setSelectedUser] = useState("");
+  const [chosenUser, setChosenUser] = useState<User>();
+  const selectedUser = chosenUser?.id || "";
+  const options = chosenUser && !users.some((item) => item.id === selectedUser) ? [chosenUser, ...users] : users;
   const [selectedTrack, setSelectedTrack] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -821,7 +824,7 @@ function RoleTracksPanel({
             <h4 className="font-bold">{t("admin.roleTracks.quickAdjust")}</h4>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.roleTracks.quickAdjustDescription")}</p>
             <div className="mt-3 grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
-              <select className="field" value={selectedUser} onChange={(event) => setSelectedUser(event.target.value)}><option value="">{t("admin.roleTracks.selectUser")}</option>{users.map((item) => <option key={item.id} value={item.id}>{item.username} (UID {item.id})</option>)}</select>
+              <select className="field" value={selectedUser} onChange={(event) => setChosenUser(options.find((item) => item.id === event.target.value))}><option value="">{t("admin.roleTracks.selectUser")}</option>{options.map((item) => <option key={item.id} value={item.id}>{item.username} (UID {item.id})</option>)}</select>
               <select className="field" value={selectedTrack} onChange={(event) => setSelectedTrack(event.target.value)}><option value="">{t("admin.roleTracks.selectTrack")}</option>{tracks.map((track) => <option key={track.code} value={track.code}>{track.name}</option>)}</select>
               <button className="button-primary focus-ring" disabled={saving || !selectedUser || !selectedTrack} type="button" onClick={() => void moveUser("upgrade")}>{t("admin.roleTracks.upgrade")}</button>
               <button className="button-secondary focus-ring" disabled={saving || !selectedUser || !selectedTrack} type="button" onClick={() => void moveUser("downgrade")}>{t("admin.roleTracks.downgrade")}</button>
@@ -962,6 +965,7 @@ function MarkdownConfigPanel({ initialConfig, token }: { initialConfig: Markdown
         token,
       );
       setDraft(normalizeMarkdownConfig(saved));
+      invalidateSiteMarkdownConfig();
       setMessage(t("admin.markdown.configSaved"));
     } catch (error) {
       setMessage(cleanError(error));

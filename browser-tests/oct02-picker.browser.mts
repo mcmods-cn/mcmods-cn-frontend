@@ -232,6 +232,15 @@ test("Minecraft language selection keeps keyboard focus and search within the re
     await dialog.waitFor({ state: "detached" });
     assert.equal(await trigger.evaluate(element => element === document.activeElement), true);
     assert.equal(await page.getByText("Username must be 1 to 32 characters.", { exact: true }).count(), 0);
+    const timezoneTrigger = page.locator("label").filter({ hasText: "Timezone" }).getByRole("button");
+    await timezoneTrigger.click();
+    const timezone = page.getByRole("dialog").filter({ hasText: "Set account timezone" });
+    const timezoneSearch = timezone.getByRole("searchbox");
+    await timezoneSearch.fill("Shanghai");
+    await timezoneSearch.press("Enter");
+    await timezone.getByRole("button", { name: /Shanghai/ }).waitFor();
+    await timezone.getByRole("button", { name: "Search", exact: true }).click();
+    assert.equal(await page.getByText("Username must be 1 to 32 characters.", { exact: true }).count(), 0);
     assert.equal(registrations, 0);
   } finally { await browser.close(); }
 });
@@ -362,5 +371,66 @@ test("creator profile conflicts keep the draft until its published revision has 
     const response = page.waitForResponse(value => new URL(value.url()).pathname === path && value.request().method() === "PUT");
     await save.click(); await response;
     assert.deepEqual(writes.map(value => [value.baseRevisionId,value.name]), [["first0001","Preserved local draft"],["next00002","Preserved local draft"]]);
+  } finally { await browser.close(); }
+});
+
+test("P1 public comments preserve a located floor across a late first page and honor site Markdown settings", { timeout: 30_000 }, async () => {
+  const firstPage = Promise.withResolvers<void>();
+  let configReads = 0;
+  const comment = (id: string, floorNumber: number, body: string) => ({
+    id, floorNumber, body, author: { id: "author001", username: "Author", avatarUrl: "", onlineStatus: "offline" },
+    reactions: {}, userReactions: [], attachments: [], childCount: 0, descendantCount: 0, depth: 0,
+    createdAt: "2026-10-02T00:00:00Z", updatedAt: "2026-10-02T00:00:00Z",
+  });
+  const comments = "/api/v1/comment-targets/creator/team00001/comments";
+  const browser = await fixture.page(async request => {
+    if (request.path === "/api/v1/markdown/config") { configReads++; return { data: { abbreviations: false, enhancedTables: false } }; }
+    if (request.path === "/api/v1/review-locks/creator/team00001") return { data: { locked: false } };
+    if (request.path === "/api/v1/creators/team00001") return { data: { creator: { publicId: "team00001", kind: "team", name: "Floor team" },
+      descriptionMarkdown: "*[API]: Keep this definition", members: [], links: [], collaborators: [], teams: [], works: [] } };
+    if (request.path === comments + "/floors/75") return { data: { comment: comment("comment75", 75, "Located floor 75") } };
+    if (request.path === comments) {
+      await firstPage.promise;
+      return { data: { items: [comment("comment01", 1, "First page comment")], total: 75, capabilities: { canCreate: false }, nextCursor: "" } };
+    }
+    return editorAPI(request);
+  });
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/teams/team00001#floor-75");
+    await page.getByText("Located floor 75", { exact: true }).waitFor();
+    firstPage.resolve();
+    await page.getByText("First page comment", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Located floor 75", { exact: true }).isVisible(), true);
+    await page.getByText("*[API]: Keep this definition", { exact: true }).waitFor();
+    assert.equal(configReads, 1);
+  } finally { firstPage.resolve(); await browser.close(); }
+});
+
+test("P1 media insert via Enter or the dialog button leaves the surrounding project form open", { timeout: 30_000 }, async () => {
+  let writes = 0;
+  const browser = await fixture.page(request => {
+    if (request.path === "/api/v1/content-projects/plugin" && request.method === "POST") {
+      writes++;
+      return { status: 422, error: "Unexpected project submission" };
+    }
+    return editorAPI(request);
+  });
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/plugins/new");
+    const editor = page.getByRole("textbox", { name: /^Full introduction \(/ });
+    for (const trigger of ["button", "enter"]) {
+      await page.getByRole("combobox", { name: "Insert media", exact: true }).selectOption("bilibili");
+      const dialog = page.getByRole("dialog", { name: "Insert Bilibili video", exact: true });
+      const field = dialog.getByRole("textbox");
+      await field.fill("BV" + trigger);
+      if (trigger === "button") await dialog.getByRole("button", { name: "Insert", exact: true }).click();
+      else await field.press("Enter");
+      await dialog.waitFor({ state: "hidden" });
+      assert.ok((await editor.inputValue()).includes("BV" + trigger));
+      assert.equal(await page.locator("form > fieldset > [role=alert]").count(), 0);
+    }
+    assert.equal(writes, 0);
   } finally { await browser.close(); }
 });

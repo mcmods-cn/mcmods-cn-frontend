@@ -6,8 +6,9 @@ import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { hasPermission, useAuthSnapshot } from "../_lib/auth";
+import { useOwnedFileUpload } from "./use-owned-file-upload";
 import { useI18n } from "../_lib/i18n-provider";
-import { formatBytes, uploadUserFileToOSS, type OSSFileRecord } from "../_lib/oss-upload";
+import { formatBytes, type OSSFileRecord } from "../_lib/oss-upload";
 import { FileDropZone } from "./file-drop-zone";
 import { createOSSUploadBatchTasks, processOSSUploadBatch, type OSSUploadBatchTask } from "../_lib/oss-upload-batch.mts";
 import { OSSUploadBatchStatus } from "./oss-upload-batch-status";
@@ -43,7 +44,7 @@ export function ProjectEditorApplicationButton({
   projectType,
   returnPath,
 }: ProjectEditorApplicationButtonProps) {
-  const { token, user } = useAuthSnapshot();
+  const { generation, token, user } = useAuthSnapshot();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
 
@@ -54,7 +55,7 @@ export function ProjectEditorApplicationButton({
   if (!hasPermission(user, "project.editor.apply")) return null;
   return <>
     <button className="button-secondary focus-ring" type="button" onClick={() => setOpen(true)}>{t("mods.applications.applyEditor")}</button>
-    {open ? <ProjectEditorApplicationDialog key={`${user.id}:${token}:${projectType}:${projectId}`} projectId={projectId} projectName={projectName} projectType={projectType} token={token} onClose={() => setOpen(false)} /> : null}
+    {open ? <ProjectEditorApplicationDialog key={`${generation}:${user.id}:${token}:${projectType}:${projectId}`} projectId={projectId} projectName={projectName} projectType={projectType} token={token} onClose={() => setOpen(false)} /> : null}
   </>;
 }
 
@@ -66,6 +67,7 @@ function ProjectEditorApplicationDialog({ projectId, projectName, projectType, t
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const ownedFiles = useOwnedFileUpload(token);
   const [proofMarkdown, setProofMarkdown] = useState("");
   const [attachments, setAttachments] = useState<Array<{ id: string; name: string; size: number }>>([]);
   const attachmentsRef = useRef(attachments);
@@ -109,7 +111,7 @@ function ProjectEditorApplicationDialog({ projectId, projectName, projectType, t
       await processOSSUploadBatch(tasks, {
         upload: (file) => {
           if (!mounted.current) throw new DOMException("The application dialog was closed", "AbortError");
-          return uploadUserFileToOSS(file, token, "project-editor-application");
+          return ownedFiles.upload(file, "project-editor-application");
         },
         shouldProcess: retryKey ? (task) => task.key === retryKey : undefined,
         onChange: (next) => { if (mounted.current) setUploadTasks(next); },
@@ -137,7 +139,7 @@ function ProjectEditorApplicationDialog({ projectId, projectName, projectType, t
       await apiRequest<ProjectEditorApplication>(
         `/api/v1/projects/${encodeURIComponent(projectType)}/${encodeURIComponent(projectId)}/editor-applications`,
         {
-          method: "POST",
+          method: "POST", signal: ownedFiles.signal(),
           body: JSON.stringify({
             proofMarkdown,
             attachmentIds: attachmentsRef.current.map((item) => item.id),

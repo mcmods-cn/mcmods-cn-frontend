@@ -39,6 +39,12 @@ test("An explicit Mod retry waits for fresh optional form metadata after a faile
     await page.getByRole("textbox", { name: /^Mod site ID/ }).fill("metadata-example");
     const name = page.getByRole("textbox", { name: /^Primary name/ });
     await name.fill("Example Mod");
+    const github = page.getByPlaceholder("FortyTwo/Test");
+    await github.pressSequentially("owner/");
+    assert.equal(await github.inputValue(), "owner/");
+    await github.pressSequentially("repository");
+    await github.blur();
+    assert.equal(await github.inputValue(), "owner/repository");
     await page.getByRole("textbox", { name: "Mod ID", exact: true }).fill("metadata_example");
     const submit = page.locator('main form button[type="submit"]').first();
     await submit.click();

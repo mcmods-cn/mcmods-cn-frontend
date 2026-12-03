@@ -10,7 +10,7 @@ test("upload recovery releases its database after persisting multipart checkpoin
   const script = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.MCMODS_BROWSER_CHANNEL });
   try {
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -23,11 +23,35 @@ test("upload recovery releases its database after persisting multipart checkpoin
       const store = await import(path) as typeof Recovery;
       const subject = "u00000001";
       const key = store.modExportUploadTaskKey("fixture", "v00000001", subject);
+      const oldOwner = "u00000002";
+      const oldKey = store.modExportUploadTaskKey("fixture", "v00000001", oldOwner);
+      await new Promise<void>((resolve, reject) => {
+        const v1 = indexedDB.open("mcmods-cn-import-uploads", 1);
+        v1.onupgradeneeded = () => {
+          for (const name of ["tasks", "files"]) v1.result.createObjectStore(name, { keyPath: "key" });
+        };
+        v1.onerror = () => reject(v1.error);
+        v1.onsuccess = () => {
+          const db = v1.result;
+          const tx = db.transaction(["tasks", "files"], "readwrite");
+          tx.objectStore("tasks").put({ key: oldKey, subjectId: oldOwner, siteId: "fixture", targetVersionId: "v00000001",
+            phase: "uploading", completedPartNumbers: [3], ticket: { objectKey: "legacy/object", originalName: "legacy.zip",
+              sizeBytes: 3, contentType: "application/zip", sha256: "f".repeat(64), uploadUrl: "https://fixture.invalid/secret",
+              headers: { Authorization: "secret" }, multipart: { uploadId: "legacy-parts", parts: [{ partNumber: 1, url: "https://fixture.invalid/part" }] } } });
+          tx.objectStore("files").put({ key: oldKey, file: new File(["old"], "legacy.zip") });
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onabort = () => { db.close(); reject(tx.error); };
+        };
+      });
       await store.createPersistedModExportUploadTask({
         key, subjectId: subject, siteId: "fixture", targetVersionId: "v00000001",
         overwriteExistingImportData: false, phase: "uploading", completedPartNumbers: [],
         createdAt: 1, updatedAt: 1,
       }, new File(["fixture"], "test.zip"));
+      const legacy = await store.readPersistedModExportUploadTask(oldKey, oldOwner);
+      const migrated = { keys: Object.keys(legacy!.task.ticket!).sort(), uploadId: legacy!.task.ticket!.multipartUploadId,
+        parts: legacy!.task.completedPartNumbers, contents: await legacy!.file.text() };
+      await store.deletePersistedModExportUploadTask(oldKey, oldOwner);
       await store.updatePersistedModExportUploadTask(key, subject, { completedPartNumbers: [1] });
       const recovered = await store.readPersistedModExportUploadTask(key, subject);
       await store.deletePersistedModExportUploadTask(key, subject);
@@ -49,7 +73,7 @@ test("upload recovery releases its database after persisting multipart checkpoin
         IDBObjectStore.prototype.put = put;
       }
       const taskCount = await new Promise<number>((resolve, reject) => {
-        const request = indexedDB.open("mcmods-cn-import-uploads", 1);
+        const request = indexedDB.open("mcmods-cn-import-uploads");
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
           const database = request.result;
@@ -60,13 +84,13 @@ test("upload recovery releases its database after persisting multipart checkpoin
         };
       });
       const upgrade = await new Promise<string>((resolve, reject) => {
-        const request = indexedDB.open("mcmods-cn-import-uploads", 2);
+        const request = indexedDB.open("mcmods-cn-import-uploads", 3);
         request.onblocked = () => resolve("blocked");
         request.onerror = () => reject(request.error);
         request.onsuccess = () => { request.result.close(); resolve("upgraded"); };
       });
       return {
-        name: recovered?.file.name,
+        migrated, name: recovered?.file.name,
         contents: await recovered?.file.text(),
         parts: recovered?.task.completedPartNumbers,
         deleted: afterDeletion === undefined, failure, taskCount,
@@ -74,6 +98,7 @@ test("upload recovery releases its database after persisting multipart checkpoin
       };
     });
     assert.deepEqual(observed, {
+      migrated: { keys: ["contentType", "multipartUploadId", "objectKey", "originalName", "sha256", "sizeBytes"], uploadId: "legacy-parts", parts: [3], contents: "old" },
       name: "test.zip", contents: "fixture", parts: [1], deleted: true, failure: "DataCloneError", taskCount: 0, upgrade: "upgraded",
     });
   } finally {

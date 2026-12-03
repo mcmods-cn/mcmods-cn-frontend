@@ -77,7 +77,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
   const [reload, setReload] = useState(0);
   const [submissionOpen, setSubmissionOpen] = useState(false);
   const [favoriteTarget, setFavoriteTarget] = useState<ModCatalogEntry | null>(null);
-  const minecraftVersionConfig = useMinecraftVersionConfig();
+  const { config: minecraftVersionConfig } = useMinecraftVersionConfig();
   const isModpack = projectType === "modpack";
   const basePath = isModpack ? "/modpacks" : "/mods";
   const preferenceStorageKey = `mcmods-${projectType}-catalog-preferences`;
@@ -386,7 +386,7 @@ function FilterPanel({
 }: {
   expandedGroups: Set<string>;
   filters: CatalogFilters;
-  minecraftVersionConfig: MinecraftVersionConfig;
+  minecraftVersionConfig?: MinecraftVersionConfig;
   isModpack: boolean;
   token: string;
   resultCount: number;
@@ -430,7 +430,7 @@ function FilterPanel({
 
       <CatalogFilterGroup group="loaders" label={t("mods.groups.loaders")} expanded={expandedGroups.has("loaders")} onToggle={onGroupToggle}>
         <CatalogOptionList
-          options={minecraftVersionConfig.loaders.map((loader) => loader.code)}
+          options={minecraftVersionConfig?.loaders.map((loader) => loader.code) ?? []}
           selected={filters.loaders}
           label={(item) => item}
           onToggle={(item) => onToggleList("loader", item)}

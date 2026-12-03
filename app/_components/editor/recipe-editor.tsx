@@ -115,6 +115,9 @@ export function RecipeEditor({
   const [dirtyLocales, setDirtyLocales] = useState<Set<string>>(() => new Set());
   const [activeLocale, setActiveLocale] = useState<Locale>(contentDefaultLocale);
   const [loadedRecipeTypes, setLoadedRecipeTypes] = useState<RecipeTypeOption[]>([]);
+  const [sourceQuery, setSourceQuery] = useState("");
+  const [sourceError, setSourceError] = useState("");
+  const [sourceAttempt, setSourceAttempt] = useState(0);
   const [sourceVersions, setSourceVersions] = useState<RecipeSourceVersionOption[]>(() => initialValue?.sourceVersion ? [initialValue.sourceVersion] : []);
   const [loadedTemplates, setLoadedTemplates] = useState<RecipeTemplateRecord[]>([]);
   const [loadedTemplateDetail, setLoadedTemplateDetail] = useState<RecipeTemplateRecord>();
@@ -148,28 +151,32 @@ export function RecipeEditor({
     if (providedRecipeTypes) return;
     const controller = new AbortController();
     loadRecipeTypeOptions(token, controller.signal)
-      .then((items) => { setLoadedRecipeTypes(items); setFailure(""); })
+      .then((items) => { if (!controller.signal.aborted) { setLoadedRecipeTypes(items); setFailure(""); } })
       .catch((reason: unknown) => {
-        if (reason instanceof DOMException && reason.name === "AbortError") return;
+        if (controller.signal.aborted || (reason instanceof DOMException && reason.name === "AbortError")) return;
         setFailure(reason instanceof Error ? reason.message : labels.loadFailed);
       })
-      .finally(() => setLoadingTypes(false));
+      .finally(() => { if (!controller.signal.aborted) setLoadingTypes(false); });
     return () => controller.abort();
   }, [labels.loadFailed, providedRecipeTypes, token]);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadRecipeSourceVersions(token, controller.signal)
-      .then((items) => {
-        setSourceVersions((current) => mergeSourceVersionOptions(items, current));
-      })
-      .catch((reason: unknown) => {
-        if (reason instanceof DOMException && reason.name === "AbortError") return;
-        setFailure(reason instanceof Error ? reason.message : labels.loadFailed);
-      })
-      .finally(() => setLoadingSourceVersions(false));
-    return () => controller.abort();
-  }, [labels.loadFailed, token]);
+    const timer = window.setTimeout(() => {
+      setLoadingSourceVersions(true);
+      setSourceError("");
+      void loadRecipeSourceVersions(token, controller.signal, sourceQuery)
+        .then(items => { if (!controller.signal.aborted) setSourceVersions(items); })
+        .catch((reason: unknown) => {
+          if (!controller.signal.aborted) {
+            setSourceVersions([]);
+            setSourceError(reason instanceof Error ? reason.message : labels.loadFailed);
+          }
+        })
+        .finally(() => { if (!controller.signal.aborted) setLoadingSourceVersions(false); });
+    }, sourceQuery ? 250 : 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [labels.loadFailed, sourceAttempt, sourceQuery, token]);
 
   useEffect(() => {
     const recipeTypePublicId = draft.recipeTypePublicId;
@@ -177,15 +184,16 @@ export function RecipeEditor({
     const controller = new AbortController();
     loadRecipeTemplates(recipeTypePublicId, token, controller.signal)
       .then((items) => {
+        if (controller.signal.aborted) return;
         setLoadedTemplates(items);
         setDraft((current) => ({ ...current, templatePublicId: items.some((item) => item.publicId === current.templatePublicId) ? current.templatePublicId : "" }));
         setFailure("");
       })
       .catch((reason: unknown) => {
-        if (reason instanceof DOMException && reason.name === "AbortError") return;
+        if (controller.signal.aborted || (reason instanceof DOMException && reason.name === "AbortError")) return;
         setFailure(reason instanceof Error ? reason.message : labels.loadFailed);
       })
-      .finally(() => setLoadingTemplates(false));
+      .finally(() => { if (!controller.signal.aborted) setLoadingTemplates(false); });
     return () => controller.abort();
   }, [draft.recipeTypePublicId, labels.loadFailed, matchingInitialTemplates.length, token]);
 
@@ -195,6 +203,7 @@ export function RecipeEditor({
     const controller = new AbortController();
     loadRecipeTemplate(publicId, token, controller.signal)
       .then((value) => {
+        if (controller.signal.aborted) return;
         if (!value) {
           setFailure(labels.loadFailed);
           return;
@@ -205,10 +214,10 @@ export function RecipeEditor({
         setFailure("");
       })
       .catch((reason: unknown) => {
-        if (reason instanceof DOMException && reason.name === "AbortError") return;
+        if (controller.signal.aborted || (reason instanceof DOMException && reason.name === "AbortError")) return;
         setFailure(reason instanceof Error ? reason.message : labels.loadFailed);
       })
-      .finally(() => setLoadingTemplateDetail(false));
+      .finally(() => { if (!controller.signal.aborted) setLoadingTemplateDetail(false); });
     return () => controller.abort();
   }, [draft.templatePublicId, labels.loadFailed, loadedTemplateDetail?.publicId, selectedInitialTemplate, token]);
 
@@ -345,7 +354,25 @@ export function RecipeEditor({
         <label className="grid gap-2 text-sm font-bold">{labels.recipeType}<select className="field" disabled={recipeTypesLoading || Boolean(draft.publicId)} value={draft.recipeTypePublicId} onChange={(event) => changeRecipeType(event.target.value)}><option value="">{recipeTypesLoading ? labels.loadingRecipeTypes : labels.selectRecipeType}</option>{recipeTypes.map((item) => <option key={item.publicId} value={item.publicId}>{item.name} ({item.canonicalId})</option>)}</select>{!recipeTypesLoading && !recipeTypes.length ? <small className="text-[var(--muted)]">{labels.noRecipeTypes}</small> : null}</label>
         <label className="grid gap-2 text-sm font-bold">{labels.template}<select className="field" disabled={!draft.recipeTypePublicId || loadingTemplates} value={draft.templatePublicId} onChange={(event) => changeTemplate(event.target.value)}><option value="">{loadingTemplates ? labels.loadingTemplates : labels.selectTemplate}</option>{templates.map((item) => <option key={item.publicId || item.templateKey} value={item.publicId}>{item.templateKey}</option>)}</select>{draft.recipeTypePublicId && !loadingTemplates && !templates.length ? <small className="text-[var(--muted)]">{labels.noTemplates}</small> : null}</label>
       </div>
-      <label className="grid gap-2 text-sm font-bold">{labels.sourceVersion}<select className="field" disabled={loadingSourceVersions} value={draft.sourceVersionPublicId ?? ""} onChange={(event) => setDraft((current) => ({ ...current, sourceVersionPublicId: event.target.value || undefined }))}><option value="">{loadingSourceVersions ? labels.loadingSourceVersions : labels.noSourceVersion}</option>{sourceVersionGroups(sourceVersions).map((group) => <optgroup key={group.key} label={group.label}>{group.items.map((item) => <option key={item.publicId} value={item.publicId}>{sourceVersionOptionLabel(item)}</option>)}</optgroup>)}</select><small className="text-[var(--muted)]">{!loadingSourceVersions && !sourceVersions.length ? labels.noSourceVersions : labels.sourceVersionHint}</small></label>
+      <label className="grid gap-2 text-sm font-bold">{t("catalogEditor.searchSourceVersions")}
+        <input type="search" className="field" value={sourceQuery} onChange={event => {
+          setSourceQuery(event.target.value);
+          setLoadingSourceVersions(true);
+        }} />
+      </label>
+      <label className="grid gap-2 text-sm font-bold">{labels.sourceVersion}
+        <select className="field" disabled={loadingSourceVersions} value={draft.sourceVersionPublicId ?? ""} onChange={event => {
+          const id = event.target.value;
+          setDraft(current => ({ ...current, sourceVersionPublicId: id || undefined, sourceVersion: sourceVersions.find(item => item.publicId === id) }));
+        }}>
+          <option value="">{loadingSourceVersions ? labels.loadingSourceVersions : labels.noSourceVersion}</option>
+          {draft.sourceVersionPublicId && !sourceVersions.some(item => item.publicId === draft.sourceVersionPublicId) ? <option value={draft.sourceVersionPublicId}>{draft.sourceVersion ? sourceVersionOptionLabel(draft.sourceVersion) : draft.sourceVersionPublicId}</option> : null}
+          {sourceVersionGroups(sourceVersions).map(group => <optgroup key={group.key} label={group.label}>{group.items.map(item => <option key={item.publicId} value={item.publicId}>{sourceVersionOptionLabel(item)}</option>)}</optgroup>)}
+          {/^[a-z0-9]{9}$/.test(sourceQuery.trim()) && draft.sourceVersionPublicId !== sourceQuery.trim() && !sourceVersions.some(item => item.publicId === sourceQuery.trim()) ? <option value={sourceQuery.trim()}>{t("catalogEditor.useSourceVersionId", { id: sourceQuery.trim() })}</option> : null}
+        </select>
+        <small className="text-[var(--muted)]">{!loadingSourceVersions && !sourceVersions.length && !sourceError ? labels.noSourceVersions : labels.sourceVersionHint}</small>
+      </label>
+      {sourceError ? <div role="alert">{sourceError} <button type="button" className="button-secondary focus-ring" onClick={() => setSourceAttempt(value => value + 1)}>{t("common.retry")}</button></div> : null}
       <label className="grid gap-2 text-sm font-bold">
         <span>{t("catalogEditor.applicableVersions")}</span>
         <MinecraftVersionPicker values={draft.applicableVersionIds} onChange={(applicableVersionIds) => setDraft((current) => ({ ...current, applicableVersionIds }))} />
@@ -471,11 +498,6 @@ function recipeMutation(draft: RecipeRecord, template: RecipeTemplateRecord, ver
       }];
     })),
   };
-}
-
-function mergeSourceVersionOptions(items: RecipeSourceVersionOption[], current: RecipeSourceVersionOption[]) {
-  const incoming = new Set(items.map((item) => item.publicId));
-  return [...current.filter((item) => !incoming.has(item.publicId)), ...items];
 }
 
 function sourceVersionGroups(items: RecipeSourceVersionOption[]) {

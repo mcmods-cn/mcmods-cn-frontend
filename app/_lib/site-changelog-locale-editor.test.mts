@@ -44,6 +44,17 @@ test("locale switches preserve independent unsaved drafts", () => {
   assert.deepEqual(second.nextDraft, { bodyMarkdown: "English edit", publish: true, title: "Edited EN" });
 });
 
+test("switching away from an unchanged language leaves no pending work on that language", () => {
+  const first = switchChangelogLocaleDraft({
+    currentLocale: "en-US", nextLocale: "zh-CN", translations, drafts: {},
+    currentDraft: { title: "English", bodyMarkdown: "English body", publish: true },
+  });
+  assert.deepEqual(first.drafts, {});
+  const edited = { ...first.nextDraft, title: "新标题" };
+  const second = switchChangelogLocaleDraft({ currentLocale: "zh-CN", nextLocale: "en-US", translations, drafts: first.drafts, currentDraft: edited });
+  assert.deepEqual(second.drafts, { "zh-CN": edited });
+});
+
 test("the changelog panel keeps the editing record and switches through the locale draft boundary", () => {
   assert.match(panel, /setEditingItem\(item\)/);
   assert.match(panel, /function changeChangelogLocale/);

@@ -246,7 +246,7 @@ test("SEC046 IndexedDB import recovery never gives another account a persisted j
     await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[accept=".zip,application/zip"]')?.disabled===false);
     late.resolve({data:job("ready")});await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     assert.deepEqual(reads,[{account:"actor0001",path:"/api/v1/mods/fixture-mod/export-imports/private-job"}]);
-    const keys=await page.evaluate(()=>new Promise<IDBValidKey[]>((resolve,reject)=>{const req=indexedDB.open("mcmods-cn-import-uploads",1);req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,r=db.transaction("tasks").objectStore("tasks").getAllKeys();r.onsuccess=()=>{resolve(r.result);db.close();};r.onerror=()=>reject(r.error);};}));
+    const keys=await page.evaluate(()=>new Promise<IDBValidKey[]>((resolve,reject)=>{const req=indexedDB.open("mcmods-cn-import-uploads");req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,r=db.transaction("tasks").objectStore("tasks").getAllKeys();r.onsuccess=()=>{resolve(r.result);db.close();};r.onerror=()=>reject(r.error);};}));
     assert.deepEqual(keys,["exporter:actor0001:fixture-mod:version01"]);
     assert.equal(await page.getByText("private-owner-a.zip",{exact:true}).count(),0);
   } finally {late.resolve({data:job("ready")});await browser.close();}
@@ -297,12 +297,13 @@ function resourceSnapshot(kind:string,definition:Record<string,unknown>){
 const rootSection={publicId:"section01",versionPublicId:"version01",templatePublicId:"template01",templateCode:"items",templateBuiltin:true,templateI18nKey:"",parentPublicId:"",defaultLocale:"en-US",displayMode:"compact",ordinal:0,status:"active",localizations:[{locale:"en-US",name:"Items",summary:"",contentMarkdown:""}],resourceCount:1};
 const rangeTemplate={publicId:"template01",code:"items",builtin:true,i18nKey:"",defaultLocale:"en-US",defaultDisplayMode:"compact",status:"active",localizations:[],definition:{resourceKinds:["minecraft.item"],entryTypes:[{code:"default",kindCodes:["minecraft.item"],names:{"en-US":"Test item"},groups:[{code:"testing",names:{"en-US":"Fields"},fields:[{code:"syntheticRange",type:"range",format:"range",names:{"en-US":"Synthetic range"},paths:[["syntheticRange"]],editable:true}]}]}]}};
 
-test("FP043 a late draft restore replaces an invalid range and draft-completion failure remains distinct from its saved content",{timeout:30_000},async()=>{
+test("FP043 an invalid local range survives a late restore until the saved copy is explicitly chosen",{timeout:30_000},async()=>{
   const pending=Promise.withResolvers<APIReply>(),started=Promise.withResolvers<void>();const writes:Array<Record<string,unknown>>=[];let completions=0;
-  const restored={activeVersionId:"version01",canonicalId:"fixture:resource",defaultLocale:"en-US",definition:{syntheticRange:[2,6]},entryTypeCode:"default",iconFilePublicId:"",iconSmallFilePublicId:"",kindCode:"minecraft.item",localizations:[{locale:"en-US",provenance:"human",reviewStatus:"approved",editable:true,fields:{name:"Restored range resource",summary:"",contentMarkdown:""}}],reason:"Restored reason",renderFilePublicId:"",selectedSectionId:"section01"};
+  const restored={activeVersionId:"version01",canonicalId:"fixture:resource",defaultLocale:"en-US",definition:{syntheticRange:[2,6]},entryTypeCode:"default",iconFilePublicId:"selected1",iconSmallFilePublicId:"selected2",kindCode:"minecraft.item",localizations:[{locale:"en-US",provenance:"human",reviewStatus:"approved",editable:true,fields:{name:"Restored range resource",summary:"",contentMarkdown:""}}],reason:"Restored reason",renderFilePublicId:"",selectedSectionId:"section01"};
   const browser=await controlled(({path,method,body})=>{
     if(path==="/api/v1/mods/fixture-mod/content-sections")return {data:{items:[rootSection]}};
     if(path==="/api/v1/mods/fixture-mod/content-templates")return {data:{items:[rangeTemplate]}};
+    if(path==="/api/v1/users/me/files/presign"){assert.deepEqual(JSON.parse(body),{fileId:"selected1"});return {status:403,error:"Cannot preview this file"};}
     if(path==="/api/v1/users/me/drafts/restore01"){started.resolve();return pending.promise;}
     if(path==="/api/v1/users/me/drafts/complete"){completions++;return {status:503,error:"Controlled draft completion failure"};}
     if(path==="/api/v1/mods/fixture-mod/content-resources/resource01"){
@@ -315,10 +316,15 @@ test("FP043 a late draft restore replaces an invalid range and draft-completion 
     const minimum=page.getByRole("spinbutton",{name:"Synthetic range minimum",exact:true}),maximum=page.getByRole("spinbutton",{name:"Synthetic range maximum",exact:true});
     await minimum.fill("20");assert.equal(await page.getByRole("button",{name:"Save",exact:true}).first().isDisabled(),true);assert.equal(writes.length,0);
     pending.resolve({data:{draftKey:"mod-resource:fixture-mod:edit:resource01",updatedAt:stamp,payload:restored}});
+    const chooseCopy=page.getByRole("button",{name:"Use saved copy",exact:true});
+    await chooseCopy.waitFor();
+    assert.equal(await minimum.inputValue(),"20");
+    await chooseCopy.click();
     await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[aria-label="Synthetic range minimum"]')?.value==="2");assert.equal(await maximum.inputValue(),"6");
+    await page.getByText("Selected file selected1 · preview unavailable", {exact:true}).waitFor();
     const warning=Promise.withResolvers<string>();page.once("dialog",async dialog=>{warning.resolve(dialog.message());await dialog.accept();});
     await page.getByRole("button",{name:"Save",exact:true}).first().click();assert.match(await warning.promise,/Content was saved, but the draft status could not be updated/);
-    assert.equal(writes.length,1);assert.deepEqual(writes[0].definition,{syntheticRange:[2,6]});assert.equal(completions,1);await page.getByText(/Submitted for review|submitted for review|pending review/).first().waitFor();
+    assert.equal(writes.length,1);assert.equal(writes[0].iconFilePublicId,"selected1");assert.deepEqual(writes[0].definition,{syntheticRange:[2,6]});assert.equal(completions,1);await page.getByText(/Submitted for review|submitted for review|pending review/).first().waitFor();
   }finally{pending.resolve({status:503,error:"Released"});await browser.close();}
 });
 

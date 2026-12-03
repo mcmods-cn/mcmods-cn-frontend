@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
+import { useEditorWrite } from "./editor/use-editor-write";
 
 type Source = {
   sourceType: string;
@@ -20,6 +21,7 @@ type Setting = {
   sourceType: string;
   interval: UpdateInterval;
   enabled: boolean;
+  updatedAt?: string | null;
   nextRunAt?: string;
   lastRunAt?: string;
   lastStatus: string;
@@ -73,8 +75,9 @@ function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRe
 }) {
   const { t } = useI18n();
   const [data, setData] = useState<AutomationData>();
+  const [drafts, setDrafts] = useState<Partial<Record<UpdateKind, Partial<Setting>>>>({});
   const [historyVersion, setHistoryVersion] = useState(0);
-  const mutation = useRef(false);
+  const mutation = useEditorWrite();
   const pendingRead = useRef<AbortController | null>(null);
   const [readError, setReadError] = useState("");
   const [message, setMessage] = useState("");
@@ -109,73 +112,96 @@ function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRe
 
   async function bind(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (mutation.current || !canBind) return;
-    mutation.current = true; setMessage("");
+    if (!canBind) return;
+    const request = mutation.beginWrite();
+    if (!request) return;
+    setMessage("");
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     setSaving(true);
     try {
       await apiRequest(base + "/sources", {
-        method: "POST",
+        method: "POST", signal: request.signal,
         body: JSON.stringify({ sourceType: form.get("sourceType"), url: form.get("url") }),
       }, token);
+      if (request.signal.aborted) return;
       formElement.reset();
       await load();
     } catch (error) {
-      setMessage(errorMessage(error));
+      if (!request.signal.aborted) setMessage(errorMessage(error));
     } finally {
-      mutation.current = false; setSaving(false);
+      if (mutation.finishWrite(request)) setSaving(false);
     }
+  }
+
+  async function persistSettings(kinds: UpdateKind[], signal: AbortSignal) {
+    if (!data || !canWrite) return;
+    const items = data.settings.map(stored => {
+      const setting = kinds.includes(stored.updateKind) ? { ...stored, ...drafts[stored.updateKind] } : stored;
+      return {
+        kind: setting.updateKind, sourceType: setting.sourceType, interval: setting.interval, enabled: setting.enabled,
+        licenseOverride: setting.licenseOverride, licenseOverrideReason: setting.licenseOverrideReason,
+        licenseOverrideSource: setting.licenseOverrideSource,
+      };
+    });
+    const saved = await apiRequest<AutomationData>(base, { method: "PUT", body: JSON.stringify({ items }), signal }, token);
+    signal.throwIfAborted();
+    if (saved?.settings && saved.sources) {
+      setData({ ...saved, settings: normalizeSettings(saved.settings, saved.sources) });
+    } else if (!await load()) {
+      throw new Error(t("common.loadFailed"));
+    }
+    setDrafts(current => {
+      const next = { ...current };
+      for (const kind of kinds) if (current[kind] === drafts[kind]) delete next[kind];
+      return next;
+    });
   }
 
   async function save() {
-    if (!data || mutation.current || !canWrite) return;
-    mutation.current = true; setMessage("");
+    if (!data || !canWrite) return;
+    const request = mutation.beginWrite();
+    if (!request) return;
+    setMessage("");
     setSaving(true);
     try {
-      await apiRequest(base, {
-        method: "PUT",
-        body: JSON.stringify({
-          items: data.settings.map((item) => ({
-            kind: item.updateKind,
-            sourceType: item.sourceType,
-            interval: item.interval,
-            enabled: item.enabled,
-            licenseOverride: item.licenseOverride,
-            licenseOverrideReason: item.licenseOverrideReason,
-            licenseOverrideSource: item.licenseOverrideSource,
-          })),
-        }),
-      }, token);
-      if (await load()) setMessage(t("projectAutomation.saved"));
+      await persistSettings(data.settings.map(item => item.updateKind), request.signal);
+      if (request.signal.aborted) return;
+      setMessage(t("projectAutomation.saved"));
     } catch (error) {
-      setMessage(errorMessage(error));
+      if (!request.signal.aborted) setMessage(errorMessage(error));
     } finally {
-      mutation.current = false; setSaving(false);
+      if (mutation.finishWrite(request)) setSaving(false);
     }
   }
 
+  function needsSave(kind: UpdateKind) {
+    return Boolean(drafts[kind]) || data?.settings.find(setting => setting.updateKind === kind)?.updatedAt === null;
+  }
+
   async function run(kind: UpdateKind) {
-    if (mutation.current || !canRun) return;
-    mutation.current = true; setMessage("");
+    if (!canRun || (needsSave(kind) && !canWrite)) return;
+    const request = mutation.beginWrite();
+    if (!request) return;
+    setMessage("");
     setSaving(true);
     try {
-      await apiRequest(`${base}/runs`, { method: "POST", body: JSON.stringify({ kind }) }, token);
+      if (needsSave(kind)) await persistSettings([kind], request.signal);
+      if (request.signal.aborted) return;
+      await apiRequest(`${base}/runs`, { method: "POST", body: JSON.stringify({ kind }), signal: request.signal }, token);
+      if (request.signal.aborted) return;
       setHistoryVersion(value => value + 1);
       if (await load()) setMessage(t("projectAutomation.queued"));
     } catch (error) {
-      setMessage(errorMessage(error));
+      if (!request.signal.aborted) setMessage(errorMessage(error));
     } finally {
-      mutation.current = false; setSaving(false);
+      if (mutation.finishWrite(request)) setSaving(false);
     }
   }
 
   function update(kind: UpdateKind, values: Partial<Setting>) {
-    if (!data || saving) return;
-    setData({
-      ...data,
-      settings: data.settings.map((item) => item.updateKind === kind ? { ...item, ...values } : item),
-    });
+    if (!data || saving || !canWrite) return;
+    setDrafts(current => ({ ...current, [kind]: { ...current[kind], ...values } }));
   }
 
   return <section className="mt-6 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
@@ -208,7 +234,7 @@ function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRe
     </div>
 
     <div className="mt-5 grid gap-4">
-      {data.settings.map((item) => <article className="rounded-xl border border-[var(--line)] p-4" key={item.updateKind}>
+      {data.settings.map(stored => ({ ...stored, ...drafts[stored.updateKind] })).map((item) => <article className="rounded-xl border border-[var(--line)] p-4" key={item.updateKind}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="font-black">{t(`projectAutomation.kinds.${item.updateKind}`)}</h3>
@@ -216,8 +242,8 @@ function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRe
               {item.lastStatus}{item.lastError ? ` · ${item.lastError}` : ""}
             </p>
           </div>
-          <button className="button-secondary focus-ring" disabled={saving || !canRun || !item.sourceType} type="button" onClick={() => void run(item.updateKind)}>
-            {t("projectAutomation.runNow")}
+          <button className="button-secondary focus-ring" disabled={saving || !canRun || !item.sourceType || (needsSave(item.updateKind) && !canWrite)} type="button" onClick={() => void run(item.updateKind)}>
+            {t(needsSave(item.updateKind) ? "projectAutomation.saveAndRun" : "projectAutomation.runNow")}
           </button>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">

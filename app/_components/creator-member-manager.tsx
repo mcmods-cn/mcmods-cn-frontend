@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
-import { useAuthSnapshot } from "../_lib/auth";
+import { captureAuthenticatedSession, useAuthSnapshot } from "../_lib/auth";
+import { withAdminWriteLock } from "../_lib/checked-admin-write.mts";
+import { mergeTeamMembers, sameTeamMemberships, validTeamMembers } from "../_lib/creator-member-edits.mts";
 import { CreatorDetail, CreatorKind, CreatorRole } from "../_lib/community-api";
 import { useI18n } from "../_lib/i18n-provider";
 import type { BackendModAuthor } from "../_lib/mod-api";
@@ -12,6 +14,13 @@ import { CreatorPicker } from "./creator-picker";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
 
 const authorCreatorKinds: CreatorKind[] = ["author"];
+
+function teamMembers(detail: CreatorDetail): BackendModAuthor[] {
+  return detail.members.map((member) => ({
+    creatorId: member.creatorId, kind: "author", name: member.name, avatarUrl: member.avatarUrl,
+    roleId: member.role.id, role: member.role.name, title: member.title,
+  }));
+}
 
 export function CreatorMemberManager({ publicId }: { publicId: string }) {
   const { token, user } = useAuthSnapshot();
@@ -24,6 +33,7 @@ function CreatorMemberManagerContent({ publicId }: { publicId: string }) {
   const [detail, setDetail] = useState<CreatorDetail | null>(null);
   const [roles, setRoles] = useState<CreatorRole[]>([]);
   const [members, setMembers] = useState<BackendModAuthor[]>([]);
+  const [conflict, setConflict] = useState<{ latest: CreatorDetail; merged: BackendModAuthor[] }>();
   const [customRole, setCustomRole] = useState("");
   const [creatingRole, setCreatingRole] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -48,15 +58,8 @@ function CreatorMemberManagerContent({ publicId }: { publicId: string }) {
       }
       setDetail(detail);
       setRoles(roleResult.items);
-      setMembers(detail.members.map((member) => ({
-        creatorId: member.creatorId,
-        kind: "author",
-        name: member.name,
-        avatarUrl: member.avatarUrl,
-        roleId: member.role.id,
-        role: member.role.name,
-        title: member.title,
-      })));
+      setMembers(teamMembers(detail));
+      setConflict(undefined);
       initialized.current = true;
     } catch (loadError) {
       if (!signal?.aborted) setError(loadError instanceof Error ? loadError.message : t("creators.loadFailed"));
@@ -74,22 +77,46 @@ function CreatorMemberManagerContent({ publicId }: { publicId: string }) {
 
   async function saveMembers(event: FormEvent) {
     event.preventDefault();
-    if (!token || mutationInFlight.current || saving || creatingRole || !detail || members.some((member) => !member.creatorId || !member.roleId)) return;
+    if (!token || mutationInFlight.current || saving || creatingRole || conflict || !detail || !validTeamMembers(members)) return;
     mutationInFlight.current = true;
     setSaving(true);
+    const session = captureAuthenticatedSession(token);
     try {
-      await apiRequest(`/api/v1/creators/${encodeURIComponent(publicId)}/members`, {
-        method: "PUT",
-        body: JSON.stringify({
-          members: members.map((member) => ({
-            creatorId: member.creatorId,
-            roleId: member.roleId,
-            title: member.title?.trim() ?? "",
-          })),
-        }),
-      }, token!);
+      const path = `/api/v1/creators/${encodeURIComponent(publicId)}`;
+      const saved = await withAdminWriteLock(path, async () => {
+        if (!session.isCurrent()) return false;
+        const latest = await apiRequest<CreatorDetail>(path, {}, token);
+        if (!session.isCurrent()) return false;
+        if (!latest.canManageMembers) throw new Error(t("creators.membersDenied"));
+        const previous = teamMembers(detail);
+        const latestMembers = teamMembers(latest);
+        const merged = mergeTeamMembers(previous, members, latestMembers);
+        if (merged.conflicts.length) {
+          setConflict({ latest, merged: merged.members });
+          return false;
+        }
+        let confirmed = latest;
+        if (!sameTeamMemberships(merged.members, latestMembers)) {
+          await apiRequest(path + "/members", {
+            method: "PUT",
+            body: JSON.stringify({ members: merged.members.map(({ creatorId, roleId, title }) => ({ creatorId, roleId, title: title?.trim() || "" })) }),
+          }, token);
+          if (!session.isCurrent()) return false;
+          confirmed = await apiRequest<CreatorDetail>(path, {}, token);
+          if (!session.isCurrent()) return false;
+          const stored = teamMembers(confirmed);
+          const expected = mergeTeamMembers(previous, members, stored);
+          if (!sameTeamMemberships(stored, expected.members)) {
+            setConflict({ latest: confirmed, merged: expected.members });
+            return false;
+          }
+        }
+        setDetail(confirmed);
+        setMembers(teamMembers(confirmed));
+        return true;
+      });
+      if (!saved || !session.isCurrent()) return;
       notifySite(t("creators.membersSaved"), t("creators.members"), "success");
-      await load(true);
     } catch (saveError) {
       notifySite(saveError instanceof Error ? saveError.message : t("creators.membersSaveFailed"), t("creators.members"), "danger");
     } finally {
@@ -131,12 +158,18 @@ function CreatorMemberManagerContent({ publicId }: { publicId: string }) {
             <h1 className="text-3xl font-black">{t("creators.manageMembersTitle", { name: detail.creator.name })}</h1>
             <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("creators.memberManagementDescription")}</p>
           </div>
-          <button className="button-primary focus-ring" disabled={saving || creatingRole || members.some((member) => !member.creatorId || !member.roleId)} type="submit">{saving ? t("common.loading") : t("creators.saveMembers")}</button>
+          <button className="button-primary focus-ring" disabled={saving || creatingRole || Boolean(conflict) || !validTeamMembers(members)} type="submit">{saving ? t("common.loading") : t("creators.saveMembers")}</button>
         </header>
 
         <section className="mt-6 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4">
           <h2 className="font-black">{t("creators.members")}</h2>
-          <fieldset className="mt-3" disabled={saving || creatingRole}><CreatorPicker allowTitle allowedKinds={authorCreatorKinds} initialRoles={roles} value={members} onChange={setMembers} /></fieldset>
+          <fieldset className="mt-3" disabled={saving || creatingRole || Boolean(conflict)}><CreatorPicker allowTitle allowMultipleRoles allowedKinds={authorCreatorKinds} initialRoles={roles} value={members} onChange={setMembers} /></fieldset>
+          {conflict && <div className="mt-4 grid gap-2" role="alert">
+            <p>{t("admin.ai.structuralConflict")}</p>
+            <ul>{conflict.latest.members.map((member) => <li key={`${member.creatorId}:${member.role.id}`}>{member.name} · {member.role.name} · {member.title}</li>)}</ul>
+            <button className="button-secondary" type="button" onClick={() => { setDetail(conflict.latest); setMembers(conflict.merged); setConflict(undefined); }}>{t("admin.ai.applyEdits")}</button>
+            <button className="button-secondary" type="button" onClick={() => { setDetail(conflict.latest); setMembers(teamMembers(conflict.latest)); setConflict(undefined); }}>{t("admin.ai.discardEdits")}</button>
+          </div>}
         </section>
 
         {detail.canCreateRoles ? (

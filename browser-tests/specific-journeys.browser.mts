@@ -424,11 +424,12 @@ test("recipe shopping quantities preserve range text and case-sensitive units wh
 
 test("switching the skin uploader account cancels before skin metadata creation", async () => {
   let actor = "uploaderA";
+  const uploadRules = [{ code: "skin.library.upload", allow: true, priority: 100 }];
   let writes = 0;
   const presign = Promise.withResolvers<APIReply>();
   const pending = Promise.withResolvers<void>();
   const browser = await controlled(({ path, method }) => {
-    if (path === "/api/v1/auth/me") return { data: { id: actor, username: actor, permissionRules: [], roleCodes: [], permissionVersion: 1, rbacVersion: 1 } };
+    if (path === "/api/v1/auth/me") return { data: { id: actor, username: actor, permissionRules: uploadRules, roleCodes: [], permissionVersion: 1, rbacVersion: 1 } };
     if (path === "/api/v1/users/me/oss/uploads/presign") { pending.resolve(); return presign.promise; }
     if (path === "/api/v1/skins" && method === "POST") { writes++; return { status: 409, error: "Unexpected old texture write" }; }
   });
@@ -558,5 +559,64 @@ test("a committed Mod ID confirmation recovers the job without resending the dec
     await page.getByText(/This import is awaiting review/).first().waitFor();
     assert.equal(writes, 1);
     assert.equal(readsAfterConfirmation, 2);
+  } finally { await browser.close(); }
+});
+
+test("skin results retain the confirmed cursor on a failed next page and reset when filters change", { timeout: 30_000 }, async () => {
+  const queries: string[] = [];
+  let failNext = true;
+  const browser = await controlled(({ path, url }) => {
+    if (path !== "/api/v1/skins") return;
+    const cursor = url.searchParams.get("cursor") || "";
+    const kind = url.searchParams.get("kind") || "";
+    queries.push(kind + ":" + cursor);
+    if (cursor && failNext || kind === "cape") return { status: 503, error: "Fixture skin page unavailable" };
+    const texture = { publicId: cursor ? "skin00002" : "skin00001", kind: "skin", model: "default", name: cursor ? "Second texture" : "First texture",
+      tags: [], downloads: 0, createdAt: "", textureHash: "" };
+    return { data: { items: [texture], hasMore: !cursor, nextCursor: cursor ? "" : "after-first", limit: 36 } };
+  });
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/skins");
+    await page.getByRole("heading", { name: "First texture" }).waitFor();
+    const next = page.getByRole("navigation", { name: "Skin library pages" }).getByRole("button", { name: "Next" });
+    await next.click();
+    await page.getByRole("alert").getByText("Fixture skin page unavailable").waitFor();
+    assert.equal(await page.getByRole("heading", { name: "First texture" }).isVisible(), true);
+    assert.equal(await next.isDisabled(), true);
+    failNext = false;
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("heading", { name: "Second texture" }).waitFor();
+    await page.locator('select').filter({ has: page.locator('option[value="cape"]') }).selectOption("cape");
+    await page.getByRole("alert").getByText("Fixture skin page unavailable").waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Second texture" }).count(), 0);
+    assert.equal(await next.count(), 0);
+    assert.deepEqual(queries, [":", ":after-first", ":after-first", "cape:"]);
+  } finally { await browser.close(); }
+});
+
+test("a profile reader keeps the player list and has no skin, profile or launcher write action", { timeout: 30_000 }, async () => {
+  const writes: string[] = [];
+  const browser = await controlled(({ path, method }) => {
+    if (path === "/api/v1/auth/me") return { data: { id: "reader001", username: "Profile reader", roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [] } };
+    if (path === "/api/v1/skin-service") return { data: { enabled: true, profileLimit: 5, launcher: { enabled: true } } };
+    if (path === "/api/v1/users/me/profile-settings") return { data: { username: "Profile reader", publicId: "reader001", timezone: "UTC", publicCardStatSlots: [], cardStatisticOptions: [] } };
+    if (path === "/api/v1/users/me/overview") return { data: { followers: 0, following: 0, blocked: 0, aiBalance: null } };
+    if (path === "/api/v1/users/me/notification-settings") return { data: {} };
+    if (path === "/api/v1/users/me/player-profiles" && method === "GET") return { data: { items: [{ publicId: "player001", uuid: "0123456789", name: "FixturePlayer", bio: "", visibility: "public", isDefault: true }] } };
+    if (path === "/api/v1/users/me/skin-wardrobe" || path === "/api/v1/users/me/launcher-sessions") return { data: { items: [], total: 0, hasMore: false, nextCursor: "" } };
+    if (method !== "GET" && (path.includes("player-profiles") || path.includes("/oss/") || path === "/api/v1/skins")) { writes.push(path); return { status: 403, error: "unexpected write" }; }
+  });
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/skins/upload");
+    await page.getByRole("heading", { name: "Permission required" }).waitFor();
+    assert.equal(await page.locator('input[type="file"]').count(), 0);
+    await page.goto(fixture.origin + "/user?section=players");
+    await page.getByRole("button", { name: /FixturePlayer/ }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Create", exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Delete player profile", exact: true }).isDisabled(), true);
+    assert.equal(await page.locator('input[autocomplete="new-password"]').isDisabled(), true);
+    assert.deepEqual(writes, []);
   } finally { await browser.close(); }
 });

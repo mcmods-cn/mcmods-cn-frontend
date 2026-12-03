@@ -1,185 +1,202 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { shouldPersistAutoDraft } from "./auto-draft-save-state";
+import { useSearchParams } from "next/navigation";
+import { useLayoutEffect, useRef, useState } from "react";
+import { captureAuthenticatedSession, useAuthSnapshot } from "./auth";
+import { createDraftSaveQueue, draftEditorKey, newDraftStorageKey, type DraftSnapshot } from "./auto-draft-save-state";
+import { draftRecoveryPrefix, forgetDraftRecovery, readDraftRecovery, rememberDraftRecovery } from "./auto-draft-recovery";
 import { completeUserDraft, loadUserDraft, saveUserDraft } from "./draft-api";
 
 const autosaveIntervalMilliseconds = 15_000;
-
-type DraftWriter = {
-  signal: AbortSignal;
-  storageKey: string;
-  saving?: Promise<void>;
-  completing?: Promise<void>;
-};
-
 export type AutoDraftStatus = "idle" | "restoring" | "restored" | "saving" | "saved" | "error";
+type DraftCompletion = { projectKey: string; projectTitle: string; targetUrl: string; changeRequestId?: string; reviewTargetType?: "server"; reviewTargetPublicId?: string };
+type DraftWriter<T> = {
+  update: (snapshot: DraftSnapshot<T>, enabled: boolean) => void;
+  markEdited: () => void;
+  complete: (completion: DraftCompletion) => Promise<void>;
+};
+export type DraftRestoreChoice = { apply: () => void; dismiss: () => void; local: boolean };
 
 export function useAutoDraft<T extends object>({
-  draftKey,
-  projectKey,
-  editUrl,
-  enabled,
-  kind,
-  title,
-  token,
-  value,
-  onRestore,
-  matchesStoredDraft,
+  draftKey, projectKey, editUrl, enabled, kind, title, token, value, onRestore, matchesStoredDraft,
 }: {
-  draftKey: string;
-  projectKey: string;
-  editUrl: string;
-  enabled: boolean;
-  kind: string;
-  title: string;
-  token?: string;
-  value: T;
-  onRestore: (payload: T) => void;
-  matchesStoredDraft?: (storedKey: string, payload: T) => boolean;
+  draftKey: string; projectKey: string; editUrl: string; enabled: boolean; kind: string; title: string; token?: string;
+  value: T; onRestore: (payload: T) => void; matchesStoredDraft?: (storedKey: string, payload: T) => boolean;
 }) {
+  const { generation, user } = useAuthSnapshot();
+  const owner = user?.id;
+  const resumeId = useSearchParams().get("draft");
   const [status, setStatus] = useState<AutoDraftStatus>("idle");
   const [savedAt, setSavedAt] = useState("");
   const [error, setError] = useState("");
-  const valueRef = useRef(value);
-  const restoreRef = useRef(onRestore);
-  const matchesStoredRef = useRef(matchesStoredDraft);
-  const metadataRef = useRef({ draftKey, projectKey, editUrl, kind, title });
-  const lastSavedRef = useRef("");
-  const initializedKeyRef = useRef("");
-  const restoringRef = useRef(false);
-  const writerRef = useRef<DraftWriter | undefined>(undefined);
+  const [restoreChoice, setRestoreChoice] = useState<DraftRestoreChoice>();
+  const latest = useRef({ enabled, snapshot: { projectKey, editUrl, kind, title, payload: value }, onRestore, matchesStoredDraft });
+  const writer = useRef<DraftWriter<T> | undefined>(undefined);
 
-  useEffect(() => {
+  // Capture the committed values inside their own writer. A previous editor's
+  // cleanup or delayed save never reads another editor's live form.
+  useLayoutEffect(() => {
+    latest.current = { enabled, snapshot: { projectKey, editUrl, kind, title, payload: value }, onRestore, matchesStoredDraft };
+    writer.current?.update(latest.current.snapshot, enabled);
+  });
+
+  useLayoutEffect(() => {
+    if (!token || !owner) return;
+    const sessionToken = token;
+    const session = captureAuthenticatedSession(sessionToken, owner);
+    if (!session.isCurrent()) return;
     const scope = new AbortController();
-    writerRef.current = { signal: scope.signal, storageKey: draftKey };
-    return () => scope.abort();
-  }, [draftKey, token]);
-
-  useEffect(() => { valueRef.current = value; }, [value]);
-  useEffect(() => { restoreRef.current = onRestore; matchesStoredRef.current = matchesStoredDraft; }, [onRestore, matchesStoredDraft]);
-  useEffect(() => { metadataRef.current = { draftKey, projectKey, editUrl, kind, title }; }, [draftKey, editUrl, kind, projectKey, title]);
-
-  useEffect(() => {
-    if (!enabled || !token || initializedKeyRef.current === draftKey) return;
-    initializedKeyRef.current = draftKey;
-    const initial = serializeDraft(valueRef.current);
-    lastSavedRef.current = initial;
-    const draftID = new URLSearchParams(window.location.search).get("draft");
-    if (!draftID) return;
-    let cancelled = false;
-    restoringRef.current = true;
-    Promise.resolve()
-      .then(() => {
-        if (cancelled) return undefined;
-        setStatus("restoring");
-        return loadUserDraft<T>(draftID, token);
-      })
-      .then((draft) => {
-        if (!draft || cancelled) return;
-        const matches = matchesStoredRef.current?.(draft.draftKey, draft.payload) ?? (draft.draftKey === draftKey);
-        if (!matches) throw new Error("draft editor does not match");
-        // An explicit resume continues and completes the same persisted draft.
-        if (writerRef.current) writerRef.current.storageKey = draft.draftKey;
-        const restored = serializeDraft(draft.payload);
-        lastSavedRef.current = restored;
-        restoreRef.current(draft.payload);
-        setSavedAt(draft.updatedAt);
-        setStatus("restored");
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setError(cause instanceof Error ? cause.message : String(cause));
-        setStatus("error");
-      })
-      .finally(() => { restoringRef.current = false; });
-    return () => { cancelled = true; };
-  }, [draftKey, enabled, token]);
-
-  const saveLatest = useCallback((keepalive = false) => {
-    const writer = writerRef.current;
-    if (!enabled || !token || !writer || writer.signal.aborted || restoringRef.current || writer.saving || writer.completing) return;
-    const serialized = serializeDraft(valueRef.current);
-    if (!shouldPersistAutoDraft(serialized, lastSavedRef.current)) return;
-    setStatus("saving");
-    const persistCurrent = async (allowKeepalive: boolean) => {
-      const payload = valueRef.current;
-      const snapshot = serializeDraft(payload);
-      if (!shouldPersistAutoDraft(snapshot, lastSavedRef.current)) return false;
-      const result = await saveUserDraft({ ...metadataRef.current, draftKey: writer.storageKey, payload }, token, allowKeepalive && snapshot.length < 60_000);
-      if (writer.signal.aborted) return false;
-      lastSavedRef.current = snapshot;
-      setSavedAt(result.updatedAt);
-      setError("");
-      setStatus("saved");
-      return true;
+    const visible = () => !scope.signal.aborted && session.isCurrent();
+    const storageKey = newDraftStorageKey(draftKey);
+    const prefix = draftRecoveryPrefix(owner, draftKey);
+    const backupKey = prefix + storageKey;
+    const interrupted = readDraftRecovery<T>(prefix);
+    let adoptedBackup = "";
+    let current = latest.current.snapshot;
+    let initialized = false;
+    let available = latest.current.enabled;
+    let restoring = false;
+    let comparedValue = "";
+    let editedDuringRestore = false;
+    let captureRestoredRender = false;
+    let completion: Promise<void> | undefined;
+    let completed = false;
+    function clearBackup() {
+      forgetDraftRecovery(backupKey);
+      if (adoptedBackup) forgetDraftRecovery(adoptedBackup);
+      adoptedBackup = "";
+    }
+    const queue = createDraftSaveQueue(current, {
+      isCurrent: session.isCurrent,
+      save: async (snapshot, keepalive) => {
+        if (visible()) setStatus("saving");
+        const result = await saveUserDraft({ ...snapshot, draftKey: storageKey }, sessionToken, keepalive);
+        return result.updatedAt;
+      },
+      saved: (at, snapshot) => {
+        if (current.payload === snapshot.payload || !queue.dirty()) clearBackup();
+        if (visible()) { setSavedAt(at); setError(""); setStatus("saved"); }
+      },
+      failed: (cause, latestSnapshot) => {
+        rememberDraftRecovery(backupKey, latestSnapshot.payload);
+        if (visible()) { setError(cause instanceof Error ? cause.message : String(cause)); setStatus("error"); }
+      },
+    });
+    function restore(payload: T, at: string, localKey = "") {
+      if (!visible()) return;
+      if (localKey) {
+        adoptedBackup = localKey;
+        queue.requireSave();
+      } else {
+        queue.acceptBaseline(payload);
+        // A legacy payload can acquire defaults when the editor restores it.
+        captureRestoredRender = true;
+      }
+      latest.current.onRestore(payload);
+      setSavedAt(at);
+      setStatus("restored");
+      setRestoreChoice(undefined);
+    }
+    function offer(payload: T, at: string, localKey = "") {
+      setRestoreChoice({ local: Boolean(localKey), apply: () => restore(payload, at, localKey), dismiss: () => {
+        if (!visible()) return;
+        setRestoreChoice(undefined);
+      } });
+    }
+    const active: DraftWriter<T> = {
+      markEdited() { if (restoring) editedDuringRestore = true; },
+      update(snapshot, formReady) {
+        available = formReady;
+        if (!available) return;
+        current = snapshot;
+        queue.update(snapshot);
+        initialize();
+        if (captureRestoredRender) {
+          captureRestoredRender = false;
+          queue.acceptBaseline(snapshot.payload);
+        }
+        if (restoring && !editedDuringRestore) {
+          const next = JSON.stringify(snapshot.payload);
+          editedDuringRestore = next !== comparedValue;
+          comparedValue = next;
+        }
+      },
+      complete(input) {
+        if (!initialized || !visible()) return Promise.reject(new DOMException("Editor closed", "AbortError"));
+        if (completion) return completion;
+        completion = queue.complete(async snapshot => {
+          scope.signal.throwIfAborted();
+          await completeUserDraft({ ...snapshot, ...input, draftKey: storageKey }, sessionToken, scope.signal);
+          completed = true;
+          clearBackup();
+          if (visible()) { setStatus("idle"); setSavedAt(""); setError(""); }
+        }).finally(() => { completion = undefined; });
+        return completion;
+      },
     };
-    const request = (async () => {
+    writer.current = active;
+    function initialize() {
+      if (initialized || !available) return;
+      initialized = true;
+      queue.acceptBaseline(current.payload);
+      restoring = Boolean(resumeId);
+      comparedValue = restoring ? JSON.stringify(current.payload) : "";
+      void Promise.resolve().then(loadInitial);
+    }
+
+    async function loadInitial() {
+      if (!visible()) return;
+      setStatus("idle"); setError(""); setSavedAt(""); setRestoreChoice(undefined);
+      if (!resumeId) {
+        if (interrupted) offer(interrupted.payload, "", interrupted.key);
+        return;
+      }
+      setStatus("restoring");
       try {
-        const savedOnce = await persistCurrent(keepalive);
-        const latest = serializeDraft(valueRef.current);
-        if (savedOnce && !writer.completing && shouldPersistAutoDraft(latest, lastSavedRef.current)) {
-          setStatus("saving");
-          await persistCurrent(false);
+        const draft = await loadUserDraft<T>(resumeId, sessionToken, scope.signal);
+        if (!visible() || completion || completed) return;
+        const source = draftEditorKey(draft.draftKey);
+        const matches = latest.current.matchesStoredDraft?.(source, draft.payload) ?? (source === draftKey);
+        if (!matches) throw new Error("draft editor does not match");
+        if (editedDuringRestore || !available) {
+          setStatus("idle");
+          offer(draft.payload, draft.updatedAt);
+        } else {
+          restore(draft.payload, draft.updatedAt);
+          if (interrupted) offer(interrupted.payload, "", interrupted.key);
         }
       } catch (cause) {
-        if (writer.signal.aborted) return;
-        setError(cause instanceof Error ? cause.message : String(cause));
-        setStatus("error");
-      }
-    })().finally(() => { writer.saving = undefined; });
-    writer.saving = request;
-    return request;
-  }, [enabled, token]);
+        if (visible()) {
+          setError(cause instanceof Error ? cause.message : String(cause)); setStatus("error");
+          if (interrupted) offer(interrupted.payload, "", interrupted.key);
+        }
+      } finally { restoring = false; }
+    }
+    initialize();
 
-  useEffect(() => {
-    if (!enabled || !token) return;
-    const timer = window.setInterval(() => { void saveLatest(); }, autosaveIntervalMilliseconds);
-    const saveWhenHidden = () => {
-      if (document.visibilityState === "hidden") void saveLatest(true);
+    const tick = () => { if (available && initialized && !restoring) void queue.flush(); };
+    const flushOnExit = () => {
+      if (!initialized || completed || (!queue.dirty() && !queue.hasPending())) return;
+      rememberDraftRecovery(backupKey, current.payload);
+      if (!session.isCurrent() || completion) return;
+      void queue.flush(true);
     };
-    document.addEventListener("visibilitychange", saveWhenHidden);
+    const hidden = () => { if (document.visibilityState === "hidden") flushOnExit(); };
+    const timer = window.setInterval(tick, autosaveIntervalMilliseconds);
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", flushOnExit);
     return () => {
+      scope.abort();
+      writer.current = undefined;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", saveWhenHidden);
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", flushOnExit);
+      flushOnExit();
     };
-  }, [enabled, saveLatest, token]);
+  }, [draftKey, generation, owner, resumeId, token]);
 
-  const completeDraft = useCallback((completion: {
-    projectKey: string;
-    projectTitle: string;
-    targetUrl: string;
-    changeRequestId?: string;
-    reviewTargetType?: "server";
-    reviewTargetPublicId?: string;
-  }) => {
-    if (!token) return Promise.resolve();
-    const writer = writerRef.current;
-    if (!writer || writer.signal.aborted) return Promise.reject(new DOMException("Editor closed", "AbortError"));
-    if (writer.completing) return writer.completing;
-    const input = { ...metadataRef.current, draftKey: writer.storageKey, ...completion, payload: valueRef.current };
-    const request = (async () => {
-      // An active-draft write delivered after completion creates a new draft row.
-      await writer.saving;
-      writer.signal.throwIfAborted();
-      await completeUserDraft(input, token);
-      if (writer.signal.aborted) return;
-      lastSavedRef.current = serializeDraft(input.payload);
-      setSavedAt("");
-      setStatus("idle");
-      setError("");
-    })().finally(() => { writer.completing = undefined; });
-    writer.completing = request;
-    return request;
-  }, [token]);
-
-  return { completeDraft, error, savedAt, status };
-}
-
-function serializeDraft(value: object) {
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return "";
-  }
+  const completeDraft = (completion: DraftCompletion) => writer.current?.complete(completion)
+    ?? Promise.reject(new DOMException("Editor closed", "AbortError"));
+  const markEdited = () => writer.current?.markEdited();
+  return { completeDraft, error, savedAt, status, restoreChoice, markEdited };
 }

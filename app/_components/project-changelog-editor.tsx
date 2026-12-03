@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { useAuthSnapshot } from "../_lib/auth";
+import { captureAuthenticatedSession, useAuthSnapshot } from "../_lib/auth";
 import { supportedLocales, type Locale, useI18n } from "../_lib/i18n-provider";
 import { loadProjectChangelog, loadProjectChangelogs, loadProjectChangelogCategories, saveProjectChangelog, type ChangelogCategory, type ChangelogDraft, type ChangelogTarget, type ChangelogTargetType } from "../_lib/project-changelog-api";
 import { useAutoDraft } from "../_lib/use-auto-draft";
 import { normalizeChangelogEventAt } from "../_lib/changelog-form.mts";
+import { useEditorWrite } from "./editor/use-editor-write";
 import { DraftAutosaveStatus } from "./draft-autosave-status";
 import { MinecraftVersionPicker } from "./minecraft-version-picker";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
@@ -17,8 +18,8 @@ import { ToolsPlayground } from "./tools-playground";
 type EditableChangelogDraft = ChangelogDraft & { categoryMode: "automatic" | "existing" | "new" };
 
 export function ProjectChangelogEditor({ id = "", targetId = "", targetType }: { id?: string; targetId?: string; targetType?: ChangelogTargetType }) {
-  const { user, token } = useAuthSnapshot();
-  return <ProjectChangelogEditorForm key={`${user?.id || "guest"}:${token || "guest"}:${id || `${targetType}:${targetId}`}`} id={id} targetId={targetId} targetType={targetType} />;
+  const { generation, user, token } = useAuthSnapshot();
+  return <ProjectChangelogEditorForm key={`${generation}:${user?.id || "guest"}:${token || "guest"}:${id || `${targetType}:${targetId}`}`} id={id} targetId={targetId} targetType={targetType} />;
 }
 
 function ProjectChangelogEditorForm({ id, targetId, targetType }: { id: string; targetId: string; targetType?: ChangelogTargetType }) {
@@ -41,7 +42,7 @@ function ProjectChangelogEditorForm({ id, targetId, targetType }: { id: string; 
   const [busy, setBusy] = useState(false);
   const [markdownUploading, setMarkdownUploading] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const submitInFlight = useRef(false);
+  const write = useEditorWrite();
   const [message, setMessage] = useState("");
   const initializedToken = useRef<string | undefined>(undefined);
   const identity = id || `${targetType || "unknown"}:${targetId || "unknown"}`;
@@ -126,7 +127,7 @@ function ProjectChangelogEditorForm({ id, targetId, targetType }: { id: string; 
   }
 
   async function submit() {
-    if (!token || !target || busy || markdownUploading || submitInFlight.current) return;
+    if (!token || !target || busy || markdownUploading) return;
     const eventAt = normalizeChangelogEventAt(draft.eventAt);
     if (!eventAt || !draft.projectVersion.trim() || !draft.minecraftVersions.length || !draft.localizations.find((item) => item.locale === draft.defaultLocale)?.bodyMarkdown.trim()) {
       setMessage(t("changelog.validation.required"));
@@ -136,21 +137,24 @@ function ProjectChangelogEditorForm({ id, targetId, targetType }: { id: string; 
       setMessage(t("changelog.validation.categoryName"));
       return;
     }
-    submitInFlight.current = true;
+    const session = captureAuthenticatedSession(token, user?.id);
+    if (!session.isCurrent()) return;
+    const request = write.beginWrite();
+    if (!request) return;
     setBusy(true);
     setMessage("");
     try {
       const payload = preparePayload(draft, eventAt);
-      const result = await saveProjectChangelog(payload, token, { type: target.type, id: target.id }, id);
+      const result = await saveProjectChangelog(payload, token, { type: target.type, id: target.id }, id, request.signal);
+      if (request.signal.aborted || !session.isCurrent()) return;
       const destination = `${target.url}?tab=changelog`;
       await autoDraft.completeDraft({ projectKey: `changelog:${target.id}:${result.id}`, projectTitle: `${target.name} - ${draft.projectVersion}`,
-        targetUrl: destination, changeRequestId: result.changeRequestId }).catch(() => { window.alert(t("drafts.completionFailed")); });
-      router.push(destination);
+        targetUrl: destination, changeRequestId: result.changeRequestId }).catch(() => { if (!request.signal.aborted && session.isCurrent()) window.alert(t("drafts.completionFailed")); });
+      if (!request.signal.aborted && session.isCurrent()) router.push(destination);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("changelog.saveFailed"));
+      if (!request.signal.aborted && session.isCurrent()) setMessage(error instanceof Error ? error.message : t("changelog.saveFailed"));
     } finally {
-      submitInFlight.current = false;
-      setBusy(false);
+      if (write.finishWrite(request) && session.isCurrent()) setBusy(false);
     }
   }
 
@@ -170,8 +174,8 @@ function ProjectChangelogEditorForm({ id, targetId, targetType }: { id: string; 
   if (loading) return <PageFeedback title={t("common.loading")} />;
   if (!target) return <PageFeedback description={message} tone="danger" title={t("changelog.loadFailed")} action={<button className="button-secondary focus-ring" type="button" onClick={() => { setLoading(true); setMessage(""); setLoadAttempt((attempt) => attempt + 1); }}>{t("common.retry")}</button>} />;
 
-  const content = <main className="min-h-screen bg-[var(--background)] px-4 py-7 text-[var(--foreground)]"><article className="mx-auto max-w-6xl">
-    <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="font-bold text-[var(--accent)] hover:underline" href={`${targetURL}?tab=changelog`}>← {target.name}</Link><h1 className="mt-2 text-3xl font-black">{id ? t("changelog.edit") : t("changelog.create")}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} /><div className="flex gap-2"><Link className="button-secondary focus-ring" href={`${targetURL}?tab=changelog`}>{t("common.cancel")}</Link><button className="button-primary focus-ring" disabled={busy || markdownUploading} type="button" onClick={() => void submit()}>{busy ? t("common.loading") : t("common.submit")}</button></div></div></header>
+  const content = <main onInputCapture={autoDraft.markEdited} className="min-h-screen bg-[var(--background)] px-4 py-7 text-[var(--foreground)]"><article className="mx-auto max-w-6xl">
+    <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="font-bold text-[var(--accent)] hover:underline" href={`${targetURL}?tab=changelog`}>← {target.name}</Link><h1 className="mt-2 text-3xl font-black">{id ? t("changelog.edit") : t("changelog.create")}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} /><div className="flex gap-2"><Link className="button-secondary focus-ring" href={`${targetURL}?tab=changelog`}>{t("common.cancel")}</Link><button className="button-primary focus-ring" disabled={busy || markdownUploading} type="button" onClick={() => void submit()}>{busy ? t("common.loading") : t("common.submit")}</button></div></div></header>
     {message ? <p role="alert" className="mt-5 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]">{message}</p> : null}
     <fieldset disabled={busy} className="mt-6 grid min-w-0 gap-6">
       <section className="grid gap-4 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5 sm:grid-cols-2"><label className="font-black">{t("changelog.fields.eventAt")}<input className="field mt-2" type="datetime-local" value={draft.eventAt} onChange={(event) => setDraft({ ...draft, eventAt: event.target.value })} /></label><label className="font-black">{t("changelog.fields.projectVersion")}<input className="field mt-2" maxLength={120} value={draft.projectVersion} onChange={(event) => setDraft({ ...draft, projectVersion: event.target.value })} /></label><fieldset className="sm:col-span-2"><legend className="mb-2 font-black">{t("changelog.fields.minecraftVersions")}</legend><MinecraftVersionPicker values={draft.minecraftVersions} onChange={(minecraftVersions) => setDraft({ ...draft, minecraftVersions })} /></fieldset></section>

@@ -13,3 +13,17 @@ export function normalizeInternalPath(value: unknown) {
     return "";
   }
 }
+
+export function loginReturnHref(fallback: string, pathname: string | null, search: string) {
+  const target = normalizeInternalPath(fallback) || "/";
+  const destination = new URL(target, INTERNAL_URL_ORIGIN);
+  if (pathname === "/login" && destination.pathname === "/login") {
+    const next = normalizeInternalPath(new URLSearchParams(search).get("next"));
+    return next && new URL(next, INTERNAL_URL_ORIGIN).pathname !== "/login"
+      ? `/login?next=${encodeURIComponent(next)}` : "/login";
+  }
+  // Some inline editors intentionally carry a destination on a different route.
+  const current = pathname === destination.pathname ? normalizeInternalPath(pathname + (search ? `?${search}` : "")) : "";
+  const next = current && (search || !destination.search) ? current : target;
+  return `/login?next=${encodeURIComponent(next)}`;
+}

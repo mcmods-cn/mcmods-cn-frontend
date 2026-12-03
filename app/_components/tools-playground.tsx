@@ -8,7 +8,6 @@ import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage
 import { useAuthSnapshot } from "../_lib/auth";
 import { DRAWIO_ORIGIN, parseDrawioMessage, type DrawioEditorMessage } from "../_lib/drawio";
 import { type Locale, useI18n } from "../_lib/i18n-provider";
-import { defaultMarkdownConfig, MarkdownRendererConfig, normalizeMarkdownConfig } from "../_lib/markdown-config";
 import {
   applyMarkdownDraftSaveResult,
   createMarkdownDraftSaveCoordinator,
@@ -137,7 +136,6 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
   const markdownRef = useRef(markdown);
   const controlledSessionRef = useRef(createMarkdownEditorSession(documentId ?? "", markdown));
   const [viewMode, setViewMode] = useState<ViewMode>("edit");
-  const [rendererConfig, setRendererConfig] = useState<MarkdownRendererConfig>(defaultMarkdownConfig);
   const [editorMessage, setEditorMessage] = useState("");
   const [drawioSession, setDrawioSession] = useState<DrawioEditSession | null>(null);
   const [mediaInsertSession, setMediaInsertSession] = useState<MediaInsertSession | null>(null);
@@ -209,19 +207,6 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
     };
   }, [isFullscreen]);
 
-  useEffect(() => {
-    let cancelled = false;
-    apiRequest<MarkdownRendererConfig>("/api/v1/markdown/config")
-      .then((config) => {
-        if (!cancelled) setRendererConfig(normalizeMarkdownConfig(config));
-      })
-      .catch(() => {
-        if (!cancelled) setRendererConfig(defaultMarkdownConfig);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (embedded || !authReady) return;
@@ -787,7 +772,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
               <span className="text-xs font-semibold text-[var(--muted)]">{t("tools.playground.safeRender")}</span>
             </div>
             <article ref={previewRef} className="markdown-preview min-h-0 flex-1 overflow-auto p-4">
-              <MarkdownRenderer config={rendererConfig} emptyText={t("tools.playground.empty")} markdown={markdown} />
+              <MarkdownRenderer emptyText={t("tools.playground.empty")} markdown={markdown} />
             </article>
           </section>
         </div>
@@ -1035,6 +1020,7 @@ function MediaInsertModal({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    event.stopPropagation();
     if (canInsert) onInsert(values);
   }
 

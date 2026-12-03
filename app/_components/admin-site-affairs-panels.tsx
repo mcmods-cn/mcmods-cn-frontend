@@ -295,6 +295,8 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
   const [message, setMessage] = useState("");
   const [pageLoading, setPageLoading] = useState(true);
   const [pageError, setPageError] = useState("");
+  const savePending = useRef(false);
+  const [saving, setSaving] = useState(false);
   const pageRequest = useRef<{ generation: number; controller?: AbortController }>({ generation: 0 });
   const load = useCallback(
     async (targetCursor = cursor) => {
@@ -359,11 +361,16 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
   }
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (savePending.current) return;
+    savePending.current = true;
+    setSaving(true);
     const path = editingItem
       ? `/api/v1/admin/site-affairs/changelogs/${editingItem.id}`
       : "/api/v1/admin/site-affairs/changelogs";
     try {
-      await apiRequest(
+      const version = editingItem && !baseUpdatedAt
+        ? (await apiRequest<AdminChangelog>(path, {}, token)).updatedAt : baseUpdatedAt;
+      const receipt = await apiRequest<{ id: string; status: string; updatedAt?: string }>(
         path,
         {
           method: editingItem ? "PUT" : "POST",
@@ -373,16 +380,41 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
             title,
             bodyMarkdown: body,
             publish,
-            baseUpdatedAt: editingItem ? baseUpdatedAt : undefined,
+            baseUpdatedAt: editingItem ? version : undefined,
           }),
         },
         token,
       );
-      setEditingItem(undefined);
-      setLocaleDrafts({});
-      setBaseUpdatedAt("");
-      setTitle("");
-      setBody("");
+      const remaining = { ...localeDrafts };
+      delete remaining[locale];
+      const nextLocale = Object.keys(remaining)[0];
+      setLocaleDrafts(remaining);
+      if (nextLocale) {
+        const item: AdminChangelog = {
+          id: receipt.id,
+          changeDate: date,
+          status: receipt.status,
+          updatedAt: receipt.updatedAt || "",
+          translations: { ...editingItem?.translations, [locale]: { title, bodyMarkdown: body, status: receipt.status } },
+        };
+        setEditingItem(item);
+        setBaseUpdatedAt(item.updatedAt);
+        setLocale(nextLocale);
+        setTitle(remaining[nextLocale].title);
+        setBody(remaining[nextLocale].bodyMarkdown);
+        setPublish(remaining[nextLocale].publish);
+        if (!item.updatedAt) {
+          const saved = await apiRequest<AdminChangelog>(`/api/v1/admin/site-affairs/changelogs/${item.id}`, {}, token);
+          setEditingItem(saved);
+          setBaseUpdatedAt(saved.updatedAt);
+        }
+      } else {
+        setEditingItem(undefined);
+        setBaseUpdatedAt("");
+        setTitle("");
+        setBody("");
+        setPublish(false);
+      }
       setCursor("");
       setCursorHistory([]);
       await load("");
@@ -394,6 +426,9 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
           ? t("admin.governance.editConflict")
           : errorMessage(error),
       );
+    } finally {
+      savePending.current = false;
+      setSaving(false);
     }
   }
   function previousPage() {
@@ -429,6 +464,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
             <button
               className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-left hover:border-[var(--accent)]"
               key={item.id}
+              disabled={saving}
               type="button"
               onClick={() => edit(item)}
             >
@@ -464,6 +500,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
           className="grid gap-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"
           onSubmit={save}
         >
+          <fieldset disabled={saving} className="contents">
           <div className="flex flex-wrap gap-2">
             <input
               className="field w-auto"
@@ -529,6 +566,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
               <MarkdownRenderer emptyText="" markdown={body} />
             </div>
           ) : null}
+          </fieldset>
         </form>
       </div>
     </section>

@@ -5,8 +5,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
-import { defaultMarkdownConfig } from "../_lib/markdown-config";
-import { loadProjectChangelogs, type ChangelogCollection, type ChangelogTargetType } from "../_lib/project-changelog-api";
+import { loadProjectChangelogCategories, loadProjectChangelogs, type ChangelogCollection, type ChangelogTargetType } from "../_lib/project-changelog-api";
+import { MinecraftVersionPicker } from "./minecraft-version-picker";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { PageFeedback } from "./page-feedback";
 
@@ -32,7 +32,7 @@ export function ProjectChangelog({ targetId, targetType }: { targetId: string; t
     router.push(pathname + (params.size ? "?" + params : "") + window.location.hash, { scroll: false });
   }
 
-  return <div id="changelog"><ChangelogTimeline key={JSON.stringify([targetType, targetId, auth.generation, locale, categoryId])}
+  return <div id="changelog"><ChangelogTimeline key={JSON.stringify([targetType, targetId, auth.generation, locale, activeGroup])}
     activeGroup={activeGroup} categoryId={categoryId} onSelectGroup={selectGroup} ready={auth.ready}
     targetId={targetId} targetType={targetType} token={auth.token} /></div>;
 }
@@ -45,6 +45,8 @@ function ChangelogTimeline({ targetId, targetType, activeGroup, categoryId, onSe
   const [collection, setCollection] = useState<ChangelogCollection>();
   const [message, setMessage] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingCategories, setLoadingCategories] = useState(false);
+  const categoryRequest = useRef<AbortController | null>(null);
   const pageRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -53,7 +55,7 @@ function ChangelogTimeline({ targetId, targetType, activeGroup, categoryId, onSe
     loadProjectChangelogs(targetType, targetId, locale, token, controller.signal, "", 20, categoryId)
       .then((value) => { if (!controller.signal.aborted) { setCollection(value); setMessage(""); } })
       .catch((error) => { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : t("changelog.loadFailed")); });
-    return () => { controller.abort(); pageRequest.current?.abort(); };
+    return () => { controller.abort(); pageRequest.current?.abort(); categoryRequest.current?.abort(); };
   }, [categoryId, locale, ready, t, targetId, targetType, token]);
 
   async function loadMore() {
@@ -69,13 +71,36 @@ function ChangelogTimeline({ targetId, targetType, activeGroup, categoryId, onSe
         if (!current) return page;
         const items = new Map(current.items.map((item) => [item.id, item]));
         page.items.forEach((item) => items.set(item.id, item));
-        return { ...page, categories: page.categories.length ? page.categories : current.categories, items: [...items.values()] };
+        return { ...current, limit: page.limit, hasMore: page.hasMore, nextCursor: page.nextCursor, items: [...items.values()] };
       });
     } catch (error) {
       if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : t("changelog.loadFailed"));
     } finally {
       pageRequest.current = null;
       if (!controller.signal.aborted) setLoadingMore(false);
+    }
+  }
+
+  async function loadMoreCategories() {
+    if (!collection?.categoriesNextCursor || categoryRequest.current) return;
+    const controller = new AbortController();
+    categoryRequest.current = controller;
+    setLoadingCategories(true);
+    setMessage("");
+    try {
+      const page = await loadProjectChangelogCategories(targetType, targetId, locale, token, controller.signal, collection.categoriesNextCursor);
+      if (controller.signal.aborted) return;
+      setCollection(current => {
+        if (!current) return current;
+        const categories = new Map(current.categories.map(item => [item.id, item]));
+        for (const category of page.categories) categories.set(category.id, category);
+        return { ...current, categories: [...categories.values()], categoriesHasMore: page.hasMore, categoriesNextCursor: page.nextCursor };
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : t("changelog.categoriesLoadFailed"));
+    } finally {
+      if (!controller.signal.aborted) setLoadingCategories(false);
+      categoryRequest.current = null;
     }
   }
 
@@ -95,9 +120,11 @@ function ChangelogTimeline({ targetId, targetType, activeGroup, categoryId, onSe
       {collection.target.canEdit ? <Link className="button-primary focus-ring" href={`/changelogs/new?targetType=${encodeURIComponent(targetType)}&targetId=${encodeURIComponent(targetId)}`}>{t("changelog.create")}</Link> : null}
     </header>
     {message ? <p className="mt-4 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]">{message}</p> : null}
-    {groups.length || activeGroup ? <nav className="mt-5 flex gap-2 overflow-x-auto pb-2" aria-label={t("changelog.groups")}>
+    <div className="mt-4"><MinecraftVersionPicker className="w-auto" multiple={false} values={activeGroup.startsWith("mc:") ? [activeGroup.slice(3)] : []} onChange={values => { if (values[0]) onSelectGroup(`mc:${values[0]}`); }} /></div>
+    {groups.length || activeGroup || collection.categoriesHasMore ? <nav className="mt-5 flex gap-2 overflow-x-auto pb-2" aria-label={t("changelog.groups")}>
       <GroupButton active={!activeGroup} label={t("common.all")} onClick={() => onSelectGroup("")} />
       {groups.map((group) => <GroupButton active={activeGroup === group.id} key={group.id} label={group.label} onClick={() => onSelectGroup(group.id)} />)}
+      {collection.categoriesHasMore && collection.categoriesNextCursor ? <button className="button-secondary focus-ring shrink-0" disabled={loadingCategories} type="button" onClick={() => void loadMoreCategories()}>{t(loadingCategories ? "common.loading" : "changelog.loadMoreCategories")}</button> : null}
     </nav> : null}
     {visibleItems.length ? <div className="relative mt-6 grid gap-0 before:absolute before:bottom-4 before:left-[6.25rem] before:top-4 before:w-px before:bg-[var(--line)] sm:before:left-[8.5rem]">
       {visibleItems.map((item) => <article className="relative grid grid-cols-[5.25rem_minmax(0,1fr)] gap-5 py-5 first:pt-0 sm:grid-cols-[7.5rem_minmax(0,1fr)]" key={item.id}>
@@ -109,12 +136,12 @@ function ChangelogTimeline({ targetId, targetType, activeGroup, categoryId, onSe
             <div className="flex flex-wrap gap-2">{item.canEdit && !item.pendingChange ? <Link className="button-secondary focus-ring px-3 py-2 text-sm" href={`/changelogs/${item.id}/edit`}>{t("common.edit")}</Link> : null}<Link className="button-secondary focus-ring px-3 py-2 text-sm" href={`/changelogs/${item.id}/history`}>{t("mods.detail.history")}</Link></div>
           </div>
           {item.pendingChange ? <p className="mt-2 text-sm font-bold text-[var(--warning)]">{t("changelog.pendingChange")}</p> : null}
-          <div className="markdown-preview mt-4 min-w-0"><MarkdownRenderer config={defaultMarkdownConfig} emptyText={t("changelog.emptyBody")} markdown={item.bodyExcerpt} /></div>
+          <div className="markdown-preview mt-4 min-w-0"><MarkdownRenderer emptyText={t("changelog.emptyBody")} markdown={item.bodyExcerpt} /></div>
           {item.bodyTruncated ? <Link className="mt-3 inline-flex font-bold text-[var(--accent)] hover:underline" href={`/changelogs/${item.id}`}>{t("changelog.viewFull")}</Link> : null}
           <p className="mt-4 text-xs text-[var(--muted)]">{t("changelog.submittedBy")} <Link className="font-bold text-[var(--accent)] hover:underline" href={`/user/${item.createdById}`}>{item.createdByName}</Link></p>
         </div>
       </article>)}
-    </div> : <div className="mt-6 grid min-h-48 place-items-center rounded-xl border border-dashed border-[var(--line)] text-center font-bold text-[var(--muted)]">{t("changelog.empty")}</div>}
+    </div> : <div className="mt-6 grid min-h-48 place-items-center rounded-xl border border-dashed border-[var(--line)] text-center font-bold text-[var(--muted)]">{t(activeGroup.startsWith("mc:") ? collection.hasMore ? "changelog.versionMorePages" : "changelog.versionNoMatch" : "changelog.empty")}</div>}
     {collection.hasMore ? <div className="mt-6 flex justify-center"><button className="button-secondary focus-ring" disabled={loadingMore} type="button" onClick={() => void loadMore()}>{loadingMore ? t("changelog.loadingMore") : t("changelog.loadMore")}</button></div> : null}
   </section>;
 }

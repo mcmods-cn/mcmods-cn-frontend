@@ -8,6 +8,7 @@ import {
   setStructureMeshLayerView,
   structureBlockAtInstance,
 } from './structureScene'
+import { modelTexturesReady } from './minecraftBlockModel'
 import type { AssetSource, RendererProgress } from './types'
 import {
   abortError,
@@ -65,6 +66,7 @@ export class StructureRenderer {
   private selection?: THREE.Box3Helper
   private blueprint?: StructureBlueprint
   private frame = 0
+  private layerView: [number, number, OutsideLayerMode, boolean, boolean] = [0, 0, 'visible', true, true]
   private loadGeneration = 0
   private loadController?: AbortController
   private disposed = false
@@ -202,6 +204,7 @@ export class StructureRenderer {
 
   setLayerView(minLayer: number, maxLayer: number, outsideMode: OutsideLayerMode = 'transparent', showBelow = true, showAbove = true) {
     if (!this.structureGroup || !this.blueprint) return
+    this.layerView = [minLayer, maxLayer, outsideMode, showBelow, showAbove]
     this.structureGroup.traverse((object) => {
       if (object instanceof THREE.InstancedMesh && !object.userData.layerContext) {
         setStructureMeshLayerView(object, this.blueprint!.blocks, minLayer, maxLayer, outsideMode, showBelow, showAbove)
@@ -238,7 +241,13 @@ export class StructureRenderer {
   }
 
   async captureImage(width = 1210, height = 750, type = 'image/webp', quality = 0.88): Promise<Blob> {
-    if (!this.structureGroup) throw new Error('Structure is not ready')
+    const group = this.structureGroup
+    if (!group) throw new Error('Structure is not ready')
+    const camera = this.camera.clone()
+    const ready = await modelTexturesReady(this.textureVersions.keys())
+    if (this.disposed || this.structureGroup !== group) throw abortError()
+    if (!ready) throw new Error('Cover textures could not be loaded')
+    const previousLayers = this.layerView
     const target = new THREE.WebGLRenderTarget(width, height, {
       format: THREE.RGBAFormat,
       type: THREE.UnsignedByteType,
@@ -246,22 +255,21 @@ export class StructureRenderer {
     })
     target.texture.colorSpace = THREE.SRGBColorSpace
     const previousTarget = this.renderer.getRenderTarget()
-    const previousAspect = this.camera.aspect
     const gridVisible = this.grid?.visible
     const selectionVisible = this.selection?.visible
     const pixels = new Uint8Array(width * height * 4)
     try {
       if (this.grid) this.grid.visible = false
       if (this.selection) this.selection.visible = false
-      this.camera.aspect = width / height
-      this.camera.updateProjectionMatrix()
+      if (previousLayers[2] !== 'visible') this.setLayerView(0, 0, 'visible')
+      camera.aspect = width / height
+      camera.updateProjectionMatrix()
       this.renderer.setRenderTarget(target)
-      this.renderer.render(this.scene, this.camera)
+      this.renderer.render(this.scene, camera)
       this.renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels)
     } finally {
       this.renderer.setRenderTarget(previousTarget)
-      this.camera.aspect = previousAspect
-      this.camera.updateProjectionMatrix()
+      if (previousLayers[2] !== 'visible') this.setLayerView(...previousLayers)
       if (this.grid && gridVisible !== undefined) this.grid.visible = gridVisible
       if (this.selection && selectionVisible !== undefined) this.selection.visible = selectionVisible
       target.dispose()

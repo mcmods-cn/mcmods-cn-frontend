@@ -81,6 +81,8 @@ test("Markdown references dispatch their own resource IDs with optional text ext
 test("OCT02 private messages preserve new input during a send and clear bodies on a cookie-session account change", { timeout: 30_000 }, async () => {
   let actor = "actor-a";
   let sends = 0;
+  let bodyReads = 0;
+  let presenceWrites = 0;
   const sent = Promise.withResolvers<APIReply>();
   const sending = Promise.withResolvers<void>();
   const newActorConversations = Promise.withResolvers<APIReply>();
@@ -93,14 +95,16 @@ test("OCT02 private messages preserve new input during a send and clear bodies o
       if (actor === "actor-b") { newActorStarted.resolve(); return newActorConversations.promise; }
       return { data: pageOf([conversation], 30) };
     }
-    if (path.endsWith("/presence")) return { data: {} };
+    if (path === "/api/v1/messages/conversations/conv-private/presence") { presenceWrites++; return { data: {} }; }
     if (path === "/api/v1/messages/conversations/conv-private") {
       if (method === "POST") { sends++; sending.resolve(); return sent.promise; }
+      bodyReads++;
       return { data: pageOf([{ id: "private-1", conversationId: conversation.id, body: "Actor A private body", senderId: "partner", recipientId: "actor-a", createdAt: timestamp }]) };
     }
   });
   try {
     const { page } = browser;
+    await page.clock.install();
     await page.goto(`${fixture.origin}/messages`);
     await page.getByRole("button", { name: "Private chats", exact: true }).click();
     await page.getByRole("button", { name: /Private partner/ }).click();
@@ -115,6 +119,14 @@ test("OCT02 private messages preserve new input during a send and clear bodies o
     sent.resolve({ data: { message: { id: "sent-1", conversationId: conversation.id, body: "First submitted input", senderId: "actor-a", recipientId: "partner", createdAt: timestamp } } });
     await page.getByText("First submitted input", { exact: true }).waitFor();
     assert.equal(await draft.inputValue(), "New input while send pending");
+    await page.getByRole("button", { name: "Notifications", exact: true }).click();
+    const counts = [bodyReads, presenceWrites];
+    await page.clock.fastForward(65_000);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    assert.deepEqual([bodyReads, presenceWrites], counts, "the notifications panel never reads or reports presence for a private conversation");
+    const reopened = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/messages/conversations/conv-private");
+    await page.getByRole("button", { name: "Private chats", exact: true }).click();
+    await reopened;
     actor = "actor-b";
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:actor-b" })));
     await newActorStarted.promise;

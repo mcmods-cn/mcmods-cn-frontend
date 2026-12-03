@@ -9,9 +9,12 @@ export const runtime = "nodejs";
 
 export async function POST(request: Request) {
   const credentials = logoCredentials(request);
-  if (!credentials || !await canWriteSiteSettings(credentials)) {
-    return Response.json({ error: "forbidden" }, { status: 403 });
+  if (!credentials) {
+    const foreignOrigin = request.headers.has("origin") && request.headers.get("origin") !== new URL(request.url).origin;
+    return Response.json({ error: foreignOrigin ? "forbidden" : "authentication required" }, { status: foreignOrigin ? 403 : 401 });
   }
+  const denied = await checkLogoUploadAccess(credentials);
+  if (denied) return denied;
   const contentType = request.headers.get("content-type") ?? "";
   if (!/^multipart\/form-data\s*;/i.test(contentType)) {
     return Response.json({ error: "multipart form data is required" }, { status: 415 });
@@ -58,8 +61,8 @@ export async function POST(request: Request) {
       return Response.json({ error: "shared logo storage returned an invalid asset identity" }, { status: 502 });
     }
     return Response.json({ url }, { status: 201 });
-  } catch {
-    return Response.json({ error: "shared logo storage is unavailable" }, { status: 502 });
+  } catch (error) {
+    return upstreamFailure(error);
   }
 }
 
@@ -76,7 +79,12 @@ function logoCredentials(request: Request): Headers | null {
   return new Headers({ Cookie: session, Origin: request.headers.get("origin")! });
 }
 
-async function canWriteSiteSettings(credentials: Headers) {
+function upstreamFailure(error: unknown) {
+  const timedOut = error instanceof Error && error.name === "TimeoutError";
+  return Response.json({ error: timedOut ? "logo service timed out" : "logo service unavailable" }, { status: timedOut ? 504 : 502 });
+}
+
+async function checkLogoUploadAccess(credentials: Headers) {
   try {
     const response = await fetch(publicAPIURL("/api/v1/admin/config/general/logo-upload-access"), {
       cache: "no-store",
@@ -84,9 +92,21 @@ async function canWriteSiteSettings(credentials: Headers) {
       signal: AbortSignal.timeout(5_000),
       headers: credentials,
     });
-    await response.body?.cancel();
-    return response.status === 204;
-  } catch {
-    return false;
+    if (response.status === 204) return;
+    const status = response.status >= 400 ? response.status : 502;
+    let details: { error?: unknown; code?: unknown } | null = null;
+    try {
+      const body = await readBoundedRequestBody(response, 32 * 1024);
+      details = JSON.parse(body.toString("utf8"));
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError") return upstreamFailure(error);
+    }
+    const retry = response.headers.get("retry-after");
+    return Response.json({
+      error: typeof details?.error === "string" ? details.error : "logo access check failed",
+      ...(typeof details?.code === "string" ? { code: details.code } : {}),
+    }, { status, headers: retry ? { "Retry-After": retry } : undefined });
+  } catch (error) {
+    return upstreamFailure(error);
   }
 }

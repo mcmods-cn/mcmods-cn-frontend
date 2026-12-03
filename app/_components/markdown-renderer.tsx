@@ -11,7 +11,8 @@ import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
 import remarkDirective from "remark-directive";
 import remarkEmoji from "remark-emoji";
-import remarkGfm from "remark-gfm";
+import { prepareMarkdownDefinitions, remarkSiteGfm } from "../_lib/markdown-syntax.mts";
+import { useSiteMarkdownConfig } from "../_lib/site-markdown-config";
 import remarkMath from "remark-math";
 import { visit } from "unist-util-visit";
 import type { PluggableList } from "unified";
@@ -22,7 +23,7 @@ import { DRAWIO_ORIGIN, parseDrawioMessage, type DrawioEditorMessage } from "../
 import { loadResolvedContent } from "../_lib/editor-api";
 import { loadGlobalRecipe } from "../_lib/global-catalog-api";
 import { useI18n } from "../_lib/i18n-provider";
-import { MarkdownRendererConfig, normalizeMarkdownConfig } from "../_lib/markdown-config";
+import type { MarkdownRendererConfig } from "../_lib/markdown-config";
 import { transformMarkdownOutsideCode } from "../_lib/markdown-code-boundaries.mts";
 import { extractMarkdownToc } from "../_lib/markdown-toc.mts";
 import { decodeMarkdownMarker, escapeMarkdownMarkerLiterals, restoreMarkdownMarkerLiterals } from "../_lib/markdown-markers.mts";
@@ -37,7 +38,6 @@ import { IconFont } from "./iconfont";
 
 type MarkdownRendererProps = {
   markdown: string;
-  config?: Partial<MarkdownRendererConfig>;
   emptyText: string;
   referencePath?: readonly string[];
   commentFloorLinks?: boolean;
@@ -120,18 +120,18 @@ const recipeMarkerStart = "\uE000MCRECIPE_";
 const customMarkerEnd = "\uE001";
 let mainlandChinaRequest: Promise<boolean> | null = null;
 
-export function MarkdownRenderer({ markdown, config, emptyText, referencePath = [], commentFloorLinks = false }: MarkdownRendererProps) {
+export function MarkdownRenderer({ markdown, emptyText, referencePath = [], commentFloorLinks = false }: MarkdownRendererProps) {
   const { locale, t } = useI18n();
   const [isMainlandChina, setIsMainlandChina] = useState(true);
   const [stickers, setStickers] = useState<Map<string, StickerCatalogItem>>(new Map());
-  const normalized = normalizeMarkdownConfig(config);
+  const normalized = useSiteMarkdownConfig();
   const source = normalized.expandTabs ? markdown.replaceAll("\t", " ".repeat(normalized.tabSize)) : markdown;
-  const abbreviations = normalized.abbreviations ? extractAbbreviations(source) : new Map<string, string>();
-  const preparedSource = protectCustomSyntax(stripAbbreviationDefinitions(source));
+  const { text, abbreviations } = prepareMarkdownDefinitions(source, normalized);
+  const preparedSource = protectCustomSyntax(text);
   const remarkPlugins = [
     () => remarkStickerTokens(stickers),
     commentFloorLinks ? () => remarkCommentFloorLinks() : null,
-    normalized.enhancedTables || normalized.taskLists || normalized.footnotes ? remarkGfm : null,
+    [remarkSiteGfm, normalized],
     normalized.collapsibleBlocks ? remarkDirective : null,
     normalized.collapsibleBlocks ? () => remarkDetailsDirective(t("tools.playground.detailsTitle")) : null,
     normalized.emoji ? remarkEmoji : null,
@@ -1131,24 +1131,6 @@ function resolveIconVariant(name: string, variant: "full" | "half") {
 function normalizeIconName(name: string) {
   return name.trim().replace(/^icon-/, "").replace(/\.svg$/i, "").toLowerCase();
 }
-
-function extractAbbreviations(markdown: string) {
-  const map = new Map<string, string>();
-  transformMarkdownOutsideCode(markdown, text => {
-    for (const line of text.split("\n")) {
-      const match = line.match(/^\*\[([^\]]+)]:\s+(.+)$/);
-      if (match) map.set(match[1], match[2]);
-    }
-    return text;
-  });
-  return map;
-}
-
-function stripAbbreviationDefinitions(markdown: string) {
-  return transformMarkdownOutsideCode(markdown, text => text.split("\n")
-    .filter(line => !/^\*\[([^\]]+)]:\s+(.+)$/.test(line)).join("\n"));
-}
-
 
 function applyImageSize(node: Element) {
   const alt = String(node.properties?.alt ?? "");

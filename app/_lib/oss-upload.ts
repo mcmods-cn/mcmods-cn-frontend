@@ -86,10 +86,11 @@ export async function uploadUserFileToOSS(
   source = "playground",
   onProgress?: (loaded: number, total: number, metrics: OSSUploadMetrics) => void,
   signal?: AbortSignal,
+  authorizeTicket?: (presign: () => Promise<OSSDirectUploadTicket>) => Promise<OSSDirectUploadTicket>,
 ) {
   const sha256 = await computeFileSHA256(file, { signal });
   signal?.throwIfAborted();
-  const ticket = await apiRequest<OSSDirectUploadTicket>(
+  const presign = () => apiRequest<OSSDirectUploadTicket>(
     "/api/v1/users/me/oss/uploads/presign",
     {
       method: "POST",
@@ -106,6 +107,8 @@ export async function uploadUserFileToOSS(
     token,
   );
 
+  const ticket = await (authorizeTicket ? authorizeTicket(presign) : presign());
+  signal?.throwIfAborted();
   if (ticket.uploadRequired === false) {
     return normalizeUploadResult(ticket.file, ticket);
   }
@@ -113,7 +116,7 @@ export async function uploadUserFileToOSS(
   try {
     await putFileToOSS(ticket, file, onProgress, { signal });
   } catch (error) {
-    await abortMultipartUpload("/api/v1/users/me/oss/uploads/complete", ticket, token);
+    if (!signal?.aborted) await abortMultipartUpload("/api/v1/users/me/oss/uploads/complete", ticket, token);
     throw error;
   }
   const record = await completeOSSUpload("/api/v1/users/me/oss/uploads/complete", ticket, token, signal);

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
-import { parseActivityCleanupObjects } from "../_lib/activity-cleanup-filter.mts";
+import { deletableCleanupActions, parseActivityCleanupObjects } from "../_lib/activity-cleanup-filter.mts";
 import { useI18n } from "../_lib/i18n-provider";
 
 type Policy = { enabled: boolean; allowDelete: boolean; retentionDays: number; batchSize: number };
@@ -45,13 +45,19 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
   const [message, setMessage] = useState("");
   const translation = useRef(t);
   useEffect(() => { translation.current = t; }, [t]);
-  const filterKey = JSON.stringify([selectedUsers.map((item) => item.id), objectsText, selectedObjectTypes, selectedActions, from, to]);
+  const allowedActions = data ? deletableCleanupActions(data.actions, data.config) : [];
+  const actions = selectedActions.filter((action) => allowedActions.includes(action));
+  const filterKey = JSON.stringify([selectedUsers.map((item) => item.id), objectsText, selectedObjectTypes, actions, from, to]);
   const currentPreview = previewKey === filterKey ? preview : null;
 
   useEffect(() => {
     let cancelled = false;
     apiRequest<RetentionResponse>("/api/v1/admin/activity-logs/retention", {}, token)
-      .then((value) => { if (!cancelled) { setData(value); setConfig(value.config); } })
+      .then((value) => { if (!cancelled) {
+        setData(value);
+        setConfig(value.config);
+        setSelectedActions((current) => deletableCleanupActions(current, value.config));
+      } })
       .catch((error) => { if (!cancelled) setMessage(error instanceof Error ? error.message : translation.current("admin.activityRetention.loadFailed")); });
     return () => { cancelled = true; };
   }, [token]);
@@ -88,6 +94,10 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
     try {
       const saved = await apiRequest<RetentionConfig>("/api/v1/admin/activity-logs/retention", { method: "PUT", body: JSON.stringify(config) }, token);
       setConfig(saved);
+      setData((current) => current && { ...current, config: saved });
+      setSelectedActions((current) => deletableCleanupActions(current, saved));
+      setPreview(null);
+      setConfirmation("");
       setMessage(t("admin.activityRetention.saved"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("admin.activityRetention.saveFailed"));
@@ -97,7 +107,7 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
   }
 
   async function createPreview() {
-    if (!canWrite || !selectedActions.length || busy) return;
+    if (!canWrite || !actions.length || busy) return;
     if (parsedObjects.invalidEntries.length) {
       setMessage(t("admin.activityRetention.invalidObjects", { count: parsedObjects.invalidEntries.length }));
       return;
@@ -110,7 +120,7 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
         method: "POST",
         body: JSON.stringify({
           users: selectedUsers.map((item) => item.id), objects: parsedObjects.objects, objectTypes: selectedObjectTypes,
-          actions: selectedActions, from: localDateTimeToRFC3339(from), to: localDateTimeToRFC3339(to),
+          actions, from: localDateTimeToRFC3339(from), to: localDateTimeToRFC3339(to),
         }),
       }, token);
       setPreview(result);
@@ -161,14 +171,14 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
 
       {canWrite && <div className="rounded-lg border border-[var(--line)] p-4">
         <h3 className="font-black">{t("admin.activityRetention.manual")}</h3><p className="text-sm text-[var(--muted)]">{t("admin.activityRetention.manualDescription")}</p>
-        <fieldset className="mt-4"><legend className="text-sm font-black">{t("admin.activityRetention.actions")}</legend><div className="mt-2 flex flex-wrap gap-2">{data.actions.map((action) => <label className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${policyFor(action).allowDelete ? "border-[var(--line)]" : "border-[var(--line)] opacity-45"}`} key={action}><input className="mr-1.5" checked={selectedActions.includes(action)} disabled={!policyFor(action).allowDelete} type="checkbox" onChange={() => setSelectedActions((current) => toggleValue(current, action))} />{action}</label>)}</div></fieldset>
+        <fieldset className="mt-4"><legend className="text-sm font-black">{t("admin.activityRetention.actions")}</legend><div className="mt-2 flex flex-wrap gap-2">{data.actions.map((action) => <label className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${policyFor(action).allowDelete ? "border-[var(--line)]" : "border-[var(--line)] opacity-45"}`} key={action}><input className="mr-1.5" checked={actions.includes(action)} disabled={!allowedActions.includes(action)} type="checkbox" onChange={() => setSelectedActions((current) => toggleValue(current, action))} />{action}</label>)}</div></fieldset>
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <div><label className="text-sm font-black">{t("admin.activityRetention.users")}<input className="field mt-1" disabled={!canReadUsers} value={userQuery} placeholder={t("admin.activityRetention.userSearch")} onChange={(event) => setUserQuery(event.target.value)} /></label>{userResults.length ? <div className="mt-1 max-h-40 overflow-y-auto rounded-lg border border-[var(--line)]">{userResults.map((item) => <button className="focus-ring flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-[var(--panel-subtle)]" key={item.id} type="button" onClick={() => { setSelectedUsers((current) => current.some((value) => value.id === item.id) ? current : [...current, item]); setUserQuery(""); setUserResults([]); }}><span>{item.username}</span><code>{item.id}</code></button>)}</div> : null}<div className="mt-2 flex flex-wrap gap-2">{selectedUsers.map((item) => <button className="rounded-full border border-[var(--line)] px-3 py-1 text-xs" key={item.id} type="button" onClick={() => setSelectedUsers((current) => current.filter((value) => value.id !== item.id))}>{item.username} · {item.id} ×</button>)}</div></div>
           <label className="text-sm font-black">{t("admin.activityRetention.objects")}<textarea className="field mt-1 min-h-28 font-mono text-xs" value={objectsText} placeholder={t("admin.activityRetention.objectsPlaceholder")} onChange={(event) => setObjectsText(event.target.value)} /><span className="mt-1 block font-normal text-[var(--muted)]">{t("admin.activityRetention.objectsParsed", { count: parsedObjects.objects.length })}</span></label>
         </div>
         <fieldset className="mt-4"><legend className="text-sm font-black">{t("admin.activityRetention.objectTypes")}</legend><div className="mt-2 flex flex-wrap gap-2">{data.objectTypes.map((value) => <label className="rounded-full border border-[var(--line)] px-3 py-1.5 text-xs" key={value}><input className="mr-1.5" checked={selectedObjectTypes.includes(value)} type="checkbox" onChange={() => setSelectedObjectTypes((current) => toggleValue(current, value))} />{value}</label>)}</div></fieldset>
         <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm font-black">{t("admin.activityRetention.from")}<input className="field mt-1" type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} /></label><label className="text-sm font-black">{t("admin.activityRetention.to")}<input className="field mt-1" type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} /></label></div>
-        <button className="button-secondary focus-ring mt-4" disabled={busy || !selectedActions.length} type="button" onClick={() => void createPreview()}>{t("admin.activityRetention.preview")}</button>
+        <button className="button-secondary focus-ring mt-4" disabled={busy || !actions.length} type="button" onClick={() => void createPreview()}>{t("admin.activityRetention.preview")}</button>
       </div>}
 
       {canWrite && currentPreview ? <div className={`rounded-lg border p-4 ${currentPreview.dangerous ? "border-red-500" : "border-[var(--line)]"}`}><h3 className="font-black">{t("admin.activityRetention.previewResult")}</h3><p className="mt-2 text-3xl font-black">{currentPreview.matchedCount.toLocaleString()}</p><p className="text-sm text-[var(--muted)]">{t("admin.activityRetention.matched")}</p><div className="mt-4 grid gap-3 sm:grid-cols-3"><CountGroup title={t("admin.activityRetention.byAction")} values={currentPreview.byAction} /><CountGroup title={t("admin.activityRetention.byObjectType")} values={currentPreview.byObjectType} /><CountGroup title={t("admin.activityRetention.byUser")} values={currentPreview.byUser} /></div>{currentPreview.samples.length ? <pre className="mt-4 max-h-64 overflow-auto rounded-lg bg-[var(--panel-subtle)] p-3 text-xs">{JSON.stringify(currentPreview.samples, null, 2)}</pre> : null}<label className="mt-4 block text-sm font-black">{t("admin.activityRetention.confirm", { text: currentPreview.confirmationText })}<input className="field mt-1" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label><button className="button-primary focus-ring mt-3 border-red-600 bg-red-600" disabled={busy || confirmation !== currentPreview.confirmationText} type="button" onClick={() => void executeCleanup()}>{t("admin.activityRetention.execute")}</button></div> : null}

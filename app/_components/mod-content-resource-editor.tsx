@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
+import { apiRequest } from "../_lib/api";
+import { catalogResourceIconURL } from "../_lib/editor-api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { normalizeContentLanguage, toEditableContentLanguage } from "../_lib/content-language";
 import {
@@ -124,6 +126,12 @@ function ModContentResourceEditorSession({
   const [renderFilePublicId, setRenderFilePublicId] = useState("");
   const [iconPreview, setIconPreview] = useState("");
   const [renderPreview, setRenderPreview] = useState("");
+  const publishedAssets = useRef({ icon: { id: "", url: "" }, render: { id: "", url: "" } });
+  const previewRequests = useRef<Partial<Record<"icon" | "render", AbortController>>>({});
+  useEffect(() => {
+    const requests = previewRequests.current;
+    return () => { requests.icon?.abort(); requests.render?.abort(); };
+  }, []);
   const [importedIconPreview, setImportedIconPreview] = useState("");
   const [importedRenderPreview, setImportedRenderPreview] = useState("");
   const [uploadingAsset, setUploadingAsset] = useState<"icon" | "render" | "">("");
@@ -226,12 +234,12 @@ function ModContentResourceEditorSession({
           setRenderFilePublicId(manualRenderId);
           setImportedIconPreview(importedIcon);
           setImportedRenderPreview(importedRender);
-          setIconPreview(manualIconId
-            ? modContentResourceAssetURL(resourceId, resourceVersion.publicId, "icon")
-            : importedIcon);
-          setRenderPreview(manualRenderId
-            ? modContentResourceAssetURL(resourceId, resourceVersion.publicId, "render")
-            : importedRender);
+          publishedAssets.current = {
+            icon: { id: manualIconId, url: manualIconId ? modContentResourceAssetURL(resourceId, resourceVersion.publicId, "icon") : importedIcon },
+            render: { id: manualRenderId, url: manualRenderId ? modContentResourceAssetURL(resourceId, resourceVersion.publicId, "render") : importedRender },
+          };
+          setIconPreview(publishedAssets.current.icon.url);
+          setRenderPreview(publishedAssets.current.render.url);
         } else {
           const initialKind = resource?.kindCode || suggestedKinds[0] || "";
           setCanonicalId(resource?.canonicalId || "");
@@ -305,6 +313,21 @@ function ModContentResourceEditorSession({
     iconFilePublicId, iconSmallFilePublicId, kindCode, localizations, reason,
     renderFilePublicId, selectedSectionId,
   };
+  function restoreAssetPreview(kind: "icon" | "render", id: string) {
+    previewRequests.current[kind]?.abort();
+    const setPreview = kind === "icon" ? setIconPreview : setRenderPreview;
+    const original = publishedAssets.current[kind];
+    if (!id) { setPreview(kind === "icon" ? importedIconPreview : importedRenderPreview); return; }
+    if (id === original.id) { setPreview(original.url); return; }
+    setPreview("");
+    const controller = new AbortController();
+    previewRequests.current[kind] = controller;
+    void apiRequest<{ url: string }>("/api/v1/users/me/files/presign", {
+      method: "POST", body: JSON.stringify({ fileId: id }), signal: controller.signal,
+    }, token).then(result => {
+      if (!controller.signal.aborted) setPreview(catalogResourceIconURL(result.url));
+    }).catch(() => { /* The card identifies the selected file when the owner cannot preview it. */ });
+  }
   const resourceDraftKey = `mod-resource:${siteId}:${mode}:${resourceId || `${versionId}:${sectionId}`}`;
   const draftKey = mode === "edit" ? `${resourceDraftKey}:${activeVersionId}` : resourceDraftKey;
   const autoDraft = useAutoDraft({
@@ -324,6 +347,8 @@ function ModContentResourceEditorSession({
       setDefaultLocale(payload.defaultLocale);
       setDefinition(payload.definition);
       setEntryTypeCode(payload.entryTypeCode);
+      restoreAssetPreview("icon", payload.iconFilePublicId);
+      restoreAssetPreview("render", payload.renderFilePublicId);
       setIconFilePublicId(payload.iconFilePublicId);
       setIconSmallFilePublicId(payload.iconSmallFilePublicId);
       setKindCode(payload.kindCode);
@@ -401,6 +426,7 @@ function ModContentResourceEditorSession({
     if (!request) { URL.revokeObjectURL(output.previewUrl); return; }
     setIconSmallFilePublicId("");
     setIconFilePublicId("");
+    previewRequests.current.icon?.abort();
     setIconPreview(output.previewUrl);
     const tasks = createOSSUploadBatchTasks<File, OSSFileRecord>([icon32, icon128], {
       capacity: 2,
@@ -450,6 +476,7 @@ function ModContentResourceEditorSession({
       );
       request.signal.throwIfAborted();
       setRenderFilePublicId(uploaded.id);
+      previewRequests.current.render?.abort();
       setRenderPreview(previewURL);
     } catch (cause) {
       URL.revokeObjectURL(previewURL);
@@ -552,6 +579,7 @@ function ModContentResourceEditorSession({
   if (!loaded) return <PageFeedback title={t("modContent.resourceEdit.title")} description={error} tone="danger" action={<button className="button-secondary focus-ring" type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>{t("common.retry")}</button>} />;
 
   return <EditorShell
+    onInputCapture={autoDraft.markEdited}
     aside={<EditorAside
       activeVersionId={activeVersionId}
       defaultLocale={defaultLocale}
@@ -569,7 +597,7 @@ function ModContentResourceEditorSession({
     languageSwitcher={<ContentLanguageSwitcher disabled={busy || deleting || Boolean(uploadingAsset) || uploadingMarkdownAsset} panelId={localizationPanelId} value={selectedLocale} versions={localizations} onChange={setSelectedLocale} />}
     mode={mode}
     statusMessage={<>
-      <DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} />
+      <DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
       {error ? <p className="rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]" role="alert">{error}</p> : null}
       {message ? <p className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 font-bold">{message}</p> : null}
     </>}
@@ -638,11 +666,12 @@ function ModContentResourceEditorSession({
 
     <ResourceAssetPanel
       iconPreview={iconPreview}
-      iconCanClear={Boolean(iconFilePublicId)}
+      iconFileId={iconFilePublicId}
       renderPreview={renderPreview}
-      renderCanClear={Boolean(renderFilePublicId)}
+      renderFileId={renderFilePublicId}
       uploading={uploadingAsset}
       onClear={(assetKind) => {
+        previewRequests.current[assetKind]?.abort();
         if (assetKind === "icon") {
           setIconUploadTasks([]);
           setIconSmallFilePublicId("");
@@ -702,17 +731,17 @@ function ModContentResourceEditorSession({
 }
 
 function ResourceAssetPanel({
-  iconCanClear,
+  iconFileId,
   iconPreview,
-  renderCanClear,
+  renderFileId,
   renderPreview,
   uploading,
   onClear,
   onUpload,
 }: {
-  iconCanClear: boolean;
+  iconFileId: string;
   iconPreview: string;
-  renderCanClear: boolean;
+  renderFileId: string;
   renderPreview: string;
   uploading: "icon" | "render" | "";
   onClear: (kind: "icon" | "render") => void;
@@ -724,8 +753,8 @@ function ResourceAssetPanel({
     <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("resourceEditor.assetsDescription")}</p>
     <div className="mt-4 grid gap-4 lg:grid-cols-2">
       <AssetUploadCard
-        emptyText={t("resourceEditor.iconEmpty")}
-        canClear={iconCanClear}
+        emptyText={iconFileId ? t("resourceEditor.assetUnavailable", { id: iconFileId }) : t("resourceEditor.iconEmpty")}
+        canClear={Boolean(iconFileId)}
         disabled={Boolean(uploading)}
         kind="icon"
         label={t("resourceEditor.icon")}
@@ -735,8 +764,8 @@ function ResourceAssetPanel({
         onUpload={onUpload}
       />
       <AssetUploadCard
-        emptyText={t("resourceEditor.renderEmpty")}
-        canClear={renderCanClear}
+        emptyText={renderFileId ? t("resourceEditor.assetUnavailable", { id: renderFileId }) : t("resourceEditor.renderEmpty")}
+        canClear={Boolean(renderFileId)}
         disabled={Boolean(uploading)}
         kind="render"
         label={t("resourceEditor.render")}

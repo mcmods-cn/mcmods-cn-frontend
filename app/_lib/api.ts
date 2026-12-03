@@ -10,11 +10,13 @@ export const API_BASE_URL = resolvePublicAPIBaseURL(
 );
 
 let observedAuthorizationVersion = "";
+let observedProjectAclVersion = "";
 let authenticationGeneration = 0;
 
 export function advanceAuthenticationGeneration() {
   authenticationGeneration += 1;
   observedAuthorizationVersion = "";
+  observedProjectAclVersion = "";
 }
 
 type ApiEnvelope<T> = {
@@ -31,7 +33,6 @@ export async function apiRequest<T>(
   token?: string,
   fetcher?: typeof fetch,
 ): Promise<T> {
-  const generation = authenticationGeneration;
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "application/json");
   if (isBearerAccessToken(token)) {
@@ -46,22 +47,18 @@ export async function apiRequest<T>(
     ...options,
     credentials: options.credentials ?? "include",
     headers,
+    protectedSession: !["/api/v1/auth/login", "/api/v1/auth/email-login", "/api/v1/auth/register"].includes(path),
   }, fetcher);
 
   // DELETE endpoints intentionally return an empty 204 response.
   if (response.status === 204) return undefined as T;
 
-  const envelope = (await response.json().catch(() => ({}))) as ApiEnvelope<T>;
+  const envelope = (await response.json().catch((error: unknown) => {
+    options.signal?.throwIfAborted();
+    if (isAbortError(error)) throw error;
+    return {};
+  })) as ApiEnvelope<T>;
   if (!response.ok) {
-    // Invalid submitted credentials do not prove that an existing cookie
-    // session has expired. Explicit invalid-auth headers are still observed by
-    // backendFetch; protected reads and auth/me retain normal 401 handling.
-    const credentialSubmission = path === "/api/v1/auth/login"
-      || path === "/api/v1/auth/email-login"
-      || path === "/api/v1/auth/register";
-    if (response.status === 401 && !credentialSubmission && generation === authenticationGeneration && typeof window !== "undefined") {
-      clearExpiredAuth();
-    }
     throw new ApiError(envelope.error ?? "请求失败", response.status, envelope.code, envelope.retryAfter, envelope.details);
   }
   if (typeof envelope.data === "undefined") {
@@ -70,11 +67,11 @@ export async function apiRequest<T>(
   return envelope.data;
 }
 
-export async function backendFetch(input: RequestInfo | URL, init?: RequestInit, fetcher: typeof fetch = fetch) {
+export async function backendFetch(input: RequestInfo | URL, { protectedSession, ...init }: RequestInit & { protectedSession?: boolean } = {}, fetcher: typeof fetch = fetch) {
   const generation = authenticationGeneration;
   try {
     const response = await fetcher(input, init);
-    if (generation === authenticationGeneration) observeAuthenticationHeaders(response);
+    if (generation === authenticationGeneration) observeAuthenticationHeaders(response, protectedSession);
     // A structured JSON 502/503/504 is an API response from our backend, not
     // proof that the whole backend is offline. Optional dependencies (OSS,
     // mail, NATS, import providers, and others) deliberately use these status
@@ -88,32 +85,39 @@ export async function backendFetch(input: RequestInfo | URL, init?: RequestInit,
     // Effect cleanup and route changes intentionally abort obsolete requests.
     // An AbortError says nothing about backend health and must not raise the
     // global outage banner.
-    if (!isAbortError(error)) {
+    if (!isAbortError(error) && !init.signal?.aborted) {
       reportBackendAvailability(false);
     }
     throw error;
   }
 }
 
-function observeAuthenticationHeaders(response: Response) {
+function observeAuthenticationHeaders(response: Response, protectedSession = false) {
   if (typeof window === "undefined") return;
-  if (response.headers.get("x-mcmods-auth-state") === "invalid") {
-    window.dispatchEvent(new Event("mcmods-auth-expired"));
+  if (response.headers.get("x-mcmods-auth-state") === "invalid" || (protectedSession && response.status === 401)) {
+    clearExpiredAuth();
     return;
   }
   const permissionVersion = response.headers.get("x-mcmods-permission-version")?.trim() ?? "";
   const rbacVersion = response.headers.get("x-mcmods-rbac-version")?.trim() ?? "";
   if (!/^\d+$/.test(permissionVersion) || !/^\d+$/.test(rbacVersion)) return;
   const version = `${permissionVersion}:${rbacVersion}`;
-  if (observedAuthorizationVersion && observedAuthorizationVersion !== version) {
+  const acl = response.headers.get("x-mcmods-project-acl-version")?.trim() || "";
+  const projectAclVersion = /^\d+$/.test(acl) ? acl : "";
+  const changed = observedAuthorizationVersion && (observedAuthorizationVersion !== version
+    || (projectAclVersion && projectAclVersion !== observedProjectAclVersion));
+  observedAuthorizationVersion = version;
+  if (projectAclVersion) observedProjectAclVersion = projectAclVersion;
+  if (changed) {
     window.dispatchEvent(new CustomEvent("mcmods-permissions-changed", {
-      detail: { permissionVersion, rbacVersion },
+      detail: { permissionVersion, rbacVersion, projectAclVersion },
     }));
   }
-  observedAuthorizationVersion = version;
 }
 
-export function rememberAuthorizationVersion(permissionVersion?: number, rbacVersion?: number) {
+export function rememberAuthorizationVersion(permissionVersion?: number, rbacVersion?: number, projectAclVersion?: number) {
+  if (Number.isSafeInteger(projectAclVersion) && Number(projectAclVersion) >= 0) observedProjectAclVersion = String(projectAclVersion);
+  if (permissionVersion === undefined) observedProjectAclVersion = "";
   observedAuthorizationVersion = Number.isSafeInteger(permissionVersion) && Number(permissionVersion) > 0
     && Number.isSafeInteger(rbacVersion) && Number(rbacVersion) > 0
     ? `${permissionVersion}:${rbacVersion}`

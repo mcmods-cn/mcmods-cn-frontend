@@ -15,8 +15,9 @@ import {
   creatorHref,
   translatedRecord,
 } from "../_lib/community-api";
+import { useOwnedFileUpload } from "./use-owned-file-upload";
 import { useI18n } from "../_lib/i18n-provider";
-import { formatBytes, OSSFileRecord, uploadUserFileToOSS } from "../_lib/oss-upload";
+import { formatBytes, OSSFileRecord } from "../_lib/oss-upload";
 import { notifySite } from "../_lib/site-notice";
 import { CommentSection } from "./comment-section";
 import { FileDropZone } from "./file-drop-zone";
@@ -29,8 +30,8 @@ const claimMaximumFiles = 5;
 const claimMaximumBytes = 10 << 20;
 
 export function CreatorDetail({ kind, publicId }: { kind: CreatorKind; publicId: string }) {
-  const { token, user } = useAuthSnapshot();
-  return <CreatorDetailContent key={`${user?.id || "guest"}:${token}:${kind}:${publicId}`} kind={kind} publicId={publicId} />;
+  const { generation, token, user } = useAuthSnapshot();
+  return <CreatorDetailContent key={`${generation}:${user?.id || "guest"}:${token}:${kind}:${publicId}`} kind={kind} publicId={publicId} />;
 }
 
 function CreatorDetailContent({ kind, publicId }: { kind: CreatorKind; publicId: string }) {
@@ -147,6 +148,7 @@ function CreatorDetailContent({ kind, publicId }: { kind: CreatorKind; publicId:
 
 function ClaimCreatorDialog({ creator, token, onClose, onSubmitted }: { creator: CreatorSummary; token: string; onClose: () => void; onSubmitted: (status: "pending" | "approved") => void }) {
   const { t } = useI18n();
+  const ownedFiles = useOwnedFileUpload(token);
   const [proofMarkdown, setProofMarkdown] = useState("");
   const [proofFiles, setProofFiles] = useState<OSSFileRecord[]>([]);
   const proofFilesRef = useRef(proofFiles);
@@ -197,7 +199,7 @@ function ClaimCreatorDialog({ creator, token, onClose, onSubmitted }: { creator:
       await processOSSUploadBatch(tasks, {
         upload: (file) => {
           if (!mounted.current) throw new DOMException("The application dialog was closed", "AbortError");
-          return uploadUserFileToOSS(file, token, "creator-claim");
+          return ownedFiles.upload(file, "creator-claim");
         },
         shouldProcess: retryKey ? (task) => task.key === retryKey : undefined,
         onChange: (next) => { if (mounted.current) setUploadTasks(next); },
@@ -221,7 +223,7 @@ function ClaimCreatorDialog({ creator, token, onClose, onSubmitted }: { creator:
     operationInFlight.current = true;
     setSubmitting(true);
     try {
-      const result = await apiRequest<{ status: "pending" | "approved" }>(`/api/v1/creators/${encodeURIComponent(creator.publicId)}/claims`, { method: "POST", body: JSON.stringify({ proofMarkdown, proofFileIds: proofFilesRef.current.map((file) => file.id) }) }, token);
+      const result = await apiRequest<{ status: "pending" | "approved" }>(`/api/v1/creators/${encodeURIComponent(creator.publicId)}/claims`, { method: "POST", signal: ownedFiles.signal(), body: JSON.stringify({ proofMarkdown, proofFileIds: proofFilesRef.current.map((file) => file.id) }) }, token);
       submitted.current = true;
       if (mounted.current) setSubmittedSuccessfully(true);
       if (mounted.current) onSubmitted(result.status);

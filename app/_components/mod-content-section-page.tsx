@@ -25,9 +25,9 @@ import { useRotatingValue } from "./rotating-resource";
 import { CustomContentTemplateSettings } from "./custom-content-template-settings";
 
 export function ModContentSectionPage(props: { siteId: string; sectionId: string }) {
-  const { token, user } = useAuthSnapshot();
+  const { generation, user } = useAuthSnapshot();
   const { locale } = useI18n();
-  return <ModContentSectionSession key={`${user?.id || "guest"}:${token || "guest"}:${locale}:${props.siteId}:${props.sectionId}`} {...props} />;
+  return <ModContentSectionSession key={JSON.stringify([user?.id, generation, user?.permissionVersion, user?.rbacVersion, user?.projectAclVersion, locale, props.siteId, props.sectionId])} {...props} />;
 }
 
 function ModContentSectionSession({ siteId, sectionId }: { siteId: string; sectionId: string }) {

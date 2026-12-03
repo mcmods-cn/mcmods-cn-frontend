@@ -4,8 +4,9 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import type { CatalogResourceRef } from "../_lib/editor-types";
+import { useOwnedFileUpload } from "./use-owned-file-upload";
 import { useI18n } from "../_lib/i18n-provider";
-import { formatBytes, OSSFileRecord, uploadUserFileToOSS } from "../_lib/oss-upload";
+import { formatBytes, OSSFileRecord } from "../_lib/oss-upload";
 import {
   CreateServerRequest,
   DetectedServerMod,
@@ -85,6 +86,7 @@ export function ServerSubmissionWizard({
   const [proofFiles, setProofFiles] = useState<OSSFileRecord[]>([]);
   const [operationBusy, setOperationBusy] = useState(false);
   const [editorBusy, setEditorBusy] = useState(false);
+  const ownedFiles = useOwnedFileUpload(token);
   const operationInFlight = useRef(false);
   const editorInFlight = useRef(false);
   const mounted = useRef(false);
@@ -199,7 +201,7 @@ export function ServerSubmissionWizard({
     try {
       for (const file of files) {
         if (!mounted.current) return;
-        const uploaded = await uploadUserFileToOSS(file, token, "server-proof");
+        const uploaded = await ownedFiles.upload(file, "server-proof");
         setProofFiles((current) => current.some((item) => item.id === uploaded.id) ? current : [...current, uploaded]);
       }
     } catch (error) {
@@ -302,6 +304,7 @@ export function ServerSubmissionWizard({
 
   const form = (
     <section
+      onInputCapture={autoDraft.markEdited}
       aria-labelledby="server-submission-title"
       aria-modal={presentation === "dialog" ? true : undefined}
       className={`surface flex w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-[var(--line)] shadow-2xl ${presentation === "dialog" ? "max-h-[96dvh]" : ""}`}
@@ -313,7 +316,7 @@ export function ServerSubmissionWizard({
             <div>
               <h2 className="text-xl font-black" id="server-submission-title">{t(editing ? "servers.wizard.editTitle" : "servers.wizard.title")}</h2>
               {settings ? <p className="mt-1 text-sm text-[var(--muted)]">{t(editing ? "servers.wizard.editHint" : `servers.wizard.step${step}Hint`)}</p> : null}
-              <DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} />
+              <DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
             </div>
             <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={close}>
               {t(presentation === "page" ? "common.cancel" : "common.close")}

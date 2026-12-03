@@ -270,15 +270,25 @@ test("OCT02 catalog keeps the newest search result and nested keyboard actions",
 test("OCT02 favorite collection delete preserves cancellation, defaults and failed data", { timeout: 30_000 }, async () => {
   let deletions = 0;
   let shouldFail = true;
+  let itemReads = 0;
   let collections = [
     { id: "oct02fav1", name: "Default", isDefault: true, isPublic: false },
     { id: "oct02fav2", name: "Custom collection", isDefault: false, isPublic: false },
   ];
-  const browser = await formPage(({ path, method }) => {
+  const browser = await formPage(({ path, method, body }) => {
     if (path === "/api/v1/users/me/profile-settings") return { data: { publicId: "oct02user", username: "Fixture User", signature: "", signatureMaxBytes: 1000, avatarUrl: "", profileBackgroundUrl: "", timezone: "UTC", messageReceive: true, showOnlineStatus: false, onlineStatus: "hidden", publicCardStatSlots: [], cardStatisticOptions: [], canUpdateAvatar: false, canUseAnimatedAvatar: false } };
     if (path === "/api/v1/users/me/notification-settings") return { data: { emailEnabled: false, projectUpdatesEnabled: true } };
     if (path === "/api/v1/users/me/overview") return { data: { followers: 0, following: 0, blocked: 0, aiBalance: { limitTokens: 0, remainingTokens: 0, usedTokens: 0, reservedTokens: 0, unlimited: false } } };
+    if (path === "/api/v1/users/me/favorite-collections" && method === "POST") {
+      const collection = { id: "folder003", name: JSON.parse(body).name, isDefault: false, isPublic: false };
+      collections.push(collection);
+      return { data: collection };
+    }
     if (path === "/api/v1/users/me/favorite-collections") return { data: { items: collections, hasMore: false, nextCursor: "", limit: 20 } };
+    if (path === "/api/v1/users/me/favorite-collections/oct02fav1/items") {
+      itemReads++;
+      return { data: { items: [{ entityType: "mod", entityPublicId: "favitem01", metadata: { primaryName: "Current collection item" } }], hasMore: false, nextCursor: "", limit: 20 } };
+    }
     if (/^\/api\/v1\/users\/me\/favorite-collections\/[^/]+\/items$/.test(path)) return { data: { items: [], hasMore: false, nextCursor: "", limit: 20 } };
     if (path === "/api/v1/users/me/favorite-collections/oct02fav2" && method === "DELETE") {
       deletions++;
@@ -307,6 +317,13 @@ test("OCT02 favorite collection delete preserves cancellation, defaults and fail
     await remove.click();
     await page.waitForFunction(() => !document.querySelector("aside")?.textContent?.includes("Custom collection"));
     assert.equal(deletions, 2);
+    await page.getByText("Current collection item", { exact: true }).waitFor();
+    const newFolder = page.getByRole("textbox", { name: "New collection name" });
+    await newFolder.fill("Another collection");
+    await newFolder.press("Enter");
+    await page.locator("aside").getByText("Another collection", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Current collection item", { exact: true }).isVisible(), true);
+    assert.equal(itemReads, 1);
   } finally { await browser.close(); }
 });
 

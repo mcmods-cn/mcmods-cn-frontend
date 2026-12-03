@@ -148,8 +148,8 @@ const definitions = {
   },
   "resource-attributes": {
     group: "content", title: "admin.resourceAttributes.title", description: "admin.resourceAttributes.navDescription",
-    read: "admin.config.read",
-    render: ({ token }) => <AdminContentAttributePanel token={token} />,
+    read: "admin.config.read", write: "admin.config.write",
+    render: ({ token, access }) => <AdminContentAttributePanel token={token} canWrite={access.write} />,
   },
   "unresolved-references": {
     group: "content", title: "admin.unresolved.title", description: "admin.unresolved.navDescription",
