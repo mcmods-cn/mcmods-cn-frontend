@@ -28,3 +28,29 @@ test("the editor submits exactly one mutation for each asset kind", async () => 
   assert.match(source, /blueprints[\s\S]{0,500}\.\.\.content/);
   assert.doesNotMatch(source, /for \(const version[\s\S]{0,800}method: "PUT"/);
 });
+
+test("asset names use default-locale code points, translated byte bounds and typed publication receipts", async () => {
+  const { validAssetNames, assetReceiptMessage } = await import("./localized-asset-update.mts");
+  const version = (locale: string, name: string) => ({ locale, fields: { name, summary: "", contentMarkdown: "" } });
+  for (const [kind, limit] of [["skin", 80], ["blueprint", 120]] as const) {
+    const base = version("zh-CN", "𠮷".repeat(limit));
+    assert(validAssetNames(kind, "zh-CN", [base, version("ja-JP", "𠮷".repeat(128))]));
+    assert(!validAssetNames(kind, "zh-CN", [base, version("ja-JP", "𠮷".repeat(129))]));
+    assert(!validAssetNames(kind, "en-US", [base]));
+    assert(!validAssetNames(kind, "zh-CN", [version("zh-CN", base.fields.name + "a")]));
+    assert.equal(assetReceiptMessage({ reviewRequired: true }, kind, "a"), "assetEditor.pendingReview");
+    assert.equal(assetReceiptMessage({ reviewRequired: false }, kind, "a"), "assetEditor.published");
+    assert.equal(assetReceiptMessage({}, kind, "a"), "assetEditor.submitted");
+  }
+  assert.equal(assetReceiptMessage({ publicId: "a", kind: "cape" }, "skin", "a"), "assetEditor.published");
+});
+
+type SkinUpdate = Parameters<typeof import("./skin-api").updateSkin>[1];
+const legal: SkinUpdate = { model: "slim", defaultLocale: "en-US", localizations: [], reason: "edit" };
+// @ts-expect-error immutable texture kind is excluded from a skin update
+const immutableKind: SkinUpdate = { kind: "cape" };
+// @ts-expect-error uploaded texture cannot be replaced by a metadata update
+const immutableFile: SkinUpdate = { fileId: "another" };
+test("skin metadata update accepts the editable shape", () => {
+  assert.equal(legal.model, "slim"); assert.ok(immutableKind && immutableFile);
+});

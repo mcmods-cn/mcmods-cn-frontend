@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
 import { ApiError } from "./api-error.mts";
-import { resolveAIDeliveryFailure } from "./ai-delivery-retry.mts";
+import { resolveAIDeliveryFailure, taskExecutionAction } from "./ai-delivery-retry.mts";
 
 const row = { id: "internal1", task_uid: "task00001", status: "queued", delivery_failure: { deadLetterId: "9007199254740993", stage: "publish", retryable: true } };
 test("delivery retry accepts precise publisher-dead data and rejects consumers, unknown states and lossy IDs", () => {
@@ -41,7 +41,7 @@ async function harness(canEnqueue: boolean, failRefresh = false) {
       if (failRefresh) return Promise.reject(new Error("synthetic refresh failure"));
       return Promise.resolve([{ ...row, delivery_failure: null }]);
     },
-    resolveAIDeliveryFailure, ApiError,
+    resolveAIDeliveryFailure, taskExecutionAction, ApiError,
   };
   Reflect.set(globalThis, key, boundary);
   const source = await readFile(new URL("../_components/admin-ai-activity.tsx", import.meta.url), "utf8");
@@ -51,6 +51,7 @@ async function harness(canEnqueue: boolean, failRefresh = false) {
   const runtime = `const f=globalThis[${JSON.stringify(key)}];let index=0;
     const useState=(initial)=>{const i=index++;let v=typeof initial==='function'?initial():initial;if(i===0)v=[${JSON.stringify(row)}];f.state[i]=v;return[v,next=>{f.state[i]=typeof next==='function'?next(f.state[i]):next;}];};
     const useRef=(v)=>({current:v}),useCallback=(fn)=>fn,useEffectEvent=(fn)=>fn;
+    const document=new EventTarget();const taskExecutionAction=f.taskExecutionAction;
     const window={setTimeout:()=>0,clearTimeout:()=>{}};
     const useEffect=(fn)=>{const c=fn();if(c)f.cleanup.push(c);};
     const useI18n=()=>({t:key=>'translated:'+key});
@@ -110,4 +111,15 @@ test("read-only actors receive no action and leaving the panel suppresses late r
     assert.equal(writer.reads(), 0);
     assert.equal((writer.state[5] as Map<string, string>).size, 0);
   } finally { writer.close(); }
+});
+
+test("execution commands require the server's linked-attempt contract, a current UID and an eligible state", () => {
+  const current = { task_uid: "task", possiblyCharged: true, retryOfTaskId: null, retriedByTaskId: null };
+  assert.equal(taskExecutionAction({ ...current, status: "failed" }), "retry");
+  for (const status of ["queued","running","retrying"]) assert.equal(taskExecutionAction({ ...current,status }), "cancel");
+  for (const unavailable of [
+    { ...current, status: "completed" }, { ...current, status:"cancelled" },
+    { ...current, status:"failed", retriedByTaskId:"child" }, { ...current, status:"failed", task_uid:"" },
+    { task_uid:"legacy",status:"failed" }, { ...current,status:"failed",possiblyCharged:undefined },
+  ]) assert.equal(taskExecutionAction(unavailable),undefined);
 });

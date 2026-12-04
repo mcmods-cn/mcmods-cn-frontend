@@ -57,6 +57,7 @@ let activeUser: AuthUser | null = null;
 let bootstrapRequest: Promise<AuthUser | null> | null = null;
 let queuedPermissionRefresh: Promise<AuthUser | null> | null = null;
 let authGeneration = 0;
+let profileRevision = 0;
 let authReady = false;
 let authError = "";
 let authRetryAt = 0;
@@ -232,11 +233,15 @@ export async function acceptOAuthSession(isCurrent: () => boolean): Promise<Auth
   return user;
 }
 
-export function updateAuthProfile(user: AuthUser, fields: Pick<AuthUser, "username" | "avatarUrl" | "signature">) {
-  // A response to an edit cannot establish a session or update a new actor.
-  if (user !== activeUser || logoutIntent) return;
-  activeUser = { ...user, ...fields };
-  writeBrowserStorage(profileSyncKey, `${user.id}:${syncID()}`);
+function profileFields(user: Pick<AuthUser, "username" | "avatarUrl" | "signature">) {
+  return { username: user.username, avatarUrl: user.avatarUrl, signature: user.signature };
+}
+
+export function updateAuthProfile(session: ReturnType<typeof captureAuthenticatedSession>, fields: Pick<AuthUser, "username" | "avatarUrl" | "signature">) {
+  if (!activeUser || !session.isCurrent()) return;
+  activeUser = { ...activeUser, ...profileFields(fields) };
+  profileRevision++;
+  writeBrowserStorage(profileSyncKey, `${activeUser.id}:${syncID()}`);
   publishAuthSnapshot();
 }
 
@@ -424,6 +429,7 @@ async function bootstrapAuth(force = false) {
   if (bootstrapRequest) return bootstrapRequest;
   const generation = authGeneration;
   const loginBroadcast = readAuthSync();
+  const requestedProfileRevision = profileRevision;
   const request = backendFetch(`${API_BASE_URL}/api/v1/auth/me`, {
     credentials: "include",
     headers: { Accept: "application/json" },
@@ -462,7 +468,9 @@ async function bootstrapAuth(force = false) {
       }
       activeSessionMarker = nextMarker || (sameSession ? activeSessionMarker : "");
       const headerAcl = currentProjectAclVersion(response.headers.get("x-mcmods-project-acl-version"));
-      activeUser = normalizeAuthUser(user, headerAcl ?? (sameSession ? currentProjectAclVersion() ?? activeUser?.projectAclVersion : undefined));
+      const refreshed = sameSession && activeUser && requestedProfileRevision !== profileRevision
+        ? { ...user, ...profileFields(activeUser) } : user;
+      activeUser = normalizeAuthUser(refreshed, headerAcl ?? (sameSession ? currentProjectAclVersion() ?? activeUser?.projectAclVersion : undefined));
       rememberAuthorizationVersion(activeUser.permissionVersion, activeUser.rbacVersion, activeUser.projectAclVersion);
       return activeUser;
     })

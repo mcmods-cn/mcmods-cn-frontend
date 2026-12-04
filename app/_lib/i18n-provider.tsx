@@ -3,7 +3,7 @@
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
 import { createContext, use, useDeferredValue, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import { loadLocaleDictionary, readMessage, type Messages } from "./locale-dictionaries.mts";
-import { formatI18nMessage, parseI18nOverrides, type I18nOverrides } from "./i18n-message.mts";
+import { formatI18nMessage, parseI18nOverrides, readI18nOverride, type I18nOverrides } from "./i18n-message.mts";
 import {
   defaultUILocale,
   readUILocaleCookie,
@@ -21,6 +21,7 @@ export const supportedLocales = supportedUILocales;
 
 const localeSyncStorageKey = "mcmods-ui-locale-sync";
 let localeSyncChangedAt = 0;
+let temporaryLocale: Locale | undefined;
 const overrideStorageKey = "mcmods-i18n-overrides";
 const overrideEditStorageKey = "mcmods-i18n-edit-version";
 // In-flight local suggestions must also notice edits that restore the same text.
@@ -51,7 +52,7 @@ export function I18nProvider({ children, initialLocale, initialMessages }: {
   const overrides = useMemo(() => parseI18nOverrides(overrideSnapshot), [overrideSnapshot]);
 
   const setLocale = useCallback((nextLocale: Locale) => {
-    document.cookie = serializeUILocaleCookie(nextLocale);
+    persistLocale(nextLocale);
     localeSyncChangedAt = Date.now();
     writeBrowserStorage(localeSyncStorageKey, `${localeSyncChangedAt}:${nextLocale}`);
     window.dispatchEvent(new Event("mcmods-locale-change"));
@@ -97,7 +98,10 @@ export function I18nProvider({ children, initialLocale, initialMessages }: {
   }, []);
 
   const t = useCallback(
-    (key: string, params?: Record<string, string | number>) => formatI18nMessage(overrides[locale]?.[key] ?? readMessage(messages, key) ?? key, params),
+    (key: string, params?: Record<string, string | number>) => {
+      const original = readMessage(messages, key);
+      return formatI18nMessage(readI18nOverride(original, overrides[locale], key) ?? original ?? key, params);
+    },
     [locale, messages, overrides],
   );
 
@@ -121,7 +125,7 @@ function subscribeLocale(onStoreChange: () => void) {
       const hint = resolveUILocaleSyncHint(event.newValue, readBrowserStorage(localeSyncStorageKey), localeSyncChangedAt);
       if (hint) {
         localeSyncChangedAt = hint.changedAt;
-        document.cookie = serializeUILocaleCookie(hint.locale);
+        persistLocale(hint.locale);
       }
     }
     if (event.key === overrideStorageKey || event.key === overrideEditStorageKey || event.key === null) overrideEditVersion += 1;
@@ -135,8 +139,20 @@ function subscribeLocale(onStoreChange: () => void) {
   };
 }
 
+function cookieLocale() {
+  try { return readUILocaleCookie(document.cookie); } catch { return undefined; }
+}
+
+function persistLocale(locale: Locale) {
+  temporaryLocale = locale;
+  try {
+    document.cookie = serializeUILocaleCookie(locale);
+    if (cookieLocale() === locale) temporaryLocale = undefined;
+  } catch { /* Keep the in-memory selection when cookies are unavailable. */ }
+}
+
 function getLocaleSnapshot(): Locale {
-  return readUILocaleCookie(document.cookie) ?? defaultLocale;
+  return temporaryLocale ?? cookieLocale() ?? defaultLocale;
 }
 
 function getOverrideSnapshot() {

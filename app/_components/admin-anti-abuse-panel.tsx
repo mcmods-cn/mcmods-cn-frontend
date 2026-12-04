@@ -11,6 +11,7 @@ type RiskEvent = { id: string; username: string; action: string; objectKey: stri
 
 export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWrite: boolean }) {
   const { locale, t } = useI18n();
+  const numbers = new Intl.NumberFormat(locale);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [settings, setSettings] = useState<AntiAbuseSettings | null>(null);
   const [events, setEvents] = useState<RiskEvent[]>([]);
@@ -142,7 +143,7 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
         <Metric label={t("antiAbuse.challenges24h")} value={overview.counts?.["24h"]?.challenge || 0} />
         <Metric label={t("antiAbuse.activeRestrictions")} value={overview.activeRestrictions} />
         <Metric label={t("antiAbuse.highRiskUsers")} value={overview.highRiskUsers} />
-        <Metric label={t("antiAbuse.challengeOutcomes")} value={overview.challengePassed24h + overview.challengeFailed24h} />
+        <Metric label={t("antiAbuse.challengeOutcomes")} value={`${numbers.format(overview.challengePassed24h)} / ${numbers.format(overview.challengeFailed24h)}`} />
         <Metric label={t("antiAbuse.duplicateBlocked")} value={overview.duplicateBlocked24h} />
         <Metric label={t("antiAbuse.verifiedCrawler")} value={overview.verifiedCrawlerReads24h} />
         <Metric label={t("antiAbuse.unknownCrawler")} value={overview.unknownCrawlerReads24h} />
@@ -192,7 +193,9 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
   </div>;
 }
 
-function Metric({ label, value }: { label: string; value: number }) { return <div className="rounded-lg border border-[var(--line)] p-4"><b className="text-2xl">{value}</b><p className="text-sm text-[var(--muted)]">{label}</p></div>; }
+function Metric({ label, value }: { label: string; value: number | string }) {
+  const { locale } = useI18n();
+  return <div className="rounded-lg border border-[var(--line)] p-4"><b className="text-2xl">{typeof value === "number" ? value.toLocaleString(locale) : value}</b><p className="text-sm text-[var(--muted)]">{label}</p></div>; }
 function sumCounts(values?: Record<string, number>) { return Object.values(values || {}).reduce((sum, value) => sum + value, 0); }
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) { return <label className="flex items-center gap-2 rounded border border-[var(--line)] p-3"><input checked={checked} type="checkbox" onChange={(e) => onChange(e.target.checked)} /> {label}</label>; }
 const policyFields: ReadonlyArray<{ key: keyof AntiAbusePolicy; min: number; max: number }> = [

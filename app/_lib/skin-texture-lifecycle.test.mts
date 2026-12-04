@@ -118,3 +118,15 @@ test("a cape uses the selected skin's arm model and keeps the requested cape", (
   assert.deepEqual(skinPreviewAppearance({ skin: slim, cape: worn }, standard), { skin: standard, cape: worn, model: "default" });
   assert.deepEqual(skinPreviewAppearance(null, cape), { skin: undefined, cape, model: "default" });
 });
+
+test("textures resolving after unmount are disposed once without drawing", async () => {
+  const preview = await startPreview();
+  const textures = [new THREE.Texture(), new THREE.Texture()];
+  const disposals = [0, 0];
+  textures.forEach((texture, i) => texture.addEventListener("dispose", () => disposals[i]++));
+  preview.close();
+  preview.skin.resolve(textures[0]); preview.cape.resolve(textures[1]);
+  await setImmediate();
+  assert.deepEqual(disposals, [1, 1]); assert.equal(preview.gpu.draws, 0);
+  assert.equal(preview.frames.size, 0);
+});

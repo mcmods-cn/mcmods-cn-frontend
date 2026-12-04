@@ -111,16 +111,18 @@ test("the translation editor pages the entire dictionary and preserves local edi
     await rows.first().waitFor();
     assert.equal(await rows.count(), 50);
     const key = await rows.first().locator("td").first().innerText();
-    await rows.first().locator("textarea").fill("Saved local wording");
+    const original = await rows.first().locator("textarea").inputValue();
+    const savedWording = "Saved local wording " + (original.match(/\{[^{}]+\}/g) ?? []).join(" ");
+    await rows.first().locator("textarea").fill(savedWording);
     await page.getByRole("button", { name: "Next", exact: true }).click();
     assert.equal(await rows.count(), 50);
     assert.notEqual(await rows.first().locator("td").first().innerText(), key);
     await page.getByRole("button", { name: "Previous", exact: true }).click();
-    assert.equal(await rows.first().locator("textarea").inputValue(), "Saved local wording");
+    assert.equal(await rows.first().locator("textarea").inputValue(), savedWording);
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page.locator('input[placeholder*="key / text"]').fill(key);
     const row = rows.filter({ has: page.getByRole("cell", { name: key, exact: true }) });
-    assert.equal(await row.locator("textarea").inputValue(), "Saved local wording");
+    assert.equal(await row.locator("textarea").inputValue(), savedWording);
     await page.locator('input[placeholder*="key / text"]').fill("");
     assert.equal(await rows.first().locator("td").first().innerText(), key);
   } finally { await browser.close(); }
@@ -244,10 +246,11 @@ test("attribute template navigation keeps read-only fields disabled and the acti
 });
 
 test("moderating the last row of page two reloads the remaining first page", { timeout: 30_000 }, async () => {
-  let reviewed = false;
+  let reviewed = false, writes = 0;
+  const gate = Promise.withResolvers<void>();
   const offsets: number[] = [];
-  const browser = await fixture.page(({ path, method, url }) => {
-    if (path === "/api/v1/reviews/last" && method === "PATCH") { reviewed = true; return { data: { status: "approved" } }; }
+  const browser = await fixture.page(async ({ path, method, url }) => {
+    if (path === "/api/v1/reviews/last" && method === "PATCH") { writes++; await gate.promise; reviewed = true; return { data: { status: "approved" } }; }
     if (path === "/api/v1/reviews/content") {
       const offset = Number(url.searchParams.get("offset"));
       offsets.push(offset);
@@ -261,9 +264,15 @@ test("moderating the last row of page two reloads the remaining first page", { t
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page.getByRole("heading", { name: /Last pending record/ }).waitFor();
     await page.getByRole("button", { name: "Approve", exact: true }).click();
+    const reject = page.getByRole("button", { name:"Reject", exact:true });
+    assert(await reject.isDisabled());
+    assert(await page.getByRole("button",{name:"Previous",exact:true}).isDisabled());
+    await reject.evaluate(button => (button as HTMLButtonElement).click());
+    gate.resolve();
     await page.getByRole("heading", { name: /Earlier pending record/ }).waitFor();
+    assert.equal(writes,1);
     assert.deepEqual(offsets, [0, 50, 50, 0]);
-  } finally { await browser.close(); }
+  } finally { gate.resolve(); await browser.close(); }
 });
 
 test("pending notification writes disable both content inputs and template language controls", { timeout: 30_000 }, async () => {

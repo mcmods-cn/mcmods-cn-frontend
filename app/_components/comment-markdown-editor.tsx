@@ -255,7 +255,10 @@ export function CommentMarkdownEditor({
                 <p className="truncate text-sm font-bold">{attachment.name}</p>
                 <p className="text-xs text-[var(--muted)]">{formatBytes(attachment.sizeBytes)} · {isAutomaticLogAttachment(attachment.name) ? t("mods.comments.editor.logViewer") : t("mods.comments.editor.downloadableFile")}</p>
               </div>
-              <button className="focus-ring shrink-0 text-xs font-bold text-[var(--red)] hover:underline" type="button" onClick={() => onAttachmentsChange(attachments.filter((item) => item.id !== attachment.id))}>{t("common.delete")}</button>
+              <button className="focus-ring shrink-0 text-xs font-bold text-[var(--red)] hover:underline" type="button" disabled={disabled} onClick={() => {
+                activeAttachments.current = activeAttachments.current.filter((item) => item.id !== attachment.id);
+                onAttachmentsChange(activeAttachments.current);
+              }}>{t("common.delete")}</button>
             </div>
           ))}
           {uploads.map((upload) => (

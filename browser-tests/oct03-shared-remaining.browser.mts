@@ -86,6 +86,14 @@ test("OCT03 BUG048 queued translation refreshes balance on success and failure w
         if (outcome === "completed") await page.getByText("400", { exact: true }).waitFor();
       }
       await page.waitForFunction(() => [...document.querySelectorAll("button")].some(button => button.textContent === "AI translate" && !button.disabled));
+      if (outcome === "cached") {
+        const locale = page.locator("header select:visible").first();
+        await locale.selectOption("ja-JP");
+        await page.getByText("Synthetic notice notice048", { exact: true }).waitFor();
+        assert.equal(await page.getByText("Cached synthetic title", { exact: true }).count(), 0);
+        await locale.selectOption("en-US");
+        await page.getByText("Cached synthetic title", { exact: true }).waitFor();
+      }
       assert.equal(translationRequests, 1);
       assert.equal(balanceReads, outcome === "cached" ? 1 : 2);
       assert.equal(taskReads, outcome === "cached" ? 0 : 1);
@@ -122,7 +130,7 @@ test("OCT03 BUG136 skin and blueprint editors save one aggregate snapshot, retai
           if (fail) { started.resolve(); await release.promise; return { status: 503, error: "Synthetic aggregate save rejected" }; }
           const localizations = payload.localizations as Array<{ locale: string; name: string; summary: string; contentMarkdown: string }>;
           versions = localizations.map(item => ({ ...item, provenance: "human", reviewStatus: "approved", editable: true }));
-          return { data: base };
+          return { data: kind === "skin" ? base : {reviewRequired:true} };
         }
         return { data: base };
       }
@@ -152,7 +160,7 @@ test("OCT03 BUG136 skin and blueprint editors save one aggregate snapshot, retai
       assert.equal(await chinese.inputValue(), "已保存中文草稿");
       fail = false;
       await submit.click();
-      await page.getByText("Submitted. Language versions that require review will be published after approval.", { exact: true }).waitFor();
+      await page.getByText(kind === "skin" ? "Changes published." : "Submitted for review.", { exact: true }).waitFor();
       assert.equal(writes.length, 2);
       assert.equal(separateContentWrites, 0);
       assert.equal(writes[1].defaultLocale, "en-US");

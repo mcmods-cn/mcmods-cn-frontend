@@ -23,3 +23,11 @@ export function resolveAIDeliveryFailure(row: unknown): AIDeliveryFailure | null
     retryable: record.status === "queued" && taskUID.length > 0 && failure.retryable && failure.deadLetterId !== null,
   };
 }
+
+export function taskExecutionAction(row: Record<string, unknown>): "retry" | "cancel" | undefined {
+  // Older servers do not expose the execution ledger and linked attempts.
+  if (typeof row.task_uid !== "string" || !row.task_uid || typeof row.possiblyCharged !== "boolean"
+    || !Object.hasOwn(row, "retriedByTaskId") || !Object.hasOwn(row, "retryOfTaskId")) return;
+  if (row.status === "failed" && row.retriedByTaskId === null) return "retry";
+  if (["queued", "retrying", "running"].includes(String(row.status))) return "cancel";
+}

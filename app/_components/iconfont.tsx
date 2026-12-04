@@ -10,7 +10,9 @@ export function IconfontLoader({ symbolUrl, integrity }: { symbolUrl?: string; i
     const url = normalizeIconfontURL(symbolUrl);
     const sri = normalizeIconfontIntegrity(integrity);
     const identity = `${url}#${sri}`;
-    if (!url || !sri || Array.from(document.scripts).some((item) => item.dataset.mcmodsIconfont === identity)) return;
+    if (!url || !sri) return;
+    // The script owns the one-shot event, including intervals between React mounts.
+    if (Array.from(document.scripts).some((item) => item.dataset.mcmodsIconfont === identity)) return;
     const script = document.createElement("script");
     script.src = url;
     script.async = true;
@@ -18,13 +20,14 @@ export function IconfontLoader({ symbolUrl, integrity }: { symbolUrl?: string; i
     script.crossOrigin = "anonymous";
     script.referrerPolicy = "no-referrer";
     script.dataset.mcmodsIconfont = identity;
-    script.addEventListener("load", notifyIconfontChange);
-    script.addEventListener("error", notifyIconfontChange);
+    function settled() {
+      script.removeEventListener("load", settled);
+      script.removeEventListener("error", settled);
+      notifyIconfontChange();
+    }
+    script.addEventListener("load", settled);
+    script.addEventListener("error", settled);
     document.head.appendChild(script);
-    return () => {
-      script.removeEventListener("load", notifyIconfontChange);
-      script.removeEventListener("error", notifyIconfontChange);
-    };
   }, [integrity, symbolUrl]);
   return null;
 }

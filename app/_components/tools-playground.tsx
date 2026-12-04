@@ -144,6 +144,8 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
   const draftSaveSessionIDRef = useRef("");
   const draftSaveCoordinatorRef = useRef(createMarkdownDraftSaveCoordinator(0));
   const draftSaveAbortRef = useRef<AbortController | null>(null);
+  const saveTimer = useRef<number | undefined>(undefined);
+  const failedMarkdown = useRef<string | null>(null);
   const lastPersistedMarkdownRef = useRef<string | null>(null);
   const [markdown, setMarkdown] = useState(() => value ?? t("tools.playground.defaultMarkdown"));
   const markdownRef = useRef(markdown);
@@ -230,6 +232,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
     draftSaveCoordinatorRef.current = createMarkdownDraftSaveCoordinator(0);
     draftSaveSessionIDRef.current = globalThis.crypto?.randomUUID?.() ?? `markdown-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     lastPersistedMarkdownRef.current = null;
+    failedMarkdown.current = null;
     queueMicrotask(() => {
       if (!cancelled) {
         setDraftConflict(null);
@@ -279,10 +282,14 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
     };
   }, [authReady, draftLoadRetry, embedded, replaceMarkdownState, token]);
 
-  const saveDraft = useCallback(async () => {
+  const saveDraft = useCallback(async (automatic = false) => {
+    window.clearTimeout(saveTimer.current);
     if (embedded) return;
     if (!draftLoaded) return;
     const requestedMarkdown = markdownRef.current;
+    if (draftSaveAbortRef.current || requestedMarkdown === lastPersistedMarkdownRef.current
+      || (automatic && requestedMarkdown === failedMarkdown.current)) return;
+    failedMarkdown.current = null;
     if (!token) {
       const persisted = writeBrowserStorage("mcmods-markdown-playground-draft", requestedMarkdown);
       lastPersistedMarkdownRef.current = requestedMarkdown;
@@ -291,7 +298,6 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
     }
     const issued = issueMarkdownDraftSave(draftSaveCoordinatorRef.current, draftSaveSessionIDRef.current, requestedMarkdown);
     draftSaveCoordinatorRef.current = issued.coordinator;
-    draftSaveAbortRef.current?.abort();
     const saveController = new AbortController();
     draftSaveAbortRef.current = saveController;
     setSaving(true);
@@ -301,16 +307,19 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
         { method: "PUT", body: JSON.stringify(issued.request), signal: saveController.signal },
         token,
       );
+      if (saveController.signal.aborted) return;
       const applied = applyMarkdownDraftSaveResult(draftSaveCoordinatorRef.current, result);
       draftSaveCoordinatorRef.current = applied.coordinator;
-      if (!applied.isLatest || markdownRef.current !== requestedMarkdown) return;
+      if (!applied.isLatest) return;
       lastPersistedMarkdownRef.current = requestedMarkdown;
+      if (markdownRef.current !== requestedMarkdown) return;
       setSavedAt(result.updatedAt);
       setDraftConflict(null);
       setEditorMessage(t("tools.playground.saved"));
     } catch (error) {
       if (isRequestAbort(error)) return;
       if (issued.request.clientSequence !== draftSaveCoordinatorRef.current.latestIssuedSequence) return;
+      failedMarkdown.current = requestedMarkdown;
       if (error instanceof ApiError && error.status === 409 && error.code === "MARKDOWN_DRAFT_CONFLICT") {
         const conflict = parseMarkdownDraftConflict(error.details);
         if (conflict && conflict.clientSequence === issued.request.clientSequence) {
@@ -323,7 +332,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
       }
       setEditorMessage(cleanPlaygroundError(error, t("tools.playground.operationFailed")));
     } finally {
-      if (issued.request.clientSequence === draftSaveCoordinatorRef.current.latestIssuedSequence) {
+      if (draftSaveAbortRef.current === saveController && issued.request.clientSequence === draftSaveCoordinatorRef.current.latestIssuedSequence) {
         if (draftSaveAbortRef.current === saveController) draftSaveAbortRef.current = null;
         setSaving(false);
       }
@@ -334,12 +343,10 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
     if (embedded) return;
     if (!draftLoaded) return;
     if (draftConflict) return;
-    if (lastPersistedMarkdownRef.current === markdown) return;
-    const timer = window.setTimeout(() => {
-      void saveDraft();
-    }, 1800);
-    return () => window.clearTimeout(timer);
-  }, [draftConflict, draftLoaded, embedded, markdown, saveDraft]);
+    if (saving || lastPersistedMarkdownRef.current === markdown || failedMarkdown.current === markdown) return;
+    saveTimer.current = window.setTimeout(() => { void saveDraft(true); }, 1800);
+    return () => window.clearTimeout(saveTimer.current);
+  }, [draftConflict, draftLoaded, embedded, markdown, saveDraft, saving]);
 
   const keepLocalDraft = useCallback(() => {
     if (!draftConflict) return;

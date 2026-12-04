@@ -141,6 +141,7 @@ test("OCT02 private messages preserve new input during a send and clear bodies o
 test("OCT02 failed resource loading cannot expose an empty editor or autosave; retry hydrates the original record", { timeout: 30_000 }, async () => {
   let loads = 0;
   let drafts = 0;
+  let restores = 0;
   const section = { publicId: "oct02sect", versionPublicId: "oct02vers", templatePublicId: "oct02tmpl", templateCode: "items", templateBuiltin: true, templateI18nKey: "", parentPublicId: "", defaultLocale: "en-US", displayMode: "compact", ordinal: 0, status: "active", localizations: [], resourceCount: 1 };
   const browser = await controlledPage(({ path, method }) => {
     if (path === "/api/v1/mods/fixture-mod/content-sections") return { data: { items: [section] } };
@@ -150,18 +151,21 @@ test("OCT02 failed resource loading cannot expose an empty editor or autosave; r
       if (loads === 1) return { status: 503, code: "SERVICE_UNAVAILABLE", error: "Resource fixture unavailable" };
       return { data: { entityId: "oct02item", publicId: "oct02item", kindCode: "minecraft.item", canonicalId: "fixture:original_item", details: [{ versionPublicId: "oct02vers", sectionPublicId: "oct02sect", entryTypeCode: "default", definitionSchemaVersion: 1, defaultLocale: "en-US", definition: {}, status: "active", localizations: [{ locale: "en-US", name: "Original resource", summary: "", contentMarkdown: "Original resource body" }] }], versions: [{ publicId: "oct02vers", hasDetail: true }], capabilities: {} } };
     }
+    if (path === "/api/v1/users/me/drafts/fixture01") { restores++; return { status: 404, error: "No saved draft" }; }
     if (path === "/api/v1/users/me/drafts" && method === "POST") { drafts++; return { data: { updatedAt: timestamp } }; }
   });
   try {
     const { page } = browser;
-    await page.goto(`${fixture.origin}/mods/fixture-mod/resources/oct02item/edit?version=oct02vers&section=oct02sect`);
+    await page.goto(`${fixture.origin}/mods/fixture-mod/resources/oct02item/edit?version=oct02vers&section=oct02sect&draft=fixture01`);
     await page.getByText("Resource fixture unavailable", { exact: true }).waitFor();
     assert.equal(await page.locator("form textarea").count(), 0);
     assert.equal(drafts, 0);
+    assert.equal(restores, 0);
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await page.locator('input[value="fixture:original_item"]').waitFor();
     await page.locator('input[value="Original resource"]').waitFor();
     assert.equal(loads, 2);
+    assert.equal(restores, 1);
   } finally { await browser.close(); }
 });
 

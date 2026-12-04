@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
+import { useOwnedFileUpload } from "./use-owned-file-upload";
 import { updateAuthProfile, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import type { AITokenBalance, OnlineStatus } from "../_lib/user-api";
-import { formatBytes, OSSFileRecord, uploadUserFileToOSS } from "../_lib/oss-upload";
+import { formatBytes, OSSFileRecord } from "../_lib/oss-upload";
 import { createFavoriteCollection, deleteFavoriteCollection, FavoriteCollection, favoriteItemHref, FavoriteCollectionItem, FavoritePage, loadFavoriteCollections, loadFavoriteItems, updateFavoriteCollection } from "../_lib/favorite-api";
 import { UserEconomyPanel } from "./user-economy-panel";
 import { UserPlayerProfilesPanel } from "./user-player-profiles-panel";
@@ -82,6 +83,7 @@ function UserHomeSession() {
   const [notificationSettingsLoaded, setNotificationSettingsLoaded] = useState(false);
   const profileInitialized = useRef(false);
   const avatarWrite = useEditorWrite();
+  const profileOwner = useOwnedFileUpload(token, user?.id);
   const notificationInitialized = useRef(false);
   const initialErrorText = useEffectEvent((reason: unknown) => reason instanceof Error ? reason.message : t("common.loadFailed"));
   const [emailNotifications, setEmailNotifications] = useState(false);
@@ -130,21 +132,21 @@ function UserHomeSession() {
   }, [initialLoadAttempt, token]);
 
   async function updateProfile(payload: Record<string, unknown>, signal?: AbortSignal) {
-    if (!token) return null;
+    const session = profileOwner.session();
+    if (!session?.isCurrent()) return null;
     const nextProfile = await apiRequest<ProfileSettings>(
       "/api/v1/users/me/profile-settings",
       { method: "PUT", body: JSON.stringify(payload), signal },
       token,
     );
     signal?.throwIfAborted();
+    if (!session.isCurrent()) return null;
     setProfile(nextProfile);
     if ("username" in payload) setUsername((current) => current === payload.username ? nextProfile.username : current);
     if ("signature" in payload) setSignature((current) => current === payload.signature ? nextProfile.signature : current);
     if ("timezone" in payload) setTimezone((current) => current === payload.timezone ? nextProfile.timezone : current);
     if ("publicCardStatSlots" in payload) setCardSlots((current) => current === payload.publicCardStatSlots ? nextProfile.publicCardStatSlots : current);
-    if (user) {
-      updateAuthProfile(user, { username: nextProfile.username, avatarUrl: nextProfile.avatarUrl, signature: nextProfile.signature });
-    }
+    updateAuthProfile(session, nextProfile);
     return nextProfile;
   }
 
@@ -157,7 +159,7 @@ function UserHomeSession() {
     setSavingProfile(true);
     setMessage("");
     try {
-      await updateProfile({ signature });
+      if (!await updateProfile({ signature })) return;
       setMessage(t("user.profileSaved"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("user.profileSaveFailed"));
@@ -175,7 +177,7 @@ function UserHomeSession() {
     setSavingProfile(true);
     setMessage("");
     try {
-      await updateProfile({ username });
+      if (!await updateProfile({ username })) return;
       setMessage(t("user.usernameSaved"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("user.profileSaveFailed"));
@@ -189,7 +191,7 @@ function UserHomeSession() {
     setSavingProfile(true);
     setMessage("");
     try {
-      await updateProfile({ timezone });
+      if (!await updateProfile({ timezone })) return;
       setMessage(t("user.timezoneSaved"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("user.profileSaveFailed"));
@@ -203,7 +205,7 @@ function UserHomeSession() {
     setSavingProfile(true);
     setMessage("");
     try {
-      await updateProfile({ messageReceive: enabled });
+      if (!await updateProfile({ messageReceive: enabled })) return;
       setMessage(t("user.privateMessageSettingSaved"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("user.profileSaveFailed"));
@@ -217,7 +219,7 @@ function UserHomeSession() {
     setSavingProfile(true);
     setMessage("");
     try {
-      await updateProfile({ showOnlineStatus: enabled });
+      if (!await updateProfile({ showOnlineStatus: enabled })) return;
       setMessage(t("user.onlineStatusSettingSaved"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("user.profileSaveFailed"));
@@ -231,7 +233,7 @@ function UserHomeSession() {
     setSavingProfile(true);
     setMessage("");
     try {
-      await updateProfile({ publicCardStatSlots: cardSlots });
+      if (!await updateProfile({ publicCardStatSlots: cardSlots })) return;
       setMessage(t("user.userCardSettingSaved"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("user.profileSaveFailed"));
@@ -241,7 +243,7 @@ function UserHomeSession() {
   }
 
   async function uploadAvatar(file: File) {
-    if (!profile || !token) return;
+    if (!profile || !profileOwner.session()?.isCurrent()) return;
     const operation = avatarWrite.beginWrite();
     if (!operation) return;
     setSavingProfile(true);
@@ -258,9 +260,9 @@ function UserHomeSession() {
       const uploadFile = apng && file.type !== "image/apng"
         ? new File([file], file.name, { type: "image/apng", lastModified: file.lastModified })
         : file;
-      const uploaded = await uploadUserFileToOSS(uploadFile, token, "avatar", undefined, signal);
+      const uploaded = await profileOwner.upload(uploadFile, "avatar");
       signal.throwIfAborted();
-      await updateProfile({ avatarFileId: uploaded.id }, signal);
+      if (!await updateProfile({ avatarFileId: uploaded.id }, signal)) return;
       setMessage(t("user.avatarUpdated"));
     } catch (error) {
       if (!operation.signal.aborted) setMessage(error instanceof Error ? error.message : t("user.avatarUpdateFailed"));
@@ -624,8 +626,8 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
   const [favoriteCollectionCursorHistory, setFavoriteCollectionCursorHistory] = useState<string[]>([]);
   const [selection, setSelection] = useState<{ id: string | null; cursors: string[] }>({ id: null, cursors: [] });
   const { id: selectedId, cursors: favoriteItemCursorHistory } = selection;
-  const [items, setItems] = useState<FavoriteCollectionItem[]>([]);
-  const [itemPage, setItemPage] = useState<FavoritePage<FavoriteCollectionItem> | null>(null);
+  const [itemAttempt, setItemAttempt] = useState(0);
+  const [itemResult, setItemResult] = useState<{ key: string; page?: FavoritePage<FavoriteCollectionItem>; error?: string }>();
   const [collectionVersion, setCollectionVersion] = useState(0);
   const [name, setName] = useState("");
   const [newCollectionPublic, setNewCollectionPublic] = useState(false);
@@ -634,6 +636,10 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
   const [message, setMessage] = useState("");
   const currentCollectionCursor = favoriteCollectionCursorHistory.at(-1) ?? "";
   const currentItemCursor = favoriteItemCursorHistory.at(-1) ?? "";
+  const itemKey = JSON.stringify([token, selectedId, currentItemCursor, itemAttempt]);
+  const currentResult = itemResult?.key === itemKey ? itemResult : undefined;
+  const itemPage = currentResult?.page;
+  const items = itemPage?.items ?? [];
   const showLoadError = useEffectEvent((error: unknown) => {
     setMessage(error instanceof Error ? error.message : t("favorites.loadFailed"));
   });
@@ -651,7 +657,7 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
         if (cancelled) return;
         setCollections(next.items);
         setCollectionPage(next);
-        setSelection(current => next.items.some(item => item.id === current.id) ? current : { id: next.items[0]?.id ?? null, cursors: [] });
+        setSelection(current => next.items.some(item => item.id === current.id) ? current : { id: (next.items.find(item => item.isDefault) ?? next.items[0])?.id ?? null, cursors: [] });
         setMessage("");
       })
       .catch((error) => {
@@ -663,25 +669,13 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
     return () => { cancelled = true; };
   }, [currentCollectionCursor, collectionVersion, token]);
   useEffect(() => {
-    if (!selectedId) {
-      queueMicrotask(() => {
-        setItems([]);
-        setItemPage(null);
-      });
-      return;
-    }
+    if (!selectedId) return;
     let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setItems([]);
-        setItemPage(null);
-      }
-    });
     loadFavoriteItems(token, selectedId, currentItemCursor)
-      .then((result) => { if (!cancelled) { setItems(result.items); setItemPage(result); } })
-      .catch((error) => { if (!cancelled) showLoadError(error); });
+      .then(page => { if (!cancelled) setItemResult({ key: itemKey, page }); })
+      .catch(error => { if (!cancelled) setItemResult({ key: itemKey, error: error instanceof Error ? error.message : "" }); });
     return () => { cancelled = true; };
-  }, [currentItemCursor, selectedId, token]);
+  }, [currentItemCursor, itemKey, selectedId, token]);
 
   async function createCollection() {
     const nextName = name.trim();
@@ -706,6 +700,12 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
     setMessage("");
     try {
       await deleteFavoriteCollection(token, collection.id);
+      setCollections(current => current.filter(item => item.id !== collection.id));
+      if (selectedId === collection.id) {
+        setSelection({ id: collections.find(item => item.isDefault)?.id ?? null, cursors: [] });
+        setFavoriteCollectionCursorHistory([]);
+        setItemAttempt(value => value + 1);
+      }
       refreshCollections();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("favorites.deleteFailed"));
@@ -762,27 +762,30 @@ function FavoriteCollectionsPanel({ token }: { token: string }) {
       </div>
       {message ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm" role="status">{message}</p> : null}
       <div className="mt-5 grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="grid content-start gap-2">
+        <aside className="grid min-w-0 content-start gap-2">
           {loading ? <p className="p-3 font-bold text-[var(--muted)]">{t("common.loading")}</p> : collections.map((collection) => (
-            <div className={`flex items-center rounded-lg border ${selectedId === collection.id ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`} key={collection.id}>
+            <div className={`flex min-w-0 items-center rounded-lg border ${selectedId === collection.id ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`} key={collection.id}>
               <button className="focus-ring min-w-0 flex-1 px-3 py-3 text-left" type="button" onClick={() => { setSelection({ id: collection.id, cursors: [] }); }}>
                 <span className="block truncate font-bold">{collection.isDefault ? t("favorites.defaultFolder") : collection.name}</span>
                 <span className="text-xs text-[var(--muted)]">{collection.isPublic ? t("favorites.public") : t("favorites.private")}</span>
               </button>
-              <button className="focus-ring rounded p-2 text-xs font-bold text-[var(--accent)]" disabled={savingCollection} title={t("favorites.changeVisibility")} type="button" onClick={() => void toggleCollectionVisibility(collection)}>
+              <button className="focus-ring shrink-0 rounded p-2 text-xs font-bold text-[var(--accent)]" disabled={savingCollection} title={t("favorites.changeVisibility")} type="button" onClick={() => void toggleCollectionVisibility(collection)}>
                 {collection.isPublic ? t("favorites.makePrivate") : t("favorites.makePublic")}
               </button>
-              {!collection.isDefault ? <button className="focus-ring mr-2 rounded p-2 text-sm text-red-600" aria-label={t("common.delete")} disabled={savingCollection} title={t("common.delete")} type="button" onClick={() => void removeCollection(collection)}>×</button> : null}
+              {!collection.isDefault ? <button className="focus-ring mr-2 min-h-11 min-w-11 shrink-0 rounded p-2 text-sm text-red-600" aria-label={t("common.delete")} disabled={savingCollection} title={t("common.delete")} type="button" onClick={() => void removeCollection(collection)}>×</button> : null}
             </div>
           ))}
           {collectionPage && (favoriteCollectionCursorHistory.length > 0 || collectionPage.hasMore) ? <div className="mt-2 flex items-center justify-between gap-2"><button className="button-secondary focus-ring" disabled={loading || favoriteCollectionCursorHistory.length === 0} type="button" onClick={() => setFavoriteCollectionCursorHistory((history) => history.slice(0, -1))}>{t("common.previous")}</button><span className="text-xs font-bold text-[var(--muted)]">{t("favorites.page", { page: favoriteCollectionCursorHistory.length + 1 })}</span><button className="button-secondary focus-ring" disabled={loading || !collectionPage.hasMore || !collectionPage.nextCursor} type="button" onClick={() => setFavoriteCollectionCursorHistory((history) => [...history, collectionPage.nextCursor])}>{t("common.next")}</button></div> : null}
         </aside>
         <section className="min-w-0 rounded-lg border border-[var(--line)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-black">{selected?.isDefault ? t("favorites.defaultFolder") : selected?.name ?? t("favorites.title")}</h3>
+            <h3 className="min-w-0 [overflow-wrap:anywhere] font-black">{selected?.isDefault ? t("favorites.defaultFolder") : selected?.name ?? t("favorites.title")}</h3>
             {selected ? <div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-[var(--line)] px-2 py-1 text-xs font-bold">{selected.isPublic ? t("favorites.public") : t("favorites.private")}</span><FavoriteModpackExport collectionId={selected.id} collectionName={selected.isDefault ? t("favorites.defaultFolder") : selected.name} initialTaskId={exportTaskId} token={token} /></div> : null}
           </div>
-          {items.length ? <div className="mt-3 grid gap-3 sm:grid-cols-2">{items.map((item) => <Link className="focus-ring rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={favoriteItemHref(item)} key={`${item.entityType}:${item.entityPublicId}`}><span className="block truncate font-bold">{item.metadata.primaryName || item.metadata.secondaryName || item.metadata.title || item.entityPublicId}</span><span className="mt-1 block truncate text-xs text-[var(--muted)]">{item.entityType} · {item.entityPublicId}</span></Link>)}</div> : <p className="py-12 text-center text-sm text-[var(--muted)]">{t("favorites.empty")}</p>}
+          {currentResult && "error" in currentResult ? <div role="alert" className="py-6">
+            <p>{currentResult.error || t("favorites.loadFailed")}</p>
+            <button className="button-secondary focus-ring" type="button" onClick={() => setItemAttempt(value => value + 1)}>{t("common.retry")}</button>
+          </div> : !itemPage && (selectedId || loading) ? <p role="status">{t("common.loading")}</p> : items.length ? <div className="mt-3 grid gap-3 sm:grid-cols-2">{items.map((item) => <Link className="focus-ring rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={favoriteItemHref(item)} key={`${item.entityType}:${item.entityPublicId}`}><span className="block truncate font-bold">{item.metadata.primaryName || item.metadata.secondaryName || item.metadata.title || item.entityPublicId}</span><span className="mt-1 block truncate text-xs text-[var(--muted)]">{item.entityType} · {item.entityPublicId}</span></Link>)}</div> : <p className="py-12 text-center text-sm text-[var(--muted)]">{t("favorites.empty")}</p>}
           {itemPage && (favoriteItemCursorHistory.length > 0 || itemPage.hasMore) ? <div className="mt-4 flex items-center justify-between gap-2"><button className="button-secondary focus-ring" disabled={favoriteItemCursorHistory.length === 0} type="button" onClick={() => setSelection(current => ({ ...current, cursors: current.cursors.slice(0, -1) }))}>{t("common.previous")}</button><span className="text-xs font-bold text-[var(--muted)]">{t("favorites.page", { page: favoriteItemCursorHistory.length + 1 })}</span><button className="button-secondary focus-ring" disabled={!itemPage.hasMore || !itemPage.nextCursor} type="button" onClick={() => setSelection(current => ({ ...current, cursors: [...current.cursors, itemPage.nextCursor] }))}>{t("common.next")}</button></div> : null}
         </section>
       </div>

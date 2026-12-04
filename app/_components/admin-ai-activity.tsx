@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { ApiError, apiErrorMessage } from "../_lib/api-error.mts";
-import { resolveAIDeliveryFailure } from "../_lib/ai-delivery-retry.mts";
+import { resolveAIDeliveryFailure, taskExecutionAction } from "../_lib/ai-delivery-retry.mts";
 import { aiTaskStatuses, aiTaskStatusLabel, aiTranslationTaskTypes } from "../_lib/admin-ai-tasks";
 import { useI18n } from "../_lib/i18n-provider";
 import { EmptyState, InlineMessage, cleanError, displayCell, type LogRow } from "./admin-console-shared";
@@ -84,6 +84,8 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
   const [retryingUID, setRetryingUID] = useState("");
   const [deliveryQueuedUIDs, setDeliveryQueuedUIDs] = useState<Map<string, string>>(() => new Map());
   const [loading, setLoading] = useState(false);
+  const [completedActions, setCompletedActions] = useState<Record<string, string>>({});
+  const [pollFailures, setPollFailures] = useState(0);
   const acceptedUIDs = useRef(new Map<string, string>());
   const operationInFlight = useRef(false);
   const loadGeneration = useRef(0);
@@ -108,9 +110,10 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
     if (active.current) setLoading(true);
     try {
       const data = await apiRequest<LogRow[]>(`/api/v1/admin/ai/tasks?${params.toString()}`, { signal: controller.signal, cache: "no-store" }, token);
-      if (active.current && !controller.signal.aborted && generation === loadGeneration.current) setRows(data);
+      if (active.current && !controller.signal.aborted && generation === loadGeneration.current) { setRows(data); setPollFailures(0); }
     } catch (error) {
       if (!active.current || controller.signal.aborted || generation !== loadGeneration.current) return;
+      setPollFailures(count => count + 1);
       throw error;
     } finally {
       if (active.current && generation === loadGeneration.current) setLoading(false);
@@ -124,6 +127,19 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
     const timer = window.setTimeout(() => { void load().catch(reportLoadError); }, 0);
     return () => { window.clearTimeout(timer); invalidateLoad(); };
   }, [invalidateLoad, load, query, status]);
+
+  const hasActiveTasks = rows.some(row => ["queued", "running", "retrying"].includes(String(row.status)));
+  useEffect(() => {
+    if (!hasActiveTasks || loading || retryingUID) return;
+    let timer: number;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) timer = window.setTimeout(() => void load().catch(reportLoadError), Math.min(30000, 2500 * 2 ** Math.min(4, pollFailures)));
+    };
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", schedule); };
+  }, [hasActiveTasks, load, loading, pollFailures, query, retryingUID, status]);
 
   async function refresh() {
     setMessage("");
@@ -151,6 +167,32 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
     } catch (error) {
       if (active.current) setMessage(error instanceof ApiError && error.code === "AI_DELIVERY_RETRY_UNAVAILABLE"
         ? t("admin.ai.deliveryRetryUnavailable") : apiErrorMessage(error, t, t("admin.ai.deliveryRetryFailed")));
+    } finally {
+      operationInFlight.current = false;
+      if (active.current) setRetryingUID("");
+    }
+  }
+
+  async function changeExecution(row: LogRow) {
+    const action = taskExecutionAction(row);
+    const uid = String(row.task_uid);
+    if (!canEnqueue || !action || operationInFlight.current || completedActions[uid] === action) return;
+    const prompt = action === "retry" ? "admin.ai.confirmNewAttempt" : "admin.ai.confirmCancelTask";
+    if (!window.confirm(t(prompt, { id: uid }))) return;
+    operationInFlight.current = true;
+    setRetryingUID(uid);
+    try {
+      const result = await apiRequest<{ taskId: string; retryOfTaskId?: string; status: string }>(
+        `/api/v1/admin/ai/tasks/${encodeURIComponent(uid)}/${action}`, { method: "POST" }, token);
+      if (!active.current) return;
+      const valid = action === "retry" ? result.status === "queued" && result.retryOfTaskId === uid && result.taskId && result.taskId !== uid
+        : result.status === "failed" && result.taskId === uid;
+      if (!valid) throw new Error(t("common.loadFailed"));
+      setCompletedActions(current => ({ ...current, [uid]: action }));
+      setMessage(t("admin.ai.actionReceipt", { id: result.taskId, status: aiTaskStatusLabel(result.status, t) }));
+      await load();
+    } catch (error) {
+      if (active.current) setMessage(apiErrorMessage(error, t, t("common.loadFailed")));
     } finally {
       operationInFlight.current = false;
       if (active.current) setRetryingUID("");
@@ -218,6 +260,7 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
           <tbody>
             {rows.map((row) => {
               const failure = resolveAIDeliveryFailure(row);
+              const action = canEnqueue && taskExecutionAction(row);
               const queued = failure && deliveryQueuedUIDs.get(failure.taskUID) === failure.deadLetterId;
               return (
               <tr key={String(row.id)} className="align-top">
@@ -232,7 +275,9 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
                 <td className="border-b border-[var(--line)] py-2">
                   {failure ? <div className="grid gap-2"><span>{queued ? t("admin.ai.deliveryRetryQueued") : t("admin.ai.deliveryFailed")}</span>
                     {canEnqueue && failure.retryable && !queued ? <button className="button-secondary focus-ring" type="button" disabled={Boolean(retryingUID)} onClick={() => void retryDelivery(row)}>{retryingUID === failure.taskUID ? t("common.loading") : t("admin.ai.retryDelivery")}</button> : null}
-                  </div> : "—"}
+                  </div> : null}
+                  {action ? <button className="button-secondary focus-ring" type="button" disabled={Boolean(retryingUID) || completedActions[String(row.task_uid)] === action} onClick={() => void changeExecution(row)}>{t(action === "retry" ? "admin.ai.newAttempt" : "admin.ai.cancelTask")}</button> : null}
+                  {!action && !failure ? "—" : null}
                 </td>
               </tr>
               );
