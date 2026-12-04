@@ -95,11 +95,13 @@ test("the mod detail drops pending data before a different account resolves", { 
 
 test("guests keep the published project, tab history and language fallback", { timeout: 25_000 }, async () => {
   const localeFailure = Promise.withResolvers<void>();
-  const browser = await fixture.page(request => {
+  const releaseTranslation = Promise.withResolvers<void>();
+  const browser = await fixture.page(async request => {
     if (request.path === "/api/v1/auth/me") return { status: 401, error: "Guest" };
     if (request.path === `/api/v1/mods/${publicSlug}`) return { data: syntheticMod(false) };
     if (request.path === "/api/v1/content/r3publicmod" && request.url.searchParams.get("locale") === "fr-FR") {
       localeFailure.resolve();
+      await releaseTranslation.promise;
       return { status: 503, error: "Synthetic translation lookup unavailable" };
     }
     return supportEndpoints(request);
@@ -118,6 +120,8 @@ test("guests keep the published project, tab history and language fallback", { t
 
     await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("fr-FR");
     await localeFailure.promise;
+    assert.equal(await page.getByText(publicBody, { exact: true }).count(), 0);
+    releaseTranslation.resolve();
     await page.getByText(publicBody, { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "fr-FR");
   } finally {

@@ -23,7 +23,7 @@ test("root HTML and client translations share one request-visible locale authori
   assert.match(layout, /await loadLocaleDictionary\(initialLocale\)/);
   assert.doesNotMatch(provider, /_locales\/|flattenKeys|loadTranslationKeys/);
   assert.match(provider, /readUILocaleCookie\(document\.cookie\)/);
-  assert.match(provider, /document\.cookie\s*=\s*serializeUILocaleCookie\(nextLocale\)/);
+  assert.match(provider, /document\.cookie\s*=\s*serializeUILocaleCookie\(locale\)/);
   assert.match(provider, /document\.documentElement\.lang\s*=\s*locale/);
 });
 
@@ -45,4 +45,19 @@ test("UI locale registry normalizes aliases and round-trips the request cookie",
   assert.match(serialized, /SameSite=Lax/);
   assert.equal(readUILocaleCookie(`theme=dark; ${serialized}`), "fr-FR");
   assert.equal(readUILocaleCookie(`${uiLocaleCookieName}=pt-BR`), undefined);
+});
+
+test("Chinese and English recipe validation and new playground examples describe the implemented limits and preview", async () => {
+  const [{ default: zh }, { default: en }] = await Promise.all([import("../_locales/zh-CN.ts"), import("../_locales/en-US.ts")]);
+  assert.equal(zh.catalogEditor.required, "必填");
+  assert.equal(en.catalogEditor.required, "Required");
+  for (const dictionary of [zh,en]) {
+    assert.match(dictionary.catalogEditor.invalidCanvas, /1[–—-]8192/);
+    assert.match(dictionary.catalogEditor.invalidCanvas, /1[–—-]32/);
+    const example = dictionary.tools.playground.defaultMarkdown;
+    assert.match(example,/\[x\]/i);
+    assert.match(example,/:::details\[/);
+    assert.doesNotMatch(example,/not yet (implemented|available)|尚未实现/);
+  }
+  assert.match(JSON.stringify(zh), /"puzzle":"解谜"/);
 });

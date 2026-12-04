@@ -11,9 +11,11 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
   const { t } = useI18n();
   const [config, setConfig] = useState<LevelConfig | null>(null);
   const [tracks, setTracks] = useState<RoleTrack[]>([]);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
+    setLoadError("");
     try {
       const [nextConfig, nextTracks] = await Promise.all([
         apiRequest<LevelConfig>("/api/v1/admin/levels/config", {}, token),
@@ -22,7 +24,7 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
       setConfig(nextConfig);
       setTracks(nextTracks);
     } catch (error) {
-      notifyAdmin(apiErrorMessage(error, t, t("admin.community.loadFailed")), t("admin.noticeTitle"), "danger");
+      setLoadError(apiErrorMessage(error, t, t("admin.community.loadFailed")));
     }
   }, [canReadTracks, t, token]);
 
@@ -49,6 +51,7 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
     }
   }
 
+  if (!config && loadError) return <PanelState><p role="alert">{loadError}</p><button type="button" className="button-secondary focus-ring" onClick={() => void load()}>{t("common.retry")}</button></PanelState>;
   if (!config) return <PanelState>{t("common.loading")}</PanelState>;
 
   return (

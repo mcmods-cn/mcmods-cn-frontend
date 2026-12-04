@@ -1042,6 +1042,10 @@ function PermissionCatalogEditor({
           translations: setLocalizedText(permission.translations, targetLocale, { name, description }),
         };
       });
+      if (!completed) {
+        notifyAdminNotice(t("admin.ai.noUsableTranslations"), t("admin.noticeTitle"), "danger");
+        return;
+      }
       setDraft(nextDraft);
       notifyAdminNotice(t("admin.ai.translationCompleted", { count: completed }));
     } catch (error) {

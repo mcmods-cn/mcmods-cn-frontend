@@ -287,7 +287,7 @@ test("Leaving the template editor cancels its pending save and keeps the selecte
 });
 
 test("BUG047 conversation switches reject late initial and older-page bodies within one account", { timeout: 40_000 }, async () => {
-  for (const mode of ["initial", "older"] as const) {
+  for (const mode of ["initial", "older", "send"] as const) {
     const held = Promise.withResolvers<APIReply>();
     const started = Promise.withResolvers<void>();
     const message = (id: string, conversationId: string, body: string) => ({ id, conversationId, body, senderId: "partner-b", recipientId: "test048u1", createdAt: timestamp });
@@ -295,6 +295,7 @@ test("BUG047 conversation switches reject late initial and older-page bodies wit
       if (path === "/api/v1/notifications") return { data: { items: [], hasMore: false, nextCursor: "", limit: 50 } };
       if (path === "/api/v1/messages/conversations") return { data: { items: ["a", "b"].map(name => ({ id: `conv-${name}`, partnerId: `partner-${name}`, username: `Partner ${name.toUpperCase()}`, avatarUrl: "", onlineStatus: "offline", lastMessage: "Preview", unreadCount: 0, canMessage: true })), hasMore: false, nextCursor: "", limit: 30 } };
       if (method === "PUT" && path.endsWith("/presence")) return { data: { online: true } };
+      if (path === "/api/v1/messages/conversations/conv-a" && method === "POST") { started.resolve(); return held.promise; }
       if (path === "/api/v1/messages/conversations/conv-a" && method === "GET") {
         assert.equal(url.searchParams.get("limit"), "100");
         if (mode === "initial" || url.searchParams.has("cursor")) { started.resolve(); return held.promise; }
@@ -318,6 +319,11 @@ test("BUG047 conversation switches reject late initial and older-page bodies wit
       await page.goto(`${fixture.origin}/messages`);
       await page.getByRole("button", { name: "Private chats", exact: true }).click();
       await page.getByRole("button", { name: /Partner A/ }).click();
+      if (mode === "send") {
+        await page.getByText("A current body", { exact: true }).waitFor();
+        await page.getByPlaceholder("Write a private message").fill("Late A private body");
+        await page.getByRole("button", { name: "Send", exact: true }).click();
+      }
       if (mode === "older") {
         await page.getByText("A current body", { exact: true }).waitFor();
         await page.getByRole("button", { name: "Load older messages", exact: true }).click();
@@ -325,14 +331,15 @@ test("BUG047 conversation switches reject late initial and older-page bodies wit
       await started.promise;
       await page.getByRole("button", { name: /Partner B/ }).click();
       await page.getByText("B current body", { exact: true }).waitFor();
-      const completed = page.waitForResponse(response => response.url().includes("/conv-a?"));
-      held.resolve({ data: { items: [message("late-a", "conv-a", "Late A private body")], hasMore: false, nextCursor: "", limit: 100 } });
+      if (mode === "send") await page.getByPlaceholder("Write a private message").fill("B independent draft");
+      const completed = page.waitForResponse(response => mode === "send" ? response.request().method() === "POST" && response.url().endsWith("/conv-a") : response.url().includes("/conv-a?"));
+      held.resolve({ data: mode === "send" ? message("late-a", "conv-a", "Late A private body") : { items: [message("late-a", "conv-a", "Late A private body")], hasMore: false, nextCursor: "", limit: 100 } });
       await (await completed).finished();
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.equal(await page.getByText("Late A private body", { exact: true }).count(), 0);
       assert.equal(await page.getByText("A current body", { exact: true }).count(), 0);
       assert.equal(await page.getByText("B current body", { exact: true }).count(), 1);
-      assert.equal(await page.getByPlaceholder("Write a private message").inputValue(), "");
+      assert.equal(await page.getByPlaceholder("Write a private message").inputValue(), mode === "send" ? "B independent draft" : "");
     } finally { held.resolve({ data: { items: [], hasMore: false, nextCursor: "" } }); await browser.close(); }
   }
 });

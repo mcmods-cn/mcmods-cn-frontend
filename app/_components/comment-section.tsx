@@ -436,7 +436,7 @@ function CommentTree(props: CommentTreeProps) {
     try {
       const state = await setCommentWatch(comment.id, active, token);
       props.onItemsChange((items) => items.map((item) => item.id === comment.id
-        ? { ...item, currentUserWatch: active ? state : { active: false, mutedForever: false, unreadCount: 0, watchedReplies: 0 } }
+        ? { ...item, currentUserWatch: state }
         : item));
       props.onMessage(t(active ? "mods.comments.watched" : "mods.comments.unwatched"));
     } catch (error) {

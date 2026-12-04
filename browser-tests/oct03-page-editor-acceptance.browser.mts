@@ -340,3 +340,59 @@ test("FP034 permission comparison retains the chosen subjects across UI language
     assert.equal(posts.at(-1)?.right.code, "beta");
   } finally { delayed.resolve({ data: { left: {}, right: {}, rows: [] } }); await browser.close(); }
 });
+
+test("unsupported Markdown extensions preserve spelling and code boundaries in the rendered preview", async () => {
+  const browser = await controlled(({ path }) => path === "/api/v1/auth/me" ? { status: 401 } : undefined);
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/tools/playground");
+    const tokens = ["[video:unsupported]", "[vEdIo:bad]", "[gEoGeBrA:!]", "[video:incomplete"];
+    const preview = page.locator("article.markdown-preview");
+    await page.locator('textarea[spellcheck="false"]').fill(tokens.join("\n\n") + "\n\n`[VIDEO:code]`");
+    for (const token of tokens) {
+      await preview.getByText(token, { exact: true }).waitFor().catch(async error => { throw new Error(await preview.innerText(), {cause:error}); });
+    }
+    assert.equal(await preview.locator("code").innerText(), "[VIDEO:code]");
+    assert.equal(await preview.locator("iframe").count(), 0);
+  } finally { await browser.close(); }
+});
+
+test("manual playground save coalesces a pending autosave and retries a failed snapshot only on request", async () => {
+  const held = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+  const writes: string[] = [];
+  const browser = await controlled(async ({ path, method, body }) => {
+    if (path !== "/api/v1/users/me/markdown-playground") return;
+    if (method === "GET") return { data: { content: "Existing custom draft", revision: 9, updatedAt: stamp } };
+    const dto = JSON.parse(body); writes.push(dto.content);
+    if (writes.length === 1) { started.resolve(); await held.promise; return { status: 503, error: "Temporary save failure" }; }
+    return { data: { revision: 10, clientSequence: dto.clientSequence, updatedAt: stamp } };
+  });
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/tools/playground");
+    const editor = page.locator('textarea[spellcheck="false"]');
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('textarea[spellcheck="false"]')?.value === "Existing custom draft");
+    await page.clock.install();
+    await editor.fill("Snapshot one");
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await save.click(); await started.promise;
+    await page.clock.fastForward(6000);
+    assert.deepEqual(writes, ["Snapshot one"]);
+    held.resolve();
+    await page.getByText("Temporary save failure", { exact: true }).waitFor();
+    const language = page.locator("header select:visible").first();
+    await language.selectOption("zh-CN");
+    await page.waitForFunction(() => document.documentElement.lang === "zh-CN");
+    await page.clock.fastForward(12000);
+    await language.selectOption("en-US");
+    await page.waitForFunction(() => document.documentElement.lang === "en-US");
+    assert.equal(writes.length, 1);
+    await save.click();
+    await page.getByText("Saved.", { exact: true }).waitFor();
+    assert.deepEqual(writes, ["Snapshot one","Snapshot one"]);
+    await editor.fill("Next snapshot");
+    const next = page.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/markdown-playground"));
+    await page.clock.fastForward(2000); await next;
+    assert.deepEqual(writes, ["Snapshot one","Snapshot one","Next snapshot"]);
+  } finally { held.resolve(); await browser.close(); }
+});

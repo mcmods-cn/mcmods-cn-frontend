@@ -27,7 +27,7 @@ export function ModDetailLoader({ siteId }: { siteId: string }) {
       : record;
     return backendModToCatalogEntry(localizedRecord);
   }, [locale, siteId, token]);
-  const { state, retry } = useProjectDetailQuery<ModCatalogEntry>(auth, siteId, load);
+  const { state, retry } = useProjectDetailQuery<ModCatalogEntry>(auth, `${siteId}:${locale}`, load);
 
   if (state.status === "ready") return <ModDetail mod={state.data} />;
   return <ProjectDetailLoadFeedback errorTitle={t("mods.detail.loadFailed")} notFoundTitle={t("mods.detail.notFound")} onRetry={retry} state={state} />;

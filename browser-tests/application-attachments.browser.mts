@@ -36,7 +36,7 @@ for (const kind of ["creator", "project"] as const) test(`OCT02 ${kind} proof re
     if (path === "/api/v1/creators/proofauth/claims" || path === "/api/v1/projects/blueprint/proofproj/editor-applications") {
       applicationWrites++;
       const request = JSON.parse(body) as { proofMarkdown: string; proofFileIds?: string[]; attachmentIds?: string[] };
-      assert.equal(request.proofMarkdown, "Synthetic preserved proof");
+      assert.equal(request.proofMarkdown, kind === "creator" && applicationWrites > 1 ? "" : "Synthetic preserved proof");
       assert.deepEqual(request.proofFileIds ?? request.attachmentIds, ["prooffil1", "prooffil2"]);
       if (applicationWrites === 1) { submitted.resolve(); return application.promise; }
       return { data: { id: "proofapp1", status: "pending" } };
@@ -47,6 +47,18 @@ for (const kind of ["creator", "project"] as const) test(`OCT02 ${kind} proof re
     await page.goto(`${fixture.origin}/${kind === "creator" ? "authors/proofauth" : "blueprints/proofproj"}`);
     await page.getByRole("button", { name: kind === "creator" ? "Claim" : "Apply to become this project's editor", exact: true }).click();
     const dialog = page.getByRole("dialog");
+    if (kind === "creator") {
+      const proof = dialog.getByRole("textbox", { name: /Proof/ });
+      const submit = dialog.locator('button[type="submit"]');
+      for (const invalid of ["   ", "𠮷".repeat(10001)]) {
+        await proof.fill(invalid);
+        assert(await submit.isDisabled());
+        await dialog.evaluate(form => (form as HTMLFormElement).requestSubmit());
+        assert.equal(applicationWrites, 0);
+      }
+      await proof.fill("𠮷".repeat(10000));
+      assert(await submit.isEnabled());
+    }
     await dialog.locator("textarea").fill("Synthetic preserved proof");
     await dialog.locator('input[type="file"]').setInputFiles([{ name: "first.txt", mimeType: "text/plain", buffer: Buffer.from("synthetic first proof") }, { name: "second.txt", mimeType: "text/plain", buffer: Buffer.from("synthetic second proof") }]);
     const retry = dialog.getByRole("button", { name: "Retry", exact: true });
@@ -67,6 +79,7 @@ for (const kind of ["creator", "project"] as const) test(`OCT02 ${kind} proof re
     const notice = page.getByRole("alertdialog");
     if (await notice.count()) await notice.getByRole("button", { name: "Close", exact: true }).click();
     assert.equal(await dialog.locator("textarea").inputValue(), "Synthetic preserved proof");
+    if (kind === "creator") await dialog.locator("textarea").fill("   ");
     await save.click();
     if (kind === "creator") await dialog.waitFor({ state: "detached" });
     else {

@@ -199,6 +199,9 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
   const [facets, setFacets] = useState<ReviewQueueResponse["facets"]>({ categories: [], operations: [], projectTypes: [] });
   const [editorNextCursor, setEditorNextCursor] = useState("");
   const [editorLoadingMore, setEditorLoadingMore] = useState(false);
+  const [reading, setReading] = useState(true);
+  const [reviewing, setReviewing] = useState(false);
+  const reviewLock = useRef(false);
   const editorPageRequest = useRef<number | null>(null);
   const requestGeneration = useRef(0);
   const requestController = useRef<AbortController | null>(null);
@@ -215,6 +218,7 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
     const appendEditorPage = kind === "editor" && Boolean(editorCursor);
     if (appendEditorPage && editorPageRequest.current !== null) return;
     const generation = ++requestGeneration.current;
+    setReading(true);
     editorPageRequest.current = appendEditorPage ? generation : null;
     requestController.current?.abort();
     const controller = new AbortController();
@@ -248,6 +252,7 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
       setMessage(error instanceof Error ? error.message : t("admin.reviews.loadFailed"));
     } finally {
       if (generation === requestGeneration.current) {
+        setReading(false);
         editorPageRequest.current = null;
         setEditorLoadingMore(false);
       }
@@ -262,12 +267,19 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
   }, [load]);
 
   async function review(item: ModContentReviewItem | ProjectEditorApplication, status: "approved" | "rejected") {
+    if (reviewLock.current || reading) return;
+    reviewLock.current = true;
+    setReviewing(true);
+    const generation = requestGeneration.current;
     const url = "reviewUrl" in item ? item.reviewUrl : `/api/v1/admin/project-editor-applications/${item.id}`;
     try {
       await apiRequest(url, { method: "PATCH", body: JSON.stringify({ status, note: notes[item.id] ?? "" }) }, token);
-      await load();
+      if (generation === requestGeneration.current) await load();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("admin.reviews.reviewFailed"));
+      if (generation === requestGeneration.current) setMessage(error instanceof Error ? error.message : t("admin.reviews.reviewFailed"));
+    } finally {
+      reviewLock.current = false;
+      setReviewing(false);
     }
   }
 
@@ -280,7 +292,7 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
     }
   }
 
-return <section>
+return <fieldset className="min-w-0" disabled={reading || reviewing}>
   <p className="text-sm text-[var(--muted)]">{t(`admin.reviews.${kind}Description`)}</p>
   {kind === "content" ? <form className="surface mt-4 grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_repeat(3,minmax(150px,210px))_auto]" onSubmit={(event) => { event.preventDefault(); setPage(0); setSearch(searchInput.trim()); }}>
     <input className="field" type="search" value={searchInput} placeholder={t("admin.reviews.searchPlaceholder")} onChange={(event) => setSearchInput(event.target.value)} />
@@ -302,7 +314,7 @@ return <section>
   <div className="mt-5 grid gap-4">{items.map((item) => { const content = "reviewUrl" in item; const title = content ? item.title : t("admin.reviews.applicationKinds.editor"); const summary = content ? item.summary : item.proofMarkdown; const name = item.username; const projectName = content ? item.modName : item.targetName; const historyHref = content ? contentReviewHistoryHref(item) : item.targetUrl; return <article key={`${content ? item.source : "editor"}-${item.id}`} className="surface p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><div className="mb-2 flex flex-wrap gap-2">{content ? <><span className="rounded-full bg-[var(--panel-subtle)] px-2.5 py-1 text-xs font-bold text-[var(--accent)]">{reviewFacetLabel(t, "categories", item.category)}</span><span className="rounded-full bg-[var(--panel-subtle)] px-2.5 py-1 text-xs font-bold">{reviewFacetLabel(t, "operations", item.operation)}</span>{item.reviewerScope === "project" ? <span className="rounded-full border border-[var(--accent)] px-2.5 py-1 text-xs font-bold text-[var(--accent)]">{t("admin.reviews.projectScoped")}</span> : null}</> : null}</div><h3 className="break-words text-lg font-black">{projectName} · {title}</h3><p className="mt-1 text-sm text-[var(--muted)]">{name} · {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAt))}</p>{content && item.projectId ? <p className="mt-1 font-mono text-xs text-[var(--muted)]">{item.projectType}: {item.projectId}</p> : !content ? <p className="mt-1 font-mono text-xs text-[var(--muted)]">{item.targetType}: {item.targetId}</p> : null}</div>{historyHref ? <Link className="button-secondary focus-ring" href={historyHref} target={content && (item.source === "blueprint" || item.source === "skin") ? "_blank" : undefined}>{t("admin.reviews.viewDetails")}</Link> : null}</div><p className="mt-4 whitespace-pre-wrap text-sm leading-7">{summary || t("admin.reviews.noDescription")}</p>{!content && item.attachments.length ? <div className="mt-3 flex flex-wrap gap-2">{item.attachments.map((attachment) => <button key={attachment.id} className="button-secondary focus-ring" type="button" onClick={() => void openAttachment(item.id, attachment.id)}>{attachment.originalName} · {formatBytes(attachment.sizeBytes)}</button>)}</div> : null}{content && ["mod", "modpack", "simple_project", "project_changelog"].includes(item.aggregateType) ? <AdminReviewPreview key={`${item.id}:${token}`} revisionId={item.id} token={token} /> : null}<textarea className="field mt-4 min-h-20 resize-y" value={notes[item.id] ?? ""} placeholder={t("admin.reviews.notePlaceholder")} onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))} /><div className="mt-3 flex justify-end gap-2"><button className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={() => void review(item, "rejected")}>{t("admin.reviews.reject")}</button><button className="button-primary focus-ring" type="button" onClick={() => void review(item, "approved")}>{t("admin.reviews.approve")}</button></div></article>; })}{items.length === 0 ? <div className="surface grid min-h-52 place-items-center p-6 text-center font-bold text-[var(--muted)]">{t("admin.reviews.empty")}</div> : null}</div>
   {kind === "content" && (page > 0 || total > pageSize) ? <nav className="mt-5 flex items-center justify-between gap-3" aria-label={t("admin.reviews.paginationLabel")}><button className="button-secondary focus-ring" disabled={page === 0} type="button" onClick={() => setPage((current) => Math.max(0, current - 1))}>{t("common.previous")}</button><span className="text-sm font-bold text-[var(--muted)]">{t("admin.reviews.pageSummary", { page: page + 1, pages: Math.max(1, Math.ceil(total / pageSize)), total })}</span><button className="button-secondary focus-ring" disabled={(page + 1) * pageSize >= total} type="button" onClick={() => setPage((current) => current + 1)}>{t("common.next")}</button></nav> : null}
   {kind === "editor" && editorNextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={editorLoadingMore} type="button" onClick={() => void load(editorNextCursor)}>{editorLoadingMore ? t("common.loading") : t("admin.reviews.loadMore")}</button> : null}
-</section>;
+</fieldset>;
 }
 export function ProjectReviewQueuePage() {
   const { ready, token, user } = useAuthSnapshot();

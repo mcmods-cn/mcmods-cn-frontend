@@ -26,6 +26,7 @@ for (const actor of actors) test(`account creation matches the user's capabiliti
     } };
     if (request.path === "/api/v1/admin/users" && request.method === "POST") {
       requests.push(JSON.parse(request.body));
+      if (actor.canAssign && requests.length === 1) return { status: 409, error: "Name unavailable" };
       return { data: { id: "fixture02" }, status: 201 };
     }
   }, { viewport: { width: actor.width, height: 850 }, colorScheme: actor.width === 390 ? "dark" : "light" });
@@ -54,8 +55,18 @@ for (const actor of actors) test(`account creation matches the user's capabiliti
     await page.getByLabel("Initial password", { exact: true }).fill("test-only-password");
     if (actor.canAssign) await roles.fill("editor");
     await createButton.click();
+    if (actor.canAssign) {
+      await page.getByText("Name unavailable", { exact: true }).first().waitFor();
+      const close = page.getByRole("alertdialog").getByRole("button", { name: "Close", exact: true });
+      if (await close.isVisible()) await close.click();
+      assert.equal(await roles.inputValue(), "editor");
+      assert.equal(await page.getByLabel("Username", { exact: true }).inputValue(), "fixture-new-user");
+      assert(await createButton.isEnabled());
+      await createButton.click();
+    }
     await page.getByText("User created", { exact: true }).waitFor();
-    assert.equal(requests.length, 1);
+    assert.equal(requests.length, actor.canAssign ? 2 : 1);
+    if (actor.canAssign) assert.deepEqual(requests[0], requests[1]);
     if (actor.canAssign) assert.deepEqual(requests[0].roles, ["editor"]);
     else assert.equal(Object.hasOwn(requests[0], "roles"), false);
   } finally { await browser.close(); }

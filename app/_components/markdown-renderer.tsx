@@ -46,8 +46,8 @@ type MarkdownRendererProps = {
 };
 
 const iconSyntaxPattern = /\[icon:([a-zA-Z0-9_-]+)(?:=([^\],]+))?(?:,([^\]]+))?\]/g;
-const videoSyntaxPattern = /\[(?:vedio|video):([^\]]+)]/gi;
-const geogebraSyntaxPattern = /\[GeoGebra:([^\]]+)]/gi;
+const videoSyntaxPattern = /\[(?:vedio|video):(?:[^\]\r\n]*\])?/gi;
+const geogebraSyntaxPattern = /\[GeoGebra:(?:[^\]\r\n]*\])?/gi;
 const timeSyntaxPattern = /\[time:utc[+-]\d{1,2}(?::?\d{2})?;\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}]/gi;
 const blueprintSyntaxPattern = /\[bluemap:([a-z0-9]{9})]/gi;
 const introSyntaxPattern = /\[intro:([a-z0-9]{9})]/gi;
@@ -717,12 +717,12 @@ function splitTextNode(value: string, matcher: RegExp, abbreviations: Map<string
       nodes.push(icon ? createIconNode(icon.name, icon.value, icon.unit) : { type: "text", value: token });
     } else if (groups.protectedVideo) {
       const token = decoded!;
-      const video = createVideoEmbedNode(token, isMainlandChina);
-      nodes.push(video ?? { type: "text", value: `[vedio:${token}]` });
+      const video = createVideoEmbedNode(token.slice(token.indexOf(":") + 1, -1), isMainlandChina);
+      nodes.push(video ?? { type: "text", value: token });
     } else if (groups.protectedGeogebra) {
       const token = decoded!;
-      const geogebra = createGeoGebraEmbedNode(token);
-      nodes.push(geogebra ?? { type: "text", value: `[GeoGebra:${token}]` });
+      const geogebra = createGeoGebraEmbedNode(token.slice(token.indexOf(":") + 1, -1));
+      nodes.push(geogebra ?? { type: "text", value: token });
     } else if (groups.protectedTime) {
       const token = decoded!;
       nodes.push(createTimeNode(token) ?? { type: "text", value: token });
@@ -755,8 +755,8 @@ function splitTextNode(value: string, matcher: RegExp, abbreviations: Map<string
 function protectCustomSyntax(markdown: string) {
   return transformMarkdownOutsideCode(escapeMarkdownMarkerLiterals(markdown), (text) => text
     .replace(iconSyntaxPattern, (token) => `${iconMarkerStart}${encodeURIComponent(token)}${customMarkerEnd}`)
-    .replace(videoSyntaxPattern, (_token, payload: string) => `${videoMarkerStart}${encodeURIComponent(payload)}${customMarkerEnd}`)
-    .replace(geogebraSyntaxPattern, (_token, payload: string) => `${geogebraMarkerStart}${encodeURIComponent(payload)}${customMarkerEnd}`)
+    .replace(videoSyntaxPattern, (token) => `${videoMarkerStart}${encodeURIComponent(token)}${customMarkerEnd}`)
+    .replace(geogebraSyntaxPattern, (token) => `${geogebraMarkerStart}${encodeURIComponent(token)}${customMarkerEnd}`)
     .replace(timeSyntaxPattern, (token) => `${timeMarkerStart}${encodeURIComponent(token)}${customMarkerEnd}`)
     .replace(blueprintSyntaxPattern, (_token, publicId: string) => `${blueprintMarkerStart}${encodeURIComponent(publicId.toLowerCase())}${customMarkerEnd}`)
     .replace(introSyntaxPattern, (_token, publicId: string) => `${introMarkerStart}${encodeURIComponent(publicId.toLowerCase())}${customMarkerEnd}`)

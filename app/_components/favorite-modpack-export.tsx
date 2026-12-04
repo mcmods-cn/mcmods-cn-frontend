@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   createFavoriteModpackExport,
   downloadFavoriteModpackExport,
@@ -48,7 +48,10 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
   const [unreadTaskId, setUnreadTaskId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const downloadedTask = useRef("");
+  const autoAttempted = useRef(new Set<string>());
+  const downloads = useRef(new Set<string>());
+  const [downloadStates, setDownloadStates] = useState<Record<string, string>>({});
+  const [pollError, setPollError] = useState<{ id: string; message: string }>();
   const [acceptedTaskId, setAcceptedTaskId] = useState("");
   const mutationInFlight = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -253,9 +256,9 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
     const refresh = async () => {
       try {
         const next = await loadFavoriteModpackExport(token, polledTaskID);
-        if (!cancelled) setDetail(next);
+        if (!cancelled) { setDetail(next); setPollError(undefined); }
       } catch (reason) {
-        if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason));
+        if (!cancelled) setPollError({ id: polledTaskID, message: reason instanceof Error ? reason.message : String(reason) });
       } finally {
         if (!cancelled) timer = window.setTimeout(refresh, 2500);
       }
@@ -267,12 +270,29 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
     };
   }, [polledTaskID, polledTaskStatus, open, token]);
 
+  const downloadTask = useCallback(async (task: FavoriteModpackExportTask) => {
+    if (downloads.current.has(task.id)) return;
+    downloads.current.add(task.id);
+    setDownloadStates(states => ({ ...states, [task.id]: "loading" }));
+    let result = "";
+    try {
+      await downloadFavoriteModpackExport(token, task.id, exportFilename(task));
+    } catch (reason) { result = favoriteModpackExportDownloadErrorKey(reason); }
+    finally {
+      downloads.current.delete(task.id);
+      setDownloadStates(states => ({ ...states, [task.id]: result }));
+    }
+  }, [token]);
+
   useEffect(() => {
-    if (!detail?.downloadAvailable || detail.task.status !== "ready" || downloadedTask.current === detail.task.id) return;
-    downloadedTask.current = detail.task.id;
-    void downloadFavoriteModpackExport(token, detail.task.id, exportFilename(detail.task))
-      .catch((reason) => setError(t(favoriteModpackExportDownloadErrorKey(reason))));
-  }, [detail, t, token]);
+    if (!detail?.downloadAvailable || detail.task.status !== "ready" || autoAttempted.current.has(detail.task.id)) return;
+    autoAttempted.current.add(detail.task.id);
+    void downloadTask(detail.task);
+  }, [detail, downloadTask]);
+
+  const downloadState = detail && downloadStates[detail.task.id];
+  const visibleError = error || (pollError?.id === detail?.task.id && pollError?.message)
+    || (downloadState && downloadState !== "loading" && t(downloadState));
 
   return (
     <>
@@ -356,9 +376,9 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
               </div>
             ) : null}
 
-            {error ? (
+            {visibleError ? (
               <p aria-live="polite" className="mt-4 rounded-lg border border-[var(--red)] bg-[var(--danger-soft)] p-3 text-sm font-bold text-[var(--red)]">
-                {error}
+                {visibleError}
               </p>
             ) : null}
             {unreadTaskId && !detail && !showHistory ? <div className="mt-4">
@@ -383,8 +403,8 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
               <ExportResult
                 busy={busy}
                 detail={detail}
-                onDownload={() => downloadFavoriteModpackExport(token, detail.task.id, exportFilename(detail.task))
-                  .catch((reason) => setError(t(favoriteModpackExportDownloadErrorKey(reason))))}
+                downloading={downloadState === "loading"}
+                onDownload={() => downloadTask(detail.task)}
                 onRebuildCurrent={() => rebuildFromHistory("current_collection")}
                 onRebuildOriginal={() => rebuildFromHistory("original_snapshot")}
               />
@@ -489,12 +509,14 @@ function ExportPreview({ preview, busy, onCreate }: { preview: FavoriteModpackEx
 function ExportResult({
   busy,
   detail,
+  downloading,
   onDownload,
   onRebuildCurrent,
   onRebuildOriginal,
 }: {
   busy: boolean;
   detail: FavoriteModpackExportDetail;
+  downloading: boolean;
   onDownload: () => Promise<void>;
   onRebuildCurrent: () => Promise<void>;
   onRebuildOriginal: () => Promise<void>;
@@ -561,6 +583,7 @@ function ExportResult({
           <button
             className="button-primary focus-ring"
             type="button"
+            disabled={downloading}
             onClick={() => void onDownload()}
           >
             {t("favorites.modpackExport.download")}

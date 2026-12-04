@@ -408,6 +408,15 @@ test("P1 public comments preserve a located floor across a late first page and h
     await page.getByText("Located floor 75", { exact: true }).waitFor();
     firstPage.resolve();
     await page.getByText("First page comment", { exact: true }).waitFor();
+    const floor = page.locator("input[id^=comment-floor-]");
+    for (const [language, error] of [["en-US","Enter a valid positive integer floor number."],["zh-CN","请输入有效的正整数楼层。"]]) {
+      await page.locator("header select:visible").first().selectOption(language);
+      await page.waitForFunction(lang => document.documentElement.lang === lang, language);
+      await floor.fill("");
+      await floor.locator("..").locator("button[type=submit]").click();
+      await page.getByText(error, { exact:true }).waitFor();
+    }
+    await page.locator("header select:visible").first().selectOption("en-US");
     assert.equal(await page.getByText("Located floor 75", { exact: true }).isVisible(), true);
     await page.getByText("*[API]: Keep this definition", { exact: true }).waitFor();
     assert.equal(configReads, 1);

@@ -92,7 +92,7 @@ test("STYLE003 anti-abuse admin feedback uses localized validation and success c
   let saves=0;
   const settings={enabled:true,emergencyMode:false,logThreshold:10,moderationThreshold:20,challengeThreshold:30,tempBlockThreshold:40,denyThreshold:50,newAccountDays:7,trustedAccountDays:30,trustedMinimumLevel:1,duplicateWindowHours:24,similarityThreshold:800,temporaryBlockMinutes:60,policies:{}};
   const browser=await fixture.page(({path,method,body})=>{
-    if(path==="/api/v1/admin/anti-abuse/overview")return{data:{counts:{},activeRestrictions:0,highRiskUsers:0,trend:[],challengePassed24h:0,challengeFailed24h:0,duplicateBlocked24h:0,verifiedCrawlerReads24h:0,unknownCrawlerReads24h:0}};
+    if(path==="/api/v1/admin/anti-abuse/overview")return{data:{counts:{},activeRestrictions:1200,highRiskUsers:0,trend:[],challengePassed24h:2,challengeFailed24h:3,duplicateBlocked24h:0,verifiedCrawlerReads24h:0,unknownCrawlerReads24h:0}};
     if(path==="/api/v1/admin/anti-abuse/config"){
       if(method==="PUT"){saves++;assert.equal(JSON.parse(body).logThreshold,10);}
       return{data:settings};
@@ -101,6 +101,8 @@ test("STYLE003 anti-abuse admin feedback uses localized validation and success c
   });
   try {
     await navigateAdminPanel(browser.page,fixture.origin,"Anti-bot and anti-abuse","User activity monitoring");
+    await browser.page.getByText("2 / 3", { exact: true }).waitFor();
+    await browser.page.getByText("1,200", { exact: true }).waitFor();
     await browser.page.getByRole("button",{name:"Save rules",exact:true}).click();
     await browser.page.getByRole("status").getByText("Anti-abuse rules saved and recorded in the administrator audit log.",{exact:true}).waitFor();
     assert.equal(saves,1);
