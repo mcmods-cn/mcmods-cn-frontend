@@ -60,12 +60,11 @@ export function ModContentLayoutEditorPage(props: { siteId: string; sectionId: s
   const { t } = useI18n();
   if (!ready || (error && !user)) return <main className="grid min-h-screen place-items-center" role="status">{t("common.loading")}</main>;
   if (!token || !user) return <LoginRequiredState nextPath={`/mods/${encodeURIComponent(props.siteId)}/data/sections/${encodeURIComponent(props.sectionId)}/arrange`} />;
-  return <ModContentLayoutEditorSession key={`${user?.id || "guest"}:${token || "guest"}:${props.siteId}:${props.sectionId}`} {...props} />;
+  return <ModContentLayoutEditorSession key={`${user.id}:${token}:${props.siteId}:${props.sectionId}`} {...props} token={token} />;
 }
 
-function ModContentLayoutEditorSession({ siteId, sectionId }: { siteId: string; sectionId: string }) {
+function ModContentLayoutEditorSession({ siteId, sectionId, token }: { siteId: string; sectionId: string; token: string }) {
   const { locale, t } = useI18n();
-  const { token } = useAuthSnapshot();
   const operation = useEditorWrite();
   const fallbackTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(fallbackTimer.current), []);
