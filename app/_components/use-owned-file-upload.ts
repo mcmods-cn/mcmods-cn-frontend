@@ -29,5 +29,5 @@ export function useOwnedFileUpload(token: string, subjectId?: string) {
     }
     return uploadUserFileToOSS(file, token, source, undefined, signal, sign);
   }
-  return { upload, signal: () => current().controller.signal };
+  return { upload, session: () => scope.current?.session, signal: () => current().controller.signal };
 }

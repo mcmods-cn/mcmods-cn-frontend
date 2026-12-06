@@ -127,7 +127,15 @@ test("OCT03 PERF066 viewer replaces one chunk, navigates cursor history and copi
   });
   try {
     const { page } = browser;
-    await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => { (window as Window & { copiedChunk?: string }).copiedChunk = text; } } }));
+    await page.addInitScript(() => {
+      const state = window as Window & { copiedChunk?: string; settleCopy?: () => void };
+      let attempts = 0;
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: async (value: string) => {
+        if (++attempts === 1) throw new Error("Denied");
+        if (attempts === 3) await new Promise<void>(resolve => { state.settleCopy = resolve; });
+        state.copiedChunk = value;
+      } } });
+    });
     await page.goto(`${fixture.origin}/log/s/chunk0001`);
     const pre = page.locator("main pre");
     await pre.filter({ hasText: "First visible needle" }).waitFor();
@@ -137,9 +145,20 @@ test("OCT03 PERF066 viewer replaces one chunk, navigates cursor history and copi
     await page.getByRole("searchbox").fill("needle");
     assert.equal(await pre.textContent(), "Second visible needle");
     await page.getByRole("button", { name: /Copy/, exact: false }).click();
+    await page.getByRole("alert").filter({ hasText: "Copy failed" }).waitFor();
+    const copy = page.getByRole("button", { name: /Copy/, exact: false });
+    await copy.click();
+    const copied = page.getByText("This log chunk was copied.", { exact: true });
+    await copied.waitFor();
+    assert.equal(await page.getByRole("alert").filter({ hasText: "Copy failed" }).count(), 0);
+    await copy.click();
+    assert(await copy.isDisabled());
     assert.equal(await page.evaluate(() => (window as Window & { copiedChunk?: string }).copiedChunk), "Second visible needle\nSecond remainder", "copy retains only the current loaded chunk, not earlier pages");
     await page.getByRole("button", { name: /Previous/, exact: false }).last().click();
     await pre.filter({ hasText: "First visible needle" }).waitFor();
+    await page.evaluate(() => (window as Window & { settleCopy?: () => void }).settleCopy?.());
+    await settle(page);
+    assert.equal(await copied.count(), 0);
     assert.deepEqual(cursors, ["", "next+/opaque", ""]);
     await page.getByRole("button", { name: "Entry 1", exact: true }).click();
     await pre.filter({ hasText: "Other entry only" }).waitFor();
@@ -287,6 +306,7 @@ const mod = { id: "internal-only", uniqueId: "publicmod01", siteId: "synthetic-m
 test("OCT03 LEGACY018 FP047 canonical multi-folder retry and cookie actor clear private membership", { timeout: 30_000 }, async () => {
   let actorID = "test048u1";
   const writes: Array<Record<string, unknown>> = [];
+  let membershipUnavailable = true;
   const newActorSummary = Promise.withResolvers<APIReply>();
   const newActorStarted = Promise.withResolvers<void>();
   const browser = await controlled(({ path, method, body }) => {
@@ -295,6 +315,7 @@ test("OCT03 LEGACY018 FP047 canonical multi-folder retry and cookie actor clear 
     if (path === "/api/v1/users/me/favorite-collections") return { data: { items: ["first", "second", "third"].map(id => ({ id, name: `Collection ${id}`, isDefault: false, isPublic: false })), hasMore: false, nextCursor: "", limit: 50 } };
     if (path === "/api/v1/users/me/favorites/summary") {
       assert.equal((JSON.parse(body) as { entityType: string }).entityType, "mod");
+      if (JSON.parse(body).collectionIds.length && membershipUnavailable) return { status: 503, error: "Membership unavailable" };
       if (actorID !== "test048u1") { newActorStarted.resolve(); return newActorSummary.promise; }
       return { data: { entityPublicIds: [mod.uniqueId], collectionIdsByEntity: { [mod.uniqueId]: ["first"] } } };
     }
@@ -307,7 +328,15 @@ test("OCT03 LEGACY018 FP047 canonical multi-folder retry and cookie actor clear 
     await page.getByRole("heading", { name: /Synthetic mod/ }).first().waitFor();
     await favorite.click();
     const dialog = page.getByRole("dialog", { name: "Choose collections", exact: true });
-    await dialog.getByLabel("Collection first", { exact: true }).uncheck();
+    await dialog.getByRole("alert").filter({ hasText:"Membership unavailable" }).waitFor();
+    assert(await dialog.getByRole("button", { name: "Save", exact: true }).isDisabled());
+    assert.equal(writes.length, 0);
+    membershipUnavailable = false;
+    await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+    const initial = dialog.getByLabel("Collection first", { exact: true });
+    await initial.waitFor();
+    assert(await initial.isChecked());
+    await initial.uncheck();
     await dialog.getByLabel("Collection second", { exact: true }).check();
     await dialog.getByLabel("Collection third", { exact: true }).check();
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -634,6 +663,8 @@ test("OCT03 FP061 export preview is bound to version and loader, busy modal reta
   const firstPreview = Promise.withResolvers<APIReply>();
   const inspectStarted = Promise.withResolvers<void>();
   let inspections = 0;
+  const automaticDownload = Promise.withResolvers<APIReply>();
+  let downloads = 0;
   let creations = 0;
   let detailReads = 0;
   let history = false;
@@ -656,11 +687,14 @@ test("OCT03 FP061 export preview is bound to version and loader, busy modal reta
       assert.equal(request.loader, "fabric"); assert.equal(request.previewId, "preview-fabric");
       return { data: { taskId: "task-one", status: "pending", preview: preview("fabric") } };
     }
+    if (path === "/api/v1/users/me/modpack-exports/task-one/download") return ++downloads === 1 ? automaticDownload.promise : { data: "fixture archive" };
     if (path === "/api/v1/users/me/modpack-exports/task-one") {
       detailReads++;
       if (history) return { data: { task: task("ready"), items: [item], downloadAvailable: false } };
       if (detailReads === 1) return { status: 503, error: "First export receipt unavailable" };
-      return detailReads === 2 ? { data: { task: task("pending"), items: [], downloadAvailable: false } } : { status: 503, error: "Controlled export status unavailable" };
+      if (detailReads === 2) return { data: { task: task("pending"), items: [], downloadAvailable: false } };
+      if (detailReads === 3) return { status: 503, error: "Controlled export status unavailable" };
+      return { data: { task: task("ready"), items: [item], downloadAvailable: true } };
     }
     if (path === "/api/v1/users/me/modpack-exports" && ++historyReads === 1) return { status: 503, error: "First history read unavailable" };
     if (path === "/api/v1/users/me/modpack-exports") { history = true; return { data: { items: [task("ready")], limit: 30, hasMore: false, nextCursor: "" } }; }
@@ -707,6 +741,18 @@ test("OCT03 FP061 export preview is bound to version and loader, busy modal reta
     await dialog.getByText("Controlled export status unavailable", { exact: true }).waitFor();
     assert.equal(creations, 1);
     assert.equal(inspections, 2);
+    const download = dialog.getByRole("button", { name: "Download .mrpack", exact: true });
+    await download.waitFor();
+    assert(await download.isDisabled());
+    assert.equal(await dialog.getByText("Controlled export status unavailable", { exact: true }).count(), 0);
+    automaticDownload.resolve({ status: 503, error: "Controlled download failure" });
+    const failure = dialog.getByText("The modpack download could not be started.", { exact: true });
+    await failure.waitFor();
+    const file = page.waitForEvent("download");
+    await download.evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
+    assert.match((await file).suggestedFilename(), /\.mrpack$/);
+    await failure.waitFor({ state: "detached" });
+    assert.equal(downloads, 2);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     assert.equal(await trigger.evaluate(button => button === document.activeElement), true);
@@ -718,7 +764,7 @@ test("OCT03 FP061 export preview is bound to version and loader, busy modal reta
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     assert.equal(await trigger.evaluate(button => button === document.activeElement), true);
-  } finally { firstPreview.resolve({ data: preview("neoforge") }); await browser.close(); }
+  } finally { automaticDownload.resolve({ status: 503 }); firstPreview.resolve({ data: preview("neoforge") }); await browser.close(); }
 });
 
 test("a committed comment edit receipt preserves its author and advances the next edit version", { timeout: 30_000 }, async () => {
@@ -1179,4 +1225,35 @@ test("a concurrent pin reloads the deleted placeholder and only its owner's exis
     await heart.waitFor({ state: "hidden" });
     assert.equal(withdrawn, 1);
   } finally { await browser.close(); }
+});
+
+test("independent comment reactions finish out of order and copying a branch can recover from denial", async () => {
+  const first=Promise.withResolvers<APIReply>(), started=Promise.withResolvers<void>();
+  const writes:string[]=[];
+  const browser=await controlled(request=>{
+    if(request.path.endsWith("/comment01/reaction")){
+      const {reaction}=JSON.parse(request.body);writes.push(reaction);
+      if(reaction==="thumbs_up"){started.resolve();return first.promise;}
+      return {data:{}};
+    }
+    if(request.path==="/api/v1/comment-targets/community_post/post00001/comments")return {data:comments([{...comment("comment01","Independent reactions"),reactions:{thumbs_up:1,heart:1}}])};
+    return postReads(request);
+  });
+  try {
+    const {page}=browser;
+    await page.addInitScript(()=>{let copies=0;Object.defineProperty(navigator,"clipboard",{value:{writeText:async()=>{if(!copies++)throw Error("Clipboard denied");}}});});
+    await page.goto(fixture.origin+"/discussions/post00001");
+    await page.getByRole("button",{name:"👍 1",exact:true}).click();await started.promise;
+    await page.getByRole("button",{name:"❤️ 1",exact:true}).click();
+    await page.getByRole("button",{name:"❤️ 2",exact:true}).waitFor();
+    first.resolve({data:{}});
+    await page.getByRole("button",{name:"👍 2",exact:true}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"❤️ 2",exact:true}).count(),1);
+    assert.deepEqual(writes,["thumbs_up","heart"]);
+    const share=page.getByRole("button",{name:"Share branch",exact:true});
+    await share.click();
+    await page.getByText("Copy failed. Please copy the text manually.",{exact:true}).waitFor();
+    assert.equal(await page.getByText("Branch link copied.",{exact:true}).count(),0);
+    await share.click();await page.getByText("Branch link copied.",{exact:true}).waitFor();
+  } finally {first.resolve({data:{}});await browser.close();}
 });

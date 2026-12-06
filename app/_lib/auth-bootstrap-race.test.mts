@@ -55,7 +55,8 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
     clearAuth: () => Promise<boolean>;
     signOutCurrentBrowserSession: () => Promise<boolean>;
     acceptOAuthSession: (isCurrent: () => boolean) => Promise<User | null>;
-    updateAuthProfile: (previous: User, fields: { username: string }) => void;
+    captureAuthenticatedSession: (token: string, subject: string) => { isCurrent(): boolean };
+    updateAuthProfile: (previous: { isCurrent(): boolean }, fields: { username: string }) => void;
     saveAuth: (value: { user: User; token?: string; sessionMarker?: string }) => void;
   };
   const fakeWindow = new EventTarget();
@@ -259,7 +260,8 @@ for (const committed of [false, true]) {
     const unmount = f.mount(1);
     try {
       f.pending.shift()!(response(user("A")));
-      const previous = (await f.auth.bootstrapAuth())!;
+      await f.auth.bootstrapAuth();
+    const previous = f.auth.captureAuthenticatedSession("cookie-session", "A");
       const attempt = f.auth.clearAuth();
       assert.equal(f.auth.clearAuth(), attempt, "repeated clicks share the in-flight write");
       assert.equal(f.states[0].value.logoutStatus, "pending");
@@ -290,7 +292,8 @@ test("a retry for the previous actor cannot send a write after another tab publi
   const f = await fixture(async () => logoutFailure(false));
   try {
     f.auth.saveAuth({ user: user("A"), sessionMarker: marker("first-login") });
-    const previous = (await f.auth.bootstrapAuth())!;
+    await f.auth.bootstrapAuth();
+    const previous = f.auth.captureAuthenticatedSession("cookie-session", "A");
     assert.equal(await f.auth.clearAuth(), false);
     f.storage.set("mcmods-auth-sync", "login:newer"); // storage event still queued in this tab
     assert.equal(await f.auth.clearAuth(), false);
@@ -570,3 +573,25 @@ test("degraded backend errors expose Retry-After without a JSON code or retryAft
     await assert.rejects(call, { message: "database unavailable", status: 503, retryAfter: 5, details: { ready: false, status: "error", issues: [] } });
   } finally { f.cleanup(); }
 });
+
+for (const profileFirst of [true, false]) {
+  test(`profile save and same-session permission refresh merge in either order (profile first=${profileFirst})`, async () => {
+    const f = await fixture();
+    try {
+      f.auth.saveAuth({ user: user("A"), sessionMarker: marker("first") });
+      const owner = f.auth.captureAuthenticatedSession("cookie-session", "A");
+      const refresh = f.auth.bootstrapAuth(true);
+      const save = () => f.auth.updateAuthProfile(owner, { username: "Saved name" });
+      if (profileFirst) save();
+      f.pending.shift()!(response({ ...user("A"), permissionVersion: 19 }, marker("first")));
+      await refresh;
+      if (!profileFirst) save();
+      assert.equal((await f.auth.bootstrapAuth())?.username, "Saved name");
+      assert.equal((await f.auth.bootstrapAuth())?.permissionVersion, 19);
+      f.auth.saveAuth({ user: user("A"), sessionMarker: marker("second") });
+      assert.equal(owner.isCurrent(), false);
+      save();
+      assert.equal((await f.auth.bootstrapAuth())?.username, user("A").username);
+    } finally { f.cleanup(); }
+  });
+}

@@ -12,6 +12,7 @@ import {
 } from "react";
 import { advancementBoardLinkPath, advancementColumnWidth, advancementNodeHeight, advancementNodeWidth, advancementRowHeight, createAdvancementDragPreview, draggedCoordinates, roundGraphCoordinate } from "../_lib/advancement-drag.mts";
 import { advancementOrigin } from "../_lib/advancement-graph";
+import { LoginRequiredState } from "./page-feedback";
 import { useEditorWrite } from "./editor/use-editor-write";
 import { useAuthSnapshot } from "../_lib/auth";
 import { normalizeContentLanguage } from "../_lib/content-language";
@@ -57,13 +58,13 @@ type DraggedAdvancementLink = {
 export function ModContentLayoutEditorPage(props: { siteId: string; sectionId: string }) {
   const { error, ready, token, user } = useAuthSnapshot();
   const { t } = useI18n();
-  if (!ready && !error) return <main className="grid min-h-screen place-items-center" role="status">{t("common.loading")}</main>;
-  return <ModContentLayoutEditorSession key={`${user?.id || "guest"}:${token || "guest"}:${props.siteId}:${props.sectionId}`} {...props} />;
+  if (!ready || (error && !user)) return <main className="grid min-h-screen place-items-center" role="status">{t("common.loading")}</main>;
+  if (!token || !user) return <LoginRequiredState nextPath={`/mods/${encodeURIComponent(props.siteId)}/data/sections/${encodeURIComponent(props.sectionId)}/arrange`} />;
+  return <ModContentLayoutEditorSession key={`${user.id}:${token}:${props.siteId}:${props.sectionId}`} {...props} token={token} />;
 }
 
-function ModContentLayoutEditorSession({ siteId, sectionId }: { siteId: string; sectionId: string }) {
+function ModContentLayoutEditorSession({ siteId, sectionId, token }: { siteId: string; sectionId: string; token: string }) {
   const { locale, t } = useI18n();
-  const { token } = useAuthSnapshot();
   const operation = useEditorWrite();
   const fallbackTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(fallbackTimer.current), []);

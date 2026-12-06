@@ -14,6 +14,7 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
   const [items, setItems] = useState<CreatorClaim[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const submitting = useRef(false);
   const [reviewing, setReviewing] = useState<string | null>(null);
 	const [cursor, setCursor] = useState("");
 	const [cursorHistory, setCursorHistory] = useState<string[]>([]);
@@ -42,7 +43,7 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
 			if (targetHistory) setCursorHistory(targetHistory);
 			return response;
     } catch (error) {
-			if (error instanceof Error && error.name === "AbortError") return null;
+			if (generation !== requestGeneration.current || controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) return null;
       notifyAdmin(apiErrorMessage(error, t, t("admin.community.loadFailed")), t("admin.noticeTitle"), "danger");
 			return null;
     } finally {
@@ -60,17 +61,20 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
 	}, [load]);
 
 	function previousPage() {
-		if (loading || cursorHistory.length === 0) return;
+		if (loading || submitting.current || cursorHistory.length === 0) return;
 		const targetHistory = cursorHistory.slice(0, -1);
 		void load(cursorHistory.at(-1) ?? "", targetHistory);
 	}
 
 	function nextPage() {
-		if (loading || !hasMore || !nextCursor) return;
+		if (loading || submitting.current || !hasMore || !nextCursor) return;
 		void load(nextCursor, [...cursorHistory, cursor]);
 	}
 
   async function review(item: CreatorClaim, status: "approved" | "rejected") {
+    if (loading || submitting.current) return;
+    submitting.current = true;
+    const generation = requestGeneration.current;
     setReviewing(item.id);
     try {
       await apiRequest(
@@ -81,6 +85,7 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
         },
         token,
       );
+      if (generation !== requestGeneration.current) return;
 			const refreshed = await load(cursor, cursorHistory);
 			if (refreshed?.items.length === 0 && cursorHistory.length > 0) {
 				const targetHistory = cursorHistory.slice(0, -1);
@@ -93,6 +98,7 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
     } catch (error) {
       notifyAdmin(apiErrorMessage(error, t, t("admin.community.saveFailed")), t("admin.noticeTitle"), "danger");
     } finally {
+      submitting.current = false;
       setReviewing(null);
     }
   }
@@ -111,7 +117,7 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
       title={t("admin.community.creatorClaims")}
       description={t("admin.community.creatorClaimsDescription")}
       action={
-				<button className="button-secondary focus-ring" disabled={loading} type="button" onClick={() => void load(cursor, cursorHistory)}>
+				<button className="button-secondary focus-ring" disabled={loading || reviewing !== null} type="button" onClick={() => void load(cursor, cursorHistory)}>
           {t("common.refresh")}
         </button>
       }
@@ -160,7 +166,7 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
             <div className="mt-4 flex justify-end gap-2">
               <button
                 className="button-secondary focus-ring"
-                disabled={reviewing === item.id}
+                disabled={loading || reviewing !== null}
                 type="button"
                 onClick={() => void review(item, "rejected")}
               >
@@ -168,7 +174,7 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
               </button>
               <button
                 className="button-primary focus-ring"
-                disabled={reviewing === item.id}
+                disabled={loading || reviewing !== null}
                 type="button"
                 onClick={() => void review(item, "approved")}
               >
@@ -180,10 +186,10 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
       </div>
 			{cursorHistory.length > 0 || hasMore ? (
 				<nav className="mt-5 flex items-center justify-between gap-3" aria-label={t("admin.reviews.paginationLabel")}>
-					<button className="button-secondary focus-ring" disabled={loading || cursorHistory.length === 0} type="button" onClick={previousPage}>
+					<button className="button-secondary focus-ring" disabled={loading || reviewing !== null || cursorHistory.length === 0} type="button" onClick={previousPage}>
 						{t("common.previous")}
 					</button>
-					<button className="button-secondary focus-ring" disabled={loading || !hasMore || !nextCursor} type="button" onClick={nextPage}>
+					<button className="button-secondary focus-ring" disabled={loading || reviewing !== null || !hasMore || !nextCursor} type="button" onClick={nextPage}>
 						{t("common.next")}
 					</button>
 				</nav>

@@ -35,3 +35,12 @@ export function hasSameI18nPlaceholders(source: string, translation: string): bo
   const names = (value: string) => [...new Set([...value.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]))].sort();
   return JSON.stringify(names(source)) === JSON.stringify(names(translation));
 }
+
+export function validI18nOverride(source: string | undefined, value: unknown): value is string {
+  return source !== undefined && typeof value === "string" && Boolean(value.trim()) && hasSameI18nPlaceholders(source, value);
+}
+
+export function readI18nOverride(source: string | undefined, overrides: Record<string, string> | undefined, key: string) {
+  const value = overrides && Object.hasOwn(overrides, key) ? overrides[key] : undefined;
+  return validI18nOverride(source, value) ? value : undefined;
+}

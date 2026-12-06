@@ -54,6 +54,7 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
       assert.equal(url.searchParams.has("cursor"),false);resourceReads.push({offset,locale});
       if (url.searchParams.get("q") === "filtered") {
         if (++filteredAttempts === 1) return { status: 503, error: "Synthetic filtered picker unavailable" };
+        if (filteredAttempts === 3) return { data: { items: [{ ...resource, names: { "zh-CN": "第二次搜索" } }], total: 1, limit: 40, offset } };
         return { data: { items: [], total: 0, limit: 40, offset } };
       }
       return {data:{items:[{...resource,names:{"en-US":"Hydrated item","zh-CN":"水合物品"}}],total:80,limit:40,offset}};
@@ -130,6 +131,9 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
     assert.equal(retryResponse.status(), 200);
     await dialog.getByText("没有找到符合条件的资源。", { exact: true }).waitFor();
     assert.equal(filteredAttempts, 2);
+    await search.press("Enter");
+    await dialog.getByText("第二次搜索", { exact: true }).first().waitFor();
+    assert.equal(filteredAttempts, 3);
     assert.equal(writes.length, 1, "a picker search must not submit an edit");
     await dialog.getByRole("button", { name: "关闭", exact: true }).click();
     assert.equal(await page.getByLabel("本地化名称", { exact: true }).inputValue(), "Changed recipe with imported extensions");

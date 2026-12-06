@@ -188,12 +188,11 @@ export function setCommentReaction(commentId: string, reaction: string, active: 
   );
 }
 
-export function setCommentWatch(commentId: string, active: boolean, token: string) {
-  return apiRequest<CommentWatchState>(
-    `/api/v1/comments/${encodeURIComponent(commentId)}/watch`,
-    { method: active ? "PUT" : "DELETE" },
-    token,
-  );
+export async function setCommentWatch(commentId: string, active: boolean, token: string): Promise<CommentWatchState> {
+  const path = `/api/v1/comments/${encodeURIComponent(commentId)}/watch`;
+  if (active) return apiRequest<CommentWatchState>(path, { method: "PUT" }, token);
+  const receipt = await apiRequest<{ active: false }>(path, { method: "DELETE" }, token);
+  return { active: receipt.active, mutedForever: false, unreadCount: 0, watchedReplies: 0 };
 }
 
 export function deleteComment(commentId: string, token: string) {

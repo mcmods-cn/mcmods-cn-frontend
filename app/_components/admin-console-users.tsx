@@ -7,7 +7,7 @@ import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { loadTranslationKeys } from "../_lib/admin-translation-resources.mts";
 import { loadLocaleDictionary, readMessage } from "../_lib/locale-dictionaries.mts";
-import { hasSameI18nPlaceholders } from "../_lib/i18n-message.mts";
+import { hasSameI18nPlaceholders, readI18nOverride, validI18nOverride } from "../_lib/i18n-message.mts";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
 import { AdminUserBalance, AdminUserDetails, EmptyState, InlineMessage, PanelShell, PermissionCatalog, User, cleanError, formatDateTime, notifyAdminNotice } from "./admin-console-shared";
 
@@ -746,8 +746,8 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   const translationKeys = use(loadTranslationKeys());
   const sourceDictionary = use(loadLocaleDictionary(sourceLocale));
   const targetDictionary = use(loadLocaleDictionary(targetLocale));
-  const sourceText = (key: string) => overrides[sourceLocale]?.[key] ?? readMessage(sourceDictionary.default, key) ?? key;
-  const targetText = (key: string) => overrides[targetLocale]?.[key] ?? readMessage(targetDictionary.ownMessages ?? targetDictionary.default, key) ?? "";
+  const sourceText = (key: string) => readI18nOverride(readMessage(sourceDictionary.default, key), overrides[sourceLocale], key) ?? readMessage(sourceDictionary.default, key) ?? key;
+  const targetText = (key: string) => readI18nOverride(readMessage(targetDictionary.default, key), overrides[targetLocale], key) ?? readMessage(targetDictionary.ownMessages ?? targetDictionary.default, key) ?? "";
   const [query, setQuery] = useState("");
   const [missingOnly, setMissingOnly] = useState(false);
   const [page, setPage] = useState(1);
@@ -776,8 +776,11 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   const offset = (currentPage - 1) * translationPageSize;
   const pageKeys = filteredKeys.slice(offset, offset + translationPageSize);
 
+  const [editingValue, setEditingValue] = useState("");
   function saveTranslation(key: string, value: string) {
-    setTranslation(targetLocale, key, value);
+    completionGeneration.current++;
+    setEditingValue(value);
+    if (validI18nOverride(readMessage(targetDictionary.default, key), value)) setTranslation(targetLocale, key, value);
   }
 
   const translationRequest = useRef<AbortController | null>(null);
@@ -809,12 +812,19 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
         items: candidates.map((key) => ({ key, text: sourceText(key) })),
       }, controller.signal);
       if (controller.signal.aborted) return;
-      if (requestedGeneration !== completionGeneration.current) return;
+      if (requestedGeneration !== completionGeneration.current || editVersion !== getTranslationEditVersion()) {
+        notifyAdminNotice(t("admin.ai.protectedEdits"));
+        return;
+      }
       const translations: Record<string, string> = {};
       for (const item of result.items ?? []) {
         const value = item.text?.trim() ?? "";
         const source = sourceTexts.get(item.key);
         if (source && value && hasSameI18nPlaceholders(source, value)) translations[item.key] = value;
+      }
+      if (!Object.keys(translations).length) {
+        notifyAdminNotice(t("admin.ai.noUsableTranslations"), t("admin.noticeTitle"), "danger");
+        return;
       }
       if (setTranslationsIfUnchanged(editVersion, targetLocale, translations)) {
         notifyAdminNotice(t("admin.ai.translationCompleted", { count: Object.keys(translations).length }));
@@ -912,12 +922,14 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
                     <textarea
                       key={`${targetLocale}:${key}`}
                       className="field min-h-24 resize-y leading-6"
-                      onFocus={() => setEditingKey(key)}
+                      onFocus={() => { setEditingKey(key); setEditingValue(target); }}
                       onBlur={() => setEditingKey("")}
-                      value={target}
+                      aria-invalid={editingKey === key && !validI18nOverride(baseTarget, editingValue)}
+                      value={editingKey === key ? editingValue : target}
                       placeholder={target ? "" : t("admin.missingTranslation")}
                       onChange={(event) => saveTranslation(key, event.currentTarget.value)}
                     />
+                    {editingKey === key && !validI18nOverride(baseTarget, editingValue) ? <span role="status">{t("admin.invalidOverride")}</span> : null}
                     {edited ? <span className="mt-1 block text-xs text-[var(--accent)]">{t("admin.editedLocally")}</span> : null}
                   </td>
                   <td className="border-b border-[var(--line)] px-4 py-4 align-top">

@@ -13,9 +13,11 @@ export function EconomyConfigPanel({ token, canWrite }: { token: string; canWrit
   const { locale, t } = useI18n();
   const [config, setConfig] = useState<EconomyConfig | null>(null);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
+    setLoadError("");
     try {
       const [nextConfig, response] = await Promise.all([
         apiRequest<EconomyConfig>("/api/v1/admin/economy/config", {}, token),
@@ -24,7 +26,7 @@ export function EconomyConfigPanel({ token, canWrite }: { token: string; canWrit
       setConfig(nextConfig);
       setCurrencies(response.items);
     } catch (error) {
-      notifyAdmin(apiErrorMessage(error, t, t("admin.community.loadFailed")), t("admin.noticeTitle"), "danger");
+      setLoadError(apiErrorMessage(error, t, t("admin.community.loadFailed")));
     }
   }, [t, token]);
 
@@ -48,6 +50,7 @@ export function EconomyConfigPanel({ token, canWrite }: { token: string; canWrit
     }
   }
 
+  if (!config && loadError) return <PanelState><p role="alert">{loadError}</p><button type="button" className="button-secondary focus-ring" onClick={() => void load()}>{t("common.retry")}</button></PanelState>;
   if (!config) {
     return <PanelState>{t("common.loading")}</PanelState>;
   }

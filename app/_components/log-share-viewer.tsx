@@ -31,7 +31,8 @@ function LogShareViewerSession({ code }: { code: string }) {
   const [chunkBusy, setChunkBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [wrap, setWrap] = useState(false);
-  const [copyError, setCopyError] = useState(false);
+  const [copy, setCopy] = useState<{ chunk: LogShareChunk; status: "copying" | "copied" | "error" }>();
+  const copyStatus = copy?.chunk === chunk ? copy?.status : undefined;
   const [error, setError] = useState<unknown>();
   const [attempt, setAttempt] = useState(0);
   const [chunkAttempt, setChunkAttempt] = useState(0);
@@ -75,9 +76,13 @@ function LogShareViewerSession({ code }: { code: string }) {
     return loadedText.split("\n").filter((line) => line.toLowerCase().includes(normalizedQuery)).join("\n");
   }, [chunk?.text, query]);
   async function copyChunk() {
-    setCopyError(false);
-    try { await navigator.clipboard.writeText(chunk?.text ?? ""); }
-    catch { setCopyError(true); }
+    if (!chunk || copyStatus === "copying") return;
+    const request = { chunk, status: "copying" as const };
+    setCopy(request);
+    try {
+      await navigator.clipboard.writeText(chunk.text);
+      setCopy(current => current === request ? { chunk, status: "copied" } : current);
+    } catch { setCopy(current => current === request ? { chunk, status: "error" } : current); }
   }
   if (error) return <main className="grid min-h-[60vh] place-items-center p-8"><div className="text-center"><h1 className="text-2xl font-black">{t("logShare.missing")}</h1><p className="mt-2 text-[var(--muted)]">{apiErrorMessage(error, t, t("logShare.loadFailed"))}</p><button className="button-secondary focus-ring mt-3" type="button" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button></div></main>;
   if (!share) return <LogShareLoading />;
@@ -86,8 +91,9 @@ function LogShareViewerSession({ code }: { code: string }) {
     <p className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm">{t("logShare.privacyHint")}</p>
     <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]"><input aria-label={t("logShare.search")} type="search" className="field" placeholder={t("logShare.search")} value={query} onChange={(event) => setQuery(event.target.value)} /><label className="flex items-center gap-2 rounded-lg border border-[var(--line)] px-3 text-sm font-bold"><input checked={wrap} type="checkbox" onChange={(event) => setWrap(event.target.checked)} />{t("logShare.wrap")}</label></div>
     {share.entries.length > 1 ? <div className="mt-4 flex max-w-full gap-2 overflow-x-auto">{share.entries.map((item) => <button className={item.index === entryIndex ? "button-primary shrink-0" : "button-secondary shrink-0"} key={item.index} type="button" onClick={() => { setEntryIndex(item.index); setChunk(undefined); setChunkCursor(""); setCursorHistory([]); setQuery(""); }}>{item.name}</button>)}</div> : null}
-    {copyError ? <p role="alert" className="mt-3 text-sm font-bold text-[var(--red)]">{t("common.copyFailed")}</p> : null}
-    <section className="mt-4 overflow-hidden rounded-lg border border-[var(--line)] bg-[#111827] text-[#e5e7eb]"><header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 px-4 py-2 text-xs"><span>{t("logShare.chunkInfo", { name: entry?.name ?? "", lines: entry?.lineCount ?? 0, size: formatBytes(entry?.byteSize ?? 0), offset: chunk?.characterOffset.toLocaleString(locale) ?? "—" })}</span><button disabled={!chunk?.text} type="button" onClick={() => void copyChunk()}>{t("logShare.copy")}</button></header>{chunkError ? <div className="p-4 text-[var(--red)]"><p role="alert">{apiErrorMessage(chunkError, t, t("logShare.chunkLoadFailed"))}</p><button className="button-secondary focus-ring mt-3" type="button" disabled={chunkBusy} onClick={() => setChunkAttempt(value => value + 1)}>{t("common.retry")}</button></div> : <pre className={`max-h-[75vh] overflow-auto p-4 font-mono text-xs leading-5 ${wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"}`}>{chunkBusy ? t("logShare.chunkLoading") : rendered}</pre>}</section>
+    {copyStatus === "copied" ? <p role="status">{t("logShare.chunkCopied")}</p> : null}
+    {copyStatus === "error" ? <p role="alert" className="mt-3 text-sm font-bold text-[var(--red)]">{t("common.copyFailed")}</p> : null}
+    <section className="mt-4 overflow-hidden rounded-lg border border-[var(--line)] bg-[#111827] text-[#e5e7eb]"><header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 px-4 py-2 text-xs"><span>{t("logShare.chunkInfo", { name: entry?.name ?? "", lines: entry?.lineCount ?? 0, size: formatBytes(entry?.byteSize ?? 0), offset: chunk?.characterOffset.toLocaleString(locale) ?? "—" })}</span><button disabled={!chunk?.text || copyStatus === "copying"} type="button" onClick={() => void copyChunk()}>{t("logShare.copy")}</button></header>{chunkError ? <div className="p-4 text-[var(--red)]"><p role="alert">{apiErrorMessage(chunkError, t, t("logShare.chunkLoadFailed"))}</p><button className="button-secondary focus-ring mt-3" type="button" disabled={chunkBusy} onClick={() => setChunkAttempt(value => value + 1)}>{t("common.retry")}</button></div> : <pre className={`max-h-[75vh] overflow-auto p-4 font-mono text-xs leading-5 ${wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"}`}>{chunkBusy ? t("logShare.chunkLoading") : rendered}</pre>}</section>
     <div className="mt-3 flex items-center justify-between gap-3"><p className="text-sm text-[var(--muted)]">{t("logShare.boundedHint")}</p><div className="flex gap-2"><button className="button-secondary" disabled={chunkBusy || !cursorHistory.length} type="button" onClick={() => { setChunkCursor(cursorHistory.at(-1) || ""); setCursorHistory((history) => history.slice(0, -1)); setQuery(""); }}>{t("logShare.previous")}</button><button className="button-secondary" disabled={chunkBusy || !chunk?.hasMore || !chunk.nextCursor} type="button" onClick={() => { if (!chunk?.nextCursor) return; setCursorHistory((history) => [...history, chunkCursor]); setChunkCursor(chunk.nextCursor); setQuery(""); }}>{t("logShare.next")}</button></div></div>
   </div></main>;
 }

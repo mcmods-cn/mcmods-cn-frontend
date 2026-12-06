@@ -142,6 +142,7 @@ const en = {
     }
   },
   "logShare": {
+    chunkCopied: "This log chunk was copied.",
     tool: {
       "kicker": "Tools",
       "title": "Log viewer and sharing",
@@ -324,6 +325,9 @@ const en = {
     directions: { desc: "Descending", asc: "Ascending" },
   },
   assetEditor: {
+    nameLimit: "Use 1–{count} characters for the default name and at most 512 bytes per translation.",
+    pendingReview: "Submitted for review.",
+    published: "Changes published.",
     back: "Back to details",
     skinTitle: "Edit skin",
     blueprintTitle: "Edit blueprint",
@@ -1168,7 +1172,7 @@ const en = {
     validationSummary: "Resolve the following issues before submitting:",
     required: "Required",
     duplicateSlotKey: "Every slot key must be unique.",
-    invalidCanvas: "Canvas width and height must be positive numbers.",
+    invalidCanvas: "Canvas width and height must be integers from 1–8192 and scale must be an integer from 1–32.",
     slotOutsideCanvas: "Every slot must stay within the canvas bounds.",
     invalidSlotSize: "Every slot must have a positive width and height.",
     invalidOutputIndex: "Use a non-negative integer for the output index or leave it blank.",
@@ -2306,6 +2310,7 @@ const en = {
     claimTitle: "Claim {name}",
     claimDescription: "Provide verifiable proof that this personal author identity represents you. Teams cannot be claimed.",
     claimPending: "Claim under review",
+    proofRequirement: "Enter up to 10000 characters of proof or attach a supporting file.",
     claimProof: "Proof, contact information, or supporting links (Markdown supported)",
     claimAttachments: "Proof attachments",
     claimAttachmentsHint: "Optional. Up to {count} files and {size} total. Files remain locked during review and can be deleted from file management after review.",
@@ -2878,7 +2883,7 @@ const en = {
       kicker: "Playground",
       title: "Markdown playground",
       description:
-        "Edit and preview Mcmods-cn Markdown rendering rules here. Custom Minecraft rendering will be added step by step.",
+        "Edit and preview Mcmods-cn Markdown rendering rules here. Minecraft extensions are available in the preview.",
       edit: "Edit",
       preview: "Preview",
       enterFullscreen: "Fullscreen editor",
@@ -2989,7 +2994,7 @@ const en = {
       iconHungerBuff: "Hunger effect",
       iconSaturationBuff: "Saturation effect",
       defaultMarkdown:
-        "# Playground\n\nThis is the Mcmods-cn Markdown rendering playground :sparkles:\n\n## Core syntax\n\n- Supports **bold**, *italic*, and `inline code`\n- Supports task lists\n- [x] Editor shell\n- [ ] Custom Minecraft rendering\n\n## Extended syntax\n\nH~2~O and E = mc^2^.\n\n*[OSS]: Object Storage Service\nOSS abbreviations show a description.\n\nFootnote example[^note].\n\n[^note]: This is a footnote.\n\nInline math: $a^2 + b^2 = c^2$.\n\n$$\n\\int_0^1 x^2 dx = \\frac{1}{3}\n$$\n\n> [!NOTE]\n> Alert blocks render as highlighted areas.\n\n:::details[Collapsible block example]\nMore Markdown content can live here.\n\n- Hidden item 1\n- Hidden item 2\n:::\n\n| Module | Status |\n| --- | --- |\n| Core Markdown | Ready |\n| Minecraft extensions | Waiting for rules |\n\n```js\nconsole.log(\"mcmods markdown playground\");\n```\n",
+        "# Playground\n\nThis is the Mcmods-cn Markdown rendering playground :sparkles:\n\n## Core syntax\n\n- Supports **bold**, *italic*, and `inline code`\n- Supports task lists\n- [x] Editor shell\n- [x] Custom Minecraft rendering\n\n## Extended syntax\n\nH~2~O and E = mc^2^.\n\n*[OSS]: Object Storage Service\nOSS abbreviations show a description.\n\nFootnote example[^note].\n\n[^note]: This is a footnote.\n\nInline math: $a^2 + b^2 = c^2$.\n\n$$\n\\int_0^1 x^2 dx = \\frac{1}{3}\n$$\n\n> [!NOTE]\n> Alert blocks render as highlighted areas.\n\n:::details[Collapsible block example]\nMore Markdown content can live here.\n\n- Hidden item 1\n- Hidden item 2\n:::\n\n| Module | Status |\n| --- | --- |\n| Core Markdown | Ready |\n| Minecraft extensions | Ready |\n\n```js\nconsole.log(\"mcmods markdown playground\");\n```\n",
     },
     plantuml: {
       kicker: "Diagram lab",
@@ -4149,6 +4154,7 @@ const en = {
     targetText: "Target text",
     missingOnly: "Only missing translations",
     missingTranslation: "Missing translation",
+    invalidOverride: "Enter a translation with the same placeholders as the original.",
     resetTranslation: "Reset",
     editedLocally: "Edited locally",
     nav: {
@@ -4273,6 +4279,12 @@ const en = {
       completeTranslation: "Complete with AI",
       completingTranslation: "AI is translating",
       translationCompleted: "AI completed {count} translations. Review them before saving.",
+      noUsableTranslations: "Translations are still missing. No usable translation was returned. Please retry.",
+      newAttempt: "Retry as a new billable task",
+      cancelTask: "Cancel task",
+      confirmNewAttempt: "Start a new billable attempt for {id}? The original request may already have incurred charges.",
+      confirmCancelTask: "Cancel task {id}? A provider request already sent may still incur charges.",
+      actionReceipt: "Task {id}: {status}",
       noMissingTranslations: "There are no missing translations in the current filter.",
       sameLanguage: "Source and target languages must be different.",
       addQuota: "Add quota",
