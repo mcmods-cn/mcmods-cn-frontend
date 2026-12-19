@@ -1,4 +1,4 @@
-import { publicAPIURL } from "../../_lib/deployment-env.mts";
+import { serverAPIURL, publicAssetLocation } from "../../_lib/server-api-url.ts";
 
 export const runtime = "nodejs";
 
@@ -7,26 +7,25 @@ const logoNamePattern = /^site-logo-([a-z0-9]{9})\.png$/;
 export async function GET(_request: Request, context: { params: Promise<{ fileName: string }> }) {
   const { fileName } = await context.params;
   const identity = logoNamePattern.exec(fileName)?.[1];
-  if (!identity) return new Response(null, { status: 404 });
+  const headers = new Headers({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+  const empty = (status: number) => new Response(null, { status, headers });
+  if (!identity) return empty(404);
   try {
-    const response = await fetch(publicAPIURL(`/api/v1/site/logo/${identity}`), {
+    const response = await fetch(serverAPIURL(`/api/v1/site/logo/${identity}`), {
       cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(10_000),
     });
     await response.body?.cancel();
-    if (response.status === 404) return new Response(null, { status: 404 });
+    if ([401, 403, 404, 429, 503, 504].includes(response.status)) {
+      const retry = response.headers.get("retry-after");
+      if (retry && /^[1-9]\d{0,8}$/.test(retry)) headers.set("Retry-After", retry);
+      return empty(response.status);
+    }
     const location = response.headers.get("location");
-    if ((response.status !== 307 && response.status !== 302) || !location) {
-      return new Response(null, { status: response.status === 503 ? 503 : 502 });
-    }
-    const target = new URL(location);
-    if ((target.protocol !== "http:" && target.protocol !== "https:") || target.username || target.password) {
-      return new Response(null, { status: 502 });
-    }
-    // Never retain a short-lived signature as an immutable cached redirect.
-    return new Response(null, { status: 307, headers: {
-      Location: target.toString(), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
-    } });
-  } catch {
-    return new Response(null, { status: 502 });
+    if (![302, 307].includes(response.status) || !location || !publicAssetLocation(location)) return empty(502);
+    // The signature covers the external host and exact path.
+    headers.set("Location", location);
+    return empty(307);
+  } catch (error) {
+    return empty(error instanceof Error && error.name === "TimeoutError" ? 504 : 502);
   }
 }

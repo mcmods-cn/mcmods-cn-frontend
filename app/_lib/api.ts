@@ -1,6 +1,6 @@
 import { reportBackendAvailability } from "./backend-status";
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
-import { ApiError, backendUnavailableDetails, retryAfterSeconds } from "./api-error.mts";
+import { ApiError, backendUnavailableDetails, retryDelay } from "./api-error.mts";
 import { publicAPIURL, resolvePublicAPIBaseURL } from "./deployment-env.mts";
 export { ApiError } from "./api-error.mts";
 
@@ -46,6 +46,7 @@ export async function apiRequest<T>(
 
   const response = await backendFetch(publicAPIURL(path, API_BASE_URL), {
     ...request,
+    cache: "no-store",
     credentials: options.credentials ?? "include",
     headers,
     protectedSession: !["/api/v1/auth/login", "/api/v1/auth/email-login", "/api/v1/auth/register"].includes(path),
@@ -59,9 +60,9 @@ export async function apiRequest<T>(
     options.signal?.throwIfAborted();
     if (isAbortError(error)) throw error;
     return {};
-  })) as ApiEnvelope<T>;
+  }) ?? {}) as ApiEnvelope<T>;
   if (!response.ok) {
-    throw new ApiError(envelope.error ?? "请求失败", response.status, envelope.code, envelope.retryAfter ?? retryAfterSeconds(response.headers.get("retry-after")), envelope.details ?? (response.status === 503 ? backendUnavailableDetails(envelope) : undefined));
+    throw new ApiError(envelope.error ?? "请求失败", response.status, envelope.code, retryDelay(response.headers.get("retry-after"), envelope.retryAfter), envelope.details ?? (response.status === 503 ? backendUnavailableDetails(envelope) : undefined));
   }
   if (typeof envelope.data === "undefined") {
     throw new ApiError("API response is missing data", response.status, "API_RESPONSE_EMPTY");
@@ -73,7 +74,7 @@ export async function backendFetch(input: RequestInfo | URL, { protectedSession,
   const generation = authenticationGeneration;
   try {
     const response = await fetcher(input, init);
-    if (generation === authenticationGeneration) observeAuthenticationHeaders(response, protectedSession);
+    if (generation === authenticationGeneration && ![429, 503].includes(response.status)) observeAuthenticationHeaders(response, protectedSession);
     let unavailable = isUnstructuredGatewayFailure(response);
     // Startup and dependency outages return a readiness snapshot before the normal API handler.
     if (response.status === 503 && !unavailable && !response.headers.has("x-mcmods-api-response")) {

@@ -258,7 +258,11 @@ export function UserEconomyPanel({
       payment = previous || beginEconomyIntent(window.sessionStorage, user.id, intent);
       setPendingPayment(payment);
       const request = economyIntentRequest(payment);
-      const receipt = await withVerifiedSession(token, session, () => apiRequest<{ received?: number; tax?: number }>(request.path, request.options, token));
+      const receipt = await withVerifiedSession(token, session, async () => {
+        if (retryKey) await apiRequest("/api/v1/users/me/economy", { signal: session.signal }, token);
+        session.signal.throwIfAborted();
+        return apiRequest<{ received?: number; tax?: number }>(request.path, { ...request.options, signal: session.signal }, token);
+      });
       settleEconomyIntent(window.sessionStorage, user.id, payment.key);
       if (!mounted.current || !session.isCurrent()) return;
       setPendingPayment(null);
@@ -275,7 +279,7 @@ export function UserEconomyPanel({
       // A conclusive rejection on the first attempt never occupied the key.
       // A later 401/403 says nothing about an earlier, unacknowledged commit.
       if (payment && !retryKey && error instanceof ApiError && error.status >= 400 && error.status < 500
-        && error.status !== 408 && error.code !== "IDEMPOTENCY_KEY_CONFLICT") {
+        && ![408, 429].includes(error.status) && error.code !== "IDEMPOTENCY_KEY_CONFLICT") {
         settleEconomyIntent(window.sessionStorage, user.id, payment.key);
         if (mounted.current) setPendingPayment(null);
       }

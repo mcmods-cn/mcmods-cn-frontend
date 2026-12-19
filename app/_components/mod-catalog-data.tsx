@@ -1,8 +1,10 @@
 "use client";
 
+import { withVerifiedSession } from "../_lib/verified-session-write";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useAuthSnapshot } from "../_lib/auth";
+import { computeFileSHA256 } from "../_lib/oss-upload";
+import { captureAuthenticatedSession, useAuthSnapshot } from "../_lib/auth";
 import { buildCatalogCategories, type UnifiedCatalogCategory } from "../_lib/mod-content-catalog.mts";
 import {
   cancelModExportJob,
@@ -115,6 +117,7 @@ function UnifiedCategoryCard({ category, onClick }: { category: UnifiedCatalogCa
 
 export function ModExportImportModal({ siteId, subjectId, token, targetVersionId, targetVersionLabel, onClose, onImported, onBusyChange, inline = false, disabled = false }: { siteId: string; subjectId: string; token: string; targetVersionId: string; targetVersionLabel: string; onClose?: () => void; onImported: () => Promise<void>; onBusyChange?: (busy: boolean, hasOperation?: boolean) => void; inline?: boolean; disabled?: boolean }) {
   const { t } = useI18n();
+  const { generation } = useAuthSnapshot();
   const [job, setJob] = useState<ModExportJob | null>(null);
   const [busy, setBusy] = useState(false);
   const importStarting = useRef(false);
@@ -143,9 +146,16 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
     polling.current?.abort();
   }, []);
   useLayoutEffect(() => {
+    const session = captureAuthenticatedSession(token, subjectId);
+    const stop = () => {
+      activeSubject.current = "";
+      uploading.current?.abort();
+      polling.current?.abort();
+    };
     activeSubject.current = subjectId;
-    return () => { activeSubject.current = ""; };
-  }, [subjectId]);
+    session.signal.addEventListener("abort", stop, { once: true });
+    return () => { session.signal.removeEventListener("abort", stop); stop(); };
+  }, [subjectId, token, taskKey, generation]);
   useEffect(() => {
     onBusyChange?.(busy || checkingRecovery, busy || hasActiveTask);
     return () => onBusyChange?.(false);
@@ -167,14 +177,22 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
     const persistedPatch = { ...patch };
     persistenceQueue.current = persistenceQueue.current
       .catch(() => undefined)
-      .then(() => updatePersistedModExportUploadTask(taskKey, subjectId, persistedPatch));
+      .then(() => {
+        assertCurrentSubject();
+        return updatePersistedModExportUploadTask(taskKey, subjectId, persistedPatch, current.attempt);
+      });
     return persistenceQueue.current;
   }
 
   function assertCurrentSubject() {
-    if (activeSubject.current !== subjectId) {
+    if (activeSubject.current !== subjectId || !captureAuthenticatedSession(token, subjectId).isCurrent()) {
       throw new DOMException("The authenticated account changed during upload recovery.", "AbortError");
     }
+  }
+
+  function readActiveJob() {
+    const session = captureAuthenticatedSession(token, subjectId);
+    return withVerifiedSession(token, session, () => getActiveModExportJob(siteId, targetVersionId, token, session.signal));
   }
 
   async function monitorJob(initialJob: SubmittedImportJob) {
@@ -206,18 +224,18 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
       throw new Error(translated === key ? String(completed.errorDetail.message ?? completed.errorCode ?? t("mods.exportImport.errors.upload")) : translated);
     }
     if (completed.status === "cancelled") {
-      await deletePersistedModExportUploadTask(taskKey, subjectId);
+      await deletePersistedModExportUploadTask(taskKey, subjectId, activeTask.current?.attempt);
       activeTask.current = null;
       setHasActiveTask(false);
       throw new Error(t("mods.exportImport.stages.cancelled"));
     }
-    await deletePersistedModExportUploadTask(taskKey, subjectId);
+    await deletePersistedModExportUploadTask(taskKey, subjectId, activeTask.current?.attempt);
     activeTask.current = null;
     setHasActiveTask(false);
     await onImported();
   }
 
-  async function runPersistedUpload(task: PersistedModExportUploadTask, file: File) {
+  async function runPersistedUpload(task: PersistedModExportUploadTask, file: File, initialDigest?: string) {
     assertCurrentSubject();
     if (!persistedModExportUploadTaskBelongsToSubject(task, subjectId)) {
       throw new DOMException("The persisted upload belongs to another account.", "AbortError");
@@ -228,7 +246,9 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
     uploading.current?.abort();
     uploading.current = new AbortController();
     const controller = uploading.current;
+    const session = captureAuthenticatedSession(token, subjectId);
     const initialTicket = task.ticket;
+    if (!task.sha256 && !initialTicket?.sha256) throw new Error(t("mods.exportImport.errors.upload"));
     const importedJob = await uploadModExportPackage(
       file,
       siteId,
@@ -242,17 +262,24 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
       },
       {
         signal: controller.signal,
+        authorize: write => withVerifiedSession(token, session, write, controller.signal),
         allNamespacesMessage: t("mods.exportImport.namespaceScopeHint"),
         resumeTicket: initialTicket,
+        initialDigest,
+        expectedDigest: task.sha256,
+        registration: task.completion,
+        fileId: task.fileId,
+        onConfirming: ticket => persistTaskPatch({ phase: "confirming", completion: { category: ticket.category, source: ticket.source } }),
+        onRegistered: fileId => persistTaskPatch({ fileId, phase: "importing" }),
         completedPartNumbers: completedParts.current,
         onTicket: async (ticket) => {
-          if (activeSubject.current !== subjectId) return;
+          assertCurrentSubject();
           await persistTaskPatch({ ticket: uploadResumeIdentity(ticket) });
         },
         onPartComplete: (partNumber) => {
           if (activeSubject.current !== subjectId) return;
           completedParts.current.add(partNumber);
-          void persistTaskPatch({ completedPartNumbers: [...completedParts.current].sort((left, right) => left - right) });
+          void persistTaskPatch({ completedPartNumbers: [...completedParts.current].sort((left, right) => left - right) }).catch(() => controller.abort());
         },
       },
     );
@@ -279,9 +306,19 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
       setError("");
       void Promise.all([
         readPersistedModExportUploadTask(taskKey, subjectId),
-        getActiveModExportJob(siteId, targetVersionId, token),
+        readActiveJob(),
       ]).then(async ([persisted, activeJob]) => {
         if (cancelled) return;
+        assertCurrentSubject();
+        // An accepted receipt takes precedence over any subsequent job on the same version.
+        if (persisted?.task.jobId) {
+          activeTask.current = persisted.task;
+          setHasActiveTask(true);
+          setBusy(true);
+          setOverwrite(persisted.task.overwriteExistingImportData);
+          await monitorJob({ id: persisted.task.jobId });
+          return;
+        }
         if (activeJob) {
           const now = Date.now();
           activeTask.current = persisted?.task || {
@@ -310,10 +347,6 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
         setOverwrite(persisted.task.overwriteExistingImportData);
         setBusy(true);
         setError("");
-        if (persisted.task.jobId) {
-          await monitorJob({ id: persisted.task.jobId });
-          return;
-        }
         await runPersistedUpload(persisted.task, persisted.file);
       }).catch((reason) => {
         if (!cancelled) {
@@ -334,7 +367,7 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
     };
     // Recovery restarts whenever the authenticated subject or target changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recoveryAttempt, siteId, subjectId, targetVersionId, taskKey, token]);
+  }, [recoveryAttempt, siteId, subjectId, targetVersionId, taskKey, token, generation]);
 
   async function importFile(file?: File) {
     if (!file || disabled || busy || checkingRecovery || recoveryFailed || importStarting.current || cancelling.current || hasActiveTask) return;
@@ -346,7 +379,14 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
     setBusy(true); setError(""); setJob(null); setUpload(null);
     try {
       const now = Date.now();
+      assertCurrentSubject();
+      const controller = new AbortController();
+      uploading.current = controller;
+      const sha256 = await computeFileSHA256(file, { signal: controller.signal });
+      assertCurrentSubject();
       const task: PersistedModExportUploadTask = {
+        sha256,
+        attempt: crypto.randomUUID(),
         key: taskKey,
         subjectId,
         siteId,
@@ -358,7 +398,7 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
         updatedAt: now,
       };
       await createPersistedModExportUploadTask(task, file);
-      await runPersistedUpload(task, file);
+      await runPersistedUpload(task, file, sha256);
     } catch (reason) {
       if (activeSubject.current === subjectId && !(reason instanceof DOMException && reason.name === "AbortError")) setError(errorText(reason, t("mods.exportImport.errors.upload")));
     } finally {
@@ -377,6 +417,9 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
         await monitorJob({ id: acceptedId });
         return;
       }
+      const current = await readActiveJob();
+      assertCurrentSubject();
+      if (current) { await monitorJob(current); return; }
       const persisted = await readPersistedModExportUploadTask(taskKey, subjectId);
       if (!persisted) throw new Error(t("mods.exportImport.errors.upload"));
       if (persisted.task.jobId) await monitorJob({ id: persisted.task.jobId });
@@ -430,11 +473,11 @@ export function ModExportImportModal({ siteId, subjectId, token, targetVersionId
       const jobId = currentTask?.jobId || job?.id;
       if (jobId) {
         await cancelModExportJob(siteId, jobId, token);
-      } else if (currentTask?.ticket) {
+      } else if (currentTask?.ticket && !currentTask.completion) {
         await cancelModExportUpload(siteId, currentTask.ticket, token);
       }
       assertCurrentSubject();
-      await deletePersistedModExportUploadTask(taskKey, subjectId);
+      await deletePersistedModExportUploadTask(taskKey, subjectId, activeTask.current?.attempt);
       activeTask.current = null;
       setHasActiveTask(false);
       completedParts.current.clear();

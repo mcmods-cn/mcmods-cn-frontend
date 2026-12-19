@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CSSProperties, Dispatch, FormEvent, SetStateAction, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { hasPermission, type AuthSnapshot, useAuthSnapshot } from "../_lib/auth";
+import { commentIntent, pendingWrite } from "../_lib/write-intent.mts";
+import { withVerifiedSession } from "../_lib/verified-session-write";
+import { captureAuthenticatedSession, hasPermission, type AuthSnapshot, useAuthSnapshot } from "../_lib/auth";
 import { API_BASE_URL, ApiError } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { challengeFromDetails, loadAntiAbuseFormToken, type AntiAbuseChallenge, type AntiAbuseFormToken } from "../_lib/anti-abuse-api";
@@ -57,7 +59,7 @@ type CommentAttempt = { content: string; parentId?: string; attachmentFileIds: s
 export function CommentSection(props: CommentSectionProps) {
   const auth = useAuthSnapshot();
   const { token, user } = auth;
-  return <CommentSectionSession auth={auth} key={`${user?.id || "guest"}:${token || "guest"}:${props.targetType}:${props.targetKey}`} {...props} />;
+  return <CommentSectionSession auth={auth} key={`${auth.generation}:${user?.id || "guest"}:${token || "guest"}:${props.targetType}:${props.targetKey}`} {...props} />;
 }
 
 function CommentSectionSession({ auth, targetType, targetKey, className = "", acceptedCommentId = "", canAcceptAnswer = false, onAcceptAnswer }: CommentSectionProps & { auth: AuthSnapshot }) {
@@ -79,7 +81,6 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
   const replyTo = replyDraft?.target ?? null;
   const [submitting, setSubmitting] = useState(false);
   const writes = useEditorWrite();
-  const submissions = useRef<Partial<Record<CommentFormAction, { payload: string; key: string }>>>({});
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [canCreate, setCanCreate] = useState(false);
@@ -97,7 +98,9 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
   const refreshFormToken = useCallback(async (action: CommentFormAction) => {
     if (!token) return;
     try {
+      const session = captureAuthenticatedSession(token);
       const value = await loadAntiAbuseFormToken(action, commentsPath, token);
+      if (!session.isCurrent()) return;
       setFormTokens((current) => ({ ...current, [action]: value }));
     } catch {
       // A missing form token is a risk signal, not a hard dependency. The
@@ -166,29 +169,36 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
     setSubmitting(true);
     setMessage("");
     const action = parentId ? "comment.reply" : "comment.create";
-    const payload = JSON.stringify([content, parentId, attachmentFileIds]);
-    const previous = submissions.current[action];
-    const idempotencyKey = challengeKey || (previous?.payload === payload ? previous.key : undefined) ||
-      globalThis.crypto?.randomUUID?.() || `comment-${Date.now()}-${Math.random()}`;
-    submissions.current[action] = { payload, key: idempotencyKey };
+    const session = captureAuthenticatedSession(token, user?.id);
+    const signal = AbortSignal.any([request.signal, session.signal]);
+    let idempotencyKey = "";
     const metadata = formTokens[action];
     const formToken = !challengeProof && metadata && metadata.token !== usedFormTokens.current[action] && Date.parse(metadata.expiresAt) > Date.now()
       ? metadata.token : undefined;
     if (formToken) usedFormTokens.current[action] = formToken;
     try {
-      const result = await createComment(targetType, targetKey, content, parentId, token, {
-        idempotencyKey,
-        formToken,
-        honeypot,
-        challengeProof,
-      }, attachmentFileIds, request.signal);
-      if (request.signal.aborted) return;
+      const intent = await pendingWrite(sessionStorage, session.subjectId, commentsPath, commentIntent(content, parentId, attachmentFileIds));
+      idempotencyKey = intent.key;
+      if (challengeKey && challengeKey !== intent.key) throw new Error("Expired challenge");
+      const result = await withVerifiedSession(token, session, async () => {
+        if (intent.replay && !challengeProof) {
+          // The list can confirm permission, but cannot identify a pending moderation receipt by text.
+          const page = await loadComments(targetType, targetKey, { sort: "latest", signal }, token);
+          if (!page.capabilities?.canCreate) throw new ApiError("Forbidden", 403, "HTTP_403");
+        }
+        signal.throwIfAborted();
+        if (!intent.current() || !session.isCurrent()) throw new DOMException("Expired intent", "AbortError");
+        return createComment(targetType, targetKey, content, parentId, token, {
+          idempotencyKey, formToken, honeypot, challengeProof,
+        }, attachmentFileIds, signal);
+      }, signal);
+      if (signal.aborted || !session.isCurrent()) return;
       if (!result) {
         setChallenge(null);
         setMessage(t("commentFeedback.unconfirmed"));
         return;
       }
-      delete submissions.current[action];
+      intent.settle();
       if ("watchOnly" in result) {
         setMessage(t("mods.comments.cyWatched"));
       } else if ("status" in result) {
@@ -208,7 +218,7 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
       setChallenge(null);
       setHoneypot("");
     } catch (error) {
-      if (request.signal.aborted) return;
+      if (signal.aborted || !session.isCurrent()) return;
       if (error instanceof ApiError && error.code === "API_RESPONSE_EMPTY") {
         setChallenge(null);
         setMessage(t("commentFeedback.unconfirmed"));
@@ -227,7 +237,7 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
       setMessage(apiErrorMessage(error, t, t("mods.comments.publishFailed")));
     } finally {
       if (writes.finishWrite(request)) {
-        if (!challengeProof) void refreshFormToken(action);
+        if (session.isCurrent() && !challengeProof) void refreshFormToken(action);
         setSubmitting(false);
       }
     }

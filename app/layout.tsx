@@ -11,8 +11,13 @@ import { resolveIconfontConfig } from "./_lib/iconfont-url.mts";
 import { loadMetadataSiteName } from "./_lib/site-brand-metadata.mts";
 import { defaultUILocale, normalizeUILocale, uiLocaleCookieName } from "./_lib/ui-locale.mts";
 
+import { serverAPIURL } from "./_lib/server-api-url";
+
+// Nonces and the initial dictionary belong to the current request only.
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata(): Promise<Metadata> {
-  const siteName = await loadMetadataSiteName();
+  const siteName = await loadMetadataSiteName(serverAPIURL);
   return {
     title: { default: siteName, template: `%s | ${siteName}` },
     description: siteName,

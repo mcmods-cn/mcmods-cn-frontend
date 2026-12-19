@@ -10,16 +10,17 @@ export function withVerifiedSession<T>(
   write: (verify: () => Promise<void>) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
+  const lifetime = signal ? AbortSignal.any([signal, session.signal]) : session.signal;
   return runAuthenticationMutation(API_BASE_URL, async ({ assertCurrent }) => {
     function check() {
-      signal?.throwIfAborted();
+      lifetime.throwIfAborted();
       assertCurrent();
       if (!session.isCurrent()) throw new DOMException("The signed-in account changed.", "AbortError");
     }
     async function verify() {
       check();
       const identity = await apiRequest<{ id: string; sessionMarker?: string }>("/api/v1/auth/me", {
-        cache: "no-store", credentials: isBearerAccessToken(token) ? "omit" : "include", signal,
+        cache: "no-store", credentials: isBearerAccessToken(token) ? "omit" : "include", signal: lifetime,
       }, token);
       check();
       if (identity.id !== session.subjectId || (session.sessionMarker && identity.sessionMarker !== session.sessionMarker)) {
@@ -27,6 +28,8 @@ export function withVerifiedSession<T>(
       }
     }
     await verify();
-    return write(verify);
-  });
+    const result = await write(verify);
+    check();
+    return result;
+  }, lifetime);
 }

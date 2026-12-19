@@ -11,6 +11,8 @@ RUN --mount=type=secret,id=proxy_ca \
 FROM node:24.19.0-bookworm-slim AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
+ARG NEXT_DEPLOYMENT_ID
+ARG PUBLIC_ORIGIN_ALLOWLIST
 ARG NEXT_PUBLIC_API_BASE_URL
 ARG NEXT_PUBLIC_SITE_URL
 ARG NEXT_PUBLIC_YGGDRASIL_API_ROOT
@@ -31,7 +33,7 @@ ENV NEXT_PUBLIC_CSP_MEDIA_ORIGINS=$NEXT_PUBLIC_CSP_MEDIA_ORIGINS
 ENV NEXT_PUBLIC_CSP_FONT_ORIGINS=$NEXT_PUBLIC_CSP_FONT_ORIGINS
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
-RUN npm run build
+RUN npm run build && node scripts/check-build.mjs
 
 FROM node:24.19.0-bookworm-slim AS runtime
 WORKDIR /app
@@ -39,10 +41,15 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
-RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs nextjs
-COPY --from=build --chown=nextjs:nodejs /app/public ./public
-COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=build --chown=nextjs:nodejs /app/.next/static ./.next/static
-USER nextjs
+ENV TMPDIR=/tmp
+RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid 1001 nextjs \
+    && install -d -m 1777 /tmp && install -d -m 0750 -o 1001 -g 1001 /app/.next/cache
+COPY --from=build /app/public ./public
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
+COPY --chmod=0555 scripts/start-web.sh /app/start-web.sh
+USER 1001:1001
+# A pod restart can reuse its emptyDir. Remove only this process's drain marker.
+ENTRYPOINT ["/app/start-web.sh"]
 EXPOSE 3000
 CMD ["node", "server.js"]

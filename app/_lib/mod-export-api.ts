@@ -6,9 +6,10 @@ import {
   computeFileSHA256,
   OSSDirectUploadTicket,
   OSSFileRecord,
+  OSSPutUnconfirmed,
   putFileToOSS,
 } from "./oss-upload";
-import type { UploadResumeIdentity } from "./mod-export-upload-store";
+import { assertUploadBinding, type UploadResumeIdentity } from "./mod-export-upload-store";
 import type { CatalogResourceVersion } from "./editor-types";
 import { waitForPolledJob } from "./job-polling.mts";
 
@@ -115,7 +116,16 @@ export type ModExportImportOptions = {
 
 export type ModExportUploadControl = {
   signal?: AbortSignal;
+  // Bind each cookie-authenticated control request to the initiating account.
+  // Do not keep the browser's sign-in lock while streaming bytes to OSS.
+  authorize: <T>(write: () => Promise<T>) => Promise<T>;
   resumeTicket?: UploadResumeIdentity;
+  expectedDigest?: string;
+  initialDigest?: string;
+  registration?: { category: string; source: string };
+  fileId?: string;
+  onConfirming?: (ticket: OSSDirectUploadTicket) => Promise<void>;
+  onRegistered?: (fileId: string) => Promise<void>;
   completedPartNumbers?: Iterable<number>;
   onTicket?: (ticket: OSSDirectUploadTicket) => void | Promise<void>;
   onPartComplete?: (partNumber: number) => void;
@@ -127,29 +137,39 @@ export async function uploadModExportPackage(
   siteId: string,
   token: string,
   options: ModExportImportOptions,
-  onProgress?: (progress: ModExportUploadProgress) => void,
-  control: ModExportUploadControl = {},
+  onProgress: ((progress: ModExportUploadProgress) => void) | undefined,
+  control: ModExportUploadControl,
 ) {
   const manifest = await readExporterManifest(file);
   if (control.signal?.aborted) throw new DOMException("Upload cancelled", "AbortError");
   if (isAllNamespacesExport(manifest)) throw new Error(control.allNamespacesMessage || "This import targets one project. Export explicit namespace(s) with /mcmods_export <MODID> all; offline all-namespace exports cannot be assigned to one project.");
   const root = `/api/v1/mods/${encodeURIComponent(siteId)}/export-imports`;
   const resume = control.resumeTicket;
+  const { authorize } = control;
+  onProgress?.({ phase: "hashing", percent: 0 });
+  const sha256 = control.initialDigest ?? await computeFileSHA256(file, {
+    signal: control.signal,
+    onProgress: (hashed, total) => onProgress?.({ phase: "hashing", percent: total > 0 ? Math.round(hashed / total * 100) : 100 }),
+  });
+  control.signal?.throwIfAborted();
+  assertUploadBinding(resume, file, sha256, control.expectedDigest);
+  const submit = async (ossFileId: string) => {
+    control.signal?.throwIfAborted();
+    const job = await authorize(() => submitImportJob(root, { ossFileId, ...options }, token, control.signal));
+    onProgress?.({ phase: "importing", percent: 100 });
+    return job;
+  };
+  if (control.fileId) return submit(control.fileId);
   let ticket: OSSDirectUploadTicket;
-  if (resume && (resume.sizeBytes !== file.size || resume.originalName !== file.name)) {
-    throw new Error("The persisted upload file no longer matches its OSS upload ticket.");
-  }
-  if (resume) {
-    ticket = await resumeModExportUploadTicket(siteId, resume, token, control.signal);
+  if (control.registration && resume) {
+    // A lost completion receipt must be resolved with the original ticket.
+    ticket = { ...resume, ...control.registration, bucket: "", multipart: resume.multipartUploadId
+      ? { uploadId: resume.multipartUploadId, parts: [], partSize: 0 } : undefined };
+  } else if (resume) {
+    ticket = await authorize(() => resumeModExportUploadTicket(siteId, resume, token, control.signal));
   } else {
-    onProgress?.({ phase: "hashing", percent: 0 });
-    const sha256 = await computeFileSHA256(file, {
-      signal: control.signal,
-      onProgress: (hashed, total) => onProgress?.({ phase: "hashing", percent: total > 0 ? Math.round(hashed / total * 100) : 100 }),
-    });
-    if (control.signal?.aborted) throw new DOMException("Upload cancelled", "AbortError");
     onProgress?.({ phase: "preparing", percent: 0 });
-    ticket = await apiRequest<OSSDirectUploadTicket>(`${root}/uploads/presign`, {
+    ticket = await authorize(() => apiRequest<OSSDirectUploadTicket>(`${root}/uploads/presign`, {
       method: "POST",
       body: JSON.stringify({
         originalName: file.name,
@@ -161,11 +181,13 @@ export async function uploadModExportPackage(
         expiresMinutes: 60,
       }),
       signal: control.signal,
-    }, token);
+    }, token));
   }
-  await control.onTicket?.(ticket);
   let record = ticket.file;
-  if (ticket.uploadRequired !== false) {
+  if (ticket.uploadRequired !== false && !control.registration) {
+    assertUploadBinding(resume, file, sha256, control.expectedDigest, ticket);
+    await control.onTicket?.(ticket);
+    control.signal?.throwIfAborted();
     onProgress?.({ phase: "uploading", percent: 0 });
     await putFileToOSS(ticket, file, (loaded, total, metrics) => onProgress?.({
       phase: "uploading",
@@ -173,17 +195,25 @@ export async function uploadModExportPackage(
       ...metrics,
     }), {
       signal: control.signal,
+      verifySinglePut: true,
       completedPartNumbers: control.completedPartNumbers,
       onPartComplete: control.onPartComplete,
+    }).catch((error: unknown) => {
+      // Never replay a single PUT on a lost acknowledgement. The original
+      // ticket goes to /complete, which verifies the actual stored bytes.
+      if (ticket.multipart || !(error instanceof OSSPutUnconfirmed)) throw error;
     });
     if (control.signal?.aborted) throw new DOMException("Upload cancelled", "AbortError");
+    await control.onConfirming?.(ticket);
+  }
+  if (ticket.uploadRequired !== false) {
     onProgress?.({ phase: "confirming", percent: 100 });
-    record = await completeOSSUpload<OSSFileRecord>(`${root}/uploads/complete`, ticket, token, control.signal);
+    record = await authorize(() => completeOSSUpload<OSSFileRecord>(`${root}/uploads/complete`, ticket, token, control.signal));
   }
   if (!record?.id) throw new Error("mod export upload did not return a file record");
-  const job = await submitImportJob(root, { ossFileId: record.id, ...options }, token, control.signal);
-  onProgress?.({ phase: "importing", percent: 100 });
-  return job;
+  control.signal?.throwIfAborted();
+  await control.onRegistered?.(record.id);
+  return submit(record.id);
 }
 
 export function getActiveModExportJob(

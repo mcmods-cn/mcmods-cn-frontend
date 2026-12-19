@@ -11,7 +11,7 @@ let configuration;
 
 function apiBase(signal) {
   if (!configuration) {
-    configuration = fetch("/authentication-write-config", { credentials: "same-origin", redirect: "error", signal })
+    configuration = fetch("/authentication-write-config", { cache: "no-store", credentials: "same-origin", redirect: "error", signal })
       .then(async response => {
         if (!response.ok) throw new Error("Authentication configuration is unavailable; retry sign-in.");
         const data = await response.json();

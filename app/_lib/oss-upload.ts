@@ -74,8 +74,13 @@ export type OSSUploadMetrics = {
   multipart: boolean;
 };
 
+// A conflict from a non-overwriting PUT can mean a prior send succeeded.
+// Only the API's byte and ownership verification can establish that.
+export class OSSPutUnconfirmed extends Error {}
+
 export type OSSPutOptions = {
   signal?: AbortSignal;
+  verifySinglePut?: boolean;
   completedPartNumbers?: Iterable<number>;
   onPartComplete?: (partNumber: number) => void;
 };
@@ -163,6 +168,7 @@ export async function putFileToOSS(
     file,
     (loaded, retryCount, stalled) => report(loaded, retryCount, stalled),
     options.signal,
+    options.verifySinglePut ? 0 : 3,
   );
   report(file.size, 0, false, true);
 }
@@ -287,8 +293,8 @@ async function uploadWithRetry(
   body: Blob,
   onProgress: (loaded: number, retryCount: number, stalled: boolean) => void,
   signal?: AbortSignal,
+  maximumRetries = 3,
 ) {
-  const maximumRetries = 3;
   for (let retryCount = 0; retryCount <= maximumRetries; retryCount += 1) {
     if (signal?.aborted) throw new DOMException("OSS upload aborted", "AbortError");
     try {
@@ -319,6 +325,7 @@ async function uploadBlobWithXHR(
   await new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest();
     let stalled = false;
+    let sent = false;
     let settled = false;
     let stallTimer = 0;
     const clear = () => {
@@ -344,17 +351,21 @@ async function uploadBlobWithXHR(
     headers.forEach((value, key) => request.setRequestHeader(key, value));
     request.upload.onprogress = (event) => {
       armStallTimer();
+      sent = event.loaded === body.size;
       onProgress(event.loaded, false);
     };
-    request.onerror = () => finish(() => reject(new Error("OSS upload network error")));
-    request.onabort = () => finish(() => reject(stalled ? new Error("OSS upload stalled for 30 seconds") : new DOMException("OSS upload aborted", "AbortError")));
+    const lostResponse = (message: string) => sent ? new OSSPutUnconfirmed(message) : new Error(message);
+    request.onerror = () => finish(() => reject(lostResponse("OSS upload network error")));
+    request.onabort = () => finish(() => reject(stalled ? lostResponse("OSS upload stalled for 30 seconds") : new DOMException("OSS upload aborted", "AbortError")));
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) {
         onProgress(body.size, false);
         finish(resolve);
         return;
       }
-      finish(() => reject(new Error(request.responseText || `OSS upload failed: HTTP ${request.status}`)));
+      const message = "OSS upload failed: HTTP " + request.status;
+      finish(() => reject([409, 412].includes(request.status) || (request.status >= 500 && sent)
+        ? new OSSPutUnconfirmed(message) : new Error(message)));
     };
     signal?.addEventListener("abort", abort, { once: true });
     armStallTimer();

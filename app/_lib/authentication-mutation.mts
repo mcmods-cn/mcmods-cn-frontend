@@ -82,18 +82,22 @@ function checkedRequest(input: RequestInfo | URL, init: RequestInit | undefined,
  * The lock includes parsing and saveAuth, so a later successful write cannot
  * publish before an earlier reply. There is deliberately no lease or timeout.
  */
-export function runAuthenticationMutation<T>(apiBaseURL: string, operation: (context: AuthenticationMutation) => Promise<T>): Promise<T> {
+export function runAuthenticationMutation<T>(apiBaseURL: string, operation: (context: AuthenticationMutation) => Promise<T>, lifetime?: AbortSignal): Promise<T> {
   if (!globalThis.crypto?.randomUUID) return Promise.reject(new Error(unavailableMessage));
   const controller = new AbortController();
   const id = globalThis.crypto.randomUUID();
   let requestCount = 0;
+  let fetchId = "";
   let port: MessagePort | undefined;
   const signalCleanups: Array<() => void> = [];
   const cancel = () => {
+    if (controller.signal.aborted) return;
     controller.abort();
     port?.postMessage({ type: "cancel", id });
-    pending.get(id)?.reject(abortError());
-    pending.delete(id);
+    for (const key of [id, fetchId]) {
+      pending.get(key)?.reject(abortError());
+      pending.delete(key);
+    }
   };
   window.addEventListener("pagehide", cancel);
   const assertCurrent = () => { if (controller.signal.aborted) throw abortError(); };
@@ -115,8 +119,13 @@ export function runAuthenticationMutation<T>(apiBaseURL: string, operation: (con
     assertCurrent();
     checkedRequest(input, init, apiBaseURL);
     if (++requestCount !== 1) throw new Error("Only one authentication write is allowed per operation");
-    return fetch(input, { ...init, signal: controller.signal });
+    return fetch(input, { ...init, cache: "no-store", redirect: "error", signal: controller.signal }).then(response => {
+      assertCurrent();
+      return response;
+    });
   };
+  observeSignal(lifetime);
+  if (controller.signal.aborted) { finish(); return Promise.reject(abortError()); }
   if (navigator.locks?.request) {
     return Promise.resolve(navigator.locks.request(lockName, { mode: "exclusive", signal: controller.signal }, () => operation({ fetch: fetchUnderLock, assertCurrent }))).then(value => value).finally(finish);
   }
@@ -133,8 +142,14 @@ export function runAuthenticationMutation<T>(apiBaseURL: string, operation: (con
       const url = checkedRequest(input, init, apiBaseURL);
       if (init?.credentials === "omit" && !canOmitCookies) throw new Error("This authentication worker cannot isolate bearer requests from browser cookies.");
       if (++requestCount !== 1) throw new Error("Only one authentication write is allowed per operation");
-      return request(port!, { type: "fetch", operationId: id, id: globalThis.crypto.randomUUID(), url, method: "POST", credentials: init?.credentials, headers: [...new Headers(init?.headers)], body: init?.body ?? "" })
-        .then(reply => new Response(reply.status === 204 || reply.status === 205 ? null : reply.body, { status: reply.status, statusText: reply.statusText, headers: reply.headers }));
+      fetchId = globalThis.crypto.randomUUID();
+      return request(port!, { type: "fetch", operationId: id, id: fetchId, url, method: "POST", credentials: init?.credentials, headers: [...new Headers(init?.headers)], body: init?.body ?? "" })
+        .then(reply => {
+          assertCurrent();
+          return new Response(reply.status === 204 || reply.status === 205 ? null : reply.body, {
+            status: reply.status, statusText: reply.statusText, headers: reply.headers,
+          });
+        });
     };
     return acquired.then(reply => {
       assertCurrent();

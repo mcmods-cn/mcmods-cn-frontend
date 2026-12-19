@@ -126,3 +126,37 @@ test("changing the form owner during hashing stops signing and handing bytes to 
   await assert.rejects(pending, { name: "AbortError" });
   assert.deepEqual(apiCalls, []);
 });
+
+test("non-overwriting exporter PUT delegates lost responses and conflicts to receipt verification without repeating bytes", async t => {
+  const { putFileToOSS, OSSPutUnconfirmed } = await loadUploadModule('export function apiRequest(){throw Error("Unexpected API call")}');
+  const previousWindow = Reflect.get(globalThis, "window");
+  const previousXHR = Reflect.get(globalThis, "XMLHttpRequest");
+  t.after(() => {
+    for (const [key, value] of [["window", previousWindow], ["XMLHttpRequest", previousXHR]] as const) {
+      if (value === undefined) Reflect.deleteProperty(globalThis, key);
+      else Reflect.set(globalThis, key, value);
+    }
+  });
+  let attempts = 0;
+  Reflect.set(globalThis, "window", { setTimeout, clearTimeout });
+  for (const status of [0, 409, 412]) {
+    class FakeXHR {
+      status = status;
+      upload: { onprogress?(event: { loaded: number }): void } = {};
+      onload?: () => void;
+      onerror?: () => void;
+      open() {}
+      setRequestHeader() {}
+      send(body: Blob) {
+        attempts++;
+        this.upload.onprogress?.({ loaded: body.size });
+        if (status === 0) this.onerror?.();
+        else this.onload?.();
+      }
+    }
+    Reflect.set(globalThis, "XMLHttpRequest", FakeXHR);
+    await assert.rejects(putFileToOSS({ url: "https://store.example.test/object" }, new File(["abc"], "a.zip"),
+      undefined, { verifySinglePut: true }), OSSPutUnconfirmed);
+  }
+  assert.equal(attempts, 3);
+});

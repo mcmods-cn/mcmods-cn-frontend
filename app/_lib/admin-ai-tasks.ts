@@ -1,3 +1,4 @@
+import { createAITask } from "./verified-intent";
 import { apiRequest } from "./api";
 import { waitForPolledJob } from "./job-polling.mts";
 
@@ -41,9 +42,7 @@ export function aiTaskTypeLabel(taskType: string, t: (key: string, params?: Reco
 }
 
 export async function runAITranslationTask(token: string, taskType: string, payload: Record<string, unknown>, signal: AbortSignal) {
-  const created = await apiRequest<{ id: string }>("/api/v1/admin/ai/tasks", {
-    method: "POST", body: JSON.stringify({ taskType, payload }), signal,
-  }, token);
+  const created = await createAITask(token, { taskType, payload }, signal);
   const deadline = AbortSignal.timeout(180_000);
   const polling = AbortSignal.any([signal, deadline]);
   const task = await waitForPolledJob(

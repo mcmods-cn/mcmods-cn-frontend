@@ -64,5 +64,5 @@ test("account changes abort recovery and every storage operation carries the sub
   assert.match(modal, /polling\.current\?\.abort\(\)/);
   assert.match(modal, /readPersistedModExportUploadTask\(taskKey, subjectId\)/);
   assert.match(modal, /updatePersistedModExportUploadTask\(taskKey, subjectId,/);
-  assert.match(modal, /deletePersistedModExportUploadTask\(taskKey, subjectId\)/);
+  assert.match(modal, /deletePersistedModExportUploadTask\(taskKey, subjectId, activeTask\.current\?\.attempt\)/);
 });

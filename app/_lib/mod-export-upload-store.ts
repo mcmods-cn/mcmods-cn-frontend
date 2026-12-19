@@ -19,7 +19,11 @@ export type PersistedModExportUploadTask = {
   siteId: string;
   targetVersionId: string;
   overwriteExistingImportData: boolean;
-  phase: "uploading" | "importing";
+  phase: "uploading" | "confirming" | "importing";
+  sha256?: string;
+  attempt?: string;
+  completion?: { category: string; source: string };
+  fileId?: string;
   ticket?: UploadResumeIdentity;
   completedPartNumbers: number[];
   jobId?: string;
@@ -37,6 +41,7 @@ const taskStore = "tasks";
 const fileStore = "files";
 
 export function modExportUploadTaskKey(siteId: string, targetVersionId: string, subjectId: string) {
+  if (!siteId || !targetVersionId || /[:\s]/.test(siteId + targetVersionId)) throw new Error("Invalid upload target");
   const normalizedSubjectId = normalizeSubjectId(subjectId);
   return `exporter:${normalizedSubjectId}:${siteId}:${targetVersionId}`;
 }
@@ -51,6 +56,7 @@ export function persistedModExportUploadTaskBelongsToSubject(
   } catch {
     return false;
   }
+  if (!task.siteId || !task.targetVersionId || /[:\s]/.test(task.siteId + task.targetVersionId)) return false;
   return task.subjectId === normalizedSubjectId &&
     task.key === modExportUploadTaskKey(task.siteId, task.targetVersionId, normalizedSubjectId);
 }
@@ -59,12 +65,12 @@ export async function createPersistedModExportUploadTask(
   task: PersistedModExportUploadTask,
   file: File,
 ) {
-  if (!persistedModExportUploadTaskBelongsToSubject(task, task.subjectId)) {
+  if (!task.attempt || !task.sha256 || !/^[a-f0-9]{64}$/.test(task.sha256) || !persistedModExportUploadTaskBelongsToSubject(task, task.subjectId)) {
     throw new Error("The upload task is not bound to a valid user public ID.");
   }
   await requestPersistentBrowserStorage();
   await withUploadTransaction([taskStore, fileStore], "readwrite", (transaction) => {
-    transaction.objectStore(taskStore).put(sanitizeTask(task));
+    transaction.objectStore(taskStore).add(sanitizeTask(task));
     transaction.objectStore(fileStore).put({ key: task.key, file } satisfies PersistedModExportUploadFile);
   });
 }
@@ -76,28 +82,32 @@ export async function readPersistedModExportUploadTask(key: string, subjectId: s
       requestPromise<PersistedModExportUploadFile | undefined>(transaction.objectStore(fileStore).get(key)),
     ]);
     if (!task || !fileRecord?.file || !persistedModExportUploadTaskBelongsToSubject(task, subjectId)) return undefined;
-    return { task, file: fileRecord.file };
+    if (task.key !== key || fileRecord.key !== key) return undefined;
+    return { task: sanitizeTask(task), file: fileRecord.file };
   });
 }
 
 export async function updatePersistedModExportUploadTask(
   key: string,
   subjectId: string,
-  patch: Partial<Omit<PersistedModExportUploadTask, "key" | "subjectId" | "siteId" | "targetVersionId" | "createdAt">>,
+  patch: Partial<Omit<PersistedModExportUploadTask, "key" | "subjectId" | "siteId" | "targetVersionId" | "createdAt" | "sha256" | "attempt">>,
+  attempt?: string,
 ) {
   await withUploadTransaction([taskStore], "readwrite", async (transaction) => {
     const store = transaction.objectStore(taskStore);
     const current = await requestPromise<PersistedModExportUploadTask | undefined>(store.get(key));
+    if (current?.attempt !== attempt) throw new DOMException("Superseded upload", "AbortError");
     if (current && persistedModExportUploadTaskBelongsToSubject(current, subjectId)) {
       store.put(sanitizeTask({ ...current, ...patch, subjectId: current.subjectId, updatedAt: Date.now() }));
     }
   });
 }
 
-export async function deletePersistedModExportUploadTask(key: string, subjectId: string) {
+export async function deletePersistedModExportUploadTask(key: string, subjectId: string, attempt?: string) {
   await withUploadTransaction([taskStore, fileStore], "readwrite", async (transaction) => {
     const store = transaction.objectStore(taskStore);
     const current = await requestPromise<PersistedModExportUploadTask | undefined>(store.get(key));
+    if (current?.attempt !== attempt) throw new DOMException("Superseded upload", "AbortError");
     if (current && persistedModExportUploadTaskBelongsToSubject(current, subjectId)) {
       store.delete(key);
       transaction.objectStore(fileStore).delete(key);
@@ -185,5 +195,16 @@ async function requestPersistentBrowserStorage() {
     await navigator.storage?.persist?.();
   } catch {
     // IndexedDB remains usable when the browser cannot grant durable storage.
+  }
+}
+
+export function assertUploadBinding(resume: UploadResumeIdentity | undefined, file: Pick<File, "size" | "name">,
+  sha256: string, expected?: string, renewed?: OSSDirectUploadTicket) {
+  if (!/^[a-f0-9]{64}$/.test(sha256) || (expected !== undefined && sha256 !== expected)
+      || (resume && (resume.sizeBytes !== file.size || resume.originalName !== file.name || resume.sha256 !== sha256))
+      || (renewed && (renewed.sha256 !== sha256 || renewed.sizeBytes !== file.size || renewed.originalName !== file.name
+        || !renewed.objectKey || !renewed.expiresAt || !(Date.parse(renewed.expiresAt) > Date.now())
+        || (resume && JSON.stringify(uploadResumeIdentity(renewed)) !== JSON.stringify(uploadResumeIdentity(resume)))))) {
+    throw new Error("Upload identity or content changed");
   }
 }

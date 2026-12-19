@@ -1,3 +1,4 @@
+import "../../scripts/node-server-context.mjs";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "node:http";
@@ -7,6 +8,7 @@ import { loadMetadataSiteName } from "./site-brand-metadata.mts";
 
 let uploadRoute: typeof import("../api/site-logo/route.ts");
 let assetRoute: typeof import("../site-assets/[fileName]/route.ts");
+const oldOrigins = process.env.SITE_ASSET_ORIGINS;
 const oldAPIBase = process.env.NEXT_PUBLIC_API_BASE_URL;
 const apiPrefix = "/service";
 let accessStatus = 204;
@@ -47,12 +49,15 @@ const backend = createServer(async (request, response) => {
 before(async () => {
   await new Promise<void>((resolve, reject) => { backend.once("error", reject); backend.listen(0, "127.0.0.1", resolve); });
   process.env.NEXT_PUBLIC_API_BASE_URL = `http://127.0.0.1:${(backend.address() as AddressInfo).port}${apiPrefix}`;
+  process.env.SITE_ASSET_ORIGINS = "https://storage.example.test";
   uploadRoute = await import("../api/site-logo/route.ts");
   assetRoute = await import("../site-assets/[fileName]/route.ts");
 });
 after(async () => {
   if (oldAPIBase === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
   else process.env.NEXT_PUBLIC_API_BASE_URL = oldAPIBase;
+  if (oldOrigins === undefined) delete process.env.SITE_ASSET_ORIGINS;
+  else process.env.SITE_ASSET_ORIGINS = oldOrigins;
   backend.closeAllConnections();
   await new Promise<void>((resolve, reject) => backend.close(error => error ? reject(error) : resolve()));
 });
@@ -68,7 +73,7 @@ test("actual logo route sanitizes before shared upload, preserves failures, and 
   for (accessStatus of [401, 403, 503]) {
     const denied = await uploadRoute.POST(request());
     assert.equal(denied.status, accessStatus);
-    assert.deepEqual(await denied.json(), { error: "access check", code: "HTTP_" + accessStatus });
+    assert.deepEqual(await denied.json(), { error: accessStatus === 401 ? "logo authorization expired" : accessStatus === 403 ? "logo access denied" : "logo service unavailable", code: "HTTP_" + accessStatus });
   }
   assert.equal(uploads.length, 0);
   accessStatus = 204;
@@ -89,7 +94,7 @@ test("actual logo route sanitizes before shared upload, preserves failures, and 
   uploadStatus = 503;
   const failed = await uploadRoute.POST(request());
   assert.equal(failed.status, 503);
-  assert.deepEqual(await failed.json(), { error: "shared storage unavailable", code: "SITE_LOGO_STORAGE_UNAVAILABLE" });
+  assert.deepEqual(await failed.json(), { error: "logo service unavailable", code: "SITE_LOGO_STORAGE_UNAVAILABLE" });
   uploadStatus = 201;
   returnedURL = "https://untrusted.example.test/arbitrary.svg";
   assert.equal((await uploadRoute.POST(request())).status, 502);

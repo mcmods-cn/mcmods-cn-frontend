@@ -26,7 +26,8 @@ export class ProductionBrowserFixture {
   private transportErrors: string[] = [];
   origin = "";
 
-  async start(serverAPI?: APIHandler, browserArgs: string[] = []) {
+  readonly privatePrefix = "/runtime-" + crypto.randomUUID();
+  async start(serverAPI?: APIHandler, browserArgs: string[] = [], runtime: Record<string, string> = {}) {
     if (serverAPI) {
       this.transportServer = createHTTPServer(async (request, response) => {
         try {
@@ -39,7 +40,9 @@ export class ProductionBrowserFixture {
           }
           const url = new URL(request.url ?? "/", this.transportOrigin);
           const headers = Object.fromEntries(Object.entries(request.headers).map(([name, value]) => [name, Array.isArray(value) ? value.join(",") : value ?? ""]));
-          const reply = await serverAPI({ path: url.pathname, method: request.method ?? "GET", url, body: Buffer.concat(chunks).toString("binary"), headers });
+          if (url.pathname.startsWith("/api/")) throw new Error("Missing configured API prefix");
+          const path = url.pathname.startsWith(this.privatePrefix + "/") ? url.pathname.slice(this.privatePrefix.length) : url.pathname;
+          const reply = await serverAPI({ path, method: request.method ?? "GET", url, body: Buffer.concat(chunks).toString("binary"), headers });
           if (!reply) throw new Error(`Unexpected owned server API endpoint: ${request.method} ${url.pathname}`);
           const result = reply;
           response.writeHead(result.status ?? 200, { "Content-Type": result.contentType ?? "application/json", ...result.headers });
@@ -71,7 +74,6 @@ export class ProductionBrowserFixture {
     await cp(join(repository, ".next", "static"), join(standalone, ".next", "static"), { recursive: true });
     this.application = spawn(process.execPath, [
       ...(process.env.MCMODS_BROWSER_DIAGNOSTICS ? ["--import", pathToFileURL(join(repository, "browser-tests", "server-network-diagnostic.mjs")).href] : []),
-      ...(serverAPI ? ["--import", pathToFileURL(join(repository, "browser-tests", "server-api-transport.mjs")).href] : []),
       join(standalone, "server.js"),
     ], {
       cwd: repository,
@@ -81,7 +83,8 @@ export class ProductionBrowserFixture {
         NEXT_TELEMETRY_DISABLED: "1",
         PORT: String(port),
         HOSTNAME: "127.0.0.1",
-        ...(serverAPI ? { MCMODS_TEST_API_ORIGIN: this.transportOrigin } : {}),
+        INTERNAL_API_BASE_URL: serverAPI ? this.transportOrigin + this.privatePrefix : "",
+        ...runtime,
         NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL || "https://api.example.test",
         NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL || "https://www.example.test",
         NEXT_PUBLIC_YGGDRASIL_API_ROOT: process.env.NEXT_PUBLIC_YGGDRASIL_API_ROOT || "https://api.example.test/api/yggdrasil/",
@@ -98,7 +101,7 @@ export class ProductionBrowserFixture {
       while (Date.now() < deadline) {
         if (this.application.exitCode !== null) throw new Error(`Production server exited: ${this.output}`);
         try {
-          const response = await fetch(`${this.origin}/login`, { signal: AbortSignal.timeout(1000) });
+          const response = await fetch(`${this.origin}/api/live`, { signal: AbortSignal.timeout(1000) });
           ready = response.ok;
           await response.body?.cancel();
         } catch { /* Startup polling is bounded; failure remains a hard error. */ }

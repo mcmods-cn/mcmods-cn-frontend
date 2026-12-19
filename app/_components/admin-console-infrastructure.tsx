@@ -8,10 +8,11 @@ import { ApiError, apiRequest, backendFetch } from "../_lib/api";
 import type { LevelConfig, RoleTrack } from "../_lib/community-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { MarkdownRendererConfig, normalizeMarkdownConfig } from "../_lib/markdown-config";
-import { buildNATSUpdatePayload, bytesPerMiB, hasNATSSettings, streamCapacityBytes, type NATSConfig, type NATSTaskConfig } from "../_lib/nats-config.mts";
+import { buildNATSUpdatePayload, bytesPerMiB, hasNATSSettings, streamCapacityBytes, supportsLimits, validJetSettings, type StreamUsage, type NATSConfig, type NATSTaskConfig } from "../_lib/nats-config.mts";
 import { OAuthSettingsPanel } from "./admin-oauth-config-panel";
 import { AdminConfig, ConfigBlock, ConfigLine, EmptyState, InlineMessage, MailConfig, ModImportConfig, ModImportProviderConfig, PanelShell, PermissionCatalog, PermissionDefaults, Role, User, cleanError, notifyAdminNotice, valueText } from "./admin-console-shared";
 
+const validNATSRevision = (value?: string) => typeof value === "string" && value.trim().length > 0;
 const natsConfigPath = "/api/v1/admin/config/nats";
 const clearNATSSecretDraft = { password: "", token: "", clearPassword: false, clearToken: false };
 
@@ -35,11 +36,39 @@ function NATSConfigPanel({ initialConfig, token, canWrite }: { initialConfig: NA
   const [capacityEdit, setCapacityEdit] = useState<string | null>(null);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => { active.current?.abort(); }, [token]);
-  const writable = canWrite && !conflict && validConfigRevision(base.revision);
-  const configuredBytes = draft.jetStream.newStreamMaxBytes;
+  const [observed, setObserved] = useState<NATSConfig | null>(initialConfig);
+  const [usage, setUsage] = useState<StreamUsage | null>(null);
+  const extended = supportsLimits(base.jetStream);
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    if (!extended || saving) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer = 0;
+    async function poll() {
+      const request = { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) };
+      const [config, metrics] = await Promise.allSettled([
+        apiRequest<NATSConfig>(natsConfigPath, request, token),
+        apiRequest<{ queue?: { stream?: StreamUsage | null } }>("/api/v1/admin/infrastructure/metrics", request, token),
+      ]);
+      if (signal.aborted) return;
+      const snapshot = config.status === "fulfilled" && hasNATSSettings(config.value) ? config.value : null;
+      setObserved(snapshot);
+      setUsage(metrics.status === "fulfilled" ? metrics.value.queue?.stream ?? null : null);
+      if (snapshot && (snapshot.revision !== base.revision || !supportsLimits(snapshot.jetStream))) setConflict(true);
+      const retries = [config, metrics].map(result => result.status === "rejected" && result.reason instanceof ApiError ? result.reason.retryAfter : 0);
+      timer = window.setTimeout(poll, Math.min(2_147_000_000, Math.max(5, ...retries) * 1000));
+    }
+    timer = window.setTimeout(poll, refresh ? 0 : 5000);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [token, base.revision, extended, saving, refresh]);
+
+  const writable = canWrite && !conflict && validNATSRevision(base.revision);
+  const configuredBytes = extended ? draft.jetStream.maxBytes : draft.jetStream.newStreamMaxBytes;
   const editableCapacity = typeof configuredBytes === "number" && Number.isSafeInteger(configuredBytes) && configuredBytes > 0;
   const newStreamMaxBytes = capacityEdit === null ? undefined : streamCapacityBytes(capacityEdit);
-  const invalidCapacity = capacityEdit !== null && newStreamMaxBytes === undefined;
+  const invalidCapacity = (capacityEdit !== null && newStreamMaxBytes === undefined) || !validJetSettings(draft.jetStream);
 
   async function compare() {
     if (active.current) return;
@@ -48,7 +77,7 @@ function NATSConfigPanel({ initialConfig, token, canWrite }: { initialConfig: NA
     try {
       const current = readNATSSnapshot(await apiRequest<NATSConfig>(natsConfigPath, { cache: "no-store", signal: controller.signal }, token), t("common.loadFailed"));
       if (controller.signal.aborted) return;
-      if (validConfigRevision(current.revision)) setLatest(current);
+      if (validNATSRevision(current.revision)) setLatest(current);
       else setMessage(t("admin.ai.noRevision"));
     } catch (error) {
       if (!controller.signal.aborted) setMessage(cleanError(error) || t("common.loadFailed"));
@@ -61,8 +90,12 @@ function NATSConfigPanel({ initialConfig, token, canWrite }: { initialConfig: NA
     if (keep) {
       Object.assign(next, changedNATSFields(base, draft, ["enabled", "url", "username", "subjectPrefix", "tasks", "realtime"]));
       next.jetStream = { ...latest.jetStream, ...changedNATSFields(base.jetStream, draft.jetStream, ["enabled", "stream", "maxDeliver", "ackWaitSeconds", "publishTimeoutSeconds"]) };
+      if (supportsLimits(latest.jetStream) && extended) {
+        Object.assign(next.jetStream, changedNATSFields(base.jetStream, draft.jetStream, ["replicas", "maxAgeSeconds", "deadLetterMaxAgeSeconds", "deadLetterMaxBytes"]));
+      }
     }
-    if (!keep || !Number.isSafeInteger(latest.jetStream.newStreamMaxBytes)) setCapacityEdit(null);
+    setObserved(latest);
+    if (!keep || extended !== supportsLimits(latest.jetStream) || !Number.isSafeInteger(latest.jetStream.maxBytes ?? latest.jetStream.newStreamMaxBytes)) setCapacityEdit(null);
     setBase(latest); setDraft(next); setLatest(undefined); setConflict(false);
     setMessage(keep && (draft.password || draft.token || draft.clearPassword || draft.clearToken) ? t("admin.nats.reviewSecrets") : "");
   }
@@ -82,11 +115,15 @@ function NATSConfigPanel({ initialConfig, token, canWrite }: { initialConfig: NA
       if (controller.signal.aborted) return;
       consumeWrite();
       const snapshot = readNATSSnapshot(saved, t("common.loadFailed"));
+      setObserved(snapshot); setUsage(null); setRefresh(value => value + 1);
       setBase(snapshot); setDraft(snapshot); notifyAdminNotice(t("admin.nats.saved"));
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof ApiError && ((error.status === 409 && error.code === "NATS_CONFIG_CONFLICT") || (error.status === 428 && error.code === "NATS_CONFIG_REVISION_REQUIRED"))) {
         setConflict(true); setLatest(undefined);
+      } else if (error instanceof ApiError && ["NATS_MIGRATION_REQUIRED", "NATS_STREAM_DRIFT"].includes(error.code)) {
+        setRefresh(value => value + 1);
+        setMessage(t(error.code === "NATS_MIGRATION_REQUIRED" ? "admin.nats.migration" : "admin.nats.drift"));
       } else if (error instanceof ApiError && error.code === "NATS_CREDENTIAL_DECISION_REQUIRED") {
         setMessage(t("admin.nats.credentialDecision"));
       } else if (error instanceof ApiError && error.status >= 200 && error.status < 300 && error.code === "API_RESPONSE_EMPTY") {
@@ -99,8 +136,9 @@ function NATSConfigPanel({ initialConfig, token, canWrite }: { initialConfig: NA
     setDraft({ ...draft, tasks: draft.tasks.map((task, taskIndex) => taskIndex === index ? { ...task, ...patch } : task) });
   }
 
-  const connected = draft.status.connected;
-  const statusText = !draft.enabled
+  const fleet = observed?.fleet;
+  const connected = observed?.status.connected;
+  const statusText = !observed ? t("admin.nats.unknown") : !observed.status.enabled
     ? t("admin.nats.disabledStatus")
     : connected
       ? t("admin.nats.connectedStatus")
@@ -109,7 +147,7 @@ function NATSConfigPanel({ initialConfig, token, canWrite }: { initialConfig: NA
   return (
     <div className="grid gap-4">
       {message && <p className="surface p-4" role="status">{message}</p>}
-      {canWrite && (conflict || !validConfigRevision(base.revision)) && <section className="surface grid gap-3 p-4" role="alert">
+      {canWrite && (conflict || !validNATSRevision(base.revision)) && <section className="surface grid gap-3 p-4" role="alert">
         <strong>{t(conflict ? "admin.ai.configConflict" : "admin.ai.noRevision")}</strong>
         <button className="button-secondary focus-ring w-fit" disabled={saving} type="button" onClick={() => void compare()}>{t("admin.ai.compareLatest")}</button>
         {latest && <><h3 className="font-bold">{t("admin.ai.serverVersion")}</h3>
@@ -120,14 +158,31 @@ function NATSConfigPanel({ initialConfig, token, canWrite }: { initialConfig: NA
             <button className="button-secondary focus-ring" type="button" onClick={() => acceptLatest(false)}>{t("admin.ai.discardEdits")}</button></div>
         </>}
       </section>}
-      <fieldset disabled={!canWrite || !validConfigRevision(base.revision) || saving} className="grid min-w-0 gap-4">
+      <section className="surface grid gap-2 rounded-lg p-4 text-sm wrap-anywhere" aria-label={t("admin.nats.fleet")}>
+        <h3 className="font-bold">{t("admin.nats.target")} · {observed?.revision || t("admin.nats.unknown")}</h3>
+        {fleet ? <>
+          <p>{t("admin.nats.counts", { expected: fleet.expected, applied: fleet.applied, pending: fleet.pending, failed: fleet.failed, missing: fleet.missing })}</p>
+          {fleet.instances?.map(instance => <div key={instance.instanceId} className="border-t border-[var(--line)] pt-2">
+            <strong>{instance.instanceId} · {instance.role}</strong> · {instance.failureCode || t("admin.nats." + (instance.state === "applied" && instance.appliedRevision !== observed?.revision ? "pending" : instance.state))}
+            {" · "}{t(instance.connected ? "admin.nats.connectedStatus" : "admin.nats.disconnectedStatus")}
+            <p>{t("admin.nats.desired")} · {instance.desiredRevision}</p>
+            <p>{t("admin.nats.applied")} · {instance.appliedRevision || "—"}</p>
+          </div>)}
+        </> : <p>{t("admin.nats.fleet")} · {t("admin.nats.unknown")}</p>}
+        {extended && <><h4 className="font-bold">{t("admin.nats.usage")}</h4>
+          {usage ? [usage, usage.deadLetter].map(stream => stream && <p key={stream.name}>
+            {stream.name} · {stream.capacityState} · {t("admin.nats.replicas")} {stream.replicas} · {stream.bytes} / {stream.maxBytes} B · {stream.maxAgeSeconds} s
+          </p>) : t("admin.nats.unknown")}
+        </>}
+      </section>
+      <fieldset disabled={!canWrite || !validNATSRevision(base.revision) || saving} className="grid min-w-0 gap-4">
       <section className="surface rounded-lg p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold">{t("admin.nats.title")}</h2>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.nats.description")}</p>
             <p className={`mt-2 text-sm font-bold ${connected ? "text-[var(--accent)]" : "text-[var(--warning)]"}`}>
-              {statusText}{draft.status.lastError ? ` / ${draft.status.lastError}` : ""}
+              {t("admin.nats.local")} · {statusText} {observed?.status.dispatchPaused && t("admin.nats.paused")}
             </p>
           </div>
           <button className="button-primary focus-ring" disabled={!writable || saving || invalidCapacity} type="button" onClick={() => void save()}>
@@ -216,8 +271,22 @@ function NATSConfigPanel({ initialConfig, token, canWrite }: { initialConfig: NA
             {t("admin.nats.jetStreamName")}
             <input className="field mt-2" value={draft.jetStream.stream} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, stream: event.target.value } })} />
           </label>
+          {extended && <>
+            <label className="text-sm font-semibold">{t("admin.nats.replicas")}
+              <select className="field mt-2" value={draft.jetStream.replicas} onChange={event => setDraft({ ...draft, jetStream: { ...draft.jetStream, replicas: Number(event.target.value) as 1 | 3 } })}>
+                <option value={1}>1</option><option value={3}>3</option>
+              </select>
+            </label>
+            {(["maxAgeSeconds", "deadLetterMaxAgeSeconds", "deadLetterMaxBytes"] as const).map(key => (
+              <label key={key} className="text-sm font-semibold">{t("admin.nats." + key)}
+                <input className="field mt-2" type="number" min={key === "deadLetterMaxBytes" ? 1 : 600}
+                  max={key === "deadLetterMaxBytes" ? Number.MAX_SAFE_INTEGER : 31536000} step={1} required
+                  value={draft.jetStream[key] ?? ""} onChange={event => setDraft({ ...draft, jetStream: { ...draft.jetStream, [key]: Number(event.target.value) } })} />
+              </label>
+            ))}
+          </>}
           {editableCapacity ? <label className="text-sm font-semibold">
-            {t("admin.nats.newStreamCapacity")}
+            {t(extended ? "admin.nats.capacity" : "admin.nats.newStreamCapacity")}
             <input className="field mt-2" type="number" min={1 / bytesPerMiB} step="any" required aria-invalid={invalidCapacity}
               value={capacityEdit ?? configuredBytes / bytesPerMiB} onChange={event => setCapacityEdit(event.target.value)} />
           </label> : null}

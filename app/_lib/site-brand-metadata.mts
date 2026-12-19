@@ -8,11 +8,11 @@ export function normalizeMetadataSiteName(value: unknown) {
   return normalized || defaultMetadataSiteName;
 }
 
-export async function loadMetadataSiteName() {
+export async function loadMetadataSiteName(resolve = publicAPIURL) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2_000);
   try {
-    const response = await fetch(publicAPIURL("/api/v1/site/config"), { cache: "no-store", signal: controller.signal });
+    const response = await fetch(resolve("/api/v1/site/config"), { redirect: "error", cache: "no-store", signal: controller.signal });
     if (!response.ok) return defaultMetadataSiteName;
     const envelope = await response.json() as { data?: { siteName?: unknown } };
     return normalizeMetadataSiteName(envelope.data?.siteName);

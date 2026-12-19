@@ -55,7 +55,7 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
     clearAuth: () => Promise<boolean>;
     signOutCurrentBrowserSession: () => Promise<boolean>;
     acceptOAuthSession: (isCurrent: () => boolean) => Promise<User | null>;
-    captureAuthenticatedSession: (token: string, subject: string) => { isCurrent(): boolean };
+    captureAuthenticatedSession: (token: string, subject: string) => { signal: AbortSignal; isCurrent(): boolean };
     updateAuthProfile: (previous: { isCurrent(): boolean }, fields: { username: string }) => void;
     saveAuth: (value: { user: User; token?: string; sessionMarker?: string }) => void;
   };
@@ -509,7 +509,11 @@ test("a project ACL version change rechecks identity even during an older me rea
       f.pending.shift()!(new Response(null, { status: 204, headers }));
       await pending;
     };
+    const beforeRevocation = f.auth.captureAuthenticatedSession("cookie-session", actor.id);
+    assert.equal(beforeRevocation.isCurrent(), true);
     await read("5");
+    assert.equal(beforeRevocation.signal.aborted, true, "cancel before the pending identity response");
+    assert.equal(beforeRevocation.isCurrent(), false);
     await read("5");
     oldRead(response(actor));
     await refresh;

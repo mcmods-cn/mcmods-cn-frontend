@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 import { resolvePublicDeploymentConfig } from "./app/_lib/deployment-env.mts";
 
+import { checkPublicBuild, deploymentVersion } from "./app/_lib/build-policy.mts";
+
 const isDevelopment = process.env.NODE_ENV !== "production";
 const deploymentConfig = resolvePublicDeploymentConfig({
   apiBaseURL: process.env.NEXT_PUBLIC_API_BASE_URL,
@@ -8,11 +10,16 @@ const deploymentConfig = resolvePublicDeploymentConfig({
   yggdrasilAPIRoot: process.env.NEXT_PUBLIC_YGGDRASIL_API_ROOT,
 }, process.env.NODE_ENV);
 
+checkPublicBuild(deploymentConfig, process.env);
+const deploymentId = deploymentVersion(process.env);
 const nextConfig: NextConfig = {
+  ...(deploymentId ? { deploymentId, generateBuildId: async () => deploymentId } : {}),
+  cacheComponents: false,
+  cacheMaxMemorySize: 0,
   output: "standalone",
   // The native sharp binding also loads libvips shared libraries at runtime.
   outputFileTracingIncludes: {
-    "/api/site-logo": ["./node_modules/@img/sharp-*/lib/**/*"],
+    "/api/site-logo": ["./node_modules/@img/sharp-*/lib/**/*", "./node_modules/@img/sharp-*/versions.json"],
   },
   async headers() {
     const securityHeaders = [
@@ -33,6 +40,12 @@ const nextConfig: NextConfig = {
     return [{
       source: "/:path*",
       headers: securityHeaders,
+    }, {
+      source: "/authentication-write-worker.js",
+      headers: [{ key: "Cache-Control", value: "no-cache, must-revalidate" }],
+    }, {
+      source: "/api/:path*",
+      headers: [{ key: "Cache-Control", value: "private, no-store" }],
     }];
   },
   images: {
