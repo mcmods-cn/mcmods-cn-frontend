@@ -1,5 +1,7 @@
 "use client";
 
+import { createAITask } from "../_lib/verified-intent";
+
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { ApiError, apiErrorMessage } from "../_lib/api-error.mts";
@@ -205,17 +207,10 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
     setRetryingUID("test-task");
     setMessage("");
     try {
-      await apiRequest<{ id: string; taskUid: string; status: string }>(
-        "/api/v1/admin/ai/tasks",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            taskType: aiTranslationTaskTypes.i18n,
-            payload: { sourceLocale: "zh-CN", targetLocale: "en-US", items: [{ key: "test", text: "测试" }] },
-          }),
-        },
-        token,
-      );
+      await createAITask(token, {
+        taskType: aiTranslationTaskTypes.i18n,
+        payload: { sourceLocale: "zh-CN", targetLocale: "en-US", items: [{ key: "test", text: "测试" }] },
+      });
       await load();
     } catch (error) {
       if (active.current) setMessage(apiErrorMessage(error, t, t("admin.ai.deliveryRetryFailed")));

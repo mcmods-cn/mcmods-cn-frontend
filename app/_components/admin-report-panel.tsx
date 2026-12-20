@@ -1,5 +1,7 @@
 "use client";
 
+import { resolveReport } from "../_lib/verified-intent";
+
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { isCurrentReportDetailResponse } from "../_lib/governance-request-order";
@@ -187,25 +189,15 @@ export function UnifiedReportAdminPanel({ token, canBan, canDeleteTarget }: { to
     const form = new FormData(event.currentTarget);
     setBusy(true);
     try {
-      await apiRequest(
-        `/api/v1/admin/reports/${reportId}/resolve`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            conclusion: form.get("conclusion"),
-            note: form.get("note"),
-            deleteTarget: canDeleteTarget && form.get("deleteTarget") === "on",
-            banUserId: String(form.get("banUserId") || ""),
-            banReasonCode: String(form.get("banReasonCode") || ""),
-            banCustomReason: String(form.get("banCustomReason") || ""),
-            publicRecordMarkdown: String(
-              form.get("publicRecordMarkdown") || "",
-            ),
-            idempotencyKey: crypto.randomUUID(),
-          }),
-        },
-        token,
-      );
+      await resolveReport(token, reportId, {
+        conclusion: form.get("conclusion"),
+        note: form.get("note"),
+        deleteTarget: canDeleteTarget && form.get("deleteTarget") === "on",
+        banUserId: String(form.get("banUserId") || ""),
+        banReasonCode: String(form.get("banReasonCode") || ""),
+        banCustomReason: String(form.get("banCustomReason") || ""),
+        publicRecordMarkdown: String(form.get("publicRecordMarkdown") || ""),
+      });
       if (selectedReportId.current !== reportId) return;
       clearReportSelection();
       await load();

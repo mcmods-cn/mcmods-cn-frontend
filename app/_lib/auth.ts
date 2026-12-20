@@ -3,7 +3,7 @@
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
 import { useEffect, useState } from "react";
 import { API_BASE_URL, advanceAuthenticationGeneration, apiRequest, ApiError, backendFetch, isBearerAccessToken, currentProjectAclVersion, rememberAuthorizationVersion } from "./api";
-import { retryAfterSeconds } from "./api-error.mts";
+import { retryDelay } from "./api-error.mts";
 import { realtimeQueryCoordinator } from "./realtime-query-cache.mts";
 import { runAuthenticationMutation } from "./authentication-mutation.mts";
 
@@ -57,6 +57,14 @@ let activeUser: AuthUser | null = null;
 let bootstrapRequest: Promise<AuthUser | null> | null = null;
 let queuedPermissionRefresh: Promise<AuthUser | null> | null = null;
 let authGeneration = 0;
+let authorization = new AbortController();
+let sessionRevision = 0;
+function invalidateAuthorizedWork() {
+  sessionRevision++;
+  const previous = authorization;
+  authorization = new AbortController();
+  previous.abort();
+}
 let profileRevision = 0;
 let authReady = false;
 let authError = "";
@@ -72,7 +80,7 @@ function currentSnapshot(): AuthSnapshot {
   if (logoutIntent?.id.startsWith("bearer:") && !logoutIntent.token) logoutStatus = "source";
   if (logoutIntent?.offerCurrent) logoutStatus = "choose";
   if (logoutIntent?.request) logoutStatus = logoutIntent.checking ? "checking" : "pending";
-  return { generation: authGeneration, ready: authReady, token: activeToken, user: activeUser, error: authError, retryAt: authRetryAt, logoutStatus };
+  return { generation: sessionRevision, ready: authReady, token: activeToken, user: activeUser, error: authError, retryAt: authRetryAt, logoutStatus };
 }
 
 function publishAuthSnapshot() {
@@ -82,6 +90,7 @@ function publishAuthSnapshot() {
 
 function expireAuthSnapshot() {
   if (activeUser) realtimeQueryCoordinator.forgetUser(activeUser.id);
+  invalidateAuthorizedWork();
   authGeneration += 1;
   advanceAuthenticationGeneration();
   authError = "";
@@ -128,10 +137,12 @@ export function captureAuthenticatedSession(token: string | undefined, expectedS
   const subjectId = activeUser?.id || "";
   const sessionMarker = activeSessionMarker;
   const marker = activeLoginBroadcast;
+  const signal = authorization.signal;
   return {
+    signal,
     subjectId,
     sessionMarker,
-    isCurrent: () => Boolean(token && token === activeToken && subjectId && subjectId === activeUser?.id
+    isCurrent: () => Boolean(!signal.aborted && token && token === activeToken && subjectId && subjectId === activeUser?.id
       && (expectedSubjectId === undefined || expectedSubjectId === subjectId)
       && generation === authGeneration && sessionMarker === activeSessionMarker
       && readAuthSync() === marker && !logoutIntent && !pendingLogoutMarker(marker)),
@@ -168,6 +179,8 @@ function synchronizeAuthTabs(event: StorageEvent) {
 }
 
 function refreshAuthPermissions() {
+  invalidateAuthorizedWork();
+  if (activeUser) realtimeQueryCoordinator.forgetUser(activeUser.id);
   const pending = bootstrapRequest;
   if (!pending) {
     void bootstrapAuth(true);
@@ -206,6 +219,7 @@ function syncID() {
 export function saveAuth(result: AuthResult) {
   if (activeUser) realtimeQueryCoordinator.forgetUser(activeUser.id);
   logoutIntent = undefined;
+  invalidateAuthorizedWork();
   authGeneration += 1;
   advanceAuthenticationGeneration();
   bootstrapRequest = null;
@@ -431,13 +445,14 @@ async function bootstrapAuth(force = false) {
   const loginBroadcast = readAuthSync();
   const requestedProfileRevision = profileRevision;
   const request = backendFetch(`${API_BASE_URL}/api/v1/auth/me`, {
-    credentials: "include",
+    credentials: "include", cache: "no-store", redirect: "error",
     headers: { Accept: "application/json" },
   })
     .then(async (response) => {
       if (!response.ok) {
         if (generation !== authGeneration) return null;
         if (response.status === 401) {
+          invalidateAuthorizedWork();
           if (activeUser) realtimeQueryCoordinator.forgetUser(activeUser.id);
           authError = "";
           authRetryAt = 0;
@@ -446,9 +461,11 @@ async function bootstrapAuth(force = false) {
           activeUser = null;
           rememberAuthorizationVersion();
         } else {
+          const envelope = await response.json().catch(() => null);
+          if (generation !== authGeneration) return null;
           authError = String(response.status);
           const now = Date.now();
-          const delay = retryAfterSeconds(response.headers.get("retry-after"), now) * 1000;
+          const delay = retryDelay(response.headers.get("retry-after"), envelope?.retryAfter, now) * 1000;
           authRetryAt = now + Math.min(delay, Number.MAX_SAFE_INTEGER - now);
         }
         return null;
@@ -462,7 +479,9 @@ async function bootstrapAuth(force = false) {
       const { sessionMarker, ...user } = envelope.data;
       const nextMarker = validSessionMarker(sessionMarker);
       const sameSession = activeUser?.id === user.id && (!nextMarker || !activeSessionMarker || activeSessionMarker === nextMarker);
-      if (activeUser && !sameSession) {
+      if (activeUser && (!sameSession || JSON.stringify(activeUser.permissionRules) !== JSON.stringify(user.permissionRules)
+          || JSON.stringify(activeUser.roleCodes) !== JSON.stringify(user.roleCodes) || (user.projectAclVersion !== undefined && activeUser.projectAclVersion !== user.projectAclVersion))) {
+        invalidateAuthorizedWork();
         realtimeQueryCoordinator.forgetUser(activeUser.id);
         advanceAuthenticationGeneration();
       }

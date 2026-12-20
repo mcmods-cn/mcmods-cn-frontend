@@ -19,12 +19,18 @@ const runtime = Promise.all(Object.entries(runtimeFiles).map(async ([id, [pkg, n
 // (StrictMode replay, disabled props) that have no production-page control.
 export async function mountComponents(page: Page, files: Record<string, string>, boundaries: Record<string, string>, setup: string) {
   const sources = new Map<string, string>(await runtime);
+  const available = new Set([...sources.keys(), ...Object.keys(files), ...Object.keys(boundaries)]);
   for (const [id, file] of Object.entries(files)) {
     const url = new URL("../" + file, import.meta.url);
     const source = await readFile(url, "utf8");
-    sources.set(id, ts.transpileModule(source, { fileName: file.replace(/\.mts$/, ".ts"), compilerOptions: {
+    const code = ts.transpileModule(source, { fileName: file.replace(/\.mts$/, ".ts"), compilerOptions: {
       target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
-    } }).outputText);
+    } }).outputText;
+    // Check emitted requires, including lazy imports, without pulling in type-only dependencies.
+    for (const { fileName } of ts.preProcessFile(code, true, true).importedFiles) {
+      if (!available.has(fileName)) throw new Error(`Missing component test dependency: ${fileName} (from ${file})`);
+    }
+    sources.set(id, code);
   }
   for (const [id, source] of Object.entries(boundaries)) sources.set(id, source);
   const factories = [...sources].map(([id, code]) => JSON.stringify(id) + ": function(module, exports, require) {\n" + code + "\n}").join(",\n");

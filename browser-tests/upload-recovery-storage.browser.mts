@@ -1,28 +1,28 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
-import { chromium } from "playwright";
+import { after, before, test } from "node:test";
 import ts from "typescript";
 import type * as Recovery from "../app/_lib/mod-export-upload-store.ts";
+import { ProductionBrowserFixture } from "./fixture.mts";
+
+const fixture = new ProductionBrowserFixture();
+before(() => fixture.start());
+after(() => fixture.close());
 
 test("upload recovery releases its database after persisting multipart checkpoints", { timeout: 20_000 }, async () => {
   const source = await readFile(new URL("../app/_lib/mod-export-upload-store.ts", import.meta.url), "utf8");
   const script = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  const browser = await chromium.launch({ channel: process.env.MCMODS_BROWSER_CHANNEL });
+  const { page, close } = await fixture.page(() => undefined);
   try {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    await page.route("https://recovery.test/**", (route) => route.request().url().endsWith("store.js")
-      ? route.fulfill({ contentType: "text/javascript", body: script })
-      : route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Recovery</title>" }));
-    await page.goto("https://recovery.test/");
+    await page.route(fixture.origin + "/store.js", route => route.fulfill({ contentType: "text/javascript", body: script }));
+    await page.goto(fixture.origin + "/login");
     const observed = await page.evaluate(async () => {
       const path = "/store.js";
       const store = await import(path) as typeof Recovery;
-      const subject = "u00000001";
-      const key = store.modExportUploadTaskKey("fixture", "v00000001", subject);
+      const userPublicId = "test048u1";
+      const key = store.modExportUploadTaskKey("fixture", "v00000001", userPublicId);
       const oldOwner = "u00000002";
       const oldKey = store.modExportUploadTaskKey("fixture", "v00000001", oldOwner);
       await new Promise<void>((resolve, reject) => {
@@ -43,19 +43,23 @@ test("upload recovery releases its database after persisting multipart checkpoin
           tx.onabort = () => { db.close(); reject(tx.error); };
         };
       });
+      const file = new File(["fixture"], "test.zip");
+      const attempt = crypto.randomUUID();
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
       await store.createPersistedModExportUploadTask({
-        key, subjectId: subject, siteId: "fixture", targetVersionId: "v00000001",
+        key, subjectId: userPublicId, siteId: "fixture", targetVersionId: "v00000001", attempt, sha256,
         overwriteExistingImportData: false, phase: "uploading", completedPartNumbers: [],
         createdAt: 1, updatedAt: 1,
-      }, new File(["fixture"], "test.zip"));
+      }, file);
       const legacy = await store.readPersistedModExportUploadTask(oldKey, oldOwner);
       const migrated = { keys: Object.keys(legacy!.task.ticket!).sort(), uploadId: legacy!.task.ticket!.multipartUploadId,
         parts: legacy!.task.completedPartNumbers, contents: await legacy!.file.text() };
       await store.deletePersistedModExportUploadTask(oldKey, oldOwner);
-      await store.updatePersistedModExportUploadTask(key, subject, { completedPartNumbers: [1] });
-      const recovered = await store.readPersistedModExportUploadTask(key, subject);
-      await store.deletePersistedModExportUploadTask(key, subject);
-      const afterDeletion = await store.readPersistedModExportUploadTask(key, subject);
+      await store.updatePersistedModExportUploadTask(key, userPublicId, { completedPartNumbers: [1] }, attempt);
+      const recovered = await store.readPersistedModExportUploadTask(key, userPublicId);
+      await store.deletePersistedModExportUploadTask(key, userPublicId, attempt);
+      const afterDeletion = await store.readPersistedModExportUploadTask(key, userPublicId);
       // Make the second put fail synchronously after the task was queued, as a
       // browser may do when it cannot clone the selected File for this store.
       const put = IDBObjectStore.prototype.put;
@@ -91,6 +95,7 @@ test("upload recovery releases its database after persisting multipart checkpoin
       });
       return {
         migrated, name: recovered?.file.name,
+        sameUpload: recovered?.task.subjectId === userPublicId && recovered.task.attempt === attempt && recovered.task.sha256 === sha256,
         contents: await recovered?.file.text(),
         parts: recovered?.task.completedPartNumbers,
         deleted: afterDeletion === undefined, failure, taskCount,
@@ -99,9 +104,9 @@ test("upload recovery releases its database after persisting multipart checkpoin
     });
     assert.deepEqual(observed, {
       migrated: { keys: ["contentType", "multipartUploadId", "objectKey", "originalName", "sha256", "sizeBytes"], uploadId: "legacy-parts", parts: [3], contents: "old" },
-      name: "test.zip", contents: "fixture", parts: [1], deleted: true, failure: "DataCloneError", taskCount: 0, upgrade: "upgraded",
+      name: "test.zip", sameUpload: true, contents: "fixture", parts: [1], deleted: true, failure: "DataCloneError", taskCount: 0, upgrade: "upgraded",
     });
   } finally {
-    await browser.close();
+    await close();
   }
 });

@@ -7,11 +7,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { type WheelEvent as ReactWheelEvent, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { API_BASE_URL, apiRequest } from "../_lib/api";
-import { canAccessAdmin, canAccessReviewQueue, clearAuth, retryAuthentication, signOutCurrentBrowserSession, type AuthSnapshot, type AuthUser, useAuthSnapshot } from "../_lib/auth";
+import { captureAuthenticatedSession, canAccessAdmin, canAccessReviewQueue, clearAuth, retryAuthentication, signOutCurrentBrowserSession, type AuthSnapshot, type AuthUser, useAuthSnapshot } from "../_lib/auth";
 import { isBackendUnavailable, reportBackendAvailability } from "../_lib/backend-status";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
 import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage.mts";
-import { realtimeQueryCoordinator, realtimeQueryKeys } from "../_lib/realtime-query-cache.mts";
+import { retryDelay } from "../_lib/api-error.mts";
+import { readRealtimeStream, reconnectDelay, nextRetryAttempt, quietConnectionMs, realtimeQueryCoordinator, realtimeQueryKeys } from "../_lib/realtime-query-cache.mts";
 import { useTheme } from "./theme-provider";
 import { LoginReturnLink } from "./page-feedback";
 import { useSiteBrand } from "./site-brand-provider";
@@ -118,69 +119,103 @@ function AuthenticationRecovery({ auth: { error, retryAt, logoutStatus } }: { au
 }
 
 function RealtimeBridge() {
-  const { token, user } = useAuthSnapshot();
+  const { token, user, generation } = useAuthSnapshot();
 
+  const subject = user?.id;
   useEffect(() => {
-    if (!token || !user) return;
-    let cancelled = false;
-    let source: EventSource | null = null;
-    let timer: number | null = null;
-    let retryIndex = 0;
+    if (!token || !subject) return;
+    const session = captureAuthenticatedSession(token, subject);
+    if (!session.isCurrent()) return;
+    let current: AbortController | undefined;
+    let timer = 0, watchdog = 0, quiet = 0, attempts = 0, nextAttempt = 0;
     let needsCatchUp = document.visibilityState !== "visible";
-    const seenEventIds = new Set<string>();
-    const delays = [2_000, 5_000, 10_000, 30_000] as const;
-    const eventTypes = ["message.created", "notification.created", "notification.changed", "unread.changed"];
-    const close = () => { source?.close(); source = null; if (timer !== null) window.clearTimeout(timer); timer = null; };
-    const connect = () => {
+    const seen = new Set<string>();
+    const close = () => {
+      current?.abort();
+      current = undefined;
+      window.clearTimeout(timer);
+      window.clearTimeout(watchdog);
+      window.clearTimeout(quiet);
+    };
+    const connect = async () => {
       close();
-      if (cancelled || document.visibilityState !== "visible") return;
-      const connection = new EventSource(`${API_BASE_URL}/api/v1/realtime/events`, { withCredentials: true });
-      source = connection;
-      connection.onopen = () => {
-        if (cancelled || source !== connection) return;
-        retryIndex = 0;
-        if (needsCatchUp) {
-          needsCatchUp = false;
-          realtimeQueryCoordinator.refreshAfterReconnect(user.id);
-        }
-      };
-      for (const type of eventTypes) {
-        connection.addEventListener(type, (event) => {
-          if (cancelled || source !== connection) return;
-          const message = event as MessageEvent<string>;
-          if (message.lastEventId) {
-            if (seenEventIds.has(message.lastEventId)) return;
-            seenEventIds.add(message.lastEventId);
-            if (seenEventIds.size > 200) {
-              const oldest = seenEventIds.values().next().value;
-              if (oldest) seenEventIds.delete(oldest);
-            }
-          }
-          let data: unknown = null;
-          try { data = JSON.parse(message.data); } catch { data = message.data; }
-          realtimeQueryCoordinator.routeRealtimeEvent(user.id, { id: message.lastEventId, type, data });
-        });
+      if (session.signal.aborted || document.visibilityState !== "visible") return;
+      const wait = nextAttempt - Date.now();
+      if (wait > 0) {
+        timer = window.setTimeout(connect, Math.min(2_147_000_000, wait));
+        return;
       }
-      connection.onerror = () => {
-        if (cancelled || source !== connection) return;
-        needsCatchUp = true;
-        close();
-        const delay = delays[Math.min(retryIndex++, delays.length - 1)];
-        timer = window.setTimeout(connect, delay);
+      const controller = new AbortController();
+      current = controller;
+      const heartbeat = () => {
+        if (current !== controller) return;
+        window.clearTimeout(watchdog);
+        watchdog = window.setTimeout(() => controller.abort(), 50_000);
       };
+      const scheduleCheck = () => {
+        window.clearTimeout(quiet);
+        quiet = window.setTimeout(() => {
+          if (current !== controller) return;
+          realtimeQueryCoordinator.refreshAfterReconnect(subject);
+          scheduleCheck();
+        }, quietConnectionMs);
+      };
+      let opened: number | undefined;
+      let retry = 0;
+      try {
+        heartbeat();
+        // EventSource hides status and response headers. This is the only retry loop.
+        const response = await fetch(API_BASE_URL + "/api/v1/realtime/events", {
+          headers: { Accept: "text/event-stream" }, credentials: "include", cache: "no-store",
+          redirect: "error", signal: controller.signal,
+        });
+        if (current !== controller) return;
+        if (response.status !== 200 || !response.body || !/^text\/event-stream(?:;|$)/i.test(response.headers.get("content-type") ?? "")) {
+          retry = retryDelay(response.headers.get("retry-after"), undefined);
+          if (!retry && [429, 503].includes(response.status)) {
+            const envelope = await response.json().catch(() => null);
+            retry = retryDelay(null, envelope?.retryAfter);
+          }
+          if (response.status === 401 && current === controller) window.dispatchEvent(new Event("mcmods-auth-expired"));
+          return;
+        }
+        opened = Date.now();
+        if (needsCatchUp) realtimeQueryCoordinator.refreshAfterReconnect(subject);
+        scheduleCheck();
+        await readRealtimeStream(response.body, event => {
+          if (current !== controller || (event.id && seen.has(event.id))) return;
+          if (event.id) {
+            seen.add(event.id);
+            if (seen.size > 200) seen.delete(seen.values().next().value!);
+          }
+          scheduleCheck();
+          realtimeQueryCoordinator.routeRealtimeEvent(subject, event);
+        }, heartbeat);
+      } catch {
+        // EOF, stalled heartbeats and transport errors share the same backoff.
+      } finally {
+        if (current === controller) {
+          close();
+          needsCatchUp = true;
+          attempts = nextRetryAttempt(attempts, opened === undefined ? 0 : Date.now() - opened);
+          nextAttempt = Date.now() + reconnectDelay(attempts++, retry);
+          timer = window.setTimeout(connect, Math.min(2_147_000_000, nextAttempt - Date.now()));
+        }
+      }
     };
     const visibility = () => {
-      if (document.visibilityState === "visible") {
-        connect();
-      } else {
-        needsCatchUp = true;
-        close();
-      }
+      if (document.visibilityState === "visible") void connect();
+      else { needsCatchUp = true; close(); }
     };
-    connect();
+    session.signal.addEventListener("abort", close, { once: true });
+    void connect();
     document.addEventListener("visibilitychange", visibility);
-    return () => { cancelled = true; close(); document.removeEventListener("visibilitychange", visibility); };
-  }, [token, user]);
+    return () => {
+      session.signal.removeEventListener("abort", close);
+      close();
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [token, subject, generation]);
 
   return null;
 }

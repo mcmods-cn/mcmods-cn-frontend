@@ -207,3 +207,52 @@ export function createRealtimeQueryCoordinator(options: RealtimeQueryCoordinator
 }
 
 export const realtimeQueryCoordinator = createRealtimeQueryCoordinator();
+
+export const stableConnectionMs = 60_000;
+export const quietConnectionMs = 90_000;
+
+export function nextRetryAttempt(attempt: number, connectedMs: number) {
+  return connectedMs >= stableConnectionMs ? 0 : Math.min(attempt, 4);
+}
+
+export function reconnectDelay(attempt: number, retrySeconds: number, random = Math.random) {
+  const ceiling = Math.min(30_000, 2_000 * 2 ** Math.min(attempt, 4));
+  return Math.max(retrySeconds * 1000, ceiling / 2) + Math.floor(random() * ceiling / 2);
+}
+
+// The Go endpoint emits id/event/data and comment heartbeats. Preserve UTF-8
+// boundaries and never dispatch an incomplete final event.
+export async function readRealtimeStream(body: ReadableStream<Uint8Array>, receive: (event: RealtimeEventDetail) => void, heartbeat: () => void) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return;
+      pending += decoder.decode(chunk.value, { stream: true });
+      if (pending.length > 1024 * 1024) throw new Error("Realtime frame too large");
+      const frames = pending.split(/\r?\n\r?\n/);
+      pending = frames.pop()!;
+      for (const frame of frames) {
+        heartbeat();
+        let type = "", id = "";
+        const values: string[] = [];
+        for (const line of frame.split(/\r?\n/)) {
+          const field = /^(id|data|event): ?(.*)$/.exec(line);
+          if (!field) continue;
+          if (field[1] === "id") id = field[2];
+          if (field[1] === "event") type = field[2];
+          if (field[1] === "data") values.push(field[2]);
+        }
+        if (!["message.created", "notification.created", "notification.changed", "unread.changed"].includes(type) || !values.length) continue;
+        const raw = values.join("\n");
+        let data: unknown;
+        try { data = JSON.parse(raw); } catch { data = raw; }
+        receive({ id, type, data });
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}

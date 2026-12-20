@@ -8,7 +8,7 @@ export type ContentSecurityPolicyInput = {
   fontOrigins?: string;
 };
 
-const builtInImageOrigins = [
+export const builtInImageOrigins = [
   "https://oss.mcmods.cn",
   "https://avatars.githubusercontent.com",
   "https://raw.githubusercontent.com",
@@ -83,7 +83,7 @@ function normalizeHTTPOrigin(name: string, value: string, production: boolean, o
   if (parsed.protocol !== "https:" && (production || parsed.protocol !== "http:" || !loopback)) {
     throw new Error(`${name} entries must use HTTPS (loopback HTTP is development-only)`);
   }
-  if (parsed.hostname.includes("*") || parsed.username || parsed.password || parsed.search || parsed.hash) {
+  if (parsed.hostname.includes("*") || parsed.username || parsed.password || /[?#]/.test(parsed.href)) {
     throw new Error(`${name} entries must be credential-free origins without query strings or fragments`);
   }
   if (originOnly && parsed.pathname !== "/") {

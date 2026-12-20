@@ -118,7 +118,7 @@ test("TEST024 real GeneralSettings uses scoped upload, preserves failures, refre
     await actual.waitForFunction(url => [...document.images].some(image => image.src.endsWith(url) && image.naturalWidth === 16), logoURL);
     uploadFailure = true;
     await input.setInputFiles({ name: "failed.jpg", mimeType: "image/jpeg", buffer: source });
-    await actual.getByText("Controlled shared upload failure", { exact: true }).waitFor();
+    await actual.getByText("logo service unavailable", { exact: true }).waitFor();
     assert.equal(await actual.getByRole("button", { name: "Remove logo", exact: true }).count(), 1, "failed upload keeps prior draft");
     uploadFailure = false;
     await actual.getByLabel("Site name", { exact: true }).fill("Second Brand");
@@ -231,7 +231,7 @@ test("a version on the delegated logo response refreshes ACLs and an expired del
     await browser.page.getByLabel("Site name", { exact: true }).waitFor();
     accessDenied = true;
     await input.setInputFiles({ name: "expired.jpg", mimeType: "image/jpeg", buffer: source });
-    await browser.page.getByText("Delegation expired", { exact: true }).waitFor();
+    await browser.page.getByText("logo authorization expired", { exact: true }).waitFor();
     assert.equal(new URL(browser.page.url()).pathname, "/admin");
     assert.equal(await browser.page.getByLabel("Site name", { exact: true }).isEnabled(), true);
   } finally {

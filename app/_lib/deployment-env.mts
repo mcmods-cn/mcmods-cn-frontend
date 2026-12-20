@@ -105,6 +105,9 @@ function parsePublicURL(name: string, value: string, production: boolean, policy
   if (production && parsed.protocol !== "https:") {
     throw new Error(`${name} must use HTTPS in production`);
   }
+  if (production && (!isPublicHostname(parsed.hostname) || !/^https:\/\/[^/]/i.test(value) || /[\\\s@]/.test(value))) {
+    throw new Error('Production URLs must use a public DNS hostname');
+  }
   if (parsed.username || parsed.password) {
     throw new Error(`${name} must not contain credentials`);
   }
@@ -120,4 +123,11 @@ function parsePublicURL(name: string, value: string, production: boolean, policy
   if (policy.trailingSlash === "remove") normalized = normalized.replace(/\/$/, "");
   if (policy.trailingSlash === "require" && !normalized.endsWith("/")) normalized += "/";
   return normalized;
+}
+
+// URL has already canonicalized numeric IP spellings and IDNs.
+export function isPublicHostname(host: string) {
+  return host.includes(".") && !/^[\d.]+$/.test(host)
+    && host.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+    && !/(?:^|\.)(?:localhost|local|internal|lan|home|corp|intranet|svc|cluster)(?:\.|$)/.test(host);
 }

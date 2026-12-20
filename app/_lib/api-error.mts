@@ -6,6 +6,10 @@ export function retryAfterSeconds(header: string | null, now = Date.now()): numb
   return Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now) / 1000)) : 0;
 }
 
+export function retryDelay(header: string | null, fallback: unknown, now = Date.now()) {
+  return retryAfterSeconds(header, now) || (typeof fallback === "number" && Number.isSafeInteger(fallback) && fallback > 0 ? fallback : 0);
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -48,6 +52,9 @@ const errorTranslationKeys: Readonly<Record<string, string>> = {
   account_banned: "apiErrors.accountBanned",
   anti_abuse_state_unavailable: "apiErrors.HTTP_503",
   invalid_anti_abuse_config: "apiErrors.HTTP_400",
+  rate_limit_unavailable: "apiErrors.HTTP_503",
+  upstream_unavailable: "apiErrors.HTTP_503",
+  maintenance: "apiErrors.HTTP_503",
   auth_rate_limited: "apiErrors.HTTP_429",
   crawler_rate_limited: "apiErrors.HTTP_429",
   LOG_SHARE_READ_RATE_LIMIT: "apiErrors.HTTP_429",
@@ -64,7 +71,8 @@ export function apiErrorMessage(error: unknown, t: ErrorTranslator, fallback: st
   if (!(error instanceof ApiError)) return fallback;
   const key = Object.hasOwn(errorTranslationKeys, error.code)
     ? errorTranslationKeys[error.code]
-    : /^HTTP_[45][0-9]{2}$/.test(error.code) ? `apiErrors.${error.code}` : undefined;
+    : /^HTTP_[45][0-9]{2}$/.test(error.code) ? `apiErrors.${error.code}`
+    : error.status === 429 ? "apiErrors.HTTP_429" : undefined;
   if (!key) return fallback;
   const translated = t(key);
   return translated && translated !== key ? translated : fallback;

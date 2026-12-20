@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildNATSUpdatePayload, bytesPerMiB, streamCapacityBytes, type NATSConfig } from "./nats-config.mts";
+import { buildNATSUpdatePayload, supportsLimits, validJetSettings, bytesPerMiB, streamCapacityBytes, type NATSConfig } from "./nats-config.mts";
 
 test("NATS update payload always includes reliability settings and explicit secret actions", () => {
   const draft: NATSConfig = {
@@ -48,5 +48,37 @@ test("stream capacity edits require a positive, exactly representable number of 
   assert.equal(streamCapacityBytes(String(1 / bytesPerMiB)), 1);
   for (const invalid of ["", "0", "-1", "0.1", "Infinity", "1e300", "not a number"]) {
     assert.equal(streamCapacityBytes(invalid), undefined, invalid);
+  }
+});
+
+test("B07/B08 writes only editable limits in seconds and bytes, never legacy aliases or fleet state", () => {
+  const jetStream = { enabled: true, stream: "TEST", maxDeliver: 5, ackWaitSeconds: 60, publishTimeoutSeconds: 3,
+    replicas: 3 as const, maxAgeSeconds: 86400, maxBytes: 4294967296, deadLetterMaxAgeSeconds: 604800, deadLetterMaxBytes: 536870912 };
+  const draft = {
+    enabled: true, revision: "opaque", username: "app", url: "nats://local", hasPassword: false, hasToken: true,
+    tasks: [], realtime: true, outboxEnabled: true, subjectPrefix: "test",
+    jetStream: { ...jetStream, newStreamMaxBytes: 4294967296, unknown: true },
+    fleet: { instances: null, pending: 1, failed: 0, applied: 0, missing: 1, expected: 2 },
+    status: { enabled: true, connected: false, jetStream: false, url: "", subjectPrefix: "", tasks: null },
+  };
+  const payload = buildNATSUpdatePayload(draft, 100);
+  assert.deepEqual(payload.jetStream, { ...jetStream, maxBytes: 100 });
+  for (const field of ["replicas", "status", "fleet", "hasPassword", "hasToken"]) assert.ok(!Object.hasOwn(payload, field));
+  assert.ok(!supportsLimits({ ...jetStream, replicas: undefined }));
+  for (const invalid of [{ replicas: 2 }, { maxBytes: Number.MAX_SAFE_INTEGER + 1 }, { deadLetterMaxBytes: 1.5 }, { maxAgeSeconds: 599 }, { deadLetterMaxAgeSeconds: 31536001 }]) {
+    const broken = { ...jetStream, ...invalid } as NATSConfig["jetStream"];
+    assert.equal(validJetSettings(broken), false);
+    assert.throws(() => buildNATSUpdatePayload({ ...draft, jetStream: broken }));
+  }
+});
+
+test("all eight UI dictionaries resolve NATS rollout messages", async () => {
+  const { loadLocaleDictionary, readMessage } = await import("./locale-dictionaries.mts");
+  const { uiLocaleCodes } = await import("./ui-locale.mts");
+  for (const code of uiLocaleCodes) {
+    const { default: messages } = await loadLocaleDictionary(code);
+    for (const field of ["replicas", "capacity", "counts", "pending", "failed", "target", "applied", "deadLetterMaxBytes", "deadLetterMaxAgeSeconds"]) {
+      assert.ok(readMessage(messages, "admin.nats." + field), code + " " + field);
+    }
   }
 });

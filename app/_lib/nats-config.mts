@@ -7,7 +7,45 @@ export type NATSTaskConfig = {
   timeoutSeconds: number;
 };
 
-export type NATSJetStreamConfig = {
+export type StreamLimits = {
+  replicas: 1 | 3;
+  maxBytes: number;
+  maxAgeSeconds: number;
+  deadLetterMaxBytes: number;
+  deadLetterMaxAgeSeconds: number;
+};
+
+export type StreamUsage = {
+  name: string;
+  replicas: number;
+  bytes: number;
+  maxBytes: number;
+  maxAgeSeconds: number;
+  capacityState: "ok" | "warning" | "critical" | "full" | "no_byte_limit";
+  deadLetter?: StreamUsage;
+};
+
+export type NATSFleet = {
+  expected: number;
+  missing: number;
+  applied: number;
+  pending: number;
+  failed: number;
+  instances: Array<{
+    instanceId: string;
+    role: "api" | "worker" | "all";
+    desiredRevision: string;
+    appliedRevision: string;
+    state: "applied" | "pending" | "failed";
+    failureCode: string;
+    connected: boolean;
+    generation: number;
+    heartbeatAt: string;
+    lastSuccessAt: string | null;
+  }> | null;
+};
+
+export type NATSJetStreamConfig = Partial<StreamLimits> & {
   newStreamMaxBytes?: number;
   enabled: boolean;
   stream: string;
@@ -21,7 +59,12 @@ export type NATSStatus = {
   connected: boolean;
   url: string;
   subjectPrefix: string;
-  tasks: NATSTaskConfig[];
+  tasks: NATSTaskConfig[] | null;
+  generation?: number;
+  dispatchPaused?: boolean;
+  realtimeReady?: boolean;
+  recovering?: boolean;
+  realtime?: boolean;
   lastError?: string;
   jetStream: boolean;
 };
@@ -43,6 +86,7 @@ export type NATSConfig = {
   realtime: boolean;
   jetStream: NATSJetStreamConfig;
   status: NATSStatus;
+  fleet?: NATSFleet;
 };
 
 export function hasNATSSettings(value: NATSConfig): boolean {
@@ -68,11 +112,17 @@ export function streamCapacityBytes(mib: string): number | undefined {
 }
 
 export function buildNATSUpdatePayload(draft: NATSConfig, newStreamMaxBytes?: number): NATSUpdatePayload {
-  const jetStream = { ...draft.jetStream };
-  // An untouched limit stays in the database at its native int64 precision.
-  // Backends without this optional field keep their original request shape.
-  if (newStreamMaxBytes === undefined) delete jetStream.newStreamMaxBytes;
-  else jetStream.newStreamMaxBytes = newStreamMaxBytes;
+  const input = draft.jetStream;
+  if (!validJetSettings(input) || (input.enabled && !draft.enabled)) throw new Error("Invalid JetStream settings");
+  const { enabled, stream, maxDeliver, ackWaitSeconds, publishTimeoutSeconds } = input;
+  const jetStream: NATSJetStreamConfig = { enabled, stream, maxDeliver, ackWaitSeconds, publishTimeoutSeconds };
+  if (newStreamMaxBytes !== undefined && !positive(newStreamMaxBytes)) throw new Error("Invalid stream capacity");
+  if (supportsLimits(input)) {
+    const limits = { ...input, maxBytes: newStreamMaxBytes ?? input.maxBytes };
+    if (!validLimits(limits)) throw new Error("Invalid JetStream limits");
+    const { replicas, maxBytes, maxAgeSeconds, deadLetterMaxBytes, deadLetterMaxAgeSeconds } = limits;
+    Object.assign(jetStream, { replicas, maxBytes, maxAgeSeconds, deadLetterMaxBytes, deadLetterMaxAgeSeconds });
+  } else if (newStreamMaxBytes !== undefined) jetStream.newStreamMaxBytes = newStreamMaxBytes;
   return {
     revision: draft.revision,
     enabled: draft.enabled,
@@ -83,10 +133,30 @@ export function buildNATSUpdatePayload(draft: NATSConfig, newStreamMaxBytes?: nu
     token: draft.token ?? "",
     clearToken: draft.clearToken ?? false,
     subjectPrefix: draft.subjectPrefix,
-    tasks: draft.tasks,
+    tasks: draft.tasks.map(({ code, enabled, subject, queueGroup, maxConcurrent, timeoutSeconds }) => ({ code, enabled, subject, queueGroup, maxConcurrent, timeoutSeconds })),
     // Older servers accept this field. Durable delivery is always required.
     outboxEnabled: true,
     realtime: draft.realtime,
     jetStream,
   };
+}
+
+const positive = (value: number) => Number.isSafeInteger(value) && value > 0;
+const retention = (value: number) => positive(value) && value >= 600 && value <= 31_536_000;
+
+export function supportsLimits(js: NATSJetStreamConfig): js is NATSJetStreamConfig & StreamLimits {
+  return [js.replicas, js.maxBytes, js.maxAgeSeconds, js.deadLetterMaxBytes, js.deadLetterMaxAgeSeconds]
+    .every(value => typeof value === "number");
+}
+
+export function validLimits(js: StreamLimits) {
+  return (js.replicas === 1 || js.replicas === 3) && positive(js.maxBytes) && positive(js.deadLetterMaxBytes)
+    && retention(js.maxAgeSeconds) && retention(js.deadLetterMaxAgeSeconds);
+}
+
+export function validJetSettings(js: NATSJetStreamConfig) {
+  return positive(js.maxDeliver) && js.maxDeliver >= 2 && js.maxDeliver <= 100
+    && positive(js.ackWaitSeconds) && js.ackWaitSeconds <= 86400
+    && positive(js.publishTimeoutSeconds) && js.publishTimeoutSeconds <= 300
+    && (!supportsLimits(js) || validLimits(js));
 }

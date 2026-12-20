@@ -7,6 +7,21 @@ const fixture = new ProductionBrowserFixture();
 before(() => fixture.start());
 after(() => fixture.close());
 const translate = 'const t=k=>k;exports.useI18n=()=>({locale:"en-US",t});';
+const i18nFiles = {
+  provider: "app/_lib/i18n-provider.tsx", "./browser-storage.mts": "app/_lib/browser-storage.mts",
+  "./locale-dictionaries.mts": "app/_lib/locale-dictionaries.mts", "./ui-locale.mts": "app/_lib/ui-locale.mts",
+  "./i18n-message.mts": "app/_lib/i18n-message.mts", "./messages-with-fallback.ts": "app/_locales/messages-with-fallback.ts",
+  "../_locales/zh-CN.ts": "app/_locales/zh-CN.ts", "../_locales/zh-TW.ts": "app/_locales/zh-TW.ts",
+  "../_locales/en-US.ts": "app/_locales/en-US.ts", "../_locales/de.ts": "app/_locales/de.ts",
+  "../_locales/es.ts": "app/_locales/es.ts", "../_locales/fr.ts": "app/_locales/fr.ts",
+  "../_locales/ja.ts": "app/_locales/ja.ts", "../_locales/ru.ts": "app/_locales/ru.ts",
+};
+// Dictionary fallbacks import the same modules from within _locales.
+const localeAliases = {
+  "./en-US.ts": 'module.exports=require("../_locales/en-US.ts");',
+  "./zh-CN.ts": 'module.exports=require("../_locales/zh-CN.ts");',
+};
+
 async function surface() {
   const browser = await fixture.page(() => undefined);
   await browser.page.goto(fixture.origin + "/login");
@@ -108,11 +123,7 @@ test("iconfont script survives StrictMode cleanup and updates both consumers on 
 test("actual i18n provider validates persisted overrides against own dictionary keys and interpolates once", async () => {
   const { page, close } = await surface();
   try {
-    await mountComponents(page, {
-      provider: "app/_lib/i18n-provider.tsx", "./browser-storage.mts": "app/_lib/browser-storage.mts",
-      "./locale-dictionaries.mts": "app/_lib/locale-dictionaries.mts", "./ui-locale.mts": "app/_lib/ui-locale.mts",
-      "./i18n-message.mts": "app/_lib/i18n-message.mts",
-    }, {}, `
+    await mountComponents(page, i18nFiles, localeAliases, `
       const {I18nProvider,useI18n}=require("provider");
       const messages=Object.assign(Object.create({inherited:"hidden"}),{valid:"Original {who}",missing:"Base {who}",extra:"Extra",blank:"Blank",numeric:"Number"});
       const values={valid:"Override {who}",missing:"No parameter",extra:"Extra {unused}",blank:" ",numeric:7,unknown:"unlisted",inherited:"bad"};
@@ -209,6 +220,7 @@ test("failed skin and block renderer constructors release owned resources and le
   try {
     await mountComponents(page, { skin: "components/minecraft-skin/SkinViewerCanvas.tsx", block: "components/mcmods-exporter/BlockModelCanvas.tsx",
       "@/lib/mcmods-exporter/renderer/renderFrames.mts": "lib/mcmods-exporter/renderer/renderFrames.mts", "@/app/_lib/skin-texture-access.mts": "app/_lib/skin-texture-access.mts",
+      "./deployment-env.mts": "app/_lib/deployment-env.mts",
     }, { "@/app/_lib/i18n-provider": translate, "three/examples/jsm/controls/OrbitControls.js": "",
       "@/lib/mcmods-exporter/renderer": "exports.buildMinecraftBlockModel=async()=>({});exports.disposeStructureGroup=()=>window.disposed++;",
       three: 'exports.Scene=class {};exports.PerspectiveCamera=class {position={set(){}}};exports.WebGLRenderer=class {constructor(){window.constructed++;throw Error("Controlled WebGL failure")}};',
@@ -249,13 +261,12 @@ test("real locale dictionaries render compressed version groups, manual resource
   const {page,close}=await surface();
   try {
     await mountComponents(page,{
-      provider:"app/_lib/i18n-provider.tsx","./browser-storage.mts":"app/_lib/browser-storage.mts","./locale-dictionaries.mts":"app/_lib/locale-dictionaries.mts",
-      "./ui-locale.mts":"app/_lib/ui-locale.mts","./i18n-message.mts":"app/_lib/i18n-message.mts","../_locales/zh-CN.ts":"app/_locales/zh-CN.ts",
-      "../_locales/ja.ts":"app/_locales/ja.ts","./messages-with-fallback.ts":"app/_locales/messages-with-fallback.ts","./en-US.ts":"app/_locales/en-US.ts",
+      ...i18nFiles,
       picker:"app/_components/minecraft-version-picker.tsx",resource:"app/_components/editor/resource-picker-dialog.tsx",
       "../_lib/minecraft-version-selection.mts":"app/_lib/minecraft-version-selection.mts","../../_lib/resource-selection.mts":"app/_lib/resource-selection.mts",
       "./catalog-resource-identifiers.ts":"app/_lib/catalog-resource-identifiers.ts",
     },{
+      ...localeAliases,
       "../_lib/i18n-provider":'module.exports=require("provider");',"../../_lib/i18n-provider":'module.exports=require("provider");',
       "./picker-dialog-focus":"exports.usePickerDialog=()=>{};","../_lib/minecraft-version-api":"exports.getCachedMinecraftVersionConfig=()=>undefined;",
       "../../_lib/content-language":"","../../_lib/editor-api":"","../../_lib/catalog-resource-identifiers":'module.exports=require("./catalog-resource-identifiers.ts");',"./selected-resource-list":"",

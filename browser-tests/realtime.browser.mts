@@ -3,7 +3,8 @@ import { after, before, test } from "node:test";
 import type { Page } from "playwright";
 import { ProductionBrowserFixture, type APIReply } from "./fixture.mts";
 
-type ControlledSource = EventTarget & {
+type ControlledSource = {
+  send: (data: string) => void;
   closed: boolean;
   onerror: ((event: Event) => void) | null;
 };
@@ -23,32 +24,29 @@ async function controlEventSource(page: Page, uncooperativeConversation = "") {
   await page.addInitScript(({ uncooperativeConversation }) => {
     window.__test023 = { sources: [], aborted: [], visibility: "visible" };
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => window.__test023.visibility });
-    class ControlledEventSource extends EventTarget {
-      static CONNECTING = 0;
-      static OPEN = 1;
-      static CLOSED = 2;
-      readyState = 1;
-      closed = false;
-      onopen: ((event: Event) => void) | null = null;
-      onerror: ((event: Event) => void) | null = null;
-      readonly url: string;
-      readonly options?: EventSourceInit;
-      constructor(url: string, options?: EventSourceInit) {
-        super();
-        this.url = url;
-        this.options = options;
-        if (!url.endsWith("/api/v1/realtime/events") || !options?.withCredentials) throw new Error("Unexpected EventSource contract");
-        window.__test023.sources.push(this);
-        queueMicrotask(() => { if (!this.closed) this.onopen?.(new Event("open")); });
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/v1/realtime/events")) {
+        if (init?.credentials !== "include" || init.redirect !== "error") throw new Error("Unexpected SSE credentials");
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const source: ControlledSource = {
+              closed: false,
+              send: raw => controller.enqueue(new TextEncoder().encode(raw)),
+              onerror: () => { if (!source.closed) controller.error(new Error("Interrupted")); },
+            };
+            init.signal?.addEventListener("abort", () => {
+              source.closed = true;
+              controller.error(new DOMException("Aborted", "AbortError"));
+            });
+            window.__test023.sources.push(source);
+            source.send(": connected\n\n");
+          },
+        });
+        return Promise.resolve(new Response(body, { headers: { "Content-Type": "text/event-stream" } }));
       }
-      close() { this.closed = true; this.readyState = ControlledEventSource.CLOSED; }
-    }
-    Object.defineProperty(window, "EventSource", { value: ControlledEventSource, configurable: true });
-    if (uncooperativeConversation) {
-      const nativeFetch = window.fetch.bind(window);
-      window.fetch = (input, init) => {
-        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-        if (url.includes(`/messages/conversations/${uncooperativeConversation}?`)) {
+      if (uncooperativeConversation && url.includes(`/messages/conversations/${uncooperativeConversation}?`)) {
           init?.signal?.addEventListener("abort", () => window.__test023.aborted.push(url), { once: true });
           // Model an already-dispatched, uncooperative transport completing
           // after cancellation. The actual request-version guards must hold.
@@ -56,9 +54,8 @@ async function controlEventSource(page: Page, uncooperativeConversation = "") {
           delete options.signal;
           return nativeFetch(input, options);
         }
-        return nativeFetch(input, init);
-      };
-    }
+      return nativeFetch(input, init);
+    };
   }, { uncooperativeConversation });
 }
 
@@ -66,7 +63,7 @@ async function emit(page: Page, events: Array<{ id: string; type: string; data: 
   await page.evaluate(events => {
     const source = window.__test023.sources.findLast(source => !source.closed);
     if (!source) throw new Error("Expected a live React EventSource");
-    for (const event of events) source.dispatchEvent(new MessageEvent(event.type, { data: JSON.stringify(event.data), lastEventId: event.id }));
+    for (const event of events) source.send("id: " + event.id + "\nevent: " + event.type + "\ndata: " + JSON.stringify(event.data) + "\n\n");
   }, events);
 }
 
@@ -285,7 +282,7 @@ test("TEST023 actual realtime lifecycle closes on error/hidden/logout and cancel
     await page.getByText("No notifications in this category.", { exact: true }).waitFor();
     await page.waitForFunction(() => window.__test023.sources.length === 1);
     await page.evaluate(() => window.__test023.sources[0].onerror?.(new Event("error")));
-    assert.equal(await page.evaluate(() => window.__test023.sources[0].closed), true);
+    await page.waitForFunction(() => window.__test023.sources[0].closed);
     await page.clock.fastForward(2100);
     await page.waitForFunction(() => window.__test023.sources.length === 2);
     await page.evaluate(() => { window.__test023.visibility = "hidden"; document.dispatchEvent(new Event("visibilitychange")); });
@@ -375,4 +372,63 @@ test("an acknowledged reply does not skip an earlier unread message or disturb h
     assert.deepEqual(await page.getByText(/^(Older chat history|First loaded message|Earlier incoming message|My acknowledged reply)$/).allTextContents(), [earlier.body, loaded.body, incoming.body, outgoing.body]);
     assert.equal(writes, 1);
   } finally { releaseOlder.resolve(); await browser.close(); }
+});
+
+test("comment heartbeats keep SSE open but cannot suppress the quiet-period reconciliation", { timeout: 25000 }, async () => {
+  let unread = 0;
+  const browser = await fixture.page(({ path }) => {
+    if (path === "/api/v1/me/unread-summary") { unread++; return { data: { total: 0 } }; }
+    if (path === "/api/v1/notifications" || path === "/api/v1/messages/conversations") return { data: pageOf([]) };
+  });
+  try {
+    const { page } = browser;
+    await page.clock.install();
+    await controlEventSource(page);
+    await page.goto(fixture.origin + "/messages");
+    await page.getByText("No notifications in this category.", { exact: true }).waitFor();
+    await page.waitForFunction(() => window.__test023.sources.length === 1);
+    for (let i = 0; i < 4; i++) {
+      await page.clock.fastForward(20000);
+      await page.evaluate(() => window.__test023.sources[0].send(": heartbeat\n\n"));
+    }
+    const before = unread;
+    const response = page.waitForResponse(r => r.url().endsWith("/me/unread-summary"));
+    await page.clock.fastForward(11000);
+    await response;
+    assert.ok(unread > before);
+    assert.equal(await page.evaluate(() => window.__test023.sources.length), 1);
+  } finally { await browser.close(); }
+});
+
+test("SSE observes admission Retry-After, keeps the session and grows backoff across short opens", { timeout: 30000 }, async () => {
+  let connections = 0;
+  const browser = await fixture.page(({ path }) => {
+    if (path === "/api/v1/notifications" || path === "/api/v1/messages/conversations") return { data: pageOf([]) };
+    if (path === "/api/v1/realtime/events") {
+      connections++;
+      if (connections === 1) return { status: 503, code: "rate_limit_unavailable", error: "unavailable", retryAfter: 1,
+        headers: { "Access-Control-Expose-Headers": "Retry-After", "Retry-After": "10" } };
+      if (connections === 2) return { status: 429, code: "REALTIME_CONNECTION_LIMIT", error: "limited", retryAfter: 7 };
+      return { contentType: "text/event-stream", bytes: new TextEncoder().encode(": connected\n\n") };
+    }
+  });
+  try {
+    const { page } = browser;
+    await page.clock.install();
+    const next = () => page.waitForResponse(r => r.url().endsWith("/realtime/events") && r.request().method() === "GET", { timeout: 4000 });
+    const first = next();
+    await page.goto(fixture.origin + "/messages");
+    assert.equal((await first).status(), 503);
+    await page.getByText("No notifications in this category.", { exact: true }).waitFor();
+    for (const [count, minimum, extra] of [[1, 9000, 2500], [2, 6000, 3200], [3, 3000, 5300]]) {
+      await page.clock.runFor(80);
+      await page.clock.fastForward(minimum);
+      await page.clock.runFor(80);
+      assert.equal(connections, count);
+      const further = next();
+      await page.clock.fastForward(extra);
+      assert.equal((await further).status(), count === 1 ? 429 : 200);
+    }
+    assert.ok(await page.getByText("No notifications in this category.", { exact: true }).isVisible());
+  } finally { await browser.close(); }
 });

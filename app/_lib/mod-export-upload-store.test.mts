@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import {
+  createPersistedModExportUploadTask,
   modExportUploadTaskKey,
   uploadResumeIdentity,
   persistedModExportUploadTaskBelongsToSubject,
@@ -40,6 +41,20 @@ test("persisted tasks fail closed when the stored subject differs or is missing"
   assert.equal(persistedModExportUploadTaskBelongsToSubject({ ...first, key: first.key.replace("u00000001", "u00000002") }, "u00000001"), false);
 });
 
+test("upload creation rejects invalid, missing or mismatched user public IDs before storage", async () => {
+  const valid = { ...task("u00000001"), attempt: crypto.randomUUID(), sha256: "a".repeat(64) };
+  const file = new File(["fixture"], "test.zip");
+  const missing = { ...valid };
+  Reflect.deleteProperty(missing, "subjectId");
+  for (const unbound of [
+    { ...valid, subjectId: "cookie-session", key: valid.key.replace("u00000001", "cookie-session") },
+    missing,
+    { ...valid, subjectId: "u00000002" },
+  ]) {
+    await assert.rejects(createPersistedModExportUploadTask(unbound, file), /valid user public ID/);
+  }
+});
+
 test("both legacy signed tickets and compact tasks project to the same six renewal fields", () => {
   const safe = { objectKey: "owner/package.zip", originalName: "package.zip", contentType: "application/zip", sizeBytes: 1024, sha256: "a".repeat(64), multipartUploadId: "original-session" };
   const { multipartUploadId, ...fields } = safe;
@@ -64,5 +79,5 @@ test("account changes abort recovery and every storage operation carries the sub
   assert.match(modal, /polling\.current\?\.abort\(\)/);
   assert.match(modal, /readPersistedModExportUploadTask\(taskKey, subjectId\)/);
   assert.match(modal, /updatePersistedModExportUploadTask\(taskKey, subjectId,/);
-  assert.match(modal, /deletePersistedModExportUploadTask\(taskKey, subjectId\)/);
+  assert.match(modal, /deletePersistedModExportUploadTask\(taskKey, subjectId, activeTask\.current\?\.attempt\)/);
 });

@@ -155,3 +155,7 @@ API 小页分页和数据库/审计后置条件由后端的只读观察器分别
 MCMODS_AUDIT_JOURNEY_RUNTIME=/absolute/path/to/owned-fixture/runtime.json \
   node --test browser-tests/audit-game-live.mts
 ```
+
+## Kubernetes 与多副本
+
+参见[部署、探针、静态资源保留与回退](docs/k8s.md)。生产构建用 `PUBLIC_ORIGIN_ALLOWLIST` 审核公开 origin，用 `NEXT_DEPLOYMENT_ID` 区分版本。运行时配置 `INTERNAL_API_BASE_URL` 以及单独的 `SITE_ASSET_ORIGINS`。站点、浏览器 API 和 Worker 始终使用公开地址。

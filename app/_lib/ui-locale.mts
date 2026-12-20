@@ -44,7 +44,8 @@ export function readUILocaleCookie(cookieHeader: string): UILocale | undefined {
 }
 
 export function serializeUILocaleCookie(locale: UILocale): string {
-  return `${uiLocaleCookieName}=${encodeURIComponent(locale)}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  const secure = typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
+  return `${uiLocaleCookieName}=${encodeURIComponent(locale)}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
 }
 
 export type UILocaleSyncHint = { changedAt: number; locale: UILocale };
