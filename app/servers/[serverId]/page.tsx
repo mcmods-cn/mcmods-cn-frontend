@@ -1,3 +1,4 @@
+import { CatalogPageFallback } from "../../_components/catalog-list-ui";
 import { Suspense } from "react";
 import { publicRecord } from "../../_lib/page-metadata";
 import { serverPreview } from "../../_lib/server-preview.mts";
@@ -11,7 +12,7 @@ async function PublicServerDetail({ serverId }: { serverId: string }) {
 export default async function ServerDetailPage({ params }: { params: Promise<{ serverId: string }> }) {
   const { serverId } = await params;
   return (
-    <Suspense fallback={<main className="min-h-screen bg-[var(--background)]" />}>
+    <Suspense fallback={<CatalogPageFallback />}>
       <PublicServerDetail serverId={serverId} />
     </Suspense>
   );

@@ -3,8 +3,15 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "../_lib/api";
-import { useAuthSnapshot } from "../_lib/auth";
-import { BackendModRevision, BackendModRevisionComparison, BackendModRevisionList, CreateModPayload } from "../_lib/mod-api";
+import { ReviewAwareEditAction } from "./review-edit-lock";
+import { ProjectEditorApplicationButton } from "./project-editor-application";
+import { canEditProjectTarget, useAuthSnapshot } from "../_lib/auth";
+import {
+  BackendModRevision,
+  BackendModRevisionComparison,
+  BackendModRevisionList,
+  CreateModPayload,
+} from "../_lib/mod-api";
 import { modRevisionHistoryPagePath, toggleModRevisionSelection } from "../_lib/mod-history-pagination.mts";
 import { useHistoryPage } from "./use-history-page";
 import { useI18n } from "../_lib/i18n-provider";
@@ -16,12 +23,19 @@ export function ModHistory({ siteId }: { siteId: string }) {
 
 function ModHistoryPage({ siteId }: { siteId: string }) {
   const { locale, t } = useI18n();
-  const { ready, token } = useAuthSnapshot();
+  const { ready, token, user } = useAuthSnapshot();
   const [selected, setSelected] = useState<BackendModRevision[]>([]);
-  const read = useCallback((cursor: string, signal: AbortSignal) =>
-    apiRequest<BackendModRevisionList>(modRevisionHistoryPagePath(siteId, cursor), { signal }, token), [siteId, token]);
-  const { page, message, loading, retry, pageNumber, hasPagination, canGoNext, canGoBack, next, previous } = useHistoryPage(ready, read, t("mods.history.loadFailed"));
+  const read = useCallback(
+    (cursor: string, signal: AbortSignal) =>
+      apiRequest<BackendModRevisionList>(modRevisionHistoryPagePath(siteId, cursor), { signal }, token),
+    [siteId, token],
+  );
+  const { page, message, loading, retry, pageNumber, hasPagination, canGoNext, canGoBack, next, previous } =
+    useHistoryPage(ready, read, t("mods.history.loadFailed"));
   const items = page?.items ?? [];
+  // The revision aggregate key (modId) is the project's public unique ID.
+  const projectId = items[0]?.modId;
+  const canEdit = Boolean(projectId && user && canEditProjectTarget(user, "mod", projectId));
 
   function toggle(item: BackendModRevision) {
     setSelected((current) => toggleModRevisionSelection(current, item));
@@ -33,42 +47,114 @@ function ModHistoryPage({ siteId }: { siteId: string }) {
       <div className="mx-auto max-w-6xl">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <Link className="text-sm font-bold text-[var(--accent)]" href={`/mods/${siteId}`}>{t("mods.history.back")}</Link>
+            <Link className="text-sm font-bold text-[var(--accent)]" href={`/mods/${siteId}`}>
+              {t("mods.history.back")}
+            </Link>
             <h1 className="mt-2 text-3xl font-black">{t("mods.history.title")}</h1>
             <p className="mt-2 text-sm text-[var(--muted)]">{t("mods.history.description")}</p>
           </div>
-          <div className="flex gap-2">
-            <Link className="button-secondary focus-ring" href={`/mods/${siteId}/edit`}>{t("mods.history.edit")}</Link>
+          <div className="flex flex-wrap gap-2">
+            {projectId && (
+              <>
+                <ProjectEditorApplicationButton
+                  canEdit={canEdit}
+                  projectId={projectId}
+                  projectName={siteId}
+                  projectType="mod"
+                  returnPath={`/mods/${siteId}/history`}
+                />
+                <ReviewAwareEditAction
+                  canEdit={canEdit}
+                  editHref={`/mods/${siteId}/edit`}
+                  entityType="mod"
+                  publicId={projectId}
+                />
+              </>
+            )}
             {sortedSelection.length === 2 ? (
-              <Link className="button-primary focus-ring" href={`/mods/${siteId}/compare?before=${sortedSelection[0].id}&after=${sortedSelection[1].id}`}>{t("mods.history.compare")}</Link>
-            ) : <button className="button-primary" disabled type="button">{t("mods.history.selectTwo")}</button>}
+              <Link
+                className="button-primary focus-ring"
+                href={`/mods/${siteId}/compare?before=${sortedSelection[0].id}&after=${sortedSelection[1].id}`}
+              >
+                {t("mods.history.compare")}
+              </Link>
+            ) : (
+              <button className="button-primary" disabled type="button">
+                {t("mods.history.selectTwo")}
+              </button>
+            )}
           </div>
         </header>
-        {message ? <p role="alert" className="mt-5 rounded-lg border border-[var(--red)] p-3 text-[var(--red)]">{message}</p> : null}
-        {message ? <button className="button-secondary focus-ring mt-3" type="button" disabled={loading} onClick={retry}>{t("common.retry")}</button> : null}
+        {message ? (
+          <p role="alert" className="mt-5 rounded-lg border border-[var(--red)] p-3 text-[var(--red)]">
+            {message}
+          </p>
+        ) : null}
+        {message ? (
+          <button className="button-secondary focus-ring mt-3" type="button" disabled={loading} onClick={retry}>
+            {t("common.retry")}
+          </button>
+        ) : null}
         {!page && !message ? <p className="mt-5 text-sm text-[var(--muted)]">{t("common.loading")}</p> : null}
-        <div className="mt-6 overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--panel)]">
-          <div className="min-w-[900px]">
-            <div className="grid grid-cols-[48px_80px_120px_150px_1fr_180px] gap-3 border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-3 text-sm font-black">
-              <span /><span>{t("mods.history.version")}</span><span>{t("mods.history.status")}</span><span>{t("mods.history.submitter")}</span><span>{t("mods.history.reason")}</span><span>{t("mods.history.time")}</span>
+        <div className="mt-6 rounded-lg border border-[var(--line)] bg-[var(--panel)]">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            <div className="hidden lg:grid lg:grid-cols-[48px_80px_120px_150px_1fr_180px] gap-3 border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-3 text-sm font-black">
+              <span />
+              <span>{t("mods.history.version")}</span>
+              <span>{t("mods.history.status")}</span>
+              <span>{t("mods.history.submitter")}</span>
+              <span>{t("mods.history.reason")}</span>
+              <span>{t("mods.history.time")}</span>
             </div>
             {items.map((item) => (
-              <label key={item.id} className="grid cursor-pointer grid-cols-[48px_80px_120px_150px_1fr_180px] items-center gap-3 border-b border-[var(--line)] px-4 py-4 last:border-b-0 hover:bg-[var(--panel-subtle)]">
-                <input type="checkbox" checked={selected.some((value) => value.id === item.id)} onChange={() => toggle(item)} />
+              <label
+                key={item.id}
+                className="grid cursor-pointer grid-cols-[auto_auto_1fr] lg:grid-cols-[48px_80px_120px_150px_1fr_180px] [&>*:nth-child(n+4)]:max-lg:col-span-full items-center gap-3 border-b border-[var(--line)] px-4 py-4 last:border-b-0 hover:bg-[var(--panel-subtle)]"
+              >
+                <input
+                  aria-label={t("mods.history.version") + " " + item.version}
+                  type="checkbox"
+                  checked={selected.some((value) => value.id === item.id)}
+                  onChange={() => toggle(item)}
+                />
                 <strong>v{item.version}</strong>
                 <Status status={item.status} />
-                {item.submittedBy ? <Link className="truncate text-sm font-bold text-[var(--accent)] hover:underline" href={`/user/${item.submittedBy}`}>{item.submittedByName || item.submittedBy}</Link> : <span className="truncate text-sm text-[var(--muted)]">{item.submittedByName || "system"}</span>}
-                <span className="text-sm text-[var(--muted)]">{item.changeReason || t("mods.history.initialSubmission")}</span>
-                <time className="text-sm">{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAt))}</time>
+                {item.submittedBy ? (
+                  <Link
+                    className="truncate text-sm font-bold text-[var(--accent)] hover:underline"
+                    href={`/user/${item.submittedBy}`}
+                  >
+                    {item.submittedByName || item.submittedBy}
+                  </Link>
+                ) : (
+                  <span className="truncate text-sm text-[var(--muted)]">{item.submittedByName || "system"}</span>
+                )}
+                <span className="min-w-0 text-sm text-[var(--muted)]">
+                  {item.changeReason || t("mods.history.initialSubmission")}
+                  {item.reviewNote && (
+                    <strong className="mt-2 block whitespace-pre-wrap text-[var(--foreground)]">
+                      {t("editorFlow.reviewNote")} · {item.reviewNote}
+                    </strong>
+                  )}
+                </span>
+                <time className="text-sm">
+                  {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
+                    new Date(item.createdAt),
+                  )}
+                </time>
               </label>
             ))}
           </div>
         </div>
         {hasPagination ? (
           <div className="mt-5 flex items-center justify-between gap-3 border-t border-[var(--line)] pt-4">
-            <button className="button-secondary focus-ring" disabled={!canGoBack} type="button" onClick={previous}>{t("common.previous")}</button>
+            <button className="button-secondary focus-ring" disabled={!canGoBack} type="button" onClick={previous}>
+              {t("common.previous")}
+            </button>
             <span className="text-sm font-bold text-[var(--muted)]">{pageNumber}</span>
-            <button className="button-secondary focus-ring" disabled={!canGoNext} type="button" onClick={next}>{t("common.next")}</button>
+            <button className="button-secondary focus-ring" disabled={!canGoNext} type="button" onClick={next}>
+              {t("common.next")}
+            </button>
           </div>
         ) : null}
       </div>
@@ -79,32 +165,111 @@ function ModHistoryPage({ siteId }: { siteId: string }) {
 export function ModRevisionCompare(props: { siteId: string; before: string; after: string }) {
   const { token, user } = useAuthSnapshot();
   const { locale } = useI18n();
-  return <ModRevisionCompareSession key={`${user?.id || "guest"}:${token || "guest"}:${locale}:${props.siteId}:${props.before}:${props.after}`} {...props} />;
+  return (
+    <ModRevisionCompareSession
+      key={`${user?.id || "guest"}:${token || "guest"}:${locale}:${props.siteId}:${props.before}:${props.after}`}
+      {...props}
+    />
+  );
 }
 
 function ModRevisionCompareSession({ siteId, before, after }: { siteId: string; before: string; after: string }) {
   const { t } = useI18n();
   const { ready, token } = useAuthSnapshot();
+  const [changedOnly, setChangedOnly] = useState(true);
   const [comparison, setComparison] = useState<BackendModRevisionComparison | null>(null);
   const [message, setMessage] = useState("");
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
-    apiRequest<BackendModRevisionComparison>(`/api/v1/mods/${encodeURIComponent(siteId)}/revisions/compare?before=${encodeURIComponent(before)}&after=${encodeURIComponent(after)}`, {}, token)
-      .then((result) => { if (!cancelled) setComparison(result); })
-      .catch((error) => { if (!cancelled) setMessage(error instanceof Error ? error.message : t("mods.history.compareFailed")); });
-    return () => { cancelled = true; };
+    apiRequest<BackendModRevisionComparison>(
+      `/api/v1/mods/${encodeURIComponent(siteId)}/revisions/compare?before=${encodeURIComponent(before)}&after=${encodeURIComponent(after)}`,
+      {},
+      token,
+    )
+      .then((result) => {
+        if (!cancelled) setComparison(result);
+      })
+      .catch((error) => {
+        if (!cancelled) setMessage(error instanceof Error ? error.message : t("mods.history.compareFailed"));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [after, before, ready, siteId, t, token]);
-  if (!comparison) return <main className="grid min-h-[60vh] place-items-center px-4">{message || t("common.loading")}</main>;
-  const fields = Object.keys(comparison.after.snapshot) as Array<keyof CreateModPayload>;
-  return <main className="min-h-screen bg-[var(--background)] px-4 py-6 text-[var(--foreground)]"><div className="mx-auto max-w-[1440px]"><Link className="text-sm font-bold text-[var(--accent)]" href={`/mods/${siteId}/history`}>{t("mods.history.backToHistory")}</Link><h1 className="mt-2 text-3xl font-black">{t("mods.history.compareTitle", { before: comparison.before.version, after: comparison.after.version })}</h1><p className="mt-2 text-sm text-[var(--muted)]">{t("mods.history.compareDescription")}</p><div className="mt-6 overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--panel)]"><div className="min-w-[1000px]"><div className="grid grid-cols-[220px_minmax(0,1fr)_minmax(0,1fr)] border-b border-[var(--line)] bg-[var(--panel-subtle)] font-black"><span className="p-4">{t("mods.history.field")}</span><span className="border-l border-[var(--line)] p-4">v{comparison.before.version}</span><span className="border-l border-[var(--line)] p-4">v{comparison.after.version}</span></div>{fields.map((field) => { const changed = comparison.changedFields.includes(field); return <div key={field} className={`grid grid-cols-[220px_minmax(0,1fr)_minmax(0,1fr)] border-b border-[var(--line)] last:border-b-0 ${changed ? "bg-[color-mix(in_srgb,var(--warning)_8%,var(--panel))]" : ""}`}><strong className="min-w-0 break-words p-4 text-sm">{t(`mods.history.fields.${field}`)}</strong><DiffValue value={comparison.before.snapshot[field]} /><DiffValue value={comparison.after.snapshot[field]} /></div>; })}</div></div></div></main>;
+  if (!comparison)
+    return <main className="grid min-h-[60vh] place-items-center px-4">{message || t("common.loading")}</main>;
+  const fields = [
+    ...new Set([...Object.keys(comparison.before.snapshot), ...Object.keys(comparison.after.snapshot)]),
+  ] as (keyof CreateModPayload)[];
+  const rows =
+    changedOnly && comparison.changes?.length
+      ? comparison.changes
+      : fields
+          .filter((field) => !changedOnly || comparison.changedFields.includes(field))
+          .map((field) => ({
+            path: t("mods.history.fields." + field),
+            operation: "",
+            before: comparison.before.snapshot[field],
+            after: comparison.after.snapshot[field],
+          }));
+  return (
+    <main className="min-h-screen px-4 py-6">
+      <div className="mx-auto max-w-6xl">
+        <Link className="text-sm font-bold text-[var(--accent)]" href={`/mods/${siteId}/history`}>
+          {t("mods.history.backToHistory")}
+        </Link>
+        <h1 className="mt-2 text-3xl font-black">
+          {t("mods.history.compareTitle", { before: comparison.before.version, after: comparison.after.version })}
+        </h1>
+        <label className="my-4 flex gap-2">
+          <input type="checkbox" checked={changedOnly} onChange={(e) => setChangedOnly(e.target.checked)} />
+          {t("editorFlow.changedOnly")} · {rows.length}
+        </label>
+        {rows.map((row, index) => (
+          <section
+            className="mb-4 min-w-0 rounded-lg border border-[var(--line)] bg-[var(--panel)] [overflow-wrap:anywhere]"
+            key={index}
+          >
+            <h2 className="bg-[var(--panel-subtle)] p-3 font-bold">
+              {row.operation} {row.path}
+            </h2>
+            <div className="grid sm:grid-cols-2">
+              <div className="min-w-0">
+                <strong className="block px-4 pt-3">
+                  {t("editorFlow.before")} · v{comparison.before.version}
+                </strong>
+                <DiffValue value={row.before} />
+              </div>
+              <div className="min-w-0">
+                <strong className="block px-4 pt-3">
+                  {t("editorFlow.after")} · v{comparison.after.version}
+                </strong>
+                <DiffValue value={row.after} />
+              </div>
+            </div>
+          </section>
+        ))}
+      </div>
+    </main>
+  );
 }
 
 function DiffValue({ value }: { value: unknown }) {
-  return <pre className="min-w-0 max-h-80 overflow-auto whitespace-pre-wrap break-words border-l border-[var(--line)] p-4 text-xs leading-5">{typeof value === "string" ? value || "-" : JSON.stringify(value, null, 2)}</pre>;
+  return (
+    <pre className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] border-l border-[var(--line)] p-4 text-xs leading-5">
+      {value === undefined ? "—" : typeof value === "string" ? value || '""' : JSON.stringify(value, null, 2)}
+    </pre>
+  );
 }
 
 function Status({ status }: { status: BackendModRevision["status"] }) {
   const { t } = useI18n();
-  return <span className={`w-fit rounded-md border px-2 py-1 text-xs font-bold ${status === "approved" ? "border-[var(--accent)] text-[var(--accent)]" : status === "rejected" ? "border-[var(--red)] text-[var(--red)]" : "border-[var(--warning)] text-[var(--warning)]"}`}>{t(`mods.history.statuses.${status}`)}</span>;
+  return (
+    <span
+      className={`w-fit rounded-md border px-2 py-1 text-xs font-bold ${status === "approved" ? "border-[var(--accent)] text-[var(--accent)]" : status === "rejected" ? "border-[var(--red)] text-[var(--red)]" : "border-[var(--warning)] text-[var(--warning)]"}`}
+    >
+      {t(`mods.history.statuses.${status}`)}
+    </span>
+  );
 }

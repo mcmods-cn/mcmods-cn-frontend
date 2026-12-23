@@ -59,6 +59,7 @@ test("M-371 M-1523 advancement parent paths adapt to a phone and linked desktop 
 });
 
 const resourceFiles = {
+  "../_lib/recipe-image": "app/_lib/recipe-image.ts",
   ...icons, resources: "app/_components/mod-resource-components.tsx", canonical: "app/_components/canonical-recipe-card.tsx",
   "../_lib/api-normalizers.ts": "app/_lib/api-normalizers.ts", "./api-normalizers.ts": "app/_lib/api-normalizers.ts",
   "../_lib/loot-table-model": "app/_lib/loot-table-model.ts", "../_lib/navigation": "app/_lib/navigation.ts",
@@ -69,6 +70,7 @@ const resourceFiles = {
   "./floating-tooltip": "app/_components/floating-tooltip.tsx",
 };
 const resourceMocks = {
+  "./api": 'exports.API_BASE_URL="https://api.example.test";',
   ...common, "../_lib/auth": "exports.useAuthSnapshot=()=>({});", "./recipe-edit-link": "",
   "../_lib/mod-export-api": 'exports.minecraftLocale=()=>"en_us";',
   "../_lib/editor-api": 'exports.catalogResourceIconURL=()=>"";',

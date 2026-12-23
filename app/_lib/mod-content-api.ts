@@ -92,6 +92,10 @@ export type ModContentLayoutSummary = {
 };
 
 export type ModContentSection = {
+  directCount?:number;
+  subtreeCount?:number;
+  translationsComplete?:boolean;
+  layoutGeneration?:number;
   publicId: string;
   versionPublicId: string;
   templatePublicId: string;
@@ -131,7 +135,10 @@ export type ModContentResource = { entityId: string; publicId: string; kindCode:
 export type ModContentSimilarResource = Pick<ModContentSectionResource,
   "versionPublicId" | "resourcePublicId" | "kindCode" | "canonicalId" | "revisionId" | "iconPath" | "iconFileId" | "names"
 >;
+type SectionReadOptions = {locale?:string; query?:string; limit?:number; cursor?:string; categoryLimit?:number; categoryCursor?:string; categoryId?:string};
 export type ModContentSectionResourcePage = {
+  categoryHasMore?:boolean;
+  nextCategoryCursor?:string;
   section: ModContentSection;
   versionLabel: string;
   categories: ModContentSection[];
@@ -149,7 +156,9 @@ export type ModContentLayoutPatchPayload = {
   versionPublicId: string;
   rootSectionPublicId: string;
   displayMode: "compact" | "large";
-  categories?: Array<Pick<ModContentSection, "publicId" | "parentPublicId" | "defaultLocale" | "ordinal" | "localizations">>;
+  baseLayoutGeneration?:number;
+  removedCategories?:string[];
+  categoryChanges?: Array<Pick<ModContentSection, "publicId" | "parentPublicId" | "defaultLocale" | "ordinal" | "localizations">>;
   resources: Array<Pick<ModContentLayoutSummary, "resourcePublicId" | "sectionPublicId" | "ordinal"> & {
     similarGroupId?: string;
     advancement?: ModContentLayoutSummary["advancement"];
@@ -193,29 +202,35 @@ export function updateModContentTemplate(
 }
 
 export function loadModContentSections(siteId: string, token = "", signal?: AbortSignal) { return apiRequest<{ items: ModContentSection[] }>(`${modPath(siteId)}/content-sections`, { signal }, token).then((value) => value.items); }
-export function loadModContentSectionResources(siteId: string, sectionId: string, options: { locale?: string; query?: string; limit?: number; cursor?: string } = {}, token = "") {
+export function loadModContentSectionResources(siteId: string, sectionId: string, options: SectionReadOptions = {}, token = "", signal?:AbortSignal) {
   const parameters = new URLSearchParams();
   if (options.locale) parameters.set("locale", options.locale);
   if (options.query?.trim()) parameters.set("q", options.query.trim());
   if (options.cursor) parameters.set("cursor", options.cursor);
+  if (options.categoryLimit) parameters.set("categoryLimit",String(options.categoryLimit));
+  if (options.categoryCursor) parameters.set("categoryCursor",options.categoryCursor);
+  if (options.categoryId) parameters.set("categoryId",options.categoryId);
   parameters.set("limit", String(options.limit ?? 120));
-  return apiRequest<ModContentSectionResourcePage>(`${modPath(siteId)}/content-sections/${encodeURIComponent(sectionId)}/resources?${parameters}`, {}, token)
+  return apiRequest<ModContentSectionResourcePage>(`${modPath(siteId)}/content-sections/${encodeURIComponent(sectionId)}/resources?${parameters}`, {signal}, token)
     .then((value) => ({ ...value, capabilities: parseModContentCapabilities(value.capabilities) }));
 }
 
-export function loadModContentAdvancementGraph(siteId: string, sectionId: string, options: { locale?: string; query?: string; limit?: number; cursor?: string } = {}, token = "") {
-  return loadModContentResourceStreamPage(siteId, sectionId, "resource-graph", options, token);
+export function loadModContentAdvancementGraph(siteId: string, sectionId: string, options: SectionReadOptions = {}, token = "", signal?:AbortSignal) {
+  return loadModContentResourceStreamPage(siteId, sectionId, "resource-graph", options, token, signal);
 }
 
-export function loadModContentLayoutSnapshot(siteId: string, sectionId: string, options: { locale?: string; limit?: number; cursor?: string } = {}, token: string, signal?: AbortSignal) {
+export function loadModContentLayoutSnapshot(siteId: string, sectionId: string, options: SectionReadOptions = {}, token: string, signal?: AbortSignal) {
   return loadModContentResourceStreamPage(siteId, sectionId, "layout", options, token, signal);
 }
 
-function loadModContentResourceStreamPage(siteId: string, sectionId: string, endpoint: "resource-graph" | "layout", options: { locale?: string; query?: string; limit?: number; cursor?: string }, token: string, signal?: AbortSignal) {
+function loadModContentResourceStreamPage(siteId: string, sectionId: string, endpoint: "resource-graph" | "layout", options: SectionReadOptions, token: string, signal?: AbortSignal) {
   const parameters = new URLSearchParams();
   if (options.locale) parameters.set("locale", options.locale);
   if (options.query?.trim()) parameters.set("q", options.query.trim());
   if (options.cursor) parameters.set("cursor", options.cursor);
+  if (options.categoryLimit) parameters.set("categoryLimit",String(options.categoryLimit));
+  if (options.categoryCursor) parameters.set("categoryCursor",options.categoryCursor);
+  if (options.categoryId) parameters.set("categoryId",options.categoryId);
   parameters.set("limit", String(options.limit ?? 500));
   return apiRequest<ModContentLayoutSummaryPage>(`${modPath(siteId)}/content-sections/${encodeURIComponent(sectionId)}/${endpoint}?${parameters}`, { signal }, token)
     .then((value) => ({ ...value, capabilities: parseModContentCapabilities(value.capabilities) }));

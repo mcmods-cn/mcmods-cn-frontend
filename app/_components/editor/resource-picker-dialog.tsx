@@ -32,6 +32,7 @@ type ResourcePickerProps = {
   open: boolean;
   token?: string;
   value: readonly CatalogResourceRef[];
+  maxSelected?: number;
   multiple?: boolean;
   kindOptions?: readonly ResourceFilterOption[];
   registryOptions?: readonly ResourceFilterOption[];
@@ -56,6 +57,7 @@ export function ResourcePickerDialog(props: ResourcePickerProps) {
 function OpenResourcePickerDialog({
   token = "",
   value,
+  maxSelected,
   multiple = true,
   kindOptions = [],
   registryOptions = [],
@@ -100,6 +102,7 @@ function OpenResourcePickerDialog({
   const [selected, setSelected] = useState<Map<string, CatalogResourceRef>>(
     () => new Map(value.map((resource) => [resource.publicId, resource])),
   );
+  const atLimit = Boolean(maxSelected && selected.size>=maxSelected);
   const pageSize = 40;
   useEffect(() => {
     let cancelled = false;
@@ -188,6 +191,7 @@ function OpenResourcePickerDialog({
         const unresolvedMatch = [...next.entries()].find(([, selectedResource]) =>
           selectedResource.unresolved && sameResourceIdentity(selectedResource, resource));
         if (unresolvedMatch) next.delete(unresolvedMatch[0]);
+        if (maxSelected && next.size >= maxSelected) return current;
         next.set(resource.publicId, resource);
       }
       return next;
@@ -197,6 +201,9 @@ function OpenResourcePickerDialog({
   function returnFromManualMode() {
     if (invalidManual || missingType) return;
     const identifiers = [...new Set(manualInputs.map((item) => item.trim()).filter(Boolean))];
+    if (maxSelected && multiple && selected.size + identifiers.filter(id=>!selected.has(unresolvedPublicID(manualKind,id,type?.registry || unresolvedRegistry || registry))).length > maxSelected) {
+      return;
+    }
     const manualRegistry = type?.registry || unresolvedRegistry || registry || initialRegistry || registryOptions[0]?.value || catalogRegistryForKind(manualKind) || "";
     setSelected((current) => {
       if (!identifiers.length) return current;
@@ -241,6 +248,7 @@ function OpenResourcePickerDialog({
         missingType={missingType}
         onCancel={cancelManual}
         multiple={multiple}
+        capacity={maxSelected ? Math.max(0,maxSelected-selected.size) : undefined}
         invalid={invalidManual}
         labels={labels}
         onChange={setManualInputs}
@@ -269,7 +277,7 @@ function OpenResourcePickerDialog({
           {result && result.items.length ? <div className="grid gap-2 sm:grid-cols-2">
             {result.items.map((resource) => {
               const active = selected.has(resource.publicId);
-              return <button aria-pressed={active} className={`focus-ring flex min-w-0 items-center gap-3 rounded-lg border p-3 text-left ${active ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] hover:border-[var(--accent)]"}`} key={resource.publicId} type="button" onClick={() => toggle(resource)}>
+              return <button disabled={!active && atLimit && !selectedItems.some(item=>item.unresolved && sameResourceIdentity(item,resource))} aria-pressed={active} className={`focus-ring flex min-w-0 items-center gap-3 rounded-lg border p-3 text-left ${active ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] hover:border-[var(--accent)]"}`} key={resource.publicId} type="button" onClick={() => toggle(resource)}>
                 <span aria-hidden className={`grid h-5 w-5 shrink-0 place-items-center border text-xs font-black ${multiple ? "rounded" : "rounded-full"} ${active ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--line)]"}`}>{active ? "✓" : ""}</span>
                 <CatalogResourceIdentity labels={labels} resource={resource} />
               </button>;
@@ -279,7 +287,7 @@ function OpenResourcePickerDialog({
 
         <div className="border-t border-[var(--line)] px-4 py-3">
           <div className="mb-2 flex items-center justify-between gap-3 text-xs font-bold text-[var(--muted)]">
-            <span>{labels.selected ?? t("common.select")}: {selected.size}</span>
+            <span>{labels.selected ?? t("common.select")}: {selected.size}{maxSelected ? " / "+maxSelected : ""}</span>
             <span>{cursorBased ? page : `${page} / ${pages}`}</span>
           </div>
           <SelectedIconStrip items={selectedItems} locale={locale} onRemove={toggle} />
@@ -299,8 +307,9 @@ function OpenResourcePickerDialog({
             }}>{t("common.next")}</button>
           </div>
           <div className="flex flex-wrap gap-2">
-            {allowUnresolved ? <button className="button-secondary focus-ring" type="button" onClick={() => setManualMode(true)}>{labels.notFound ?? t("catalogEditor.resourceNotFound")}</button> : null}
-            <button className="button-primary focus-ring" type="button" onClick={() => onConfirm(selectedItems)}>{labels.insert ?? t("common.confirm")}</button>
+            {atLimit && <p role="status" className="basis-full text-sm">{t("editorFlow.limitReached",{count:maxSelected||0})}</p>}
+            {allowUnresolved ? <button disabled={atLimit} className="button-secondary focus-ring" type="button" onClick={() => setManualMode(true)}>{labels.notFound ?? t("catalogEditor.resourceNotFound")}</button> : null}
+            <button className="button-primary focus-ring" type="button" disabled={!!maxSelected && selected.size>maxSelected} onClick={() => onConfirm(selectedItems)}>{labels.insert ?? t("common.confirm")}</button>
           </div>
         </footer>
       </>}
@@ -311,7 +320,7 @@ function OpenResourcePickerDialog({
 function ManualIdentifierPanel({
   typeControl, missingType, onCancel,
   inputs,
-  multiple,
+  multiple, capacity,
   invalid,
   labels,
   onChange,
@@ -321,7 +330,7 @@ function ManualIdentifierPanel({
   missingType: boolean;
   onCancel: () => void;
   inputs: string[];
-  multiple: boolean;
+  multiple: boolean; capacity?: number;
   invalid: boolean;
   labels: ResourcePickerLabels;
   onChange: (inputs: string[]) => void;
@@ -345,7 +354,7 @@ function ManualIdentifierPanel({
         />)}
       </div>
       {invalid ? <p className="mt-3 text-sm font-bold text-[var(--red)]">{labels.invalidIdentifier ?? t("catalogEditor.invalidIdentifier")}</p> : null}
-      {multiple ? <button aria-label={labels.addManualInput ?? t("catalogEditor.addManualInput")} className="button-secondary focus-ring mt-4 h-11 w-11 rounded-full p-0 text-xl" type="button" onClick={() => onChange([...inputs, ""])}>+</button> : null}
+      {multiple ? <button aria-label={labels.addManualInput ?? t("catalogEditor.addManualInput")} className="button-secondary focus-ring mt-4 h-11 w-11 rounded-full p-0 text-xl" type="button" disabled={capacity!==undefined && inputs.length>=capacity} onClick={() => onChange([...inputs, ""])}>+</button> : null}
     </div>
     <footer className="flex flex-wrap justify-end gap-2 border-t border-[var(--line)] p-4">
       <button className="button-secondary focus-ring" type="button" onClick={onCancel}>{t("common.cancel")}</button>

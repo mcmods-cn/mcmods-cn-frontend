@@ -344,7 +344,7 @@ function CreatorEditorForm({ detail, initialKind, token }: { detail: CreatorDeta
             <p className="mt-2 text-sm text-[var(--muted)]">{t("creators.editReviewHint")}</p>
           </div>
           <div className="flex gap-2">
-            <DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
+            <DraftAutosaveStatus retry={autoDraft.retry} error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
             <Link className="button-secondary focus-ring" href={returnHref}>{t("common.cancel")}</Link>
             <button className="button-primary focus-ring" disabled={busy || !name.trim() || nameTooLong || revisionConflict} type="submit">{saving ? t("common.loading") : t(editing ? "common.save" : "common.create")}</button>
           </div>

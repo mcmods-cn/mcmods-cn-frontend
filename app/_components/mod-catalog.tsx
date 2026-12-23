@@ -433,9 +433,14 @@ function FilterPanel({
         />
       </CatalogFilterGroup>
 
-      {!isModpack ? <CatalogFilterGroup group="primary" label={t("mods.groups.primary")} expanded={expandedGroups.has("primary")} onToggle={onGroupToggle}>
-        <CatalogRadioList options={primaryCategoryOptions} selected={filters.primaryCategories[0] ?? ""} label={(item) => t(`mods.categories.${item}`)} onChange={(item) => onParamChange({ primary: item })} />
-      </CatalogFilterGroup> : null}
+      <CatalogFilterGroup group="primary" label={t("mods.groups.primary")} expanded={expandedGroups.has("primary")} onToggle={onGroupToggle}>
+        <CatalogRadioList<string>
+          options={isModpack ? modpackCategoryOptions : primaryCategoryOptions}
+          selected={filters.primaryCategories[0] ?? ""}
+          label={(item) => t(isModpack ? `modpacks.categories.${item}` : `mods.categories.${item}`)}
+          onChange={(item) => onParamChange({ primary: item })}
+        />
+      </CatalogFilterGroup>
 
       <CatalogFilterGroup group="tags" label={t(isModpack ? "modpacks.editor.categories" : "mods.groups.tags")} expanded={expandedGroups.has("tags")} onToggle={onGroupToggle}>
         <CatalogOptionList options={isModpack ? modpackCategoryOptions : tagOptions} selected={filters.tags} label={(item) => t(isModpack ? `modpacks.categories.${item}` : `mods.tags.${item}`)} onToggle={(item) => onToggleList("tag", item)} />
@@ -598,7 +603,7 @@ function buildFilterChips(filters: CatalogFilters, t: Translation, isModpack: bo
   const groups: Array<[string, string[], (value: string) => string]> = [
     ["version", filters.versions, (value) => value],
     ["loader", filters.loaders, (value) => value],
-    ["primary", filters.primaryCategories, (value) => t(`mods.categories.${value}`)],
+    ["primary", filters.primaryCategories, (value) => t(isModpack ? `modpacks.categories.${value}` : `mods.categories.${value}`)],
     ["tag", filters.tags, (value) => t(isModpack ? `modpacks.categories.${value}` : `mods.tags.${value}`)],
     ...(isModpack ? [["mods", filters.mods, (value: string) => t("modpacks.filters.containedModChip", { mod: value })] as [string, string[], (value: string) => string]] : []),
     ["environment", filters.environments, (value) => t(`mods.environments.${value}`)],

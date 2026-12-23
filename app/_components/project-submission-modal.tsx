@@ -1,5 +1,9 @@
 "use client";
 
+import Link from "next/link";
+
+import { hasPermission, useAuthSnapshot } from "../_lib/auth";
+import { ModCreateAccess } from "./mod-create-access";
 import { PickerDialog } from "./picker-dialog";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -37,6 +41,8 @@ const importSourceSpecs: Record<ImportableProjectType, ImportSourceSpec> = {
 };
 
 export function ProjectSubmissionModal({ open, projectType, onClose }: { open: boolean; projectType: ImportableProjectType; onClose: () => void }) {
+  const { ready, user } = useAuthSnapshot();
+  const gated = projectType === "mod" && (!ready || !hasPermission(user, "project.create"));
   const router = useRouter();
   const { t } = useI18n();
   const [method, setMethod] = useState<ImportProvider | null>(null);
@@ -46,13 +52,13 @@ export function ProjectSubmissionModal({ open, projectType, onClose }: { open: b
   const methods: SubmissionMethod[] = [...spec.providers, "manual"];
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || gated) return;
     let cancelled = false;
     apiRequest<ProviderAvailability>("/api/v1/mod-imports/providers")
       .then((value) => { if (!cancelled) setProviders(value); })
       .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, gated]);
 
   if (!open) return null;
 
@@ -91,7 +97,7 @@ export function ProjectSubmissionModal({ open, projectType, onClose }: { open: b
           <h2 id="project-submission-title" className="text-xl font-black">{t("projectSubmission.title", { project: projectName })}</h2>
           <button className="button-secondary focus-ring" type="button" onClick={close}>{t("common.close")}</button>
         </header>
-        {!method ? (
+        {gated ? (!ready ? <p role="status">{t("common.loading")}</p> : user ? <ModCreateAccess /> : <Link className="button-primary focus-ring m-4" href="/login?next=/mods/new">{t("mods.submission.loginRequired")}</Link>) : !method ? (
           <div className="p-5">
             <p className="text-sm leading-6 text-[var(--muted)]">{t("projectSubmission.chooseMethod")}</p>
             <div className="mt-4 grid gap-3 md:grid-cols-2">

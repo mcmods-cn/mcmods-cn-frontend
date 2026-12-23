@@ -2,6 +2,7 @@
 
 import { withVerifiedSession } from "../_lib/verified-session-write";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { computeFileSHA256 } from "../_lib/oss-upload";
 import { captureAuthenticatedSession, useAuthSnapshot } from "../_lib/auth";
@@ -46,15 +47,16 @@ type Props = {
 
 export function ModCatalogData(props: Props) {
   const { user } = useAuthSnapshot();
-  return <ModCatalogDataSession key={`${user?.id || "guest"}:${props.token}:${props.siteId}`} {...props} />;
+  const target = useSearchParams().get("version") ?? "";
+  return <ModCatalogDataSession target={target} key={`${target}:${user?.id || "guest"}:${props.token}:${props.siteId}`} {...props} />;
 }
 
-function ModCatalogDataSession({ siteId, token, canEdit }: Props) {
+function ModCatalogDataSession({ siteId, token, canEdit, target }: Props & {target:string}) {
   const { locale, t } = useI18n();
   const [contentVersions, setContentVersions] = useState<ModContentVersion[]>([]);
   const [contentSections, setContentSections] = useState<ModContentSection[]>([]);
   const [contentTemplates, setContentTemplates] = useState<ModContentTemplate[]>([]);
-  const [contentVersionId, setContentVersionId] = useState("");
+  const [contentVersionId, setContentVersionId] = useState(target);
   const [message, setMessage] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
 
@@ -93,7 +95,7 @@ function ModCatalogDataSession({ siteId, token, canEdit }: Props) {
     );
   }
 
-  if (!contentVersions.length && !canEdit && !message) return null;
+  if (!target && !contentVersions.length && !canEdit && !message) return null;
 
   return <section className="space-y-4">
     <header className="flex flex-wrap items-center gap-3 border-b border-[var(--line)] pb-3">
@@ -101,6 +103,7 @@ function ModCatalogDataSession({ siteId, token, canEdit }: Props) {
       {canEdit ? <Link className="button-primary focus-ring" href={`/mods/${encodeURIComponent(siteId)}/data/edit`}>{t("mods.exportImport.importAction")}</Link> : null}
     </header>
     {message ? <p role="alert" className="rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]">{message}<button className="button-secondary focus-ring ml-3" type="button" onClick={() => setLoadAttempt(value => value + 1)}>{t("common.retry")}</button></p> : null}
+    {target && target!==contentVersionId && !contentVersions.some(item=>item.publicId===target) && <p role="status">{t("modContent.versionNotListed")} · {target}</p>}
     {contentVersions.length ? <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3">
       <strong className="text-sm">{t("mods.exportImport.dataVersion")}</strong>
       <select aria-label={t("mods.exportImport.dataVersion")} className="field min-w-56 flex-1 sm:max-w-md" value={contentVersionId} onChange={(event) => setContentVersionId(event.target.value)}>

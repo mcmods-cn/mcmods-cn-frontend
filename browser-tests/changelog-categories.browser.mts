@@ -67,7 +67,7 @@ for (const leave of ["route", "account"] as const) test(`pending changelog write
   const gate = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
   let actor = "editor001", completions = 0;
   const browser = await fixture.page(async ({ path, method }) => {
-    if (path === "/api/v1/auth/me") return { data: { id: actor, username: actor, permissionRules: [{ code: "*", priority: 100, allow: true }] } };
+    if (path === "/api/v1/auth/me") return { data: { id: actor, username: actor, roleCodes: [],permissionVersion:1,rbacVersion:1, sessionMarker: actor.padEnd(43,"x"),permissionRules: [{ code: "*", priority: 100, allow: true }] } };
     if (path === "/api/v1/location") return { data: { isMainlandChina: false } };
     if (path === "/api/v1/stickers") return { data: { packs: [] } };
     if (path === "/api/v1/markdown/config") return { data: {} };

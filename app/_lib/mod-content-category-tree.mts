@@ -1,3 +1,4 @@
+import type {ModContentSection, ModContentSectionResourcePage} from "./mod-content-api.ts";
 export const MAX_MOD_CONTENT_CATEGORY_DEPTH = 4;
 
 export type ModContentCategoryNode = {
@@ -97,5 +98,31 @@ export function createModContentCategoryTree<T extends ModContentCategoryNode>(
     return categories.map((item) => ordinals.has(item.publicId) ? { ...item, ordinal: ordinals.get(item.publicId)! } : item);
   }
 
-  return { ordered, depths, childrenByParent, canAddChild, canReparent, reparent, moveSibling };
+  return { valid, ordered, depths, childrenByParent, canAddChild, canReparent, reparent, moveSibling };
+}
+
+type CategoryPage = Pick<
+  ModContentSectionResourcePage,
+  "section" | "categories" | "categoryHasMore" | "nextCategoryCursor"
+>;
+export async function collectSectionCategories(
+  page: CategoryPage,
+  batch: CategoryPage,
+  load: (cursor: string) => Promise<CategoryPage>,
+) {
+  const categories: ModContentSection[] = [];
+  const seen = new Set<string>();
+  for (;;) {
+    if (
+      page.section.layoutGeneration !== batch.section.layoutGeneration ||
+      page.section.publishedRevisionId !== batch.section.publishedRevisionId
+    )
+      throw new Error("Layout changed");
+    categories.push(...(batch.categories || []));
+    if (!batch.categoryHasMore) break;
+    if (!batch.nextCategoryCursor || seen.has(batch.nextCategoryCursor)) throw new Error("Invalid category cursor");
+    seen.add(batch.nextCategoryCursor);
+    batch = await load(batch.nextCategoryCursor);
+  }
+  return categories;
 }

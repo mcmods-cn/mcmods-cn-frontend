@@ -1,5 +1,6 @@
 "use client";
 
+import { safeImageURL } from "../_lib/recipe-image";
 import { recipeMaterialMeasure, ingredientGroup, type RecipeMaterial } from "../_lib/recipe-slot-amount.mts";
 import { catalogResourceIconURL } from "../_lib/editor-api";
 import { localizedCatalogName } from "../_lib/global-catalog-api";
@@ -27,7 +28,8 @@ export function CanonicalRecipeCard({ recipe, template }: { recipe: RecipeRecord
   const scale = 2;
   const width = Math.max(1, template.canvas.width) * scale;
   const height = Math.max(1, template.canvas.height) * scale;
-  const visual = <div className="relative mx-auto bg-[#8b8b8b] bg-contain bg-center bg-no-repeat [image-rendering:pixelated]" style={{ width, height, backgroundImage: template.backgroundUrl ? `url(${JSON.stringify(template.backgroundUrl)})` : undefined }}>{template.slots.map((slot) => <CanonicalRecipeSlot locale={locale} binding={recipe.bindings[slot.slotKey]?.candidates ?? []} key={slot.slotKey} scale={scale} slot={slot} />)}</div>;
+  const background = safeImageURL(template.backgroundUrl);
+  const visual = <div className="relative mx-auto bg-[#8b8b8b] bg-contain bg-center bg-no-repeat [image-rendering:pixelated]" style={{ width, height, backgroundImage: background ? `url(${JSON.stringify(background)})` : undefined }}>{template.slots.map((slot) => <CanonicalRecipeSlot locale={locale} binding={recipe.bindings[slot.slotKey]?.candidates ?? []} key={slot.slotKey} scale={scale} slot={slot} />)}</div>;
   return <UnifiedRecipeCard canvas={{ width, height }} applicableVersions={recipe.applicableVersionIds} badge={t("globalCatalog.recipeLayoutKinds.manual")} materials={materials} note={localization?.fields.contentMarkdown} recipeId={recipe.canonicalSourceId} recipeType={recipe.recipeTypePublicId} recipeTypeHref={`/recipe-types?publicId=${encodeURIComponent(recipe.recipeTypePublicId)}`} source={recipe.sourceVersion?.modName || ""} sourceHref={recipe.sourceVersion?.modSiteId ? `/mods/${encodeURIComponent(recipe.sourceVersion.modSiteId)}` : undefined} technicalInfo={{ templateId: template.publicId || template.templateKey, publicId: recipe.publicId || "" }} visual={visual} />;
 }
 

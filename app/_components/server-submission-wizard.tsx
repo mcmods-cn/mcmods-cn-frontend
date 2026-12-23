@@ -399,7 +399,7 @@ export function ServerSubmissionWizard({
             <div>
               <h2 className="text-xl font-black" id="server-submission-title">{t(editing ? "servers.wizard.editTitle" : "servers.wizard.title")}</h2>
               {settings ? <p className="mt-1 text-sm text-[var(--muted)]">{t(editing ? "servers.wizard.editHint" : `servers.wizard.step${step}Hint`)}</p> : null}
-              <DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
+              <DraftAutosaveStatus retry={autoDraft.retry} error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
             </div>
             <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={close}>
               {t(presentation === "page" ? "common.cancel" : "common.close")}

@@ -13,6 +13,8 @@ export type DraftCompletion = { projectKey: string; projectTitle: string; target
 type DraftWriter<T> = {
   update: (snapshot: DraftSnapshot<T>, enabled: boolean) => void;
   markEdited: () => void;
+  retry: () => void;
+  continuePublished: () => void;
   complete: (completion: DraftCompletion) => Promise<void>;
 };
 export type DraftRestoreChoice = { apply: () => void; dismiss: () => void; discard?: () => void; at: string; local: boolean };
@@ -27,6 +29,7 @@ export function useAutoDraft<T extends object>({
   const owner = user?.id;
   const resumeId = useSearchParams().get("draft");
   const [status, setStatus] = useState<AutoDraftStatus>("idle");
+  const [recovery, setRecovery] = useState<"waiting" | "failed" | "ready">(resumeId ? "waiting" : "ready");
   const [savedAt, setSavedAt] = useState("");
   const [error, setError] = useState("");
   const [restoreChoice, setRestoreChoice] = useState<DraftRestoreChoice>();
@@ -59,6 +62,7 @@ export function useAutoDraft<T extends object>({
     let initialized = false;
     let available = latest.current.enabled;
     let restoring = false;
+    let restoreFailed = false;
     let comparedValue = "";
     let editedDuringRestore = false;
     let captureRestoredRender = false;
@@ -100,6 +104,7 @@ export function useAutoDraft<T extends object>({
         captureRestoredRender = true;
       }
       latest.current.onRestore(payload);
+      restoreFailed = false; setRecovery("ready"); setError("");
       setSavedAt(at);
       setStatus("restored");
       setRestoreChoice(undefined);
@@ -116,6 +121,18 @@ export function useAutoDraft<T extends object>({
       } });
     }
     const active: DraftWriter<T> = {
+      retry() {
+        if (!visible() || restoring || completion || completed) return;
+        if (!restoreFailed) { void queue.flush(); return; }
+        restoreFailed = false;
+        restoring = true;
+        void loadInitial();
+      },
+      continuePublished() {
+        if (!visible() || !restoreFailed) return;
+        restoreFailed = false;
+        setRecovery("ready"); setStatus("idle"); setError("");
+      },
       markEdited() { if (restoring) editedDuringRestore = true; },
       update(snapshot, formReady) {
         available = formReady;
@@ -163,13 +180,14 @@ export function useAutoDraft<T extends object>({
         if (interrupted) offer(interrupted.payload, new Date(interrupted.at).toISOString(), interrupted.key);
         return;
       }
-      setStatus("restoring");
+      setRecovery("waiting"); setStatus("restoring");
       try {
         const draft = await loadUserDraft<T>(resumeId, sessionToken, scope.signal);
         if (!visible() || completion || completed) return;
         const source = draftEditorKey(draft.draftKey);
         const matches = latest.current.matchesStoredDraft?.(source, draft.payload) ?? (source === draftKey);
         if (!matches) throw new Error("draft editor does not match");
+        setRecovery("ready");
         if (editedDuringRestore || !available) {
           setStatus("idle");
           offer(draft.payload, draft.updatedAt);
@@ -179,6 +197,7 @@ export function useAutoDraft<T extends object>({
         }
       } catch (cause) {
         if (visible()) {
+          restoreFailed = true; setRecovery("failed");
           setError(cause instanceof Error ? cause.message : String(cause)); setStatus("error");
           if (interrupted) offer(interrupted.payload, new Date(interrupted.at).toISOString(), interrupted.key);
         }
@@ -210,5 +229,7 @@ export function useAutoDraft<T extends object>({
   const completeDraft = (completion: DraftCompletion) => writer.current?.complete(completion)
     ?? Promise.reject(new DOMException("Editor closed", "AbortError"));
   const markEdited = () => writer.current?.markEdited();
-  return { completeDraft, error, savedAt, status, restoreChoice, markEdited };
+  const retry = () => writer.current?.retry();
+  const continuePublished = () => writer.current?.continuePublished();
+  return { completeDraft, error, savedAt, status, restoreChoice, markEdited, retry, recovery, continuePublished };
 }

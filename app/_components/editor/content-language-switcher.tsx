@@ -12,6 +12,7 @@ export function ContentLanguageSwitcher<TFields>({
   onChange,
   panelId,
   disabled = false,
+  errorIds,
   labels = {},
 }: {
   value: Locale;
@@ -19,6 +20,7 @@ export function ContentLanguageSwitcher<TFields>({
   onChange: (locale: Locale) => void;
   panelId?: string;
   disabled?: boolean;
+  errorIds?: Readonly<Record<string, string>>;
   labels?: LocalizationStatusLabels & { title?: string; unavailable?: string };
 }) {
   const { t } = useI18n();
@@ -57,7 +59,9 @@ export function ContentLanguageSwitcher<TFields>({
         const editableLocale = toEditableContentLanguage(item.code);
         const unavailable = !editableLocale || version?.editable === false;
         const selected = item.code === value;
+        const errorId = errorIds?.[item.code];
         return <button
+          aria-describedby={errorId}
           aria-selected={selected}
           aria-controls={panelId}
           className={`focus-ring rounded-md border px-3 py-2 text-left text-sm font-bold transition ${selected ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-subtle)] hover:border-[var(--accent)]"}`}
@@ -75,7 +79,7 @@ export function ContentLanguageSwitcher<TFields>({
           onClick={() => onChange(item.code)}
           onKeyDown={(event) => moveFocus(event, item.code)}
         >
-          <span className="block">{item.label}</span>
+          <span className="block">{item.label}{errorId && <span aria-hidden="true" className="ml-1 font-black text-[var(--red)]">!</span>}</span>
           {version?.provenance === "ai" ? <small className="mt-0.5 block font-black opacity-70">AI</small> : null}
           {version?.provenance === "human_corrected" ? <small className="mt-0.5 block font-black opacity-70">{labels.humanCorrected ?? `${t("common.edit")} ✓`}</small> : null}
         </button>;

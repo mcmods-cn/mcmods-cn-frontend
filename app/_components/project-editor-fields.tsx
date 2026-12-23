@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-export function FormSection({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
-  return <section className="mb-6 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
+export function FormSection({ field, title, description, children }: { field?:string; title: string; description?: string; children: ReactNode }) {
+  return <section data-field={field} className="mb-6 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
     <h2 className="text-xl font-black">{title}</h2>
     {description ? <p className="mt-1 max-w-4xl text-sm leading-6 text-[var(--muted)]">{description}</p> : null}
     <div className="mt-4 grid gap-4">{children}</div>

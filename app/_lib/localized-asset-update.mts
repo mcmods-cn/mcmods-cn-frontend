@@ -8,14 +8,15 @@ type LocalizedAssetVersion = {
   };
 };
 
-export function localizedAssetContentPayload(
-  defaultLocale: string,
-  versions: readonly LocalizedAssetVersion[],
-) {
+export function localizedAssetContentPayload(defaultLocale: string, versions: readonly LocalizedAssetVersion[]) {
   return {
     defaultLocale,
     localizations: versions
-      .filter((version) => version.editable !== false && (version.fields.name.trim() || version.fields.summary.trim() || version.fields.contentMarkdown.trim()))
+      .filter(
+        (version) =>
+          version.editable !== false &&
+          (version.fields.name.trim() || version.fields.summary.trim() || version.fields.contentMarkdown.trim()),
+      )
       .map((version) => ({
         locale: version.locale,
         name: version.fields.name.trim(),
@@ -25,11 +26,33 @@ export function localizedAssetContentPayload(
   };
 }
 
-export function validAssetNames(kind: "skin" | "blueprint", defaultLocale: string, versions: readonly LocalizedAssetVersion[]) {
-  const name = versions.find(version => version.locale === defaultLocale)?.fields.name.trim();
-  if (!name || Array.from(name).length > (kind === "skin" ? 80 : 120)) return false;
+export function validAssetNames(
+  kind: "skin" | "blueprint",
+  defaultLocale: string,
+  versions: readonly LocalizedAssetVersion[],
+) {
+  return !assetNameProblems(kind, defaultLocale, versions).length;
+}
+
+export function assetNameProblems(
+  kind: "skin" | "blueprint",
+  defaultLocale: string,
+  versions: readonly LocalizedAssetVersion[],
+) {
+  const name = versions.find((v) => v.locale === defaultLocale)?.fields.name.trim();
+  const problems: Array<{ locale: string; limit: number; bytes: boolean }> = [];
+  const limit = kind === "skin" ? 80 : 120;
+  if (!name || Array.from(name).length > limit) problems.push({ locale: defaultLocale, limit, bytes: false });
   const encoder = new TextEncoder();
-  return versions.every(version => version.editable === false || encoder.encode(version.fields.name.trim()).length <= 512);
+  for (const version of versions) {
+    if (
+      version.editable !== false &&
+      encoder.encode(version.fields.name.trim()).length > 512 &&
+      !problems.some((item) => item.locale === version.locale)
+    )
+      problems.push({ locale: version.locale, limit: 512, bytes: true });
+  }
+  return problems;
 }
 
 export function assetReceiptMessage(receipt: unknown, kind: "skin" | "blueprint", publicId: string) {

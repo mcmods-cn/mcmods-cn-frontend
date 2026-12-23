@@ -73,6 +73,15 @@ export function SiteHeader({ unread }: { unread: number }) {
     ...(item.children?.some(child => child.href === item.href) ? [] : [item]),
     ...(item.children ?? []),
   ]).filter(item => t(item.labelKey).toLocaleLowerCase(locale).includes(filter.trim().toLocaleLowerCase(locale)));
+  const headerRef=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const header=headerRef.current;
+    if(!header) return;
+    const measure=()=>document.documentElement.style.setProperty("--site-header-height",Math.ceil(header.getBoundingClientRect().height)+"px");
+    const observer=new ResizeObserver(measure);
+    measure(); observer.observe(header);
+    return ()=>{ observer.disconnect(); document.documentElement.style.removeProperty("--site-header-height"); };
+  },[]);
   const navigationRef = useRef<HTMLElement>(null);
   const navigationScrollTimerRef = useRef<number | null>(null);
   const [navigationEdges, setNavigationEdges] = useState({ left: true, right: false });
@@ -129,7 +138,7 @@ export function SiteHeader({ unread }: { unread: number }) {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[color-mix(in_srgb,var(--panel)_94%,transparent)] backdrop-blur">
+    <header ref={headerRef} className="sticky top-0 z-40 border-b border-[var(--line)] bg-[color-mix(in_srgb,var(--panel)_94%,transparent)] backdrop-blur">
       <BackendStatusBanner />
       <div className="mx-auto flex max-w-7xl items-center gap-1 px-2 py-2 lg:gap-3 lg:px-4">
         <Link className="flex shrink-0 items-center gap-3" href="/" aria-label={t("common.home")}>

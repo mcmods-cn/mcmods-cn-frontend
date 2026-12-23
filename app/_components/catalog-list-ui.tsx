@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { PickerDialog } from "./picker-dialog";
-import { useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import { type CatalogSortDirection, type CatalogSortField } from "../_lib/catalog-sort";
 import { useI18n } from "../_lib/i18n-provider";
 
@@ -26,7 +26,13 @@ type CatalogPaginationLabels = {
 };
 
 export function CatalogPageFallback() {
-  return <main className="min-h-screen bg-[var(--background)]" />;
+  const {t}=useI18n();
+  return <main className="mx-auto min-h-screen max-w-6xl space-y-4 bg-[var(--background)] p-6">
+    <p role="status" className="font-bold">{t("common.loading")}</p>
+    <div aria-hidden className="grid gap-3 motion-safe:animate-pulse sm:grid-cols-2">
+      {[1,2,3,4].map(i=><div className="h-28 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]" key={i}/>)}
+    </div>
+  </main>;
 }
 
 export function CatalogSortControl({
@@ -171,6 +177,8 @@ export function CatalogFilterPanel({
   );
 }
 
+const FilterLabel = createContext("");
+
 export function CatalogFilterGroup({
   group,
   label,
@@ -202,7 +210,7 @@ export function CatalogFilterGroup({
         <span className="text-[var(--muted)] group-open:hidden" aria-hidden="true">+</span>
         <span className="hidden text-[var(--muted)] group-open:inline" aria-hidden="true">−</span>
       </summary>
-      <div className="px-4 pb-4">{children}</div>
+      <div className="px-4 pb-4"><FilterLabel.Provider value={label}>{children}</FilterLabel.Provider></div>
     </details>
   );
 }
@@ -265,15 +273,19 @@ export function CatalogRadioList<T extends string>({
   label: (value: T) => string;
   onChange: (value: T) => void;
 }) {
+  const name = useId();
+  const groupLabel = useContext(FilterLabel);
+  const { t } = useI18n();
   return (
-    <div className="grid gap-1">
+    <fieldset className="grid min-w-0 gap-1">
+      <legend className="sr-only">{groupLabel || t("editorFlow.radio")}</legend>
       {options.map((option) => (
         <label key={option} className="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-[var(--panel-subtle)]">
-          <input className="h-4 w-4 accent-[var(--accent)]" type="radio" checked={selected === option} onChange={() => onChange(option)} />
+          <input className="h-4 w-4 accent-[var(--accent)]" name={name} type="radio" checked={selected === option} onChange={() => onChange(option)} />
           <span>{label(option)}</span>
         </label>
       ))}
-    </div>
+    </fieldset>
   );
 }
 
@@ -294,14 +306,15 @@ export function CatalogPagination({
   pageSizes?: number[];
   onPageSizeChange?: (size: number) => void;
 } & ({ onPageChange: (page: number) => void; pageHref?: never } | { pageHref: (page: number) => string; onPageChange?: never })) {
+  const {t}=useI18n();
   const pages = paginationPages(currentPage, totalPages);
   function pageControl(page: number, label: string | number, className: string, disabled = false) {
     if (pageHref && !disabled) return <Link key={page} className={className} href={pageHref(page)}
       aria-current={page === currentPage ? "page" : undefined}>{label}</Link>;
-    return <button key={page} className={className} disabled={disabled} type="button" onClick={() => onPageChange?.(page)}>{label}</button>;
+    return <button key={page} aria-current={page===currentPage?"page":undefined} className={className} disabled={disabled} type="button" onClick={() => onPageChange?.(page)}>{label}</button>;
   }
   return (
-    <div className="mt-6 border-t border-[var(--line)] pt-5">
+    <div role="navigation" aria-label={t("editorFlow.pagination")} className="mt-6 border-t border-[var(--line)] pt-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-1">
           {pageControl(currentPage - 1, labels.previous, "button-secondary focus-ring px-3 py-2 text-sm", currentPage <= 1)}

@@ -146,6 +146,10 @@ export function ensureLocalizedContent(
   return findLocalizationVersion(items, locale) ? items : [...items, createEmptyLocalizedContent(locale)];
 }
 
+export function humanEditProvenance(previous?: string) {
+  return previous === "ai" || previous === "human_corrected" ? "human_corrected" as const : "human" as const;
+}
+
 export function updateLocalizedContent(
   items: LocalizationVersion<LocalizedContentFields>[],
   locale: Locale,
@@ -154,10 +158,9 @@ export function updateLocalizedContent(
 ) {
   const previous = findLocalizationVersion(items, locale);
   const current = previous ?? createEmptyLocalizedContent(locale);
-  const corrected = current.provenance === "ai" || current.provenance === "human_corrected";
   const next: LocalizationVersion<LocalizedContentFields> = {
     ...current,
-    ...(options.humanEdit ? { locale, provenance: corrected ? "human_corrected" : "human" } : {}),
+    ...(options.humanEdit ? { locale, provenance: humanEditProvenance(current.provenance) } : {}),
     editable: options.humanEdit && !options.keepReviewStatus ? true : current.editable,
     reviewStatus: options.keepReviewStatus ? current.reviewStatus : "draft",
     fields: { ...current.fields, ...patch },

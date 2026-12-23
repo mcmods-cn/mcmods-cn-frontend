@@ -71,7 +71,7 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
   const [recordLoaded, setRecordLoaded] = useState(!id);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [message, setMessage] = useState("");
-  const { baseRevisionId, loadPublished, restoreBaseline, conflict, comparison } = useDraftRevisionBaseline();
+  const { baseRevisionId, loadPublished, restoreBaseline, conflict, comparison } = useDraftRevisionBaseline(draft, setDraft);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const selectedCurrency = currencies.find(currency => currency.code === draft.bountyCurrency);
   const projectValues = draft.projects.map(referenceToPickerResource);
@@ -127,14 +127,15 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
     loadCommunityPost(id, token, controller.signal).then((post) => {
       if (controller.signal.aborted) return;
       if (post.kind !== kind) throw new Error("community post kind mismatch");
-      setDraft({
+      const published: CommunityPostDraft = {
         kind: post.kind, category: post.category, title: post.title, sourceLocale: post.sourceLocale, bodyMarkdown: post.bodyMarkdown, minecraftVersions: post.minecraftVersions,
         modVersionMin: post.modVersionMin || "", modVersionMax: post.modVersionMax || "", severity: post.severity || "minor",
         hasFix: Boolean(post.hasFix), issueUrl: post.issueUrl || "", coverFileId: post.coverFileId,
         bountyCurrency: post.bounty?.currency || "", bountyAmount: post.bounty?.amount || 0,
         projects: post.projects, resources: post.resources,
-      });
-      loadPublished(post.publishedRevisionId, post);
+      };
+      setDraft(published);
+      loadPublished(post.publishedRevisionId, published);
       setCover({ id: post.coverFileId, url: communityPostCoverURL(post.coverUrl) });
       setRecordLoaded(true);
       setMessage("");
@@ -148,7 +149,7 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
   }
 
   async function submit() {
-    if (!token || !user || busy || submitted || loading || !recordLoaded || conflict || autoDraft.status === "restoring" || markdownUploading) return;
+    if (!token || !user || busy || submitted || loading || !recordLoaded || conflict || autoDraft.recovery !== "ready" || markdownUploading) return;
     if (!draft.title.trim()) return invalid("#post-title", t("communityPosts.validation.content"));
     if (!validCategory || categoryList.error || categoryList.loading) return invalid("#post-category", t("social.category"));
     if (!draft.sourceLocale) return invalid("#post-locale", t("communityPosts.validation.sourceLocale"));
@@ -219,7 +220,8 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
   const editor = <main onInputCapture={autoDraft.markEdited} className="min-h-screen bg-[var(--background)] px-4 py-7 text-[var(--foreground)]">
     <article className="mx-auto max-w-6xl" aria-busy={busy} ref={article}>
       <fieldset className="min-w-0" disabled={busy || submitted} inert={busy || submitted}>
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="font-bold text-[var(--accent)] hover:underline" href={`/${communityPostCollection(kind)}`}>← {t(`communityPosts.${kind}.title`)}</Link><h1 className="mt-2 text-3xl font-black">{id ? t("common.edit") : t(`communityPosts.${kind}.create`)}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} /><button className="button-primary focus-ring" disabled={busy || submitted || loading || !validCategory || categoryList.loading || !!categoryList.error || conflict || autoDraft.status === "restoring" || markdownUploading} type="button" onClick={() => void submit()}>{busy ? t("common.loading") : t("common.submit")}</button></div></header>
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="font-bold text-[var(--accent)] hover:underline" href={`/${communityPostCollection(kind)}`}>← {t(`communityPosts.${kind}.title`)}</Link><h1 className="mt-2 text-3xl font-black">{id ? t("common.edit") : t(`communityPosts.${kind}.create`)}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus retry={autoDraft.retry} error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
+    {autoDraft.recovery==="failed" && <button className="button-secondary focus-ring" type="button" onClick={autoDraft.continuePublished}>{t("editorFlow.continuePublished")}</button>}<button className="button-primary focus-ring" disabled={busy || submitted || loading || !validCategory || categoryList.loading || !!categoryList.error || conflict || autoDraft.recovery !== "ready" || markdownUploading} type="button" onClick={() => void submit()}>{busy ? t("common.loading") : t("common.submit")}</button></div></header>
       {comparison}
       {message ? <p role="alert" className="mt-5 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]">{message}</p> : null}
       <div className="mt-6 grid gap-6">

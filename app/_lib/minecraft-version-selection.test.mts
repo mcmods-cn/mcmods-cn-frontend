@@ -46,7 +46,9 @@ test("mod-content global fallback preserves each loader's verified range", async
 
 test("Minecraft loader administration rejects case-only duplicate codes", async () => {
   const panel = await readFile(new URL("../_components/admin-mod-panels.tsx", import.meta.url), "utf8");
-  const editor = await readFile(new URL("../_components/mod-editor.tsx", import.meta.url), "utf8");
+  const editor = await readFile(new URL("../_components/mod-editor.tsx", import.meta.url), "utf8") +
+    await readFile(new URL("../_components/editor/project-fields.tsx", import.meta.url), "utf8") +
+    await readFile(new URL("../_components/editor/mod-relationships.tsx", import.meta.url), "utf8");
   assert.equal(minecraftLoaderCodeKey(" NeoForge "), minecraftLoaderCodeKey("neoforge"));
   assert.match(panel, /minecraftLoaderCodeKey\(item\.code\)\s*===\s*minecraftLoaderCodeKey\(code\)/);
   assert.doesNotMatch(panel, /loaders\.some\(\(item\)\s*=>\s*item\.code\s*===\s*code\)/);

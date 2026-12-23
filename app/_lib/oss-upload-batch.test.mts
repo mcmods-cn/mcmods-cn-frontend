@@ -133,9 +133,11 @@ test("all affected editors publish uploaded files through the per-file status bo
   assert.match(shared, /current.galleryImages.some/);
   const resource = await readFile(new URL("../_components/mod-content-resource-editor.tsx", import.meta.url), "utf8");
   assert.match(resource, /OSSUploadBatchStatus/);
-  assert.match(resource, /processOSSUploadBatch/);
-  assert.match(resource, /setIconSmallFilePublicId\(record\.id\)/);
-  assert.match(resource, /setIconFilePublicId\(record\.id\)/);
+  const pair = await readFile(new URL("../_components/editor/resource-icon-upload.ts", import.meta.url), "utf8");
+  assert.match(pair, /processOSSUploadBatch/);
+  assert.match(pair, /small\?\.uploadedFileId && large\?\.uploadedFileId/);
+  assert.match(resource, /completedIconPair\(result\)/);
+  assert.match(resource, /if \(pair && !request.signal.aborted\) \{[^}]*setIconSmallFilePublicId\(pair.small\)[^}]*setIconFilePublicId\(pair.large\)/);
 
   const status = await readFile(new URL("../_components/oss-upload-batch-status.tsx", import.meta.url), "utf8");
   assert.match(status, /task\.uploadedFileId/);

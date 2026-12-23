@@ -152,7 +152,7 @@ export type BackendModRevisionList = {
   hasMore: boolean;
   nextCursor: string;
 };
-export type BackendModRevisionComparison = { before: BackendModRevision; after: BackendModRevision; changedFields: string[] };
+export type BackendModRevisionComparison = { before: BackendModRevision; after: BackendModRevision; changedFields: string[]; changes?: Array<{ path:string; operation:string; before?:unknown; after?:unknown }> };
 
 export function backendModToCatalogEntry(record: BackendModCard | BackendModRecord): ModCatalogEntry {
   return {

@@ -33,13 +33,15 @@ export async function loadSelectedRecipeType(id: string, locale: string, token: 
   return normalizeRecipeTypeOption(await loadGlobalRecipeTypeCatalog(id, query, token, signal), locale);
 }
 
-export async function loadRecipeSourceVersions(token = "", signal?: AbortSignal, query = ""): Promise<RecipeSourceVersionOption[]> {
+export async function loadRecipeSourceVersions(token = "", signal?: AbortSignal, query = "", cursor = "") {
   const value = await apiRequest<unknown>(
-    `/api/v1/catalog/recipe-source-versions?${new URLSearchParams({ q: query.trim(), limit: "50" })}`,
+    `/api/v1/catalog/recipe-source-versions?${new URLSearchParams({ q: query.trim(), limit: "50", ...(cursor ? {cursor} : {}) })}`,
     { signal },
     token || undefined,
   );
-  return arrayFromEnvelope(value, "items").map(normalizeRecipeSourceVersion).filter((item): item is RecipeSourceVersionOption => Boolean(item));
+  const items = arrayFromEnvelope(value, "items").map(normalizeRecipeSourceVersion).filter((item): item is RecipeSourceVersionOption => Boolean(item));
+  const page = value as {hasMore?:boolean;nextCursor?:string};
+  return {items, next: page.hasMore && page.nextCursor ? page.nextCursor : ""};
 }
 
 export async function loadRecipeTemplates(recipeTypePublicId: string, token = "", signal?: AbortSignal) {

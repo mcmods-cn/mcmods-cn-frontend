@@ -14,7 +14,7 @@ import type {
 import { parseLocalizedContentVersion, parseLocalizedContentVersions } from "./localization-boundary.mts";
 
 export function loadCatalogResources(query: CatalogResourceQuery, token = "", signal?: AbortSignal) {
-  const parameters = new URLSearchParams();
+  const parameters = new URLSearchParams({includeTotal:"1"});
   if (query.query?.trim()) parameters.set("q", query.query.trim());
   if (query.locale?.trim()) parameters.set("locale", query.locale.trim());
   if (query.kind?.trim()) parameters.set("kindCode", query.kind.trim());

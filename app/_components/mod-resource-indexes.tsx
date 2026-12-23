@@ -17,6 +17,7 @@ export type ResourceIndexEntry = {
   x?: number;
   y?: number;
   frame?: string;
+  groupId?: string;
   similarGroupId?: string;
 };
 
@@ -103,7 +104,15 @@ function CompactResourceLink({ entry, openInNewTab }: { entry: ResourceIndexEntr
 }
 
 function advancementGroups(entries: ResourceIndexEntry[]) {
-  return advancementConnectedGroups(entries, (entry) => entry.id, (entry) => entry.parentId ?? "");
+  const groups = new Map<string, ResourceIndexEntry[]>();
+  const ungrouped: ResourceIndexEntry[] = [];
+  for (const entry of entries) {
+    if (!entry.groupId) { ungrouped.push(entry); continue; }
+    const group = groups.get(entry.groupId) ?? [];
+    group.push(entry);
+    groups.set(entry.groupId, group);
+  }
+  return [...groups.values(), ...advancementConnectedGroups(ungrouped, entry => entry.id, entry => entry.parentId ?? "")];
 }
 
 function advancementDepth(entry: ResourceIndexEntry, entries: Map<string, ResourceIndexEntry>) {

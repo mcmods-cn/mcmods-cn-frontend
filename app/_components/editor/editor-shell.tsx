@@ -66,7 +66,7 @@ export function EditorShell({
   }
 
   return <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-    <form onInputCapture={onInputCapture} aria-busy={busy || deleting} onSubmit={submit}>
+    <form className="[&_:is(input,textarea,select,button)]:scroll-mt-[calc(var(--site-header-height,4rem)+1rem)] [overflow-wrap:anywhere]" onInputCapture={onInputCapture} aria-busy={busy || deleting} onSubmit={submit}>
       <fieldset disabled={busy || deleting} className="min-w-0">
       <header className="border-b border-[var(--line)] bg-[var(--panel)]">
         <div className="mx-auto max-w-[1500px] px-4 py-6 lg:px-6">
@@ -98,7 +98,9 @@ export function EditorShell({
           {reviewPanel}
           {statusMessage ? <div role="status">{statusMessage}</div> : null}
           {children}
-          <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--line)] pt-5">
+        </div>
+        {aside ? <aside className="min-w-0 lg:sticky lg:top-[calc(var(--site-header-height,4rem)+1rem)] lg:self-start">{aside}</aside> : null}
+          <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--line)] pt-5 lg:col-span-full">
             <EditorActions
               busy={busy}
               canDelete={canDelete}
@@ -110,8 +112,6 @@ export function EditorShell({
               onDelete={onDelete}
             />
           </div>
-        </div>
-        {aside ? <aside className="min-w-0 lg:sticky lg:top-5 lg:self-start">{aside}</aside> : null}
       </div>
       </fieldset>
     </form>

@@ -32,7 +32,7 @@ export function CatalogResourceIconPicker({
   const [open, setOpen] = useState(false);
   const selected = useMemo(() => {
     const reference = catalogIconReference(value);
-    return reference ? [{ ...placeholderResource(reference, fallbackName, locale), unresolved: true }] : [];
+    return reference ? [{ ...placeholderResource(reference, fallbackName, locale), unresolved: !reference.publicId }] : [];
   }, [fallbackName, locale, value]);
 
   return <>
@@ -68,7 +68,10 @@ export function CatalogResourceIconPicker({
       onClose={() => setOpen(false)}
       onConfirm={(resources) => {
         const resource = resources[0];
-        onChange(resource ? (resource.unresolved ? resource.rawIdentifier || resource.id : `${catalogIconPrefix}${resource.publicId}`) : "");
+        const original = selected[0];
+        const unchanged = original && resource && (original.publicId === resource.publicId ||
+          (original.unresolved && original.rawIdentifier === resource.id.toLowerCase()));
+        onChange(unchanged ? value : resource ? (resource.unresolved ? resource.rawIdentifier || resource.id : `${catalogIconPrefix}${resource.publicId}`) : "");
         setOpen(false);
       }}
     />
@@ -85,7 +88,7 @@ export function CatalogResourceIconValue({
   value: string;
 }) {
   const { locale } = useI18n();
-  const reference = catalogIconReference(value);
+  const reference = useMemo(() => catalogIconReference(value), [value]);
   if (reference) {
     const referenceKey = reference.publicId || reference.identifier || "";
     return <ResolvedCatalogResourceIcon className={className} fallbackName={fallbackName} key={`${referenceKey}\u0000${locale}\u0000${fallbackName}`} locale={locale} reference={reference} />;

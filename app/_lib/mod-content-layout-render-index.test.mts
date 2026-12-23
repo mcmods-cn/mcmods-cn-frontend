@@ -57,8 +57,9 @@ test("20k resources are consumed by one top-level pass, independent of category 
 });
 
 test("layout editor memoizes the production index and has no render-time resource filter or findIndex", async () => {
-  const editor = await readFile(new URL("../_components/mod-content-layout-editor.tsx", import.meta.url), "utf8");
-  assert.match(editor, /useMemo\(\(\) => buildModContentLayoutRenderIndex\(resources, root\.publicId\), \[resources, root\.publicId\]\)/);
+  const editor = await readFile(new URL("../_components/mod-content-layout-editor.tsx", import.meta.url), "utf8") +
+    await readFile(new URL("../_components/category-layout-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /useMemo\(\s*\(\) => buildModContentLayoutRenderIndex\(resources, root\.publicId\),\s*\[resources, root\.publicId\],?\s*\)/);
   assert.match(editor, /layoutRenderIndex\.sections\.get\(category\.publicId\)/);
   assert.match(editor, /positionByResourceID\.get\(resource\.resourcePublicId\)/);
   assert.doesNotMatch(editor, /const entries = resources\.filter/);
