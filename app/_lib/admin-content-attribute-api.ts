@@ -23,7 +23,7 @@ export function loadAdminContentAttributeTemplates(token: string, query = "", si
 
 export function saveAdminContentAttributeTemplate(
   templatePublicId: string,
-  payload: { definition: ModContentTemplateDefinition; localizations: ModContentLocalization[] },
+  payload: { expectedUpdatedAt: string; definition: ModContentTemplateDefinition; localizations: Pick<ModContentLocalization, "locale" | "name" | "summary">[] },
   token: string,
   signal?: AbortSignal,
 ) {

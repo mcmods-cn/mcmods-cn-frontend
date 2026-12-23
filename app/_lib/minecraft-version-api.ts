@@ -11,7 +11,11 @@ export function getCachedMinecraftVersionConfig() {
 }
 
 export function cacheMinecraftVersionConfig(config: MinecraftVersionConfig) {
-  cachedConfig = config;
+  // Keep the picker cache on the public contract even after an admin save or sync.
+  const publicFields = ["versions", "commonVersions", "loaders", "latestRelease", "latestSnapshot"];
+  cachedConfig = Object.keys(config).every(key => publicFields.includes(key))
+    ? config
+    : Object.fromEntries(Object.entries(config).filter(([key]) => publicFields.includes(key))) as MinecraftVersionConfig;
   validUntil = Date.now() + ttl;
   latestConfig = undefined;
   if (typeof window !== "undefined") {

@@ -5,7 +5,7 @@ import ts from "typescript";
 import type { MinecraftVersionConfig } from "./mod-api";
 
 function version(code: string): MinecraftVersionConfig {
-  return { versions: [{ code, type: "release" }], loaders: [], sourceUrl: "", lastSyncedAt: "" };
+  return { versions: [{ code, type: "release" }], loaders: [] };
 }
 
 test("a late version read cannot restore the catalog from before an administrator save", async () => {
@@ -49,6 +49,15 @@ test("a late version read cannot restore the catalog from before an administrato
     await assert.rejects(failed, /version catalog unavailable/);
     assert.equal(catalog.getCachedMinecraftVersionConfig(), synced);
     assert.equal(await catalog.loadMinecraftVersionConfig(), synced);
+
+    const visible = { ...version("private-source"), commonVersions: ["private-source"], latestRelease: "private-source" };
+    catalog.cacheMinecraftVersionConfig({
+      ...visible, sourceUrl: "https://upstream.example.test", lastSyncedAt: "2026-12-22T00:00:00Z",
+      loaderSyncs: [{ code: "example", sourceUrl: "https://loader.example.test", status: "failed", error: "private diagnostics", versionCount: 0 }],
+    });
+    const afterAdminSync = catalog.getCachedMinecraftVersionConfig();
+    assert.deepEqual(afterAdminSync, visible);
+    assert.equal(await catalog.loadMinecraftVersionConfig(), afterAdminSync);
   } finally {
     Reflect.deleteProperty(globalThis, key);
   }

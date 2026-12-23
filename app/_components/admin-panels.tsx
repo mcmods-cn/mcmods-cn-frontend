@@ -71,7 +71,7 @@ const groupLabels = {
 
 type Gate = string | ((user: AuthUser | null) => boolean) | null;
 type Access = { read: boolean; write: boolean; execute: boolean };
-type Context = { user: AuthUser | null; token: string; title: string; access: Access };
+type Context = { stickerLimits: import("../_lib/sticker-preflight.mts").StickerLimits; user: AuthUser | null; token: string; title: string; access: Access };
 type AdminPanel = {
   group: keyof typeof groupLabels;
   title: string;
@@ -122,7 +122,7 @@ const definitions = {
   "reports": {
     group: "reviews", title: "admin.governance.reports", description: "admin.governance.reportsDescription",
     read: "report.review",
-    render: ({ token, user }) => <UnifiedReportAdminPanel token={token} canBan={hasPermission(user, "report.action.ban")} canDeleteTarget={hasPermission(user, "report.action.delete")} />,
+    render: ({ token, user }) => <UnifiedReportAdminPanel token={token} canViewSnapshot={hasPermission(user, "report.snapshot.view")} canBan={hasPermission(user, "report.action.ban")} canDeleteTarget={hasPermission(user, "report.action.delete")} />,
   },
   "bans": {
     group: "reviews", title: "admin.governance.bans", description: "admin.governance.bansDescription",
@@ -187,7 +187,7 @@ const definitions = {
   "stickers": {
     group: "content", title: "admin.stickers.title", description: "admin.stickers.description",
     read: "sticker.manage",
-    render: ({ token, user }) => <AdminStickerPanel token={token} canUploadImages={hasPermission(user, "sticker.upload") && hasPermission(user, "oss.write")} />,
+    render: ({ token, user, stickerLimits }) => <AdminStickerPanel limits={stickerLimits} token={token} canUploadImages={hasPermission(user, "sticker.upload") && hasPermission(user, "oss.write")} />,
   },
   "roles": {
     group: "permission", title: "admin.roles", description: "admin.rolesDesc",
@@ -357,6 +357,7 @@ const definitions = {
       canReadUsers={access.read}
       canWrite={access.write}
       canReadBalances={hasPermission(user, "economy.read")}
+      canDiagnose={hasPermission(user, "user.diagnostics.read")}
       canAdjustBalances={hasPermission(user, "economy.balance.write")}
       canCreateUsers={access.write}
       canAssignInitialRoles={hasPermission(user, "permission.write")}

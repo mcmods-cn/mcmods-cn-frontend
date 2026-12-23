@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useEffectEvent } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 
 export function AdminPanel({
@@ -60,18 +60,20 @@ export function SelectionList({
     return <div className="rounded-lg border border-[var(--line)] p-5 text-sm text-[var(--muted)]">{emptyText}</div>;
   }
   return (
-    <aside className="grid max-h-[70vh] content-start gap-2 overflow-y-auto rounded-lg border border-[var(--line)] p-2">
+    <aside className="grid min-w-0 grid-cols-1 max-h-[70vh] content-start gap-2 overflow-y-auto rounded-lg border border-[var(--line)] p-2">
       {items.map((item) => (
         <button
-          className={`focus-ring rounded-lg px-3 py-3 text-left ${
+          className={`focus-ring min-w-0 rounded-lg px-3 py-3 text-left [overflow-wrap:anywhere] ${
             selectedId === item.id ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"
           }`}
           key={item.id}
+          aria-pressed={selectedId === item.id}
+          title={`${item.title} · ${item.subtitle}`}
           type="button"
           onClick={() => onSelect(item.id)}
         >
-          <span className="block truncate font-black">{item.title}</span>
-          <span className="mt-1 block truncate text-xs opacity-75">{item.subtitle}</span>
+          <span className="block font-black">{selectedId === item.id && <span aria-hidden="true">✓ </span>}{item.title}</span>
+          <span className="mt-1 block font-mono text-sm">{item.subtitle}</span>
         </button>
       ))}
     </aside>
@@ -80,8 +82,14 @@ export function SelectionList({
 
 export function useInitialLoad(load: () => Promise<void>, identity: unknown = load) {
   const initialize = useEffectEvent(load);
+  const loaded = useRef<unknown>(null);
   useEffect(() => {
-    const timer = window.setTimeout(() => void initialize(), 0);
+    // A suspended, dirty admin panel resumes with its existing editor state.
+    if (loaded.current === identity) return;
+    const timer = window.setTimeout(() => {
+      loaded.current = identity;
+      void initialize();
+    }, 0);
     return () => window.clearTimeout(timer);
   }, [identity]);
 }

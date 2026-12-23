@@ -321,7 +321,8 @@ test("switching review queues ignores a late claims read and locks paginated edi
     assert(await page.getByRole("button",{name:"Reject",exact:true}).first().isDisabled());
     writing.resolve();
     await page.getByText("second application",{exact:true}).waitFor({state:"detached"});
-    assert.equal(patches,1);assert.deepEqual(cursors,["","after",""]);
+    assert.equal(patches,1);assert.deepEqual(cursors,["","after"]);
+    await page.getByText("first application",{exact:true}).waitFor();
   } finally {claims.resolve({data:{items:[]}});writing.resolve();await browser.close();}
 });
 

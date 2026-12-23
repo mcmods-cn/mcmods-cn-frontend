@@ -46,7 +46,7 @@ export function CurrencyManagementPanel({ token, canWrite }: { token: string; ca
     if (!canWrite) return;
     setSaving(true);
     try {
-      const payload = withLocalizedPersistenceFields(draft, locale);
+      const payload = withLocalizedPersistenceFields(draft, items.find(item => item.publicId === draft.publicId));
       const path = draft.publicId
         ? `/api/v1/admin/economy/currencies/${draft.publicId}`
         : "/api/v1/admin/economy/currencies";
@@ -144,7 +144,7 @@ export function CurrencyManagementPanel({ token, canWrite }: { token: string; ca
           <div className="flex justify-end">
             <button
               className="button-primary focus-ring"
-              disabled={!canWrite || saving || !draft.code.trim() || !localizedPersistenceFields(draft.translations, locale).name}
+              disabled={!canWrite || saving || !draft.code.trim() || !localizedPersistenceFields(draft.translations).name}
               type="button"
               onClick={() => void save()}
             >

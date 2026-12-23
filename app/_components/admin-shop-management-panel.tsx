@@ -71,7 +71,7 @@ export function ShopManagementPanel({ token, canWrite, canReadAllCurrencies }: {
     }
     setSaving(true);
     try {
-      const payload = { ...withLocalizedPersistenceFields(draft, locale), config };
+      const payload = { ...withLocalizedPersistenceFields(draft, items.find(item => item.publicId === draft.publicId)), config };
       const path = draft.publicId ? `/api/v1/admin/shop/items/${draft.publicId}` : "/api/v1/admin/shop/items";
       const saved = await apiRequest<ShopItem>(
         path,
@@ -215,7 +215,7 @@ export function ShopManagementPanel({ token, canWrite, canReadAllCurrencies }: {
           <div className="flex justify-end">
             <button
               className="button-primary focus-ring"
-              disabled={!canWrite || saving || !draft.code.trim() || !localizedPersistenceFields(draft.translations, locale).name}
+              disabled={!canWrite || saving || !draft.code.trim() || !localizedPersistenceFields(draft.translations).name}
               type="button"
               onClick={() => void save()}
             >

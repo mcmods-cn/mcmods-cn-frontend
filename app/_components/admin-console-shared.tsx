@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePickerDialog, keepFocusInDialog } from "./picker-dialog-focus";
 import { ApiError } from "../_lib/api";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
 import type { OAuthConfig } from "../_lib/oauth-settings.mts";
@@ -19,13 +20,13 @@ type User = {
 
 type AdminUserDetails = {
   user: User & { emailVerified: boolean };
-  country: string;
+  country?: string;
   timezone: string;
   primaryLanguage: string;
   secondaryLanguage: string;
-  registrationIp: string;
-  registrationCountryCode: string;
-  registrationCity: string;
+  registrationIp?: string;
+  registrationCountryCode?: string;
+  registrationCity?: string;
   oauthProviders: string[];
   lastLogin?: {
     at: string;
@@ -34,7 +35,7 @@ type AdminUserDetails = {
     city: string;
     userAgent: string;
   };
-  rootPermissions: Array<{
+  rootPermissions?: Array<{
     code: string;
     allow: boolean;
     priority: number;
@@ -381,24 +382,26 @@ function AdminGateMessage({ text }: { text: string }) {
 function AdminNoticeDialog({ notice, onClose }: { notice: AdminNotice | null; onClose: () => void }) {
   const { t } = useI18n();
 
+  const dialog = usePickerDialog(!!notice?.message);
   if (!notice?.message) return null;
   const danger = notice.tone === "danger";
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 px-4" role="alertdialog" aria-modal="true">
+    <dialog ref={dialog} role="alertdialog" aria-labelledby="admin-notice-title" aria-describedby="admin-notice-message"
+      onKeyDown={keepFocusInDialog} onCancel={onClose} className="m-auto w-[min(28rem,92vw)] rounded-lg bg-transparent text-[var(--foreground)] backdrop:bg-black/45">
       <div className="surface w-full max-w-md rounded-lg p-6 text-center shadow-2xl">
         <div className={`mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full text-2xl font-black ${
           danger ? "bg-red-100 text-red-700" : "bg-[var(--accent-soft)] text-[var(--accent)]"
         }`}>
           !
         </div>
-        <h2 className="text-xl font-bold">{notice.title || t("admin.noticeTitle")}</h2>
-        <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{notice.message}</p>
+        <h2 id="admin-notice-title" className="text-xl font-bold">{notice.title || t("admin.noticeTitle")}</h2>
+        <p id="admin-notice-message" className="mt-3 text-sm leading-6 text-[var(--muted)] [overflow-wrap:anywhere]">{notice.message}</p>
         <button className="button-primary focus-ring mt-5 min-w-32" type="button" onClick={onClose} autoFocus>
           {t("common.close")}
         </button>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -587,19 +590,6 @@ function withFallbackLocalizedText<T extends { name: string; description: string
   };
 }
 
-function buildNewPermissionPayload(code: string, nameInput: string, descriptionInput: string, preferredLocale: Locale) {
-  const name = nameInput.trim() || code;
-  const description = descriptionInput.trim() || "New permission";
-  const detectedLocale = detectTextLocale(`${nameInput} ${descriptionInput}`.trim(), preferredLocale);
-  return {
-    code,
-    module: permissionModule(code),
-    name,
-    description,
-    translations: setLocalizedText(undefined, detectedLocale, { name, description }),
-  };
-}
-
 function detectTextLocale(text: string, preferredLocale: Locale): Locale {
   if (/[\u3040-\u30ff]/.test(text)) return "ja-JP";
   if (/[\u3400-\u9fff]/.test(text)) return "zh-CN";
@@ -625,17 +615,6 @@ function splitCodes(value: string) {
     .split(",")
     .map((item) => item.trim().toLowerCase())
     .filter(Boolean);
-}
-
-function parsePermissionInput(value: string) {
-  return Array.from(
-    new Set(
-      value
-        .split(/[\s,;，；]+/)
-        .map((item) => item.trim())
-        .filter(Boolean),
-    ),
-  );
 }
 
 function permissionModule(code: string) {
@@ -696,4 +675,4 @@ function notifyAdminNotice(message: string, title?: string, tone: "info" | "dang
 }
 
 export type { AdminConfig, AdminNotice, AdminUserBalance, AdminUserDetails, LocalizedText, LocalizedTexts, LogPage, LogRetentionConfig, LogRow, MailConfig, ModImportConfig, ModImportProviderConfig, OSSConfig, OSSFile, Permission, PermissionCatalog, PermissionDefaults, Role, RolePermissionEntry, RuntimeLogEntry, RuntimeLogResponse, User, UserPermissionDetails, UserPermissionEntry };
-export { AdminGateMessage, AdminNoticeDialog, ConfigBlock, ConfigLine, EmptyState, InlineMessage, LocalizedTextPairEditor, PanelShell, buildNewPermissionPayload, cleanError, cleanOSSError, cloneRole, detectTextLocale, displayCell, editableLocalizedText, defaultOSSConfig, emptyCatalog, formatDateTime, isPermissionError, isTemplatePermissionCode, localizedText, logCategoryTitle, normalizeEntityTranslations, normalizeLocalizedTexts, normalizePermissionCatalog, notifyAdminNotice, notifyPermissionDenied, parsePermissionInput, permissionInfoForCode, permissionModule, permissionSuggestions, permissionTemplateCode, preferredTranslationLocale, setLocalizedText, splitCodes, valueText, withFallbackLocalizedText };
+export { AdminGateMessage, AdminNoticeDialog, ConfigBlock, ConfigLine, EmptyState, InlineMessage, LocalizedTextPairEditor, PanelShell, cleanError, cleanOSSError, cloneRole, detectTextLocale, displayCell, editableLocalizedText, defaultOSSConfig, emptyCatalog, formatDateTime, isPermissionError, isTemplatePermissionCode, localizedText, logCategoryTitle, normalizeEntityTranslations, normalizeLocalizedTexts, normalizePermissionCatalog, notifyAdminNotice, notifyPermissionDenied, permissionInfoForCode, permissionModule, permissionSuggestions, permissionTemplateCode, preferredTranslationLocale, setLocalizedText, splitCodes, valueText, withFallbackLocalizedText };

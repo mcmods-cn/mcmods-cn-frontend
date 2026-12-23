@@ -48,7 +48,7 @@ test("OCT02 failed notification-template reads offer retry and language switches
     if (path === "/api/v1/admin/config/notifications") {
       if (method === "PUT") { writes++; return { data: {} }; }
       if (++reads === 1) return { status: 503, error: "Synthetic template read failure" };
-      return { data: { templates: [{ code: "fixture_notice", translations: { "zh-CN": { title: "合成通知", body: "合成正文" }, "en-US": { title: "Synthetic notice", body: "Synthetic body" } } }] } };
+      return { data: { templates: [{ version: 1, code: "fixture_notice", translations: { "zh-CN": { title: "合成通知", body: "合成正文" }, "en-US": { title: "Synthetic notice", body: "Synthetic body" } } }] } };
     }
   });
   try {
@@ -281,10 +281,10 @@ test("pending notification writes disable both content inputs and template langu
     const browser = await fixture.page(async ({ path, method, body }) => {
       if (path === "/api/v1/admin/config/notifications") {
         if (method === "PUT") { started.resolve(); await release.promise; return { data: JSON.parse(body) }; }
-        return { data: { templates: [{ code: "direct_message_email", variables: ["sender", "preview"], translations: { "en-US": { title: "Message", body: "Body" } } }] } };
+        return { data: { templates: [{ version: 1, code: "direct_message_email", variables: ["sender", "preview"], translations: { "en-US": { title: "Message", body: "Body" } } }] } };
       }
       if (path === "/api/v1/admin/notifications" && method === "POST") {
-        started.resolve(); await release.promise; return { status: 202, data: { queued: true } };
+        started.resolve(); await release.promise; return { status: 202, data: { queued: true, taskId: "notice001" } };
       }
     });
     try {
@@ -302,7 +302,7 @@ test("pending notification writes disable both content inputs and template langu
   }
 });
 
-test("team member save merges concurrent additions, assigns a second role and preserves a disputed readback", { timeout: 30_000 }, async () => {
+test("team member save merges concurrent additions, assigns a second role and preserves a disputed versioned edit", { timeout: 30_000 }, async () => {
   const roles = [{ id: "role00001", name: "Author" }, { id: "role00002", name: "Editor" }];
   const author = { creatorId: "author001", name: "Author A", avatarUrl: "", role: roles[0], title: "Lead" };
   const colleague = { creatorId: "author002", name: "Author B", avatarUrl: "", role: roles[0], title: "Other administrator's addition" };
@@ -312,6 +312,8 @@ test("team member save merges concurrent additions, assigns a second role and pr
     if (path === "/api/v1/creator-roles") return { data: { items: roles } };
     if (path === "/api/v1/creators/team00001") return { data: {
       creator: { kind: "team", name: "Team", publicId: "team00001" }, canManageMembers: true, canCreateRoles: false, members,
+      membersVersion: String(1 + writes.length),
+      managedMembers: members.map((member, displayOrder) => ({ creatorId: member.creatorId, roleId: member.role.id, title: member.title, displayOrder, status: "approved" })),
     } };
     if (path === "/api/v1/creators/team00001/members" && method === "PUT") {
       const update = JSON.parse(body).members as Array<{ creatorId: string; roleId: string; title: string }>;
@@ -319,9 +321,13 @@ test("team member save merges concurrent additions, assigns a second role and pr
       members = update.map(entry => ({
         ...(entry.creatorId === author.creatorId ? author : colleague), role: roles.find(role => role.id === entry.roleId)!, title: entry.title,
       }));
-      // A distinct device changes this membership between the write and its readback.
-      if (writes.length === 2) members[0] = { ...members[0], title: "Changed elsewhere" };
-      return { data: { status: "updated", count: members.length } };
+      assert.equal(JSON.parse(body).membersVersion, String(writes.length));
+      // The server detects an intervening change using the submitted version.
+      if (writes.length === 2) {
+        members[0] = { ...members[0], title: "Changed elsewhere" };
+        return { status: 409, code: "TEAM_MEMBERS_CHANGED", error: "Members changed" };
+      }
+      return { data: { membersVersion: "2", count: members.length } };
     }
   });
   try {

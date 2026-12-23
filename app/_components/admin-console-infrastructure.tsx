@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
+import { useAdminDirty } from "./admin-navigation";
 import { invalidateSiteMarkdownConfig } from "../_lib/site-markdown-config";
 import { FormEvent, ReactNode, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { ApiError, apiRequest, backendFetch } from "../_lib/api";
@@ -916,6 +917,9 @@ function GeneralSettingsPanel({ initialConfig, token }: { initialConfig: { siteN
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
 
+  const [saved, setSaved] = useState({ siteName: siteName.trim(), logoUrl });
+  useAdminDirty(siteName.trim() !== saved.siteName || logoUrl !== saved.logoUrl || uploading);
+
   async function uploadLogo(file?: File) {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
@@ -955,6 +959,7 @@ function GeneralSettingsPanel({ initialConfig, token }: { initialConfig: { siteN
         method: "PUT",
         body: JSON.stringify({ siteName: siteName.trim(), logoUrl }),
       }, token);
+      setSaved({ siteName: siteName.trim(), logoUrl });
       window.dispatchEvent(new Event("mcmods-site-brand-change"));
       setMessage(t("admin.generalSettings.saved"));
     } catch (error) {

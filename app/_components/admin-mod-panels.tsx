@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { MinecraftVersionConfig } from "../_lib/mod-api";
 import { cacheMinecraftVersionConfig, loadMinecraftVersionConfig } from "../_lib/minecraft-version-api";
 import { minecraftLoaderCodeKey } from "../_lib/minecraft-version-selection.mts";
 import { useI18n } from "../_lib/i18n-provider";
 import { MinecraftVersionPicker } from "./minecraft-version-picker";
+import { navigateAdmin, useAdminDirty, useAdminQuery } from "./admin-navigation";
+import { contentReviewHistoryHref, reviewChanges } from "../_lib/admin-review-preview.mts";
 import { AdminReviewPreview } from "./admin-review-preview";
 import { formatBytes } from "../_lib/oss-upload";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -65,11 +67,18 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [baseline, setBaseline] = useState<MinecraftVersionConfig | null>(null);
+  const [prior, setPrior] = useState<MinecraftVersionConfig>();
+  const dirty = JSON.stringify(config) !== JSON.stringify(baseline);
+  useAdminDirty(dirty || !!versionCode || !!loaderCode);
+  const differences = prior && baseline ? reviewChanges({ versions: prior.versions, loaders: prior.loaders }, {
+    versions: baseline.versions, loaders: baseline.loaders,
+  }) : [];
 
   useEffect(() => {
     let cancelled = false;
     loadMinecraftVersionConfig({ refresh: true })
-      .then((result) => { if (!cancelled) setConfig(result); })
+      .then((result) => { if (!cancelled) { setConfig(current => current ?? result); setBaseline(current => current ?? result); } })
       .catch((error) => { if (!cancelled) setMessage(error instanceof Error ? error.message : t("admin.minecraftVersions.loadFailed")); });
     return () => { cancelled = true; };
   }, [t]);
@@ -110,7 +119,10 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
       const saved = await apiRequest<MinecraftVersionConfig>("/api/v1/admin/config/minecraft-versions", { method: "PUT", body: JSON.stringify(config) }, token);
       cacheMinecraftVersionConfig(saved);
       setConfig(saved);
+      setBaseline(saved);
+      setPrior(undefined);
       setMessage(t("admin.minecraftVersions.saved"));
+      return saved;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("admin.minecraftVersions.saveFailed"));
     } finally {
@@ -120,12 +132,16 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
 
   async function syncVersions() {
     if (!canWrite || saving || syncing) return;
+    const previous = dirty ? window.confirm(t("admin.flow.sync")) && await save() : config;
+    if (!previous) return;
     setSyncing(true);
     setMessage("");
     try {
       const synced = await apiRequest<MinecraftVersionConfig>("/api/v1/admin/config/minecraft-versions/sync", { method: "POST" }, token);
       cacheMinecraftVersionConfig(synced);
       setConfig(synced);
+      setBaseline(synced);
+      setPrior(previous);
       const failedCount = synced.loaderSyncs?.filter((item) => item.status === "failed").length ?? 0;
       setMessage(failedCount > 0 ? t("admin.minecraftVersions.syncedPartial", { count: failedCount }) : t("admin.minecraftVersions.synced"));
     } catch (error) {
@@ -147,6 +163,14 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
       {config.latestSnapshot ? <span>{t("admin.minecraftVersions.latestSnapshot", { version: config.latestSnapshot })}</span> : null}
     </div>
     {message ? <p className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold">{message}</p> : null}
+    {!!differences.length && prior && <details className="mb-4 rounded-lg border border-[var(--line)] p-3">
+      <summary>{t("admin.flow.remote")} · {t("admin.flow.diff", { count: differences.length })}</summary>
+      <ul className="max-h-64 overflow-auto text-sm">{differences.map(row => <li key={row.field + row.path}>{row.field}{row.path} · {String(row.before ?? "—")} → {String(row.after ?? "—")}</li>)}</ul>
+      <button type="button" className="button-secondary focus-ring" disabled={saving || syncing || dirty} onClick={() => {
+        setConfig({ ...config, versions: prior.versions, loaders: prior.loaders });
+        setMessage(t("admin.flow.unsaved"));
+      }}>{t("admin.flow.restore")}</button>
+    </details>}
     <fieldset className="grid min-w-0 gap-5" disabled={!canWrite || saving || syncing}>
     <section className="surface p-5"><h3 className="text-lg font-black">{t("admin.minecraftVersions.versionList")}</h3><div className="mt-3 flex flex-wrap gap-2"><input className="field max-w-xs" value={versionCode} placeholder="1.21.1" onChange={(event) => setVersionCode(event.target.value)} /><select className="field w-auto" value={versionType} onChange={(event) => setVersionType(event.target.value as typeof versionType)}>{(["release", "snapshot", "april_fools", "legacy"] as const).map((type) => <option key={type} value={type}>{t(`admin.minecraftVersions.types.${type}`)}</option>)}</select><button className="button-secondary focus-ring" type="button" onClick={addVersion}>+ {t("common.create")}</button></div><div className="mt-4 flex max-h-80 flex-wrap gap-2 overflow-auto">{config.versions.map((version) => <span key={version.code} className="inline-flex items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm font-bold">{version.code}<small className="text-[var(--muted)]">{t(`admin.minecraftVersions.types.${version.type}`)}</small><button className="text-[var(--red)]" type="button" onClick={() => removeVersion(version.code)}>×</button></span>)}</div></section>
     <section className="surface p-5">
@@ -185,16 +209,27 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
 }
 
 export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor"; token: string }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const [items, setItems] = useState<Array<ModContentReviewItem | ProjectEditorApplication>>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
-  const [category, setCategory] = useState("");
-  const [operation, setOperation] = useState("");
-  const [projectType, setProjectType] = useState("");
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(0);
+  const params = useAdminQuery("reviews-content");
+  const category = params.get("category") ?? "";
+  const operation = params.get("operation") ?? "";
+  const projectType = params.get("projectType") ?? "";
+  const search = params.get("q") ?? "";
+  const revision = params.get("revision") ?? "";
+  const page = Math.min(20000, Math.max(0, Math.floor(Number(params.get("page")) || 1) - 1));
+  const [searchInput, setSearchInput] = useState(search);
+  const [lastSearch, setLastSearch] = useState(search);
+  function filter(values: Record<string, string>) {
+    navigateAdmin("reviews-content", { category, operation, projectType, q: search, ...values });
+  }
+  useAdminDirty(Object.values(notes).some(Boolean));
+  const [loaded, setLoaded] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [receipt, setReceipt] = useState("");
+  const [failedCursor, setFailedCursor] = useState("");
   const [total, setTotal] = useState(0);
   const [facets, setFacets] = useState<ReviewQueueResponse["facets"]>({ categories: [], operations: [], projectTypes: [] });
   const [editorNextCursor, setEditorNextCursor] = useState("");
@@ -214,11 +249,14 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
   contentSearch.set("limit", String(pageSize));
   contentSearch.set("offset", String(page * pageSize));
   const contentEndpoint = `/api/v1/reviews/content?${contentSearch}`;
-  const load = useCallback(async (editorCursor = "") => {
+  const requestKey = kind === "content" ? contentEndpoint : kind;
+  const stale = failed || loaded !== requestKey || reading;
+  async function load(editorCursor = "") {
     const appendEditorPage = kind === "editor" && Boolean(editorCursor);
     if (appendEditorPage && editorPageRequest.current !== null) return;
     const generation = ++requestGeneration.current;
     setReading(true);
+    setFailed(false);
     editorPageRequest.current = appendEditorPage ? generation : null;
     requestController.current?.abort();
     const controller = new AbortController();
@@ -237,18 +275,23 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
         nextCursor?: string;
       }>(endpoint, { signal: controller.signal }, token);
       if (generation !== requestGeneration.current) return;
+      setLoaded(requestKey);
       setItems((current) => appendEditorPage ? mergeProjectEditorReviewPage(current, result.items) : result.items);
       if (kind === "content") {
         if (result.facets) setFacets(result.facets);
         const total = result.total ?? result.items.length;
         setTotal(total);
-        setPage((current) => Math.min(current, Math.max(0, Math.ceil(total / pageSize) - 1)));
+        const lastPage = Math.max(1, Math.ceil(total / pageSize));
+        if (page + 1 > lastPage) navigateAdmin("reviews-content", { category, operation, projectType, q: search, page: String(lastPage) }, true);
       } else {
         setEditorNextCursor(result.hasMore ? result.nextCursor ?? "" : "");
       }
       setMessage("");
+      return result.items[0];
     } catch (error) {
       if (generation !== requestGeneration.current || (error as { name?: string }).name === "AbortError") return;
+      setFailed(true);
+      setFailedCursor(editorCursor);
       setMessage(error instanceof Error ? error.message : t("admin.reviews.loadFailed"));
     } finally {
       if (generation === requestGeneration.current) {
@@ -257,24 +300,39 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
         setEditorLoadingMore(false);
       }
     }
-  }, [contentEndpoint, kind, t, token]);
+  }
+  const readQueue = useEffectEvent(load);
   useEffect(() => {
-    queueMicrotask(() => void load());
+    const timer = window.setTimeout(() => void readQueue(), 0);
     return () => {
+      window.clearTimeout(timer);
       requestGeneration.current += 1;
       requestController.current?.abort();
     };
-  }, [load]);
+  }, [requestKey, token]);
+
+  if (lastSearch !== search) { setSearchInput(search); setLastSearch(search); }
 
   async function review(item: ModContentReviewItem | ProjectEditorApplication, status: "approved" | "rejected") {
-    if (reviewLock.current || reading) return;
+    if (reviewLock.current || stale || isUnavailable(item)) return;
     reviewLock.current = true;
     setReviewing(true);
     const generation = requestGeneration.current;
     const url = "reviewUrl" in item ? item.reviewUrl : `/api/v1/admin/project-editor-applications/${item.id}`;
     try {
-      await apiRequest(url, { method: "PATCH", body: JSON.stringify({ status, note: notes[item.id] ?? "" }) }, token);
-      if (generation === requestGeneration.current) await load();
+      await apiRequest(url, { method: "PATCH", body: JSON.stringify({ status, note: notes[reviewKey(item)] ?? "" }) }, token);
+      if (generation !== requestGeneration.current) return;
+      setReceipt(t("admin.flow.accepted", { id: item.id }));
+      setNotes(current => ({ ...current, [reviewKey(item)]: "" }));
+      setItems(current => current.filter(row => row !== item));
+      if (kind === "content") {
+        if (revision === item.id) navigateAdmin("reviews-content", { category, operation, projectType, q: search, page: String(page + 1) }, true);
+        await load();
+      } else {
+        const index = items.indexOf(item);
+        const next = items[index + 1] ?? (editorNextCursor ? await load(editorNextCursor) : undefined) ?? items[index - 1];
+        if (next) requestAnimationFrame(() => document.getElementById("review-" + next.id)?.focus());
+      }
     } catch (error) {
       if (generation === requestGeneration.current) setMessage(error instanceof Error ? error.message : t("admin.reviews.reviewFailed"));
     } finally {
@@ -294,25 +352,34 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
 
 return <fieldset className="min-w-0" disabled={reading || reviewing}>
   <p className="text-sm text-[var(--muted)]">{t(`admin.reviews.${kind}Description`)}</p>
-  {kind === "content" ? <form className="surface mt-4 grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_repeat(3,minmax(150px,210px))_auto]" onSubmit={(event) => { event.preventDefault(); setPage(0); setSearch(searchInput.trim()); }}>
-    <input className="field" type="search" value={searchInput} placeholder={t("admin.reviews.searchPlaceholder")} onChange={(event) => setSearchInput(event.target.value)} />
-    <select className="field" value={category} onChange={(event) => { setPage(0); setCategory(event.target.value); }}>
+  {kind === "content" ? <form className="surface mt-4 grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_repeat(3,minmax(150px,210px))_auto]" onSubmit={(event) => { event.preventDefault(); filter({ q: searchInput.trim() }); }}>
+    <input className="field" type="search" maxLength={100} value={searchInput} placeholder={t("admin.reviews.searchPlaceholder")} onChange={(event) => setSearchInput(event.target.value)} />
+    <select className="field" value={category} onChange={(event) => { filter({ category: event.target.value }); }}>
       <option value="">{t("admin.reviews.allCategories")}</option>
       {facets.categories.map((facet) => <option key={facet.value} value={facet.value}>{reviewFacetLabel(t, "categories", facet.value)} ({facet.count})</option>)}
     </select>
-    <select className="field" value={operation} onChange={(event) => { setPage(0); setOperation(event.target.value); }}>
+    <select className="field" value={operation} onChange={(event) => { filter({ operation: event.target.value }); }}>
       <option value="">{t("admin.reviews.allOperations")}</option>
       {facets.operations.map((facet) => <option key={facet.value} value={facet.value}>{reviewFacetLabel(t, "operations", facet.value)} ({facet.count})</option>)}
     </select>
-    <select className="field" value={projectType} onChange={(event) => { setPage(0); setProjectType(event.target.value); }}>
+    <select className="field" value={projectType} onChange={(event) => { filter({ projectType: event.target.value }); }}>
       <option value="">{t("admin.reviews.allProjectTypes")}</option>
       {facets.projectTypes.map((facet) => <option key={facet.value} value={facet.value}>{reviewFacetLabel(t, "categories", facet.value)} ({facet.count})</option>)}
     </select>
-    <div className="flex gap-2"><button className="button-primary focus-ring" type="submit">{t("common.search")}</button><button className="button-secondary focus-ring" type="button" onClick={() => { setPage(0); setCategory(""); setOperation(""); setProjectType(""); setSearchInput(""); setSearch(""); }}>{t("common.clear")}</button></div>
+    <div className="flex gap-2"><button className="button-primary focus-ring" type="submit">{t("common.search")}</button><button className="button-secondary focus-ring" type="button" onClick={() => { setSearchInput(""); navigateAdmin("reviews-content"); }}>{t("common.clear")}</button></div>
   </form> : null}
   {message ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm font-bold">{message}</p> : null}
-  <div className="mt-5 grid gap-4">{items.map((item) => { const content = "reviewUrl" in item; const title = content ? item.title : t("admin.reviews.applicationKinds.editor"); const summary = content ? item.summary : item.proofMarkdown; const name = item.username; const projectName = content ? item.modName : item.targetName; const historyHref = content ? contentReviewHistoryHref(item) : item.targetUrl; return <article key={`${content ? item.source : "editor"}-${item.id}`} className="surface p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><div className="mb-2 flex flex-wrap gap-2">{content ? <><span className="rounded-full bg-[var(--panel-subtle)] px-2.5 py-1 text-xs font-bold text-[var(--accent)]">{reviewFacetLabel(t, "categories", item.category)}</span><span className="rounded-full bg-[var(--panel-subtle)] px-2.5 py-1 text-xs font-bold">{reviewFacetLabel(t, "operations", item.operation)}</span>{item.reviewerScope === "project" ? <span className="rounded-full border border-[var(--accent)] px-2.5 py-1 text-xs font-bold text-[var(--accent)]">{t("admin.reviews.projectScoped")}</span> : null}</> : null}</div><h3 className="break-words text-lg font-black">{projectName} · {title}</h3><p className="mt-1 text-sm text-[var(--muted)]">{name} · {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAt))}</p>{content && item.projectId ? <p className="mt-1 font-mono text-xs text-[var(--muted)]">{item.projectType}: {item.projectId}</p> : !content ? <p className="mt-1 font-mono text-xs text-[var(--muted)]">{item.targetType}: {item.targetId}</p> : null}</div>{historyHref ? <Link className="button-secondary focus-ring" href={historyHref} target={content && (item.source === "blueprint" || item.source === "skin") ? "_blank" : undefined}>{t("admin.reviews.viewDetails")}</Link> : null}</div><p className="mt-4 whitespace-pre-wrap text-sm leading-7">{summary || t("admin.reviews.noDescription")}</p>{!content && item.attachments.length ? <div className="mt-3 flex flex-wrap gap-2">{item.attachments.map((attachment) => <button key={attachment.id} className="button-secondary focus-ring" type="button" onClick={() => void openAttachment(item.id, attachment.id)}>{attachment.originalName} · {formatBytes(attachment.sizeBytes)}</button>)}</div> : null}{content && ["mod", "modpack", "simple_project", "project_changelog"].includes(item.aggregateType) ? <AdminReviewPreview key={`${item.id}:${token}`} revisionId={item.id} token={token} /> : null}<textarea className="field mt-4 min-h-20 resize-y" value={notes[item.id] ?? ""} placeholder={t("admin.reviews.notePlaceholder")} onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))} /><div className="mt-3 flex justify-end gap-2"><button className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={() => void review(item, "rejected")}>{t("admin.reviews.reject")}</button><button className="button-primary focus-ring" type="button" onClick={() => void review(item, "approved")}>{t("admin.reviews.approve")}</button></div></article>; })}{items.length === 0 ? <div className="surface grid min-h-52 place-items-center p-6 text-center font-bold text-[var(--muted)]">{t("admin.reviews.empty")}</div> : null}</div>
-  {kind === "content" && (page > 0 || total > pageSize) ? <nav className="mt-5 flex items-center justify-between gap-3" aria-label={t("admin.reviews.paginationLabel")}><button className="button-secondary focus-ring" disabled={page === 0} type="button" onClick={() => setPage((current) => Math.max(0, current - 1))}>{t("common.previous")}</button><span className="text-sm font-bold text-[var(--muted)]">{t("admin.reviews.pageSummary", { page: page + 1, pages: Math.max(1, Math.ceil(total / pageSize)), total })}</span><button className="button-secondary focus-ring" disabled={(page + 1) * pageSize >= total} type="button" onClick={() => setPage((current) => current + 1)}>{t("common.next")}</button></nav> : null}
+  {receipt && <p role="status" className="my-3 font-bold">{receipt}</p>}
+  {failed && <button type="button" className="button-secondary focus-ring" onClick={() => void load(failedCursor)}>{t("common.retry")}</button>}
+  {reading && <p role="status">{t("common.loading")}</p>}
+  <div className="mt-5 grid min-w-0 gap-4">
+    {(!stale || (editorLoadingMore && !failed && loaded === requestKey)) && items.map(item => <ReviewCard key={reviewKey(item)} item={item} token={token}
+      open={revision === item.id} toggle={() => filter({ revision: revision === item.id ? "" : item.id, page: String(page + 1) })}
+      note={notes[reviewKey(item)] ?? ""} setNote={note => setNotes(current => ({ ...current, [reviewKey(item)]: note }))}
+      decide={status => void review(item, status)} attachment={id => void openAttachment(item.id, id)} />)}
+    {!stale && items.length === 0 && <p>{t("admin.reviews.empty")}</p>}
+  </div>
+  {kind === "content" && (page > 0 || total > pageSize) ? <nav className="mt-5 flex items-center justify-between gap-3" aria-label={t("admin.reviews.paginationLabel")}><button className="button-secondary focus-ring" disabled={page === 0} type="button" onClick={() => filter({ page: String(page) })}>{t("common.previous")}</button><span className="text-sm font-bold text-[var(--muted)]">{t("admin.reviews.pageSummary", { page: page + 1, pages: Math.max(1, Math.ceil(total / pageSize)), total })}</span><button className="button-secondary focus-ring" disabled={(page + 1) * pageSize >= total} type="button" onClick={() => filter({ page: String(page + 2) })}>{t("common.next")}</button></nav> : null}
   {kind === "editor" && editorNextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={editorLoadingMore} type="button" onClick={() => void load(editorNextCursor)}>{editorLoadingMore ? t("common.loading") : t("admin.reviews.loadMore")}</button> : null}
 </fieldset>;
 }
@@ -328,24 +395,52 @@ function reviewFacetLabel(t: (key: string, values?: Record<string, string | numb
   return t(`admin.reviews.${group}.${value}`);
 }
 
-function contentReviewHistoryHref(item: ModContentReviewItem) {
-  if (!item.modSiteId) return "";
-  switch (item.source) {
-    case "blueprint": return `/blueprints/${item.modSiteId}`;
-    case "skin": return `/skins/${item.modSiteId}`;
-    case "changelog": return item.modSiteId ? `${item.modSiteId}?tab=changelog` : "";
-    case "tutorial": return `/tutorials/${item.modSiteId}`;
-    case "issue": return `/issues/${item.modSiteId}`;
-    case "news": return `/news/${item.modSiteId}`;
-    case "discussion": return `/discussions/${item.modSiteId}`;
-    case "export": return `/mods/${encodeURIComponent(item.modSiteId)}/history?importRevisionId=${encodeURIComponent(item.id)}`;
-    case "modpack": return `/modpacks/${item.modSiteId}/history`;
-    case "plugin": return `/plugins/${item.modSiteId}/history`;
-    case "map": return `/maps/${item.modSiteId}/history`;
-    case "resource_pack": return `/resource-packs/${item.modSiteId}/history`;
-    case "shader_pack": return `/shaders/${item.modSiteId}/history`;
-    case "datapack": return `/datapacks/${item.modSiteId}/history`;
-    case "addon": return `/addons/${item.modSiteId}/history`;
-    default: return `/mods/${item.modSiteId}/history`;
-  }
+type ReviewItem = ModContentReviewItem | ProjectEditorApplication;
+function reviewKey(item: ReviewItem) {
+  return ("source" in item ? item.source : "editor") + "-" + item.id;
+}
+
+function isUnavailable(item: ReviewItem) {
+  return "reviewUrl" in item && ["catalog", "localization"].includes(item.source);
+}
+
+function ReviewCard({ item, token, open, toggle, note, setNote, decide, attachment }: {
+  item: ReviewItem; token: string; open: boolean; toggle: () => void; note: string; setNote: (note: string) => void;
+  decide: (status: "approved" | "rejected") => void; attachment: (id: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const content = "reviewUrl" in item;
+  const href = content ? contentReviewHistoryHref(item) : item.targetUrl;
+  const preview = content && ["mod", "modpack", "simple_project", "project_changelog"].includes(item.aggregateType);
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => { if (open) ref.current?.focus(); }, [open]);
+  return <article className="surface focus-ring min-w-0 space-y-3 p-4 [overflow-wrap:anywhere]" ref={ref} tabIndex={-1} id={"review-" + item.id}
+    onKeyDown={event => {
+      if (event.target !== event.currentTarget || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+      event.preventDefault();
+      const sibling = event.key === "ArrowDown" ? ref.current?.nextElementSibling : ref.current?.previousElementSibling;
+      if (sibling instanceof HTMLElement) sibling.focus();
+    }}>
+    <header className="flex flex-wrap items-start justify-between gap-2">
+      <div className="min-w-0">
+        {content && <div className="text-sm">{reviewFacetLabel(t, "categories", item.category)} · {reviewFacetLabel(t, "operations", item.operation)}
+          {item.reviewerScope === "project" && <span> · {t("admin.reviews.projectScoped")}</span>}</div>}
+        <h3 className="text-lg font-bold">{content ? item.modName : item.targetName} · {content ? item.title : t("admin.reviews.applicationKinds.editor")}</h3>
+        <p className="text-sm text-[var(--muted)]">{item.username} · {new Date(item.createdAt).toLocaleString(locale)} · {item.id}</p>
+        <p className="text-sm">{content ? item.projectId && item.projectType + " · " + item.projectId : item.targetType + " · " + item.targetId}</p>
+      </div>
+      {href && <Link className="button-secondary focus-ring" href={href} target="_blank" rel="noopener noreferrer">{t("admin.reviews.viewDetails")}</Link>}
+    </header>
+    <p className="whitespace-pre-wrap text-sm">{(content ? item.summary : item.proofMarkdown) || t("admin.reviews.noDescription")}</p>
+    {!content && item.attachments.map(file => <button key={file.id} className="button-secondary focus-ring" type="button"
+      onClick={() => attachment(file.id)}>{file.originalName} · {formatBytes(file.sizeBytes)}</button>)}
+    {preview && <AdminReviewPreview revisionId={item.id} token={token} open={open} toggle={toggle} target={item} />}
+    {isUnavailable(item) ? <p role="alert">{t("admin.flow.unavailable")}</p> : <>
+      <textarea className="field min-h-20 resize-y" value={note} placeholder={t("admin.reviews.notePlaceholder")} onChange={event => setNote(event.target.value)} />
+      <div className="flex flex-wrap justify-end gap-2">
+        <button className="button-secondary focus-ring" type="button" onClick={() => decide("rejected")}>{t("admin.reviews.reject")}</button>
+        <button className="button-primary focus-ring" type="button" onClick={() => decide("approved")}>{t("admin.reviews.approve")}</button>
+      </div>
+    </>}
+  </article>;
 }

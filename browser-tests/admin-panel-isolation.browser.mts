@@ -69,8 +69,11 @@ test("a late role-catalog failure preserves the active user draft and retries on
     await page.locator('[data-admin-group="users"]').click();
     await page.locator('[data-admin-panel="users"]').click();
     await started.promise;
+    const open = page.getByRole("button", { name: "Create user", exact: true });
+    await open.click();
     const username = page.locator('input[name="username"]');
     await username.fill("draft-reviewer");
+    await page.keyboard.press("Escape");
     release.resolve();
     const failure = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Retry", exact: true }) });
     await failure.waitFor();
@@ -79,6 +82,7 @@ test("a late role-catalog failure preserves the active user draft and retries on
     await failure.getByRole("button").click();
     await retried;
     await failure.waitFor({ state: "detached" });
+    await open.click();
     assert.equal(await username.inputValue(), "draft-reviewer");
     assert.deepEqual({ catalogReads, userReads, writes }, { catalogReads: 2, userReads: 1, writes: 0 });
   } finally { release.resolve(); await browser.close(); }

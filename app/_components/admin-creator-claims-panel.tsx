@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAdminDirty } from "./admin-navigation";
 import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { type CreatorClaim, type CreatorClaimPage } from "../_lib/community-api";
@@ -13,6 +14,10 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
   const { t } = useI18n();
   const [items, setItems] = useState<CreatorClaim[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  useAdminDirty(Object.values(notes).some(Boolean));
+  const [receipt, setReceipt] = useState("");
+  const [readError, setReadError] = useState("");
+  const processed = useRef(new Set<string>());
   const [loading, setLoading] = useState(true);
   const submitting = useRef(false);
   const [reviewing, setReviewing] = useState<string | null>(null);
@@ -29,6 +34,7 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
 		requestController.current = controller;
 		const generation = ++requestGeneration.current;
     setLoading(true);
+    setReadError("");
     try {
 			const response = await apiRequest<CreatorClaimPage>(
 				creatorClaimPagePath(targetCursor),
@@ -36,6 +42,7 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
 				token,
 			);
 			if (generation !== requestGeneration.current) return null;
+      response.items = response.items.filter(item => !processed.current.has(item.id));
       setItems(response.items);
 			setCursor(targetCursor);
 			setNextCursor(response.nextCursor);
@@ -44,7 +51,7 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
 			return response;
     } catch (error) {
 			if (generation !== requestGeneration.current || controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) return null;
-      notifyAdmin(apiErrorMessage(error, t, t("admin.community.loadFailed")), t("admin.noticeTitle"), "danger");
+      setReadError(apiErrorMessage(error, t, t("admin.community.loadFailed")));
 			return null;
     } finally {
 			if (generation === requestGeneration.current) setLoading(false);
@@ -72,7 +79,7 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
 	}
 
   async function review(item: CreatorClaim, status: "approved" | "rejected") {
-    if (loading || submitting.current) return;
+    if (loading || readError || submitting.current || processed.current.has(item.id)) return;
     submitting.current = true;
     const generation = requestGeneration.current;
     setReviewing(item.id);
@@ -85,30 +92,25 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
         },
         token,
       );
+      processed.current.add(item.id);
+      setItems(current => current.filter(row => row.id !== item.id));
+      setNotes(current => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
+      setReceipt(t("admin.flow.accepted", { id: item.id }));
       if (generation !== requestGeneration.current) return;
-			const refreshed = await load(cursor, cursorHistory);
+      const refreshed = await load(cursor, cursorHistory);
 			if (refreshed?.items.length === 0 && cursorHistory.length > 0) {
 				const targetHistory = cursorHistory.slice(0, -1);
 				await load(cursorHistory.at(-1) ?? "", targetHistory);
 			}
-      notifyAdmin(
-        status === "approved" ? t("admin.community.claimApproved") : t("admin.community.claimRejected"),
-        t("admin.noticeTitle"),
-      );
     } catch (error) {
       notifyAdmin(apiErrorMessage(error, t, t("admin.community.saveFailed")), t("admin.noticeTitle"), "danger");
     } finally {
       submitting.current = false;
       setReviewing(null);
-    }
-  }
-
-  async function downloadAttachment(claimId: string, fileId: string) {
-    try {
-      const result = await apiRequest<{ url: string }>(`/api/v1/admin/creator-claims/${claimId}/attachments/${fileId}/presign`, { method: "POST" }, token);
-      window.open(result.url, "_blank", "noopener,noreferrer");
-    } catch (error) {
-      notifyAdmin(apiErrorMessage(error, t, t("admin.community.loadFailed")), t("admin.noticeTitle"), "danger");
     }
   }
 
@@ -122,10 +124,14 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
         </button>
       }
     >
+      {receipt && <p role="status" className="p-2 font-bold">{receipt}</p>}
+      {readError && <div role="alert" className="p-2">{readError}
+        <button type="button" className="button-secondary focus-ring" onClick={() => void load(cursor, cursorHistory)}>{t("common.retry")}</button>
+      </div>}
       {loading ? <PanelState>{t("common.loading")}</PanelState> : null}
-      {!loading && items.length === 0 ? <PanelState>{t("admin.community.noCreatorClaims")}</PanelState> : null}
+      {!loading && !readError && items.length === 0 ? <PanelState>{t("admin.community.noCreatorClaims")}</PanelState> : null}
       <div className="grid gap-4">
-        {items.map((item) => (
+        {!readError && items.map((item) => (
           <article className="rounded-lg border border-[var(--line)] p-4" key={item.id}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -146,12 +152,8 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
               <section className="mt-4">
                 <h4 className="text-sm font-black">{t("admin.community.claimAttachments")}</h4>
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                  {item.attachments.map((attachment) => (
-                    <button className="focus-ring flex items-center justify-between gap-3 rounded-md border border-[var(--line)] p-3 text-left hover:border-[var(--accent)]" key={attachment.id} title={t("admin.community.downloadAttachment")} type="button" onClick={() => void downloadAttachment(item.id, attachment.id)}>
-                      <span className="min-w-0 truncate text-sm font-bold">{attachment.name}</span>
-                      <span className="shrink-0 text-xs text-[var(--muted)]">{formatBytes(attachment.sizeBytes)}</span>
-                    </button>
-                  ))}
+                  {item.attachments.map(attachment => <ClaimAttachment key={attachment.id} token={token} claimId={item.id} fileId={attachment.id}
+                  label={attachment.name + " · " + formatBytes(attachment.sizeBytes)} />)}
                 </div>
               </section>
             ) : null}
@@ -196,4 +198,38 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
 			) : null}
     </AdminPanel>
   );
+}
+
+function ClaimAttachment({ token, claimId, fileId, label }: { token: string; claimId: string; fileId: string; label: string }) {
+  const { t } = useI18n();
+  const [link, setLink] = useState<{ url: string; expiresAt: string }>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    if (!link) return;
+    const timer = window.setTimeout(() => setLink(undefined), Math.max(0, Date.parse(link.expiresAt) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [link]);
+  async function sign() {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await apiRequest<{ url: string; expiresAt: string }>(`/api/v1/admin/creator-claims/${claimId}/attachments/${fileId}/presign`,
+        { method: "POST", signal: controller.signal }, token);
+      if (!/^https?:$/.test(new URL(result.url, location.origin).protocol) || !(Date.parse(result.expiresAt) > Date.now())) throw new Error(t("common.loadFailed"));
+      if (!controller.signal.aborted) setLink(result);
+    } catch (error) {
+      if (!controller.signal.aborted) setError(apiErrorMessage(error, t, t("admin.community.loadFailed")));
+    } finally { pending.current = null; setLoading(false); }
+  }
+  return <div className="grid min-w-0 gap-2">
+    {link ? <a className="button-primary focus-ring" href={link.url} target="_blank" rel="noopener noreferrer">{t("admin.community.downloadAttachment")} · {label}</a> : null}
+    <button className="button-secondary focus-ring" disabled={loading} type="button" onClick={() => void sign()}>{link ? t("common.refresh") : label}</button>
+    {error && <p role="alert">{error}</p>}
+  </div>;
 }

@@ -145,6 +145,7 @@ test("OCT03 FS023 pack and sticker failures retain state, freeze duplicate write
     await packToggle.click();
     await article.getByRole("button", { name: "Enable", exact: true }).waitFor();
     assert.equal(reads, 2);
+    await article.getByRole("button", { name: /Show stickers/ }).click();
     const sticker = article.locator('div.rounded-lg').filter({ has: page.getByText("Synthetic wave", { exact: true }) }).first();
     await sticker.getByRole("button", { name: "Disable", exact: true }).click();
     await page.getByText("Synthetic sticker write rejected", { exact: true }).first().waitFor();

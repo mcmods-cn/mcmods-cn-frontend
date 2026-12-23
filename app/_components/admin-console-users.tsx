@@ -1,9 +1,13 @@
 "use client";
 
 import { aiTranslationTaskTypes, runAITranslationTask } from "../_lib/admin-ai-tasks";
-import { FormEvent, use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { FormEvent, use, useEffect, useRef, useState } from "react";
 import { CatalogPagination } from "./catalog-list-ui";
-import { apiRequest } from "../_lib/api";
+import { useAdminDirty } from "./admin-navigation";
+import { usePickerDialog, keepFocusInDialog } from "./picker-dialog-focus";
+import { usePanelRead, ReadStatus } from "./admin-panel-read";
+import { submitAdminIntent } from "../_lib/verified-intent";
+import { ApiError, apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { loadTranslationKeys } from "../_lib/admin-translation-resources.mts";
 import { loadLocaleDictionary, readMessage } from "../_lib/locale-dictionaries.mts";
@@ -17,6 +21,7 @@ function UsersPanelV2({
   users,
   refreshUsers,
   canCreateUsers,
+  canDiagnose,
   canReadBalances,
   canAdjustBalances,
   canAssignInitialRoles,
@@ -26,20 +31,24 @@ function UsersPanelV2({
   users: User[];
   refreshUsers: () => Promise<void>;
   canCreateUsers: boolean;
+  canDiagnose: boolean;
   canReadBalances: boolean;
   canAdjustBalances: boolean;
   canAssignInitialRoles: boolean;
 }) {
   const { t } = useI18n();
   const [creating, setCreating] = useState(false);
+  const createDialog = useRef<HTMLDialogElement>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const createPending = useRef(false);
   const [message, setMessage] = useState("");
-  const [selectedUserDetails, setSelectedUserDetails] = useState<AdminUserDetails | null>(null);
+  const [selection, setSelectedUserDetails] = useState<{ data: AdminUserDetails; request: AbortController; statusSaved: boolean } | null>(null);
+  const selectedUserDetails = selection?.data;
   const [detailsLoading, setDetailsLoading] = useState(false);
   const detailRequest = useRef<AbortController | null>(null);
   useEffect(() => () => detailRequest.current?.abort(), []);
 
-  async function openUserDetails(userID: string) {
+  async function openUserDetails(userID: string, statusSaved = false) {
     detailRequest.current?.abort();
     const controller = new AbortController();
     detailRequest.current = controller;
@@ -47,7 +56,8 @@ function UsersPanelV2({
     setDetailsLoading(true);
     try {
       const details = await apiRequest<AdminUserDetails>(`/api/v1/admin/users/${userID}`, { signal: controller.signal }, token);
-      if (!controller.signal.aborted) setSelectedUserDetails(details);
+      if (details.user.id !== userID) throw new Error(t("admin.userDetailsLoadFailed"));
+      if (!controller.signal.aborted) setSelectedUserDetails({ data: details, request: controller, statusSaved });
     } catch (error) {
       if (!controller.signal.aborted) notifyAdminNotice(cleanError(error), t("admin.userDetailsLoadFailed"), "danger");
     } finally {
@@ -76,6 +86,8 @@ function UsersPanelV2({
     try {
       await apiRequest<User>("/api/v1/admin/users", { method: "POST", body: JSON.stringify(payload) }, token);
       formElement.reset();
+      createDialog.current?.close();
+      setCreateOpen(false);
       setMessage(t("admin.userCreated"));
       try { await refreshUsers(); } catch (error) {
         setMessage(`${t("admin.userCreated")} ${cleanError(error)}`);
@@ -90,7 +102,19 @@ function UsersPanelV2({
 
   return (
     <PanelShell title={t("admin.userList")}>
-      {canCreateUsers ? <form className="mb-5 grid gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4" onSubmit={createUser}>
+      {canCreateUsers ? <>
+        <button className="button-secondary focus-ring mb-3" type="button" onClick={() => {
+          setMessage("");
+          setCreateOpen(true);
+          createDialog.current?.showModal();
+        }}>{t("admin.createUser")}</button>
+        {!createOpen && message && <InlineMessage text={message} />}
+        <dialog ref={createDialog} className="surface m-auto max-h-[90dvh] w-[min(46rem,92vw)] rounded-xl p-3 text-[var(--foreground)] backdrop:bg-black/50"
+          aria-label={t("admin.createUser")} onKeyDown={event => keepFocusInDialog(event)}
+          onCancel={event => { if (creating) event.preventDefault(); }} onClose={() => setCreateOpen(false)}>
+        <button type="button" className="button-secondary focus-ring mb-3" disabled={creating} onClick={() => createDialog.current?.close()}>{t("common.close")}</button>
+        <fieldset disabled={creating} className="min-w-0">
+        <form className="mb-5 grid gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4" onSubmit={createUser}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-bold">{t("admin.createUser")}</h3>
           <button className="button-primary focus-ring" disabled={creating} type="submit">
@@ -130,60 +154,44 @@ function UsersPanelV2({
             <option key={role.code} value={role.code} />
           ))}
         </datalist> : null}
-        {message ? <InlineMessage text={message} /> : null}
-      </form> : null}
+        {createOpen && message && <p role="alert" className="text-[var(--danger)]" tabIndex={-1} ref={node => { node?.focus(); }}>{message}</p>}
+        </form>
+        </fieldset>
+        </dialog>
+      </> : null}
       {users.length === 0 ? (
         <EmptyState text={t("admin.noUsers")} />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-[var(--line)]">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="text-[var(--muted)]">
-              <tr>
-                <th className="border-b border-[var(--line)] py-2">ID</th>
-                <th className="border-b border-[var(--line)] py-2">{t("admin.users")}</th>
-                <th className="border-b border-[var(--line)] py-2">{t("admin.email")}</th>
-                <th className="border-b border-[var(--line)] py-2">{t("admin.registeredAt")}</th>
-                <th className="border-b border-[var(--line)] py-2">{t("admin.status")}</th>
-                <th className="border-b border-[var(--line)] py-2">{t("admin.roleList")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => (
-                <tr key={user.id}>
-                  <td className="border-b border-[var(--line)] py-3">{user.id}</td>
-                  <td className="border-b border-[var(--line)] py-3">
-                    <button
-                      className="focus-ring text-left font-semibold text-[var(--accent)] hover:underline"
-                      type="button"
-                      onClick={() => void openUserDetails(user.id)}
-                    >
-                      {user.username}
-                    </button>
-                  </td>
-                  <td className="border-b border-[var(--line)] py-3">{user.email}</td>
-                  <td className="border-b border-[var(--line)] py-3">{formatDateTime(user.createdAt)}</td>
-                  <td className="border-b border-[var(--line)] py-3">{user.status}</td>
-                  <td className="border-b border-[var(--line)] py-3">{(user.roleCodes ?? []).join(", ") || "member"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="grid min-w-0 gap-2">
+          {users.map(user => <button key={user.id} type="button" onClick={() => void openUserDetails(user.id)}
+            className="focus-ring grid min-h-14 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-[var(--line)] p-3 text-left hover:bg-[var(--panel-subtle)] lg:grid-cols-4">
+            <strong>{user.username}</strong>
+            <span className="text-sm">{t("admin." + user.status)}</span>
+            <span className="col-span-2 text-sm lg:col-span-1">{(user.roleCodes ?? []).join(", ") || t("admin.noRoleAssigned")}</span>
+            <span className="hidden text-sm text-[var(--muted)] lg:block">{user.email} · {user.id} · {formatDateTime(user.createdAt)}</span>
+          </button>)}
         </div>
       )}
-      {detailsLoading ? <UserDetailsLoadingDialog /> : null}
+      {detailsLoading ? <UserDetailsLoadingDialog onClose={() => {
+        detailRequest.current?.abort();
+        setDetailsLoading(false);
+      }} /> : null}
       {selectedUserDetails ? (
         <AdminUserDetailsDialog
           key={selectedUserDetails.user.id}
           details={selectedUserDetails}
+          canDiagnose={canDiagnose}
+          lifetime={selection.request.signal}
+          statusSaved={selection.statusSaved}
           canWriteStatus={canCreateUsers}
           canReadBalances={canReadBalances}
           canAdjustBalances={canAdjustBalances}
           token={token}
           onClose={() => { detailRequest.current?.abort(); setSelectedUserDetails(null); }}
           onStatusChanged={async () => {
-            const request = detailRequest.current;
+            const request = selection.request;
             await refreshUsers();
-            if (request && !request.signal.aborted && request === detailRequest.current) await openUserDetails(selectedUserDetails.user.id);
+            if (!request.signal.aborted && request === detailRequest.current) await openUserDetails(selectedUserDetails.user.id, true);
           }}
         />
       ) : null}
@@ -191,28 +199,33 @@ function UsersPanelV2({
   );
 }
 
-function UserDetailsLoadingDialog() {
+function UserDetailsLoadingDialog({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 px-4" role="dialog" aria-modal="true">
-      <div className="surface w-full max-w-sm rounded-lg p-6 text-center shadow-2xl">
-        <p className="font-bold">{t("admin.loadingUserDetails")}</p>
-      </div>
-    </div>
-  );
+  const dialog = usePickerDialog(true);
+  return <dialog ref={dialog} className="surface m-auto rounded-lg p-5 text-[var(--foreground)] backdrop:bg-black/50" aria-label={t("admin.loadingUserDetails")}
+    onKeyDown={keepFocusInDialog} onCancel={onClose}>
+    <p role="status">{t("admin.loadingUserDetails")}</p>
+    <button className="button-secondary focus-ring mt-3" type="button" onClick={onClose}>{t("common.cancel")}</button>
+  </dialog>;
 }
 
 function AdminUserDetailsDialog({
   details,
+  lifetime,
+  statusSaved,
   token,
   canWriteStatus,
+  canDiagnose,
   canReadBalances,
   canAdjustBalances,
   onClose,
   onStatusChanged,
 }: {
   details: AdminUserDetails;
+  lifetime: AbortSignal;
+  statusSaved: boolean;
   canWriteStatus: boolean;
+  canDiagnose: boolean;
   canReadBalances: boolean;
   canAdjustBalances: boolean;
   token: string;
@@ -223,31 +236,45 @@ function AdminUserDetailsDialog({
   const user = details.user;
   const [status, setStatus] = useState(user.status);
   const [savingStatus, setSavingStatus] = useState(false);
-  const registrationLocation = formatUserLocation(details.registrationCountryCode, details.registrationCity);
-  const lastLoginLocation = formatUserLocation(details.lastLogin?.countryCode, details.lastLogin?.city);
+  const dialog = usePickerDialog(true);
+  const [diagnostics, setDiagnostics] = useState<Partial<AdminUserDetails> & { email: string }>();
+  const [purpose, setPurpose] = useState("");
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState("");
+  async function diagnose(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canDiagnose || reading || lifetime.aborted) return;
+    setReading(true);
+    setError("");
+    try {
+      const result = await apiRequest<Partial<AdminUserDetails> & { email: string }>("/api/v1/admin/users/" + user.id + "/diagnostics",
+        { method: "POST", cache: "no-store", signal: lifetime, body: JSON.stringify({ purpose }) }, token);
+      if (!lifetime.aborted) setDiagnostics(result);
+    } catch (error) {
+      if (!lifetime.aborted) setError(cleanError(error));
+    } finally { setReading(false); }
+  }
 
   async function saveStatus() {
     if (!canWriteStatus || savingStatus || status === user.status) return;
     setSavingStatus(true);
     try {
       await apiRequest(`/api/v1/admin/users/${user.id}/status`, { method: "PUT", body: JSON.stringify({ status }) }, token);
-      notifyAdminNotice(t("admin.userStatusSaved"));
+      if (lifetime.aborted) return;
       await onStatusChanged();
     } catch (error) {
-      notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
+      if (!lifetime.aborted) setError(cleanError(error));
     } finally {
       setSavingStatus(false);
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" role="presentation" onMouseDown={onClose}>
+    <dialog ref={dialog} className="m-auto w-[min(64rem,94vw)] max-w-none rounded-lg bg-transparent text-[var(--foreground)] backdrop:bg-black/50"
+      aria-labelledby="admin-user-details-title" onKeyDown={keepFocusInDialog} onCancel={onClose}>
       <section
         className="surface flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-[var(--line)] shadow-2xl"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="admin-user-details-title"
-        onMouseDown={(event) => event.stopPropagation()}
+
       >
         <header className="flex items-start justify-between gap-4 border-b border-[var(--line)] px-5 py-4">
           <div>
@@ -255,15 +282,17 @@ function AdminUserDetailsDialog({
             <h2 id="admin-user-details-title" className="text-xl font-bold">{user.username}</h2>
             <p className="mt-1 text-sm text-[var(--muted)]">{user.email}</p>
           </div>
-          <button className="focus-ring grid h-10 w-10 place-items-center rounded-md text-xl hover:bg-[var(--panel-subtle)]" title={t("common.close")} type="button" onClick={onClose}>
+          <button className="focus-ring grid h-10 w-10 shrink-0 place-items-center rounded-md text-xl hover:bg-[var(--panel-subtle)]" title={t("common.close")} type="button" onClick={onClose}>
             ×
           </button>
         </header>
 
         <div className="min-h-0 overflow-y-auto">
+          {error && <p role="alert" className="p-3">{error}</p>}
+          {statusSaved && !error && status === user.status && <p role="status" className="px-5">{t("admin.userStatusSaved")}</p>}
           {canWriteStatus && <section className="flex flex-wrap items-end gap-3 border-b border-[var(--line)] px-5 py-4">
             <label className="min-w-52 text-sm font-semibold">{t("admin.status")}
-              <select className="field mt-2" value={status} onChange={(event) => setStatus(event.target.value)}>
+              <select className="field mt-2" disabled={savingStatus} value={status} onChange={(event) => setStatus(event.target.value)}>
                 <option value="active">{t("admin.active")}</option>
                 <option value="banned">{t("admin.banned")}</option>
                 <option value="disabled">{t("admin.disabled")}</option>
@@ -275,19 +304,33 @@ function AdminUserDetailsDialog({
           <section className="grid gap-x-8 gap-y-4 px-5 py-5 sm:grid-cols-2 lg:grid-cols-3">
             <UserDetailValue label={t("admin.status")} value={user.status} />
             <UserDetailValue label={t("admin.registeredAt")} value={formatDateTime(user.createdAt)} />
-            <UserDetailValue label={t("admin.lastLoginAt")} value={formatDateTime(details.lastLogin?.at || user.lastLoginAt)} />
+
             <UserDetailValue label={t("admin.timezone")} value={details.timezone || "-"} />
             <UserDetailValue label={t("admin.primaryLanguage")} value={details.primaryLanguage || "-"} />
             <UserDetailValue label={t("admin.secondaryLanguage")} value={details.secondaryLanguage || "-"} />
-            <UserDetailValue label={t("admin.selectedCountry")} value={details.country || "-"} />
+
             <UserDetailValue label={t("admin.emailVerified")} value={user.emailVerified ? t("common.yes") : t("common.no")} />
-            <UserDetailValue label={t("admin.oauthBound")} value={details.oauthProviders.length > 0 ? details.oauthProviders.join(", ") : t("common.no")} />
-            <UserDetailValue label={t("admin.registrationIp")} value={details.registrationIp || "-"} />
-            <UserDetailValue label={t("admin.registrationLocation")} value={registrationLocation} />
-            <UserDetailValue label={t("admin.lastLoginIp")} value={details.lastLogin?.ip || "-"} />
-            <UserDetailValue label={t("admin.lastLoginLocation")} value={lastLoginLocation} />
-            <UserDetailValue label={t("admin.lastLoginDevice")} value={details.lastLogin?.userAgent || "-"} wide />
+            <UserDetailValue label={t("admin.oauthBound")} value={details.oauthProviders?.length > 0 ? details.oauthProviders.join(", ") : t("common.no")} />
+
           </section>
+
+          {canDiagnose && <form className="grid gap-2 p-4" onSubmit={diagnose}>
+            <label>{t("admin.flow.purpose")}<input required className="field" value={purpose} onChange={event => {
+              setDiagnostics(undefined);
+              setPurpose(event.target.value);
+            }} disabled={reading} /></label>
+            <button type="submit" className="button-secondary focus-ring" disabled={reading || new TextEncoder().encode(purpose.trim()).length < 3 || new TextEncoder().encode(purpose).length > 500}>{t("admin.flow.diagnostics")}</button>
+            {diagnostics && <>
+              <UserDetailValue label={t("admin.email")} value={diagnostics.email} />
+              <UserDetailValue label={t("admin.selectedCountry")} value={diagnostics.country || "-"} />
+              <UserDetailValue label={t("admin.registrationIp")} value={diagnostics.registrationIp || "-"} />
+              <UserDetailValue label={t("admin.registrationLocation")} value={formatUserLocation(diagnostics.registrationCountryCode, diagnostics.registrationCity)} />
+              <UserDetailValue label={t("admin.lastLoginAt")} value={formatDateTime(diagnostics.lastLogin?.at)} />
+              <UserDetailValue label={t("admin.lastLoginIp")} value={diagnostics.lastLogin?.ip || "-"} />
+              <UserDetailValue label={t("admin.lastLoginLocation")} value={formatUserLocation(diagnostics.lastLogin?.countryCode, diagnostics.lastLogin?.city)} />
+              <UserDetailValue label={t("admin.lastLoginDevice")} value={diagnostics.lastLogin?.userAgent || "-"} wide />
+            </>}
+          </form>}
 
           {canReadBalances && <AdminUserBalanceEditor token={token} userID={user.id} canWrite={canAdjustBalances} />}
 
@@ -306,9 +349,9 @@ function AdminUserDetailsDialog({
                 <h3 className="font-bold">{t("admin.rootPermissions")}</h3>
                 <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.rootPermissionsHint")}</p>
               </div>
-              <span className="text-sm text-[var(--muted)]">{t("admin.permissionCount", { count: details.rootPermissions.length })}</span>
+              <span className="text-sm text-[var(--muted)]">{t("admin.permissionCount", { count: (details.rootPermissions ?? []).length })}</span>
             </div>
-            {details.rootPermissions.length === 0 ? (
+            {(details.rootPermissions ?? []).length === 0 ? (
               <p className="mt-4 text-sm text-[var(--muted)]">{t("admin.noRootPermissions")}</p>
             ) : (
               <div className="mt-4 max-h-80 overflow-auto rounded-lg border border-[var(--line)]">
@@ -322,7 +365,7 @@ function AdminUserDetailsDialog({
                     </tr>
                   </thead>
                   <tbody>
-                    {details.rootPermissions.map((permission) => (
+                    {(details.rootPermissions ?? []).map((permission) => (
                       <tr key={permission.code}>
                         <td className="border-b border-[var(--line)] px-3 py-2 font-mono">{permission.code}</td>
                         <td className={`border-b border-[var(--line)] px-3 py-2 font-mono font-bold ${permission.allow ? "text-[var(--accent)]" : "text-red-600"}`}>
@@ -339,7 +382,7 @@ function AdminUserDetailsDialog({
           </section>
         </div>
       </section>
-    </div>
+    </dialog>
   );
 }
 
@@ -381,21 +424,24 @@ function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; us
     event.preventDefault();
     if (!canWrite || saving || !reason.trim() || !amount.trim() || !currencyCode) return;
     const parsedAmount = Number(amount);
-    if (!Number.isSafeInteger(parsedAmount)) {
+    if (!selected || !Number.isSafeInteger(parsedAmount) || (mode === "adjust" ? parsedAmount === 0 : parsedAmount < 0 || parsedAmount > 1e14) || new TextEncoder().encode(reason.trim()).length > 500) {
       notifyAdminNotice(t("admin.invalidBalanceAmount"), t("admin.noticeTitle"), "danger");
       return;
     }
     setSaving(true);
     try {
-      const result = await apiRequest<{ balance: number }>(`/api/v1/admin/users/${userID}/balances`, {
-        method: "POST",
-        body: JSON.stringify({ currencyCode, mode, amount: parsedAmount, reason: reason.trim() }),
-      }, token);
+      const result = await submitAdminIntent<{ balance: number }>(token, `/api/v1/admin/users/${userID}/balances`, {
+        currencyCode, mode, amount: parsedAmount, reason: reason.trim(), ...(mode === "set" && { expectedBalance: selected.balance }),
+      });
       setBalances((current) => current.map((item) => item.code === currencyCode ? { ...item, balance: result.balance } : item));
       setAmount(mode === "set" ? String(result.balance) : "");
       setReason("");
       notifyAdminNotice(t("admin.userBalanceSaved"));
     } catch (error) {
+      if (error instanceof ApiError && ["BALANCE_CHANGED", "RECEIPT_ARCHIVED"].includes(error.code ?? "")) {
+        setLoading(true);
+        setAttempt(value => value + 1);
+      }
       notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
     } finally {
       setSaving(false);
@@ -475,17 +521,18 @@ function SystemNotificationPanel({ token }: { token: string }) {
   const publishPending = useRef(false);
   const [publishing, setPublishing] = useState(false);
 
+  useAdminDirty(!!(title || body || sendEmail));
+  const preview = [t("admin.flow.email"), sourceLocale, title, body].join("\n");
+
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (publishPending.current) return;
+    if (publishPending.current || (sendEmail && !window.confirm(preview))) return;
     publishPending.current = true;
     setPublishing(true);
     try {
-      await apiRequest(
-        "/api/v1/admin/notifications",
-        { method: "POST", body: JSON.stringify({ title, body, sourceLocale, sendEmail }) },
-        token,
-      );
+      const receipt = await submitAdminIntent<{ queued: boolean; taskId: string }>(token, "/api/v1/admin/notifications", { title, body, sourceLocale, sendEmail });
+      if (!receipt.queued || !receipt.taskId) throw new Error(t("common.loadFailed"));
+      setSendEmail(false);
       setTitle("");
       setBody("");
       notifyAdminNotice(t("admin.notifications.queued"));
@@ -526,6 +573,7 @@ function SystemNotificationPanel({ token }: { token: string }) {
             <span className="mt-1 block text-sm text-[var(--muted)]">{t("admin.notifications.sendEmailDescription")}</span>
           </span>
         </label>
+          {sendEmail && <p className="whitespace-pre-wrap rounded-lg border border-[var(--line)] p-3">{preview}</p>}
         <div className="flex justify-end">
           <button className="button-primary focus-ring" disabled={publishing} type="submit">
             {publishing ? t("admin.notifications.publishing") : t("admin.notifications.publish")}
@@ -540,15 +588,24 @@ function SystemNotificationPanel({ token }: { token: string }) {
 type NotificationTemplateTranslation = { title: string; body: string };
 
 type NotificationTemplateDefinition = {
+  version: number;
   code: string;
   translations: Record<string, NotificationTemplateTranslation>;
 };
 
 function NotificationTemplatePanel({ token }: { token: string }) {
   const { locale, t } = useI18n();
+  const [original, setOriginal] = useState<NotificationTemplateDefinition[]>([]);
+  const [remote, setRemote] = useState<NotificationTemplateDefinition>();
   const [templates, setTemplates] = useState<NotificationTemplateDefinition[]>([]);
   const [sourceLocale, setSourceLocale] = useState<Locale>("zh-CN");
   const [targetLocale, setTargetLocale] = useState<Locale>(locale === "zh-CN" ? "en-US" : locale);
+  const changes = templates.flatMap(({ code, version, translations }) => {
+    const prior = original.find(row => row.code === code)?.translations;
+    const edited = Object.entries(translations).filter(([key, value]) => JSON.stringify(prior?.[key]) !== JSON.stringify(value));
+    return edited.length ? [{ code, version, translations: Object.fromEntries(edited) }] : [];
+  });
+  useAdminDirty(changes.length > 0);
   const [loadedToken, setLoadedToken] = useState<string>();
   const [loadError, setLoadError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -557,14 +614,15 @@ function NotificationTemplatePanel({ token }: { token: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    if (loadedToken === token) return;
     apiRequest<{ templates: NotificationTemplateDefinition[] }>("/api/v1/admin/config/notifications", {}, token)
       .then((result) => {
         if (!Array.isArray(result.templates)) throw new Error("Invalid notification templates response");
-        if (!cancelled) { setTemplates(result.templates); setLoadedToken(token); setLoadError(""); }
+        if (!cancelled) { setTemplates(result.templates); setOriginal(result.templates); setLoadedToken(token); setLoadError(""); }
       })
       .catch((error) => { if (!cancelled) setLoadError(cleanError(error)); });
     return () => { cancelled = true; };
-  }, [loadAttempt, token]);
+  }, [loadAttempt, token, loadedToken]);
 
   function updateTemplate(index: number, language: string, field: keyof NotificationTemplateTranslation, value: string) {
     setTemplates((current) => current.map((template, templateIndex) => {
@@ -575,18 +633,23 @@ function NotificationTemplatePanel({ token }: { token: string }) {
   }
 
   async function save() {
-    if (loadedToken !== token || savePending.current) return;
+    if (!changes.length || remote || loadedToken !== token || savePending.current) return;
     savePending.current = true;
     setSaving(true);
     try {
       const result = await apiRequest<{ templates: NotificationTemplateDefinition[] }>(
         "/api/v1/admin/config/notifications",
-        { method: "PUT", body: JSON.stringify({ templates }) },
+        { method: "PUT", body: JSON.stringify({ templates: changes }) },
         token,
       );
-      setTemplates(result.templates ?? []);
+      setOriginal(result.templates);
+      setTemplates(result.templates);
       notifyAdminNotice(t("admin.notificationTemplates.saved"));
     } catch (error) {
+      if (error instanceof ApiError && error.code === "TEMPLATE_VERSION_CONFLICT") {
+        setRemote(error.details as NotificationTemplateDefinition);
+        return;
+      }
       notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
     } finally {
       savePending.current = false;
@@ -605,6 +668,17 @@ function NotificationTemplatePanel({ token }: { token: string }) {
       <label className="text-sm font-bold">{t("admin.notificationTemplates.sourceLanguage")}<select className="field mt-2" value={sourceLocale} onChange={(event) => setSourceLocale(event.target.value as Locale)}>{supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label>
       <label className="text-sm font-bold">{t("admin.notificationTemplates.targetLanguage")}<select className="field mt-2" value={targetLocale} onChange={(event) => setTargetLocale(event.target.value as Locale)}>{supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label>
     </div>
+    {remote && <div role="alert" className="p-3">
+      {t("admin.flow.templateConflict")}
+      <pre className="max-h-64 overflow-auto whitespace-pre-wrap">{JSON.stringify(remote, null, 2)}</pre>
+      <button type="button" className="button-secondary focus-ring" onClick={() => {
+        const patch = changes.find(row => row.code === remote.code);
+        setOriginal(current => current.map(row => row.code === remote.code ? remote : row));
+        setTemplates(current => current.map(row => row.code === remote.code
+          ? { ...remote, translations: { ...remote.translations, ...patch?.translations } } : row));
+        setRemote(undefined);
+      }}>{t("admin.compareGrant")}</button>
+    </div>}
     {templates.map((template, index) => {
       const source = template.translations?.[sourceLocale] ?? { title: "", body: "" };
       const target = template.translations?.[targetLocale] ?? { title: "", body: "" };
@@ -663,21 +737,20 @@ type ReviewSettings = {
 
 function ReviewSettingsPanel({ token, canWrite }: { token: string; canWrite: boolean }) {
   const { t } = useI18n();
-  const [settings, setSettings] = useState<ReviewSettings | null>(null);
+  const read = usePanelRead<ReviewSettings>("/api/v1/admin/config/reviews", token);
+  const [edits, setEdits] = useState<Partial<ReviewSettings>>({});
+  const [baseline, setBaseline] = useState<ReviewSettings>();
   const [saving, setSaving] = useState(false);
-  const reportLoadError = useEffectEvent((error: unknown) => notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger"));
-  useEffect(() => {
-    let cancelled = false;
-    apiRequest<ReviewSettings>("/api/v1/admin/config/reviews", {}, token)
-      .then((result) => { if (!cancelled) setSettings(result); })
-      .catch((error) => { if (!cancelled) reportLoadError(error); });
-    return () => { cancelled = true; };
-  }, [token]);
+  const original = baseline ?? read.value;
+  const settings = original && { ...original, ...edits };
+  const changed = Object.keys(edits).filter(key => edits[key as keyof ReviewSettings] !== original?.[key as keyof ReviewSettings]);
+  useAdminDirty(changed.length > 0);
   async function save() {
     if (!canWrite || !settings || saving) return;
     setSaving(true);
     try {
-      setSettings(await apiRequest<ReviewSettings>("/api/v1/admin/config/reviews", { method: "PUT", body: JSON.stringify(settings) }, token));
+      setBaseline(await apiRequest<ReviewSettings>("/api/v1/admin/config/reviews", { method: "PUT", body: JSON.stringify(settings) }, token));
+      setEdits({});
       notifyAdminNotice(t("admin.reviewSettings.saved"));
     } catch (error) {
       notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
@@ -685,7 +758,7 @@ function ReviewSettingsPanel({ token, canWrite }: { token: string; canWrite: boo
       setSaving(false);
     }
   }
-  if (!settings) return <section className="surface rounded-lg p-5 font-bold text-[var(--muted)]">{t("common.loading")}</section>;
+  if (!settings) return <ReadStatus error={read.error} retry={read.refresh} />;
   const options: Array<{ key: keyof ReviewSettings; title: string; description: string }> = [
     { key: "blueprintCreate", title: t("admin.reviewSettings.blueprintCreate"), description: t("admin.reviewSettings.blueprintCreateDescription") },
     { key: "blueprintEdit", title: t("admin.reviewSettings.blueprintEdit"), description: t("admin.reviewSettings.blueprintEditDescription") },
@@ -722,7 +795,24 @@ function ReviewSettingsPanel({ token, canWrite }: { token: string; canWrite: boo
     { key: "teamEdit", title: t("admin.reviewSettings.teamEdit"), description: t("admin.reviewSettings.teamEditDescription") },
     { key: "modContentSectionCreate", title: t("admin.reviewSettings.modContentSectionCreate"), description: t("admin.reviewSettings.modContentSectionCreateDescription") },
   ];
-  return <section className="space-y-4"><header className="flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-2xl font-black">{t("admin.reviewSettings.title")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.reviewSettings.description")}</p></div><button className="button-primary focus-ring" disabled={!canWrite || saving} type="button" onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button></header><div className="surface divide-y divide-[var(--line)] rounded-lg px-5">{options.map((option) => <label className="flex items-center justify-between gap-5 py-5" key={option.key}><span><span className="block font-black">{option.title}</span><span className="mt-1 block text-sm text-[var(--muted)]">{option.description}</span></span><input disabled={!canWrite || saving} checked={settings[option.key]} type="checkbox" onChange={(event) => setSettings((current) => current ? { ...current, [option.key]: event.target.checked } : current)} /></label>)}</div></section>;
+  const groups = Object.groupBy(options, option => option.key.replace(/(Create|Edit)$/, ""));
+  return <section className="min-w-0 space-y-3">
+    <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-[var(--panel)] p-3">
+      <h2 className="text-xl font-bold">{t("admin.reviewSettings.title")}</h2>
+      <span role="status">{t("admin.flow.changed", { count: changed.length })}</span>
+      <button className="button-primary focus-ring" disabled={!canWrite || saving || !changed.length} type="button"
+        onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button>
+    </header>
+    <p>{t("admin.reviewSettings.description")}</p>
+    {Object.entries(groups).map(([name, group]) => <fieldset key={name} className="surface grid min-w-0 gap-2 p-2 sm:grid-cols-2">
+      {group?.map(option => <label key={option.key} className="flex min-h-12 items-center gap-3 p-2">
+        <input className="size-5 shrink-0" disabled={!canWrite || saving} type="checkbox" checked={settings[option.key]} onChange={event =>
+          setEdits({ ...edits, [option.key]: event.target.checked })} />
+        <span><strong>{option.title} {changed.includes(option.key) && t("admin.flow.unsaved")}</strong>
+          <span className="block text-sm text-[var(--muted)]">{option.description}</span></span>
+      </label>)}
+    </fieldset>)}
+  </section>;
 }
 
 function isResourceDataPageTranslationKey(key: string) {
@@ -736,7 +826,6 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
     locale,
     t,
     overrides,
-    setTranslation,
     getTranslationEditVersion,
     setTranslationsIfUnchanged,
     resetTranslation,
@@ -756,11 +845,13 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   const completionGeneration = useRef(0);
   useEffect(() => () => { completionGeneration.current += 1; }, [token]);
 
+  const [unsaved, setUnsaved] = useState<Record<string, string>>({});
   const keyword = query.trim().toLowerCase();
   const filteredKeys = translationKeys.filter((key) => {
     if (isResourceDataPageTranslationKey(key)) return false;
     if (!keyword && !missingOnly) return true;
-    const targetOwn = targetText(key);
+    const local = unsaved[targetLocale + ":" + key];
+    const targetOwn = local !== undefined && validI18nOverride(readMessage(targetDictionary.default, key), local) ? local : targetText(key);
     if (key === editingKey) return true;
     if (missingOnly && targetOwn.trim() !== "") return false;
     if (!keyword) return true;
@@ -776,24 +867,45 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   const offset = (currentPage - 1) * translationPageSize;
   const pageKeys = filteredKeys.slice(offset, offset + translationPageSize);
 
+  const [range, setRange] = useState("page");
+  const [selected, setSelected] = useState<string[]>([]);
   const [editingValue, setEditingValue] = useState("");
-  const [unsaved, setUnsaved] = useState<Record<string, string>>({});
+  const [batch, setBatch] = useState<{ locale: Locale; version: string; values: Record<string, string> }>();
+  useAdminDirty(Object.keys(unsaved).length > 0);
+  useEffect(() => {
+    if (!batch || !Object.keys(batch.values).length) return;
+    const timer = window.setTimeout(async () => {
+      const saved = await setTranslationsIfUnchanged(batch.version, batch.locale, batch.values);
+      if (!saved) notifyAdminNotice(t("admin.ai.protectedEdits"));
+      else setUnsaved(current => {
+        const next = { ...current };
+        for (const [key, value] of Object.entries(batch.values)) {
+          const id = batch.locale + ":" + key;
+          if (next[id] === value) delete next[id];
+        }
+        return next;
+      });
+      setBatch(current => current === batch ? undefined : current);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [batch, setTranslationsIfUnchanged, t]);
+
   function saveTranslation(key: string, value: string) {
     completionGeneration.current++;
     setEditingValue(value);
-    const id = `${targetLocale}:${key}`;
-    if (validI18nOverride(readMessage(targetDictionary.default, key), value)) {
-      void setTranslation(targetLocale, key, value).then(saved => {
-        setUnsaved(current => {
-          const drafts = { ...current };
-          if (saved) delete drafts[id];
-          else drafts[id] = value;
-          return drafts;
-        });
-        if (!saved) notifyAdminNotice(t("admin.ai.protectedEdits"));
-      });
-    }
+    setUnsaved(current => ({ ...current, [targetLocale + ":" + key]: value }));
+    const version = getTranslationEditVersion();
+    const valid = validI18nOverride(readMessage(targetDictionary.default, key), value);
+    setBatch(current => {
+      const values = current?.locale === targetLocale ? { ...current.values } : {};
+      if (valid) values[key] = value;
+      else delete values[key];
+      return Object.keys(values).length ? { locale: targetLocale, version: current?.locale === targetLocale ? current.version : version, values } : undefined;
+    });
   }
+  const candidates = (range === "page" ? pageKeys : range === "selected" ? filteredKeys.filter(key => selected.includes(key)) : filteredKeys)
+    .filter(key => unsaved[targetLocale + ":" + key] === undefined && targetText(key).trim() === "" && sourceText(key).trim() !== "")
+    .slice(0, 100);
 
   const translationRequest = useRef<AbortController | null>(null);
   useEffect(() => () => translationRequest.current?.abort(), []);
@@ -804,9 +916,6 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
       notifyAdminNotice(t("admin.ai.sameLanguage"), t("admin.noticeTitle"), "danger");
       return;
     }
-    const candidates = filteredKeys
-      .filter((key) => targetText(key).trim() === "" && sourceText(key).trim() !== "")
-      .slice(0, 100);
     if (candidates.length === 0) {
       notifyAdminNotice(t("admin.ai.noMissingTranslations"));
       return;
@@ -846,7 +955,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
       if (requestedGeneration === completionGeneration.current) notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
     } finally {
       translationRequest.current = null;
-      if (!controller.signal.aborted) setAICompleting(false);
+      setAICompleting(false);
     }
   }
 
@@ -876,7 +985,8 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
             <select
               className="field mt-2"
               value={targetLocale}
-              onChange={(event) => { setPage(1); setTargetLocale(event.target.value as Locale); }}
+              disabled={!!batch || aiCompleting}
+            onChange={(event) => { setPage(1); setSelected([]); setTargetLocale(event.target.value as Locale); }}
             >
             {supportedLocales.map((item) => (
               <option key={item.code} value={item.code}>
@@ -899,7 +1009,11 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
             <input checked={missingOnly} type="checkbox" onChange={(event) => { setPage(1); setMissingOnly(event.target.checked); }} />
             {t("admin.missingOnly")}
           </label>
-          <button className="button-primary focus-ring whitespace-nowrap" disabled={!canTranslate || aiCompleting} type="button" onClick={completeMissingTranslations}>
+          <select aria-label={t("admin.flow.range")} className="field max-w-full" value={range} onChange={event => setRange(event.target.value)}>
+            {["page", "selected", "filtered"].map(name => <option key={name} value={name}>{t("admin.flow." + name)}</option>)}
+          </select>
+          <span>{t("admin.flow.candidate", { count: candidates.length })}</span>
+          <button className="button-primary focus-ring whitespace-nowrap" disabled={!canTranslate || aiCompleting || !!batch} type="button" onClick={completeMissingTranslations}>
             {aiCompleting ? t("admin.ai.completingTranslation") : t("admin.ai.completeTranslation")}
           </button>
         </div>
@@ -926,9 +1040,11 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
               const baseTarget = readMessage(targetDictionary.default, key) ?? key;
               const target = targetText(key);
               const edited = target !== "" && target !== baseTarget;
+                const invalid = !validI18nOverride(baseTarget, unsaved[targetLocale + ":" + key] ?? target) && (editingKey === key || unsaved[targetLocale + ":" + key] !== undefined);
               return (
                 <tr key={key}>
-                  <td className="break-all border-b border-[var(--line)] px-4 py-4 align-top font-mono text-xs leading-5">{key}</td>
+                  <td className="break-all border-b border-[var(--line)] px-4 py-4 align-top font-mono text-xs leading-5"><label className="flex min-h-10 items-center gap-2"><input className="size-5 shrink-0" type="checkbox" checked={selected.includes(key)}
+                    onChange={event => setSelected(event.target.checked ? [...selected, key] : selected.filter(item => item !== key))} />{key}</label></td>
                   <td className="whitespace-pre-wrap break-words border-b border-[var(--line)] px-4 py-4 align-top leading-6">{sourceText(key)}</td>
                   <td className="border-b border-[var(--line)] px-4 py-4 align-top">
                     <textarea
@@ -936,16 +1052,22 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
                       className="field min-h-24 resize-y leading-6"
                       onFocus={() => { setEditingKey(key); setEditingValue(unsaved[`${targetLocale}:${key}`] ?? target); }}
                       onBlur={() => setEditingKey("")}
-                      aria-invalid={editingKey === key && !validI18nOverride(baseTarget, editingValue)}
+                      aria-invalid={invalid}
                       value={editingKey === key ? editingValue : unsaved[`${targetLocale}:${key}`] ?? target}
                       placeholder={target ? "" : t("admin.missingTranslation")}
                       onChange={(event) => saveTranslation(key, event.currentTarget.value)}
                     />
-                    {editingKey === key && !validI18nOverride(baseTarget, editingValue) ? <span role="status">{t("admin.invalidOverride")}</span> : null}
+                    {invalid ? <span role="status">{t("admin.invalidOverride")}</span> : null}
                     {edited ? <span className="mt-1 block text-xs text-[var(--accent)]">{t("admin.editedLocally")}</span> : null}
                   </td>
                   <td className="border-b border-[var(--line)] px-4 py-4 align-top">
                     <button className="button-secondary focus-ring whitespace-nowrap" type="button" onClick={async () => {
+                      setBatch(current => {
+                        if (!current) return current;
+                        const values = { ...current.values };
+                        delete values[key];
+                        return Object.keys(values).length ? { ...current, values } : undefined;
+                      });
                       if (!await resetTranslation(targetLocale, key)) notifyAdminNotice(t("admin.ai.protectedEdits"));
                       else setUnsaved(current => {
                         const drafts = { ...current };

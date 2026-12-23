@@ -36,3 +36,16 @@ export async function resolveReport(token: string, reportId: string, payload: ob
   });
   intent.settle();
 }
+
+export async function submitAdminIntent<T>(token: string, path: string, payload: object) {
+  const session = captureAuthenticatedSession(token);
+  const intent = await pendingWrite(sessionStorage, session.subjectId, path, payload);
+  const receipt = await withVerifiedSession(token, session, async () => {
+    if (!intent.current()) throw new DOMException("Expired intent", "AbortError");
+    return apiRequest<T>(path, {
+      method: "POST", headers: { "Idempotency-Key": intent.key }, body: JSON.stringify(payload), signal: session.signal,
+    }, token);
+  });
+  intent.settle();
+  return receipt;
+}

@@ -20,7 +20,7 @@ test("reselecting a loaded user preserves their permissions and the replacement 
         return { data: { ok: true, version: 8 } };
       }
       reads++;
-      return { data: { version: 7, roles: [], groupPermissions: [], roleBindings: [], directPermissions: [currentGrant], effectivePermissionRules: [] } };
+      return { data: { version: writes.length ? 8 : 7, roles: [], groupPermissions: [], roleBindings: [], directPermissions: [currentGrant], effectivePermissionRules: writes.length ? [currentGrant] : [] } };
     }
   }, { viewport: { width: 1440, height: 900 } });
 
@@ -38,18 +38,21 @@ test("reselecting a loaded user preserves their permissions and the replacement 
     await page.getByRole("button", { name: /^Synthetic permission owner/ }).click();
     const screenshot = process.env.MCMODS_USER_PERMISSION_SELECTION_SCREENSHOT;
     if (screenshot) await page.screenshot({ path: screenshot });
+    assert.equal(reads, 1);
     await save.click();
     await page.getByText("User permissions saved.", { exact: true }).waitFor();
 
     assert.deepEqual(writes, [{ version: 7, permissions: [{ code: currentGrant.code, allow: true }] }]);
     assert.equal(await page.locator('input[value="fixture.permission.keep"]').count(), 1);
-    assert.equal(reads, 1);
+    assert.equal(reads, 2);
+    await page.getByText("1 effective permissions", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }
 });
 
-test("search finds an older account and a previous account's slow node creation cannot edit it", { timeout: 30_000 }, async () => {
+test("search finds an older account and a previous account's slow grant save cannot edit it", { timeout: 30_000 }, async () => {
+  let declarations = 0;
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const writes: Array<{ permissions: Array<{ code: string; allow: boolean }> }> = [];
   const browser = await fixture.page(async ({ path, method, body, url }) => {
@@ -58,11 +61,11 @@ test("search finds an older account and a previous account's slow node creation 
       return { data: { items: [{ id: older ? "older0001" : "newer0001", username: older ? "Older account" : "Newer account", roleCodes: [] }], hasMore: false, nextCursor: "" } };
     }
     if (path === "/api/v1/admin/permissions") {
-      if (method === "POST") { started.resolve(); await release.promise; return { data: { ok: true } }; }
+      if (method === "POST") { declarations++; return { data: { ok: true } }; }
       return { data: { roles: [], permissions: [] } };
     }
     if (path.endsWith("/permissions") && path.startsWith("/api/v1/admin/users/")) {
-      if (method === "PUT") { writes.push(JSON.parse(body)); return { data: { ok: true, version: 8 } }; }
+      if (method === "PUT") { writes.push(JSON.parse(body)); started.resolve(); await release.promise; return { data: { ok: true, version: 8 } }; }
       return { data: { version: 7, roles: [], groupPermissions: [], roleBindings: [], directPermissions: [
         { code: "fixture.keep", allow: true, source: "manual", editable: true },
       ], effectivePermissionRules: [] } };
@@ -77,24 +80,33 @@ test("search finds an older account and a previous account's slow node creation 
     const input = page.getByPlaceholder("Enter permissions or paste many");
     await input.fill("fixture.only_a");
     await page.getByRole("button", { name: "Create", exact: true }).click();
+    assert.equal(declarations, 0);
+    assert.equal(writes.length, 0);
+    page.on("dialog", dialog => void dialog.accept());
+    const save = page.getByRole("button", { name: "Save user permissions", exact: true });
+    await save.click();
     await started.promise;
     await page.getByRole("searchbox", { name: "Search users" }).fill("older0001");
     await page.getByRole("button", { name: /Older account/ }).click();
-    await input.fill("fixture.only_b");
-    const finished = page.waitForResponse(response => response.url().endsWith("/admin/permissions") && response.request().method() === "POST");
+    await page.getByRole("heading", { name: "Older account" }).waitFor();
+    const finished = page.waitForResponse(response => response.url().endsWith("/newer0001/permissions") && response.request().method() === "PUT");
     release.resolve();
     await (await finished).finished();
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await input.fill("fixture.only_b");
+    assert.equal(await page.locator('input[value="fixture.only_a"]').count(), 0);
     assert.equal(await input.inputValue(), "fixture.only_b");
-    await page.getByRole("button", { name: "Save user permissions", exact: true }).click();
+    await input.fill("");
+    await save.click();
     await page.getByText("User permissions saved.", { exact: true }).waitFor();
-    assert.deepEqual(writes.map(write => write.permissions.map(entry => entry.code)), [["fixture.keep"]]);
+    assert.equal(declarations, 0);
+    assert.deepEqual(writes.map(write => write.permissions.map(entry => entry.code)), [["fixture.keep", "fixture.only_a"], ["fixture.keep"]]);
   } finally { release.resolve(); await browser.close(); }
 });
 
 test("permission catalog retries only failed dirty nodes and preserves a colleague's untouched node", { timeout: 30_000 }, async () => {
   const permissions = ["alpha", "bravo", "charlie"].map(name => ({ code: "fixture." + name, module: "fixture", name, description: "Original", translations: {} }));
   const writes: string[] = [];
+  let catalogReads = 0;
   let version = 1;
   const browser = await fixture.page(({ path, method, body }) => {
     if (path === "/api/v1/auth/me") return { data: {
@@ -102,7 +114,7 @@ test("permission catalog retries only failed dirty nodes and preserves a colleag
       sessionMarker: "x".repeat(43), permissionRules: [{ code: "*", allow: true, priority: 100 }],
     } };
     if (path !== "/api/v1/admin/permissions") return;
-    if (method === "GET") return { data: { roles: [], permissions } };
+    if (method === "GET") { catalogReads++; return { data: { roles: [], permissions } }; }
     const update = JSON.parse(body);
     writes.push(update.code);
     if (update.code === "fixture.bravo" && writes.length === 2) return { status: 503, error: "Fixture retry required" };
@@ -124,6 +136,7 @@ test("permission catalog retries only failed dirty nodes and preserves a colleag
     await save.click();
     const progress = page.getByText(/Fixture retry required.*fixture\.alpha.*fixture\.bravo/);
     await progress.waitFor();
+    assert.equal(catalogReads, 3);
     assert.deepEqual(writes, ["fixture.alpha", "fixture.bravo"]);
     const notice = page.getByRole("alertdialog");
     if (await notice.count()) await notice.getByRole("button", { name: "Close", exact: true }).click();

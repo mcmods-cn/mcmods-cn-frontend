@@ -79,10 +79,10 @@ export function AdminSettingsEditor({ panel, token, canWrite }: { panel: Setting
 
 type AccessPanel = "roles" | "user-roles" | "role-tracks" | "permission-list" | "permission-settings" | "users";
 
-export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, canWrite, canReadLevels = false, canWriteLevels = false, canReadBalances = false, canAdjustBalances = false, canTranslate = false, canCreateUsers = false, canAssignInitialRoles = false }: {
+export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, canWrite, canReadLevels = false, canWriteLevels = false, canReadBalances = false, canDiagnose = false, canAdjustBalances = false, canTranslate = false, canCreateUsers = false, canAssignInitialRoles = false }: {
   panel: AccessPanel; token: string; canTranslate?: boolean; canReadUsers: boolean; canReadCatalog: boolean;
   canCreateUsers?: boolean; canAssignInitialRoles?: boolean; canWrite: boolean;
-  canReadLevels?: boolean; canWriteLevels?: boolean; canReadBalances?: boolean; canAdjustBalances?: boolean;
+  canReadLevels?: boolean; canWriteLevels?: boolean; canReadBalances?: boolean; canDiagnose?: boolean; canAdjustBalances?: boolean;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -107,7 +107,7 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
     case "roles": editor = <PermissionGroupEditor canWrite={canWrite} catalog={permissions} token={token} refreshCatalog={catalog.refresh} />; break;
     case "user-roles": editor = <UserRolePanel canWrite={canWrite} catalog={permissions} token={token} users={list} refreshUsers={users.refresh} />; break;
     case "role-tracks": editor = <RoleTracksPanel canWrite={canWrite} catalog={permissions} token={token} users={list} refreshUsers={users.refresh} />; break;
-    case "permission-list": editor = <PermissionCatalogEditor canWrite={canWrite} canTranslate={canTranslate} key={JSON.stringify(permissions.permissions)} catalog={permissions} token={token} refreshCatalog={catalog.refresh} />; break;
+    case "permission-list": editor = <PermissionCatalogEditor canWrite={canWrite} canTranslate={canTranslate} catalog={permissions} token={token} />; break;
     case "permission-settings": editor = <PermissionSettingsPanel canWrite={canWrite} canReadLevels={canReadLevels} canWriteLevels={canWriteLevels} catalog={permissions} token={token} />; break;
     case "users": editor = <UsersPanelV2
       catalog={permissions}
@@ -115,6 +115,7 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
       users={list}
       refreshUsers={users.refresh}
       canReadBalances={canReadBalances}
+      canDiagnose={canDiagnose}
       canAdjustBalances={canAdjustBalances}
       canCreateUsers={canCreateUsers}
       canAssignInitialRoles={canAssignInitialRoles}

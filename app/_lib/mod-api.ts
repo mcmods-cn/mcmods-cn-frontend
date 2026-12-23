@@ -57,7 +57,7 @@ export type MinecraftVersionConfig = {
     code: string;
     sourceUrl: string;
     sourceUrls?: string[];
-    status: "synced" | "failed";
+    status: "synced" | "failed" | "pending";
     lastSyncedAt?: string;
     versionCount: number;
     usedFallback?: boolean;

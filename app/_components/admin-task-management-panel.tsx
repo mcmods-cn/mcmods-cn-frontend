@@ -72,7 +72,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
     }
     setSaving(true);
     try {
-      const payload = withLocalizedPersistenceFields(draft, locale);
+      const payload = withLocalizedPersistenceFields(draft, items.find(item => item.publicId === draft.publicId));
       const path = draft.publicId ? `/api/v1/admin/tasks/${draft.publicId}` : "/api/v1/admin/tasks";
       const saved = await apiRequest<EditableTask>(
         path,
@@ -366,7 +366,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
             ) : null}
             <button
               className="button-primary focus-ring"
-              disabled={!canWrite || saving || !draft.code.trim() || !localizedPersistenceFields(draft.translations, locale).name}
+              disabled={!canWrite || saving || !draft.code.trim() || !localizedPersistenceFields(draft.translations).name}
               type="button"
               onClick={() => void save()}
             >

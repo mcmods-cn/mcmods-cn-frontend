@@ -32,8 +32,8 @@ export function AdminSplit({
     <section>
       <PanelHeader title={title} description="" />
       {message ? <Notice text={message} /> : null}
-      <div className="mt-5 grid gap-5 xl:grid-cols-[360px_1fr]">
-        <div className="max-h-[72vh] overflow-auto rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3">
+      <div className="mt-5 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[360px_minmax(0,1fr)]">
+        <div className="max-h-[42vh] overflow-auto xl:max-h-[72vh] rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3">
           {left}
         </div>
         <div className="min-w-0 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
@@ -100,6 +100,9 @@ export function Toggle({
 }
 export function BanReasonSelect({
   items,
+  value,
+  onChange,
+  label,
   name,
   required,
   loading,
@@ -110,6 +113,9 @@ export function BanReasonSelect({
   onRetry,
 }: {
   items: BanReason[];
+  value?: string;
+  label?: string;
+  onChange?: (value: string) => void;
   name: string;
   required: boolean;
   loading: boolean;
@@ -124,7 +130,8 @@ export function BanReasonSelect({
       <select
         aria-busy={loading}
         className="field"
-        defaultValue=""
+        aria-label={label}
+        {...(onChange ? { value: value ?? "", onChange: (event: React.ChangeEvent<HTMLSelectElement>) => onChange(event.target.value) } : { defaultValue: "" })}
         disabled={loading || Boolean(error)}
         name={name}
         required={required}

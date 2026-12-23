@@ -475,7 +475,20 @@ export const ownMessages = {
     editablePrimary: "可編輯語言", translationOnlyPrimary: "僅翻譯語言", save: "儲存語言偏好", saved: "內容語言偏好已儲存。",
     required: "請同時填寫第一內容語言與第二內容語言。", loadFailed: "無法載入內容語言偏好。", saveFailed: "無法儲存內容語言偏好。",
   },
-  admin: { title: "後台管理", i18n: "多語言管理", translationManager: "翻譯管理",
+  admin: {
+    flow: {
+      leave: "此面板有尚未儲存的變更。切換後會在目前的登入期間保留草稿，是否繼續？",
+      discard: "捨棄尚未儲存的變更？",
+      allow: "允許", deny: "拒絕", selectAll: "選取本群組所有權限 · {scope}", select: "選取 {code}",
+      remove: "移除 {code}？", saved: "已儲存", unsaved: "尚未儲存", retryRead: "重新讀取",
+      invalid: "請填寫完整且不重複的權限代碼，並取代專案或數值的預留位置。",
+      newNodes: "儲存時將一併建立下列權限，是否繼續？", stale: "已儲存，請重新讀取詳細資料。",
+      pathSegment: "路徑中每個點號兩側都要填寫欄位名稱。",
+      extra: "超過 8 條，請檢查第 {rows} 行", paths: "最多 8 條，還可以填寫 {count} 條",
+      snapshot: "展開原始快照", before: "已發佈", after: "提案", first: "首次發佈",
+      diff: "共變更 {count} 個欄位", more: "顯示更多變更",
+    },
+    title: "後台管理", i18n: "多語言管理", translationManager: "翻譯管理",
     automation: {
       draftUnavailable: "草稿已無法使用",
       draftUnavailableHelp: "已計入配額的草稿已過期或被刪除。請確認專案是否已存在，或還原原草稿。",
