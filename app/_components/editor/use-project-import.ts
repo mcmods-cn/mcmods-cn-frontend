@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useI18n } from "../../_lib/i18n-provider";
 import { apiRequest } from "../../_lib/api";
 import { waitForPolledJob } from "../../_lib/job-polling.mts";
@@ -19,6 +19,7 @@ export type ImportState = {
   provider: string;
   id: string;
   error: string;
+  pause: () => void;
   retry: () => void;
   recheck: () => void;
   manual: () => void;
@@ -39,13 +40,14 @@ export function useProjectImport<Result>({
 }) {
   const { t } = useI18n();
   const write = useEditorWrite();
-  const [state, setState] = useState<Omit<ImportState, "retry" | "recheck" | "manual">>({
+  const [state, setState] = useState<Omit<ImportState, "retry" | "recheck" | "manual" | "pause">>({
     phase: "idle",
     url: "",
     provider: "",
     id: "",
     error: "",
   });
+  const polling = useRef<AbortController | null>(null);
   const [importProgress, setImportProgress] = useState(0);
 
   async function importFromProvider(provider: string, sourceUrl: string, check = false) {
@@ -53,7 +55,10 @@ export function useProjectImport<Result>({
     if (!token || !url) return;
     const request = write.beginWrite();
     if (!request) return;
-    const { signal } = request;
+    const pause = new AbortController();
+    polling.current = pause;
+    const deadline = AbortSignal.timeout(120_000);
+    const signal = AbortSignal.any([request.signal, pause.signal, deadline]);
     const previousId = state.provider === provider && state.url === url ? state.id : "";
     setState({ phase: "running", provider, url, id: check ? previousId : "", error: "" });
     setImportProgress(0);
@@ -71,7 +76,7 @@ export function useProjectImport<Result>({
             },
             token,
           );
-      if (signal.aborted) return;
+      signal.throwIfAborted();
       setState((current) => ({ ...current, id: job.id }));
       if (job.status === "queued" || job.status === "running") {
         setImportProgress(job.progress);
@@ -85,25 +90,33 @@ export function useProjectImport<Result>({
           900,
         );
       }
-      if (signal.aborted) return;
+      signal.throwIfAborted();
       if (job.resultExpired) throw new Error(t("editorFlow.expiredImport"));
       if (job.status !== "completed" || !job.result) throw new Error(job.error || failure);
       applyResult(job.result);
       setImportProgress(100);
       setState((current) => ({ ...current, phase: "completed" }));
     } catch (error) {
-      if (!signal.aborted)
+      if (!request.signal.aborted)
         setState((current) => ({
           ...current,
           phase: "failed",
-          error: error instanceof Error ? error.message : failure,
+          error: pause.signal.aborted
+            ? t("editorFlow.paused")
+            : deadline.aborted
+              ? t("editorFlow.importTimeout")
+              : error instanceof Error
+                ? error.message
+                : failure,
         }));
     } finally {
+      polling.current = null;
       write.finishWrite(request);
     }
   }
   const importState: ImportState = {
     ...state,
+    pause: () => polling.current?.abort(),
     retry: () => void importFromProvider(state.provider, state.url),
     recheck: () => void importFromProvider(state.provider, state.url, true),
     manual: () => setState({ ...state, phase: "manual" }),

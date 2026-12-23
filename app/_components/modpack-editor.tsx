@@ -266,6 +266,7 @@ function ModpackEditorForm({
       <PageFeedback
         title={importing ? t("modpacks.editor.importProgress", { progress: importProgress }) : t("common.loading")}
         progress={importing ? importProgress : undefined}
+        action={importing?<ProjectImportState state={importState}/>:undefined}
       />
     );
   if (!token) return <LoginRequiredState nextPath={siteId ? `/modpacks/${siteId}/edit` : "/modpacks/new"} />;

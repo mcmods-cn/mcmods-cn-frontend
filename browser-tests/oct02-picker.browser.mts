@@ -350,12 +350,12 @@ test("creator name limit counts UTF-8 bytes before saving a multibyte name", { t
 test("creator profile conflicts keep the draft until its published revision has been compared", { timeout: 30_000 }, async () => {
   const id = "author004";
   const path = "/api/v1/creators/" + id;
-  const writes: Array<{ name: string; baseRevisionId: string }> = [];
+  const writes: Array<{ name: string; baseRevisionId: string;links:Array<{url:string}> }> = [];
   let revision = "first0001";
   const browser = await fixture.page(request => {
     if (request.path === "/api/v1/review-locks/creator/" + id) return { data: { locked: false } };
     if (request.path === path) {
-      if (request.method === "GET") return { data: { creator: { publicId: id, kind:"author", name: revision === "first0001" ? "First publication" : "Another editor", avatarUrl:"" }, descriptionMarkdown: "", defaultLocale:"en-US", localizations:[], links:[], canEditProfile:true,publishedRevisionId:revision } };
+      if (request.method === "GET") return { data: { creator: { publicId: id, kind:"author", name: revision === "first0001" ? "First publication" : "Another editor", avatarUrl:"" }, descriptionMarkdown: "", defaultLocale:"en-US", localizations:[], links:revision==="first0001"?[]:[{type:"other",url:"https://example.test/remote",label:"Remote"}], canEditProfile:true,publishedRevisionId:revision } };
       assert.equal(request.method,"PUT");
       writes.push(JSON.parse(request.body));
       revision = "next00002";
@@ -371,13 +371,18 @@ test("creator profile conflicts keep the draft until its published revision has 
     const save = page.getByRole("button", { name:"Save",exact:true });
     await save.click();
     await page.getByRole("button", { name:"Read published profile",exact:true }).click();
+    await page.locator("details").filter({hasText:"Another editor"}).locator("summary").click();
     await page.locator("pre").filter({hasText:"Another editor"}).waitFor();
     assert.equal(await name.inputValue(), "Preserved local draft");
     assert.equal(await save.isDisabled(), true);
     assert.deepEqual(writes.map(value => value.baseRevisionId), ["first0001"]);
-    await page.getByRole("button", {name:"Use this version for my draft",exact:true}).click();
+    const merge=page.getByRole("button",{name:"Apply selected fields and update the baseline"});
+    assert(await merge.isDisabled());
+    await page.getByRole("radio",{name:/My draft.*Preserved local draft/}).check();
+    await merge.click();
     const response = page.waitForResponse(value => new URL(value.url()).pathname === path && value.request().method() === "PUT");
     await save.click(); await response;
+    assert.equal(writes[1].links[0].url,"https://example.test/remote");
     assert.deepEqual(writes.map(value => [value.baseRevisionId,value.name]), [["first0001","Preserved local draft"],["next00002","Preserved local draft"]]);
   } finally { await browser.close(); }
 });

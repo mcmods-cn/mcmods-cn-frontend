@@ -6,41 +6,35 @@ import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { ModCreateAccess } from "./mod-create-access";
 import { PickerDialog } from "./picker-dialog";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
-import type { SimpleProjectType } from "../_lib/simple-project-api";
+import {
+  canonicalImportURL,
+  importSourceSpecs,
+  type ImportProvider,
+  type SubmissionMethod,
+  type ProviderAvailability,
+  type ImportableProjectType,
+} from "../_lib/project-import-source.mts";
 
-type ImportableProjectType = "mod" | "modpack" | SimpleProjectType;
+export function ProjectSubmissionModal(props: {
+  open: boolean;
+  projectType: ImportableProjectType;
+  onClose: () => void;
+}) {
+  return props.open ? <Submission key={props.projectType} {...props} /> : null;
+}
 
-type ImportProvider = "modrinth" | "curseforge" | "github";
-type SubmissionMethod = ImportProvider | "manual";
-type ProviderAvailability = Record<ImportProvider, { enabled: boolean; configured: boolean }>;
-
-type ImportSourceSpec = {
-  basePath: string;
-  providers: ImportProvider[];
-  modrinthSections?: string[];
-  curseforgeSections: string[];
-};
-
-const importSourceSpecs: Record<ImportableProjectType, ImportSourceSpec> = {
-  mod: { basePath: "/mods", providers: ["modrinth", "curseforge", "github"], modrinthSections: ["mod"], curseforgeSections: ["mc-mods"] },
-  modpack: { basePath: "/modpacks", providers: ["modrinth", "curseforge"], modrinthSections: ["modpack"], curseforgeSections: ["modpacks"] },
-  plugin: { basePath: "/plugins", providers: ["modrinth", "curseforge"], modrinthSections: ["plugin"], curseforgeSections: ["bukkit-plugins"] },
-  map: { basePath: "/maps", providers: ["curseforge"], curseforgeSections: ["worlds"] },
-  resource_pack: { basePath: "/resource-packs", providers: ["modrinth", "curseforge"], modrinthSections: ["resourcepack"], curseforgeSections: ["texture-packs"] },
-  shader_pack: { basePath: "/shaders", providers: ["modrinth", "curseforge"], modrinthSections: ["shader"], curseforgeSections: ["shaders"] },
-  datapack: { basePath: "/datapacks", providers: ["modrinth", "curseforge"], modrinthSections: ["datapack"], curseforgeSections: ["data-packs"] },
-  addon: {
-    basePath: "/addons",
-    providers: ["modrinth", "curseforge"],
-    modrinthSections: ["mod", "plugin", "datapack", "resourcepack", "shader"],
-    curseforgeSections: ["mc-addons", "mc-mods", "bukkit-plugins", "data-packs", "texture-packs", "shaders", "worlds"],
-  },
-};
-
-export function ProjectSubmissionModal({ open, projectType, onClose }: { open: boolean; projectType: ImportableProjectType; onClose: () => void }) {
+function Submission({
+  open,
+  projectType,
+  onClose,
+}: {
+  open: boolean;
+  projectType: ImportableProjectType;
+  onClose: () => void;
+}) {
   const { ready, user } = useAuthSnapshot();
   const gated = projectType === "mod" && (!ready || !hasPermission(user, "project.create"));
   const router = useRouter();
@@ -51,15 +45,32 @@ export function ProjectSubmissionModal({ open, projectType, onClose }: { open: b
   const spec = importSourceSpecs[projectType];
   const methods: SubmissionMethod[] = [...spec.providers, "manual"];
 
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [checking, setChecking] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  function available(provider: ImportProvider, value = providers) {
+    return !!(value?.[provider]?.enabled && value[provider].configured);
+  }
   useEffect(() => {
     if (!open || gated) return;
-    let cancelled = false;
-    apiRequest<ProviderAvailability>("/api/v1/mod-imports/providers")
-      .then((value) => { if (!cancelled) setProviders(value); })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [open, gated]);
-
+    const controller = new AbortController();
+    active.current = controller;
+    apiRequest<ProviderAvailability>("/api/v1/mod-imports/providers", { signal: controller.signal })
+      .then((value) => {
+        if (!controller.signal.aborted) {
+          setProviders(value);
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => {
+      controller.abort();
+      active.current?.abort();
+    };
+  }, [open, gated, attempt]);
   if (!open) return null;
 
   function close() {
@@ -74,80 +85,167 @@ export function ProjectSubmissionModal({ open, projectType, onClose }: { open: b
       router.push(`${spec.basePath}/new?method=manual`);
       return;
     }
-    setMethod(next);
+    if (available(next)) setMethod(next);
   }
 
-  function continueImport() {
-    if (!method || !isValidProviderURL(projectType, method, url)) return;
-    close();
-    router.push(`${spec.basePath}/new?method=${method}&url=${encodeURIComponent(url.trim())}`);
+  const validURL = method ? canonicalImportURL(projectType, method, url) : "";
+  async function continueImport() {
+    if (!method || !available(method) || !validURL || checking) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setChecking(true);
+    try {
+      const latest = await apiRequest<ProviderAvailability>("/api/v1/mod-imports/providers", {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      setProviders(latest);
+      if (!available(method, latest)) {
+        setMethod(null);
+        return;
+      }
+      close();
+      router.push(spec.basePath + "/new?" + new URLSearchParams({ method, url: validURL }));
+    } catch {
+      if (!controller.signal.aborted) {
+        setProviders(null);
+        setFailed(true);
+        setMethod(null);
+      }
+    } finally {
+      if (!controller.signal.aborted) setChecking(false);
+    }
   }
-
-  const validURL = method ? isValidProviderURL(projectType, method, url) : false;
-  const projectName = projectType === "mod"
-    ? t("mods.title")
-    : projectType === "modpack"
-      ? t("modpacks.title")
-      : t(`largeProjects.types.${projectType}`);
+  const projectName =
+    projectType === "mod"
+      ? t("mods.title")
+      : projectType === "modpack"
+        ? t("modpacks.title")
+        : t(`largeProjects.types.${projectType}`);
 
   return (
     <PickerDialog aria-labelledby="project-submission-title" className="p-4 backdrop:bg-black/45" onDismiss={close}>
       <section className="surface max-h-[85dvh] w-full max-w-4xl overflow-y-auto rounded-lg border border-[var(--line)] shadow-2xl">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--line)] bg-[var(--panel)] px-5 py-4">
-          <h2 id="project-submission-title" className="text-xl font-black">{t("projectSubmission.title", { project: projectName })}</h2>
-          <button className="button-secondary focus-ring" type="button" onClick={close}>{t("common.close")}</button>
+          <h2 id="project-submission-title" className="text-xl font-black">
+            {t("projectSubmission.title", { project: projectName })}
+          </h2>
+          <button className="button-secondary focus-ring" type="button" onClick={close}>
+            {t("common.close")}
+          </button>
         </header>
-        {gated ? (!ready ? <p role="status">{t("common.loading")}</p> : user ? <ModCreateAccess /> : <Link className="button-primary focus-ring m-4" href="/login?next=/mods/new">{t("mods.submission.loginRequired")}</Link>) : !method ? (
+        {gated ? (
+          !ready ? (
+            <p role="status">{t("common.loading")}</p>
+          ) : user ? (
+            <ModCreateAccess />
+          ) : (
+            <Link className="button-primary focus-ring m-4" href="/login?next=/mods/new">
+              {t("mods.submission.loginRequired")}
+            </Link>
+          )
+        ) : !method ? (
           <div className="p-5">
             <p className="text-sm leading-6 text-[var(--muted)]">{t("projectSubmission.chooseMethod")}</p>
+            {failed ? (
+              <div role="alert">
+                {t("common.loadFailed")}{" "}
+                <button
+                  className="button-secondary focus-ring"
+                  type="button"
+                  onClick={() => {
+                    setFailed(false);
+                    setAttempt(attempt + 1);
+                  }}
+                >
+                  {t("common.retry")}
+                </button>
+              </div>
+            ) : !providers ? (
+              <p role="status">{t("common.loading")}</p>
+            ) : null}
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               {methods.map((item, index) => {
-                const unavailable = item !== "manual" && providers !== null && (!providers[item].enabled || !providers[item].configured);
-                const recommended = item === spec.providers[0];
-                return <button key={item} className="focus-ring min-h-32 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4 text-left enabled:hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55" disabled={unavailable} type="button" onClick={() => choose(item)}>
-                  <span className="flex items-center justify-between gap-3">
-                    <strong className="text-lg">{index + 1}. {t(`mods.submission.methods.${item}.title`)}</strong>
-                    {recommended ? <span className="rounded bg-[var(--accent)] px-2 py-1 text-xs font-bold text-[var(--on-accent)]">{t("mods.submission.recommended")}</span> : null}
-                    {item === "github" ? <span className="rounded border border-[var(--warning)] px-2 py-1 text-xs font-bold text-[var(--warning)]">{t("mods.submission.notRecommended")}</span> : null}
-                    {unavailable ? <span className="text-xs font-bold text-[var(--red)]">{t("mods.submission.unavailable")}</span> : null}
-                  </span>
-                  <span className="mt-3 block text-sm leading-6 text-[var(--muted)]">{t(`mods.submission.methods.${item}.description`)}</span>
-                </button>;
+                const unavailable = item !== "manual" && !available(item);
+                const recommended =
+                  item === spec.providers.find((provider) => provider !== "github" && available(provider));
+                return (
+                  <button
+                    key={item}
+                    className="focus-ring min-h-32 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4 text-left enabled:hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55"
+                    disabled={unavailable}
+                    type="button"
+                    onClick={() => choose(item)}
+                  >
+                    <span className="flex items-center justify-between gap-3">
+                      <strong className="text-lg">
+                        {index + 1}. {t(`mods.submission.methods.${item}.title`)}
+                      </strong>
+                      {recommended ? (
+                        <span className="rounded bg-[var(--accent)] px-2 py-1 text-xs font-bold text-[var(--on-accent)]">
+                          {t("mods.submission.recommended")}
+                        </span>
+                      ) : null}
+                      {item === "github" ? (
+                        <span className="rounded border border-[var(--warning)] px-2 py-1 text-xs font-bold text-[var(--warning)]">
+                          {t("mods.submission.notRecommended")}
+                        </span>
+                      ) : null}
+                      {unavailable ? (
+                        <span className="text-xs font-bold text-[var(--red)]">{t("mods.submission.unavailable")}</span>
+                      ) : null}
+                    </span>
+                    <span className="mt-3 block text-sm leading-6 text-[var(--muted)]">
+                      {t(`mods.submission.methods.${item}.description`)}
+                    </span>
+                  </button>
+                );
               })}
             </div>
           </div>
         ) : (
           <div className="p-5 sm:p-7">
             <label className="block">
-              <span className="mb-2 block text-sm font-black">{t("mods.submission.importURL", { source: providerName(method) })}</span>
-              <input autoFocus className="field h-12 w-full" type="url" value={url} placeholder={providerPlaceholder(projectType, method)} onChange={(event) => setURL(event.target.value)} />
+              <span className="mb-2 block text-sm font-black">
+                {t("mods.submission.importURL", { source: providerName(method) })}
+              </span>
+              <input
+                autoFocus
+                className="field h-12 w-full"
+                type="url"
+                disabled={checking}
+                value={url}
+                placeholder={providerPlaceholder(projectType, method)}
+                onChange={(event) => setURL(event.target.value)}
+              />
             </label>
-            {url.trim() && !validURL ? <p className="mt-2 text-sm font-bold text-[var(--red)]">{t("mods.submission.invalidProviderURL")}</p> : null}
+            {url.trim() && !validURL ? (
+              <p className="mt-2 text-sm font-bold text-[var(--red)]">{t("mods.submission.invalidProviderURL")}</p>
+            ) : null}
             <p className="mt-3 text-sm text-[var(--muted)]">{t("mods.submission.autoPending")}</p>
             <div className="mt-6 flex justify-end gap-2">
-              <button className="button-secondary focus-ring" type="button" onClick={() => setMethod(null)}>{t("mods.submission.actions.back")}</button>
-              <button className="button-primary focus-ring" disabled={!validURL} type="button" onClick={continueImport}>{t("mods.submission.parseAndContinue")}</button>
+              <button
+                className="button-secondary focus-ring"
+                type="button"
+                disabled={checking}
+                onClick={() => setMethod(null)}
+              >
+                {t("mods.submission.actions.back")}
+              </button>
+              <button
+                className="button-primary focus-ring"
+                disabled={checking || !validURL || !available(method)}
+                type="button"
+                onClick={continueImport}
+              >
+                {t("mods.submission.parseAndContinue")}
+              </button>
             </div>
           </div>
         )}
       </section>
     </PickerDialog>
   );
-}
-
-function isValidProviderURL(projectType: ImportableProjectType, provider: ImportProvider, value: string) {
-  try {
-    const parsed = new URL(value.trim());
-    if (parsed.protocol !== "https:" || parsed.username || parsed.password || (parsed.port && parsed.port !== "443")) return false;
-    const host = parsed.hostname.toLowerCase();
-    const segments = parsed.pathname.split("/").filter(Boolean);
-    const spec = importSourceSpecs[projectType];
-    if (provider === "modrinth") return ["modrinth.com", "www.modrinth.com"].includes(host) && Boolean(segments[1]) && Boolean(spec.modrinthSections?.includes(segments[0]));
-    if (provider === "curseforge") return ["curseforge.com", "www.curseforge.com"].includes(host) && segments[0] === "minecraft" && Boolean(segments[2]) && spec.curseforgeSections.includes(segments[1]);
-    return projectType === "mod" && ["github.com", "www.github.com"].includes(host) && Boolean(segments[0] && segments[1]);
-  } catch {
-    return false;
-  }
 }
 
 function providerPlaceholder(projectType: ImportableProjectType, provider: ImportProvider) {

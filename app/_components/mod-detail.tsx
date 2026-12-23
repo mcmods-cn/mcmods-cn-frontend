@@ -12,7 +12,7 @@ import { MarkdownRenderer } from "./markdown-renderer";
 import { ModCatalogData } from "./mod-catalog-data";
 import { ProjectDownloads } from "./project-downloads";
 import { CommentSection } from "./comment-section";
-import { CreatorIdentityAvatar, CreatorTeamMemberGroup } from "./creator-identity";
+import { CreatorAttributions } from "./creator-identity";
 import { RelatedCommunityPosts } from "./community-post-catalog";
 import { ReviewAwareEditAction } from "./review-edit-lock";
 import { RatingPanel } from "./rating-panel";
@@ -118,18 +118,7 @@ function ModSidebar({ mod, locale }: { mod: ModCatalogEntry; locale: string }) {
 function ModCreatorAttributions({ mod }: { mod: ModCatalogEntry }) {
   const { t } = useI18n();
   if (!mod.authorDetails?.length) return <p className="text-sm font-semibold text-[var(--muted)]">{mod.authors.join("、") || t("mods.detail.notProvided")}</p>;
-  return <div className="grid gap-3">
-    {mod.authorDetails.map((creator, index) => <article className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3" key={creator.creatorId || `${creator.name}:${index}`}>
-      <div className="flex min-w-0 items-center gap-3">
-        <CreatorIdentityAvatar creator={creator} />
-        <span className="min-w-0 flex-1">
-          {creator.creatorId ? <Link className="focus-ring block truncate font-black hover:text-[var(--accent)]" href={`${creator.kind === "team" ? "/teams" : "/authors"}/${creator.creatorId}`}>{creator.name}</Link> : <span className="block truncate font-black">{creator.name}</span>}
-          <span className="mt-1 block truncate text-xs text-[var(--muted)]">{t(`creators.kinds.${creator.kind || "author"}`)}{creator.role ? ` · ${creator.role}` : ""}</span>
-        </span>
-      </div>
-      {creator.kind === "team" && creator.members?.length ? <div className="mt-3"><CreatorTeamMemberGroup members={creator.members} /></div> : null}
-    </article>)}
-  </div>;
+  return <CreatorAttributions authors={mod.authorDetails}/>;
 }
 
 function ModDataTab({ mod, canEdit, token }: { mod: ModCatalogEntry; canEdit: boolean; token: string }) {

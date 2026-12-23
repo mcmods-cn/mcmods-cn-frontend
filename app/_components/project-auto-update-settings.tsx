@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { withAdminWriteLock } from "../_lib/checked-admin-write.mts";
 import { apiRequest } from "../_lib/api";
 import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
@@ -11,6 +12,7 @@ type Source = {
   externalProjectId: string;
   externalProjectUrl: string;
   verifiedAt: string;
+  gameVersions?: string[];
 };
 
 type UpdateKind = "minecraft_versions" | "changelog" | "site_downloads";
@@ -66,16 +68,45 @@ export function ProjectAutoUpdateSettings(props: SettingsProps) {
   const canReadLogs = allowed("project.auto_update.view_logs");
   const canOverride = hasPermission(user, "project.auto_update.redistribution_override");
   if (!canRead && !canReadLogs && !canBind && !canRun) return null;
-  return <ProjectAutoUpdateSettingsSession key={`${user?.id || "guest"}:${props.token}:${props.projectType}:${props.projectId}:${canRead}${canReadLogs}${canOverride}${canWrite}${canBind}${canRun}`}
-    {...props} canRead={canRead} canWrite={canWrite} canBind={canBind} canRun={canRun} canReadLogs={canReadLogs} canOverride={canOverride} />;
+  return (
+    <ProjectAutoUpdateSettingsSession
+      key={`${user?.id || "guest"}:${props.token}:${props.projectType}:${props.projectId}:${canRead}${canReadLogs}${canOverride}${canWrite}${canBind}${canRun}`}
+      {...props}
+      canRead={canRead}
+      canWrite={canWrite}
+      canBind={canBind}
+      canRun={canRun}
+      canReadLogs={canReadLogs}
+      canOverride={canOverride}
+    />
+  );
 }
 
-function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRead, canWrite, canBind, canRun, canReadLogs, canOverride }: SettingsProps & {
-  canRead: boolean; canWrite: boolean; canBind: boolean; canRun: boolean; canReadLogs: boolean; canOverride: boolean;
+function ProjectAutoUpdateSettingsSession({
+  projectType,
+  projectId,
+  token,
+  canRead,
+  canWrite,
+  canBind,
+  canRun,
+  canReadLogs,
+  canOverride,
+}: SettingsProps & {
+  canRead: boolean;
+  canWrite: boolean;
+  canBind: boolean;
+  canRun: boolean;
+  canReadLogs: boolean;
+  canOverride: boolean;
 }) {
   const { t } = useI18n();
   const [data, setData] = useState<AutomationData>();
   const [drafts, setDrafts] = useState<Partial<Record<UpdateKind, Partial<Setting>>>>({});
+  const [binding, setBinding] = useState("modrinth");
+  const [queued, setQueued] = useState<{ id: string; kind: UpdateKind }>();
+  const [conflicts, setConflicts] = useState<Setting[]>([]);
+  const draftBase = useRef(new Map<UpdateKind, AutomationData>());
   const [historyVersion, setHistoryVersion] = useState(0);
   const mutation = useEditorWrite();
   const pendingRead = useRef<AbortController | null>(null);
@@ -107,7 +138,10 @@ function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRe
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
-    return () => { window.clearTimeout(timer); pendingRead.current?.abort(); };
+    return () => {
+      window.clearTimeout(timer);
+      pendingRead.current?.abort();
+    };
   }, [load]);
 
   async function bind(event: FormEvent<HTMLFormElement>) {
@@ -120,10 +154,24 @@ function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRe
     const form = new FormData(formElement);
     setSaving(true);
     try {
-      await apiRequest(base + "/sources", {
-        method: "POST", signal: request.signal,
-        body: JSON.stringify({ sourceType: form.get("sourceType"), url: form.get("url") }),
-      }, token);
+      await apiRequest(
+        base + "/sources",
+        {
+          method: "POST",
+          signal: request.signal,
+          body: JSON.stringify({
+            sourceType: form.get("sourceType"),
+            url: form.get("url"),
+            gameVersions:
+              binding === "github" && form.get("versions")
+                ? String(form.get("versions"))
+                    .split(/[,\s]+/)
+                    .filter(Boolean)
+                : undefined,
+          }),
+        },
+        token,
+      );
       if (request.signal.aborted) return;
       formElement.reset();
       await load();
@@ -134,28 +182,68 @@ function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRe
     }
   }
 
+  async function readCurrent(signal: AbortSignal) {
+    const latest = await apiRequest<AutomationData>(base, { signal }, token);
+    signal.throwIfAborted();
+    return { ...latest, settings: normalizeSettings(latest.settings, latest.sources) };
+  }
+
   async function persistSettings(kinds: UpdateKind[], signal: AbortSignal) {
-    if (!data || !canWrite) return;
-    const items = data.settings.map(stored => {
-      const setting = kinds.includes(stored.updateKind) ? { ...stored, ...drafts[stored.updateKind] } : stored;
+    if (!data || !canWrite) throw new Error(t("common.loadFailed"));
+    const current = await readCurrent(signal);
+    const changed = current.settings.filter(
+      (item) =>
+        kinds.includes(item.updateKind) &&
+        !sameConfiguration(
+          draftBase.current.get(item.updateKind) ?? data,
+          current,
+          item.updateKind,
+          drafts[item.updateKind]?.sourceType,
+        ),
+    );
+    if (changed.length) {
+      setData(current);
+      setConflicts(changed);
+      throw new Error(t("drafts.revisionConflict"));
+    }
+    // The API requires all three settings. Untouched kinds must come from the locked reread.
+    const items = current.settings.map((stored) => {
+      const editing = kinds.includes(stored.updateKind);
+      const setting = editing ? { ...stored, ...drafts[stored.updateKind] } : stored;
+      if (editing && invalidSetting(setting, current.sources, canOverride))
+        throw new Error(t("editorFlow.invalidAutomation"));
       return {
-        kind: setting.updateKind, sourceType: setting.sourceType, interval: setting.interval, enabled: setting.enabled,
-        licenseOverride: setting.licenseOverride, licenseOverrideReason: setting.licenseOverrideReason,
-        licenseOverrideSource: setting.licenseOverrideSource,
+        kind: setting.updateKind,
+        sourceType: setting.sourceType,
+        interval: setting.interval,
+        enabled: setting.enabled,
+        ...(canOverride && editing && setting.updateKind === "site_downloads"
+          ? {
+              licenseOverride: setting.licenseOverride,
+              licenseOverrideReason: setting.licenseOverride ? setting.licenseOverrideReason.trim() : "",
+              licenseOverrideSource: setting.licenseOverride ? setting.licenseOverrideSource.trim() : "",
+            }
+          : {}),
       };
     });
-    const saved = await apiRequest<AutomationData>(base, { method: "PUT", body: JSON.stringify({ items }), signal }, token);
+    const saved = await apiRequest<AutomationData>(
+      base,
+      { method: "PUT", body: JSON.stringify({ items }), signal },
+      token,
+    );
     signal.throwIfAborted();
-    if (saved?.settings && saved.sources) {
-      setData({ ...saved, settings: normalizeSettings(saved.settings, saved.sources) });
-    } else if (!await load()) {
-      throw new Error(t("common.loadFailed"));
-    }
-    setDrafts(current => {
+    const result =
+      saved?.settings && saved.sources
+        ? { ...saved, settings: normalizeSettings(saved.settings, saved.sources) }
+        : await readCurrent(signal);
+    setData(result);
+    for (const kind of kinds) draftBase.current.delete(kind);
+    setDrafts((current) => {
       const next = { ...current };
       for (const kind of kinds) if (current[kind] === drafts[kind]) delete next[kind];
       return next;
     });
+    return result;
   }
 
   async function save() {
@@ -165,7 +253,12 @@ function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRe
     setMessage("");
     setSaving(true);
     try {
-      await persistSettings(data.settings.map(item => item.updateKind), request.signal);
+      await withAdminWriteLock(base, () =>
+        persistSettings(
+          data.settings.filter((item) => needsSave(item.updateKind)).map((item) => item.updateKind),
+          request.signal,
+        ),
+      );
       if (request.signal.aborted) return;
       setMessage(t("projectAutomation.saved"));
     } catch (error) {
@@ -176,7 +269,7 @@ function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRe
   }
 
   function needsSave(kind: UpdateKind) {
-    return Boolean(drafts[kind]) || data?.settings.find(setting => setting.updateKind === kind)?.updatedAt === null;
+    return Boolean(drafts[kind]) || data?.settings.find((setting) => setting.updateKind === kind)?.updatedAt === null;
   }
 
   async function run(kind: UpdateKind) {
@@ -186,12 +279,26 @@ function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRe
     setMessage("");
     setSaving(true);
     try {
-      if (needsSave(kind)) await persistSettings([kind], request.signal);
-      if (request.signal.aborted) return;
-      await apiRequest(`${base}/runs`, { method: "POST", body: JSON.stringify({ kind }), signal: request.signal }, token);
-      if (request.signal.aborted) return;
-      setHistoryVersion(value => value + 1);
-      if (await load()) setMessage(t("projectAutomation.queued"));
+      await withAdminWriteLock(base, async () => {
+        const expected = needsSave(kind) ? await persistSettings([kind], request.signal) : data;
+        if (expected && canRead) {
+          const actual = await readCurrent(request.signal);
+          if (!sameConfiguration(expected, actual, kind)) {
+            setData(actual);
+            throw new Error(t("drafts.revisionConflict"));
+          }
+        }
+        request.signal.throwIfAborted();
+        const receipt = await apiRequest<{ id: string }>(
+          base + "/runs",
+          { method: "POST", body: JSON.stringify({ kind }), signal: request.signal },
+          token,
+        );
+        if (request.signal.aborted) return;
+        setQueued({ id: receipt.id, kind });
+        setHistoryVersion((value) => value + 1);
+      });
+      if (!request.signal.aborted) await load();
     } catch (error) {
       if (!request.signal.aborted) setMessage(errorMessage(error));
     } finally {
@@ -201,113 +308,436 @@ function ProjectAutoUpdateSettingsSession({ projectType, projectId, token, canRe
 
   function update(kind: UpdateKind, values: Partial<Setting>) {
     if (!data || saving || !canWrite) return;
-    setDrafts(current => ({ ...current, [kind]: { ...current[kind], ...values } }));
+    if (!draftBase.current.has(kind)) draftBase.current.set(kind, data);
+    if (values.interval === "never" || values.sourceType === "") values.enabled = false;
+    setMessage("");
+    setDrafts((current) => ({ ...current, [kind]: { ...current[kind], ...values } }));
   }
 
-  return <section className="mt-6 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
-    <h2 className="text-xl font-black">{t("projectAutomation.title")}</h2>
-    <p className="mt-2 text-sm text-[var(--muted)]">{t("projectAutomation.description")}</p>
-    {message ? <p role="alert" className="mt-3 rounded-lg border border-[var(--line)] p-3 text-sm font-bold">{message}</p> : null}
+  return (
+    <section className="mt-6 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
+      <h2 className="text-xl font-black">{t("projectAutomation.title")}</h2>
+      <p className="mt-2 text-sm text-[var(--muted)]">{t("projectAutomation.description")}</p>
+      {queued && (
+        <p role="status" className="break-all">
+          {t("projectAutomation.queued")} · {t("projectAutomation.kinds." + queued.kind)} · {queued.id}
+        </p>
+      )}
+      {conflicts.map((item) => (
+        <section className="min-w-0 rounded-lg border border-[var(--warning)] p-3" key={item.updateKind}>
+          <h3>{t("projectAutomation.kinds." + item.updateKind)}</h3>
+          <p>{t("editorFlow.published")}</p>
+          <pre className="whitespace-pre-wrap break-all">{JSON.stringify(item, null, 2)}</pre>
+          <p>{t("editorFlow.mine")}</p>
+          <pre className="whitespace-pre-wrap break-all">{JSON.stringify(drafts[item.updateKind], null, 2)}</pre>
+          {[true, false].map((keep) => (
+            <button
+              key={String(keep)}
+              type="button"
+              className="button-secondary focus-ring"
+              onClick={() => {
+                if (keep && data) draftBase.current.set(item.updateKind, data);
+                else {
+                  draftBase.current.delete(item.updateKind);
+                  setDrafts({ ...drafts, [item.updateKind]: undefined });
+                }
+                setConflicts(conflicts.filter((c) => c !== item));
+                setMessage("");
+              }}
+            >
+              {t(keep ? "admin.ai.applyEdits" : "admin.ai.discardEdits")}
+            </button>
+          ))}
+        </section>
+      ))}
+      {message ? (
+        <p role="alert" className="mt-3 rounded-lg border border-[var(--line)] p-3 text-sm font-bold">
+          {message}
+        </p>
+      ) : null}
 
-    {canRead && !data && !readError && <p role="status">{t("common.loading")}</p>}
-    {readError && <div role="alert" className="mt-3 text-sm"><p>{readError}</p><button className="button-secondary focus-ring mt-2" disabled={loading || saving} type="button" onClick={() => void load()}>{t("common.retry")}</button></div>}
-    {canBind && <form className="mt-5 flex flex-wrap gap-2" onSubmit={bind}>
-      <select aria-label={t("projectAutomation.source")} disabled={saving} className="field w-auto" name="sourceType">
-        <option value="modrinth">Modrinth</option>
-        <option value="curseforge">CurseForge</option>
-        <option value="github">GitHub</option>
-      </select>
-      <input aria-label={t("projectAutomation.sourceUrl")} disabled={saving} className="field min-w-64 flex-1" name="url" required type="url" placeholder={t("projectAutomation.sourceUrl")} />
-      <button className="button-secondary focus-ring" disabled={saving} type="submit">{t("projectAutomation.verifySource")}</button>
-    </form>}
-
-    {data && <><div className="mt-3 flex flex-wrap gap-2">
-      {data.sources.map((source) => <a
-        className="rounded-full border border-[var(--line)] px-3 py-1 text-xs font-bold text-[var(--accent)]"
-        href={source.externalProjectUrl}
-        key={source.sourceType}
-        rel="noreferrer"
-        target="_blank"
-      >
-        {source.sourceType} · {source.externalProjectId} ↗
-      </a>)}
-    </div>
-
-    <div className="mt-5 grid gap-4">
-      {data.settings.map(stored => ({ ...stored, ...drafts[stored.updateKind] })).map((item) => <article className="rounded-xl border border-[var(--line)] p-4" key={item.updateKind}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="font-black">{t(`projectAutomation.kinds.${item.updateKind}`)}</h3>
-            <p className="mt-1 text-xs text-[var(--muted)]">
-              {item.lastStatus}{item.lastError ? ` · ${item.lastError}` : ""}
-            </p>
-          </div>
-          <button className="button-secondary focus-ring" disabled={saving || !canRun || !item.sourceType || (needsSave(item.updateKind) && !canWrite)} type="button" onClick={() => void run(item.updateKind)}>
-            {t(needsSave(item.updateKind) ? "projectAutomation.saveAndRun" : "projectAutomation.runNow")}
+      {canRead && !data && !readError && <p role="status">{t("common.loading")}</p>}
+      {readError && (
+        <div role="alert" className="mt-3 text-sm">
+          <p>{readError}</p>
+          <button
+            className="button-secondary focus-ring mt-2"
+            disabled={loading || saving}
+            type="button"
+            onClick={() => void load()}
+          >
+            {t("common.retry")}
           </button>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <label className="grid gap-1 text-sm font-bold">
-            {t("projectAutomation.source")}
-            <select disabled={saving || !canWrite || (item.licenseOverride && !canOverride)} className="field" value={item.sourceType} onChange={(event) => update(item.updateKind, { sourceType: event.target.value })}>
-              <option value="">—</option>
-              {data.sources
-                .filter((source) => item.updateKind !== "minecraft_versions" || source.sourceType !== "github")
-                .map((source) => <option key={source.sourceType} value={source.sourceType}>{source.sourceType}</option>)}
-            </select>
-          </label>
-          <label className="grid gap-1 text-sm font-bold">
-            {t("projectAutomation.interval")}
-            <select disabled={saving || !canWrite} className="field" value={item.interval} onChange={(event) => update(item.updateKind, { interval: event.target.value as UpdateInterval })}>
-              {updateIntervals.map((value) => <option key={value} value={value}>{t(`projectAutomation.intervals.${value}`)}</option>)}
-            </select>
-          </label>
-          <label className="mt-7 flex gap-2 font-bold">
-            <input disabled={saving || !canWrite} checked={item.enabled} type="checkbox" onChange={(event) => update(item.updateKind, { enabled: event.target.checked })} />
-            {t("common.enabled")}
-          </label>
+      )}
+      {canBind && (
+        <form className="mt-5 flex flex-wrap gap-2" onSubmit={bind}>
+          <select
+            aria-label={t("projectAutomation.source")}
+            disabled={saving}
+            className="field w-auto"
+            name="sourceType"
+            value={binding}
+            onChange={(e) => setBinding(e.target.value)}
+          >
+            <option value="modrinth">Modrinth</option>
+            <option value="curseforge">CurseForge</option>
+            <option value="github">GitHub</option>
+          </select>
+          <input
+            aria-label={t("projectAutomation.sourceUrl")}
+            disabled={saving}
+            className="field min-w-64 flex-1"
+            name="url"
+            required
+            type="url"
+            placeholder={t("projectAutomation.sourceUrl")}
+          />
+          {binding === "github" && (
+            <input
+              className="field"
+              disabled={saving}
+              name="versions"
+              placeholder="Minecraft 1.21, 1.20.1"
+              aria-label="Minecraft"
+            />
+          )}
+          <button className="button-secondary focus-ring" disabled={saving} type="submit">
+            {t("projectAutomation.verifySource")}
+          </button>
+        </form>
+      )}
+
+      {data && (
+        <>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {data.sources.map((source) => (
+              <a
+                className="rounded-full border border-[var(--line)] px-3 py-1 text-xs font-bold text-[var(--accent)]"
+                href={source.externalProjectUrl}
+                key={source.sourceType}
+                rel="noreferrer"
+                target="_blank"
+              >
+                {source.sourceType} · {source.externalProjectId} ↗
+              </a>
+            ))}
+          </div>
+
+          <div className="mt-5 grid gap-4">
+            {data.settings
+              .map((stored) => ({ ...stored, ...drafts[stored.updateKind] }))
+              .map((item) => (
+                <article className="rounded-xl border border-[var(--line)] p-4" key={item.updateKind}>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-black">{t(`projectAutomation.kinds.${item.updateKind}`)}</h3>
+                      <p className="mt-1 text-xs text-[var(--muted)]">
+                        {item.lastStatus}
+                        {item.lastError ? ` · ${item.lastError}` : ""}
+                      </p>
+                    </div>
+                    <button
+                      className="button-secondary focus-ring"
+                      disabled={
+                        saving ||
+                        loading ||
+                        !!conflicts.length ||
+                        invalidSetting(item, data.sources, canOverride) ||
+                        !canRun ||
+                        !item.sourceType ||
+                        (needsSave(item.updateKind) && !canWrite)
+                      }
+                      type="button"
+                      onClick={() => void run(item.updateKind)}
+                    >
+                      {t(needsSave(item.updateKind) ? "projectAutomation.saveAndRun" : "projectAutomation.runNow")}
+                    </button>
+                  </div>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    <label className="grid gap-1 text-sm font-bold">
+                      {t("projectAutomation.source")}
+                      <select
+                        disabled={saving || !canWrite || (item.licenseOverride && !canOverride)}
+                        className="field"
+                        value={item.sourceType}
+                        onChange={(event) => update(item.updateKind, { sourceType: event.target.value })}
+                      >
+                        <option value="">—</option>
+                        {data.sources
+                          .filter(
+                            (source) => item.updateKind !== "minecraft_versions" || source.sourceType !== "github",
+                          )
+                          .map((source) => (
+                            <option key={source.sourceType} value={source.sourceType}>
+                              {source.sourceType}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <label className="grid gap-1 text-sm font-bold">
+                      {t("projectAutomation.interval")}
+                      <select
+                        disabled={saving || !canWrite}
+                        className="field"
+                        value={item.interval}
+                        onChange={(event) =>
+                          update(item.updateKind, { interval: event.target.value as UpdateInterval })
+                        }
+                      >
+                        {updateIntervals.map((value) => (
+                          <option key={value} value={value}>
+                            {t(`projectAutomation.intervals.${value}`)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="mt-7 flex gap-2 font-bold">
+                      <input
+                        disabled={saving || !canWrite || item.interval === "never" || !item.sourceType}
+                        checked={item.enabled}
+                        type="checkbox"
+                        onChange={(event) => update(item.updateKind, { enabled: event.target.checked })}
+                      />
+                      {t("common.enabled")}
+                    </label>
+                  </div>
+                  {(item.interval === "never" || !item.sourceType) && (
+                    <p className="text-sm">{t("editorFlow.scheduleHelp")}</p>
+                  )}
+                  {invalidSetting(item, data.sources, canOverride) && (
+                    <p role="alert">{t("editorFlow.invalidAutomation")}</p>
+                  )}
+                  {item.updateKind === "site_downloads" ? (
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      <label className="flex gap-2 font-bold">
+                        <input
+                          disabled={saving || !canWrite || !canOverride}
+                          checked={item.licenseOverride}
+                          type="checkbox"
+                          onChange={(event) => update(item.updateKind, { licenseOverride: event.target.checked })}
+                        />
+                        {t("projectAutomation.licenseOverride")}
+                      </label>
+                      {item.licenseOverride && canOverride ? (
+                        <>
+                          <input
+                            aria-label={t("projectAutomation.overrideReason")}
+                            disabled={saving || !canWrite || !canOverride}
+                            className="field"
+                            value={item.licenseOverrideReason}
+                            onChange={(event) => update(item.updateKind, { licenseOverrideReason: event.target.value })}
+                            placeholder={t("projectAutomation.overrideReason")}
+                          />
+                          <input
+                            aria-label={t("projectAutomation.overrideSource")}
+                            disabled={saving || !canWrite || !canOverride}
+                            className="field sm:col-span-2"
+                            value={item.licenseOverrideSource}
+                            onChange={(event) => update(item.updateKind, { licenseOverrideSource: event.target.value })}
+                            placeholder={t("projectAutomation.overrideSource")}
+                          />
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </article>
+              ))}
+          </div>
+
+          <button
+            className="button-primary focus-ring mt-5"
+            disabled={
+              saving ||
+              loading ||
+              !canWrite ||
+              !!conflicts.length ||
+              data.settings.some((item) =>
+                invalidSetting({ ...item, ...drafts[item.updateKind] }, data.sources, canOverride),
+              )
+            }
+            type="button"
+            onClick={() => void save()}
+          >
+            {saving ? t("common.saving") : t("common.save")}
+          </button>
+        </>
+      )}
+      {!canRead && canRun && (
+        <div className="mt-4 grid gap-2">
+          {(["minecraft_versions", "changelog", "site_downloads"] as const).map((kind) => (
+            <button
+              className="button-secondary focus-ring"
+              key={kind}
+              disabled={saving}
+              type="button"
+              onClick={() => void run(kind)}
+            >
+              {t("projectAutomation.runNow")} · {t(`projectAutomation.kinds.${kind}`)}
+            </button>
+          ))}
         </div>
-        {item.updateKind === "site_downloads" ? <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <label className="flex gap-2 font-bold">
-            <input disabled={saving || !canWrite || !canOverride} checked={item.licenseOverride} type="checkbox" onChange={(event) => update(item.updateKind, { licenseOverride: event.target.checked })} />
-            {t("projectAutomation.licenseOverride")}
-          </label>
-          {item.licenseOverride ? <>
-            <input aria-label={t("projectAutomation.overrideReason")} disabled={saving || !canWrite || !canOverride} className="field" value={item.licenseOverrideReason} onChange={(event) => update(item.updateKind, { licenseOverrideReason: event.target.value })} placeholder={t("projectAutomation.overrideReason")} />
-            <input aria-label={t("projectAutomation.overrideSource")} disabled={saving || !canWrite || !canOverride} className="field sm:col-span-2" value={item.licenseOverrideSource} onChange={(event) => update(item.updateKind, { licenseOverrideSource: event.target.value })} placeholder={t("projectAutomation.overrideSource")} />
-          </> : null}
-        </div> : null}
-      </article>)}
-    </div>
+      )}
+      {canReadLogs && <AutomationHistory base={base} token={token} version={historyVersion} />}
+    </section>
+  );
+}
 
-    <button className="button-primary focus-ring mt-5" disabled={saving || !canWrite} type="button" onClick={() => void save()}>
-      {saving ? t("common.saving") : t("common.save")}
-    </button>
-    </>}
-    {!canRead && canRun && <div className="mt-4 grid gap-2">{(["minecraft_versions", "changelog", "site_downloads"] as const).map(kind =>
-      <button className="button-secondary focus-ring" key={kind} disabled={saving} type="button" onClick={() => void run(kind)}>{t("projectAutomation.runNow")} · {t(`projectAutomation.kinds.${kind}`)}</button>)}</div>}
-    {canReadLogs && <AutomationHistory base={base} token={token} version={historyVersion} />}
+function sameConfiguration(a: AutomationData, b: AutomationData, kind: UpdateKind, requestedSource?: string) {
+  function version(data: AutomationData) {
+    const item = data.settings.find((row) => row.updateKind === kind)!;
+    const source = data.sources.find((row) => row.sourceType === (requestedSource ?? item.sourceType));
+    return JSON.stringify([
+      item.updatedAt,
+      item.enabled,
+      item.interval,
+      item.sourceType,
+      item.licenseOverride,
+      item.licenseOverrideReason,
+      item.licenseOverrideSource,
+      source?.externalProjectId,
+      source?.verifiedAt,
+      source?.gameVersions,
+    ]);
+  }
+  return version(a) === version(b);
+}
 
-  </section>;
+function invalidSetting(item: Setting, sources: Source[], canOverride: boolean) {
+  const source = sources.find((row) => row.sourceType === item.sourceType);
+  return (
+    (item.enabled && item.interval === "never") ||
+    ((item.enabled || item.licenseOverride) && !source) ||
+    (item.licenseOverride &&
+      canOverride &&
+      (!item.licenseOverrideReason.trim() || !item.licenseOverrideSource.trim())) ||
+    (item.enabled &&
+      item.updateKind === "site_downloads" &&
+      item.sourceType === "github" &&
+      !source?.gameVersions?.length)
+  );
 }
 
 function AutomationHistory({ base, token, version }: { base: string; token: string; version: number }) {
   const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="focus-ring cursor-pointer">{t("projectAutomation.runHistory")}</summary>
+      {open && <RunPages key={version} base={base} token={token} />}
+    </details>
+  );
+}
+
+function RunPages({ base, token }: { base: string; token: string }) {
+  const { t } = useI18n();
   const [runs, setRuns] = useState<AutomationRun[]>([]);
+  const [cursor, setCursor] = useState("");
+  const [next, setNext] = useState("");
+  const [expanded, setExpanded] = useState(new Set<string>());
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    apiRequest<{ items: AutomationRun[] }>(`${base}/runs`, { signal: controller.signal }, token)
-      .then(value => { if (!controller.signal.aborted) { setRuns(value.items); setError(""); } })
-      .catch(reason => { if (!controller.signal.aborted) setError(errorMessage(reason)); });
-    return () => controller.abort();
-  }, [attempt, base, token, version]);
-  return <details className="mt-4 rounded-lg border border-[var(--line)] p-3">
-    <summary className="cursor-pointer font-bold">{t("projectAutomation.runHistory")}</summary>
-    {error && <div role="alert" className="mt-2"><p>{error}</p><button className="button-secondary focus-ring" type="button" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button></div>}
-    <div className="mt-3 grid gap-2">{runs.map(run => <pre className="overflow-auto rounded-md bg-[var(--panel-subtle)] p-3 text-xs" key={run.id}>{JSON.stringify(run, null, 2)}</pre>)}</div>
-  </details>;
+    let remaining = 20;
+    let timer: number;
+    async function read() {
+      setBusy(true);
+      try {
+        const query = new URLSearchParams({ limit: "20" });
+        if (cursor) query.set("cursor", cursor);
+        const page = await apiRequest<{ items: AutomationRun[]; hasMore: boolean; nextCursor: string }>(
+          base + "/runs?" + query,
+          { signal: controller.signal },
+          token,
+        );
+        if (controller.signal.aborted) return;
+        setError("");
+        setNext(page.hasMore ? page.nextCursor : "");
+        setRuns((old) =>
+          Array.from(new Map([...(cursor ? old : []), ...page.items].map((run) => [run.id, run])).values()),
+        );
+        if (page.items.some((run) => ["pending", "running"].includes(run.status)) && remaining-- > 0)
+          timer = window.setTimeout(read, 5000);
+      } catch (e) {
+        if (!controller.signal.aborted) setError(errorMessage(e));
+      } finally {
+        if (!controller.signal.aborted) setBusy(false);
+      }
+    }
+    timer = window.setTimeout(read, 0);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [base, token, attempt, cursor]);
+  return (
+    <div aria-busy={busy} className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
+      <button
+        type="button"
+        className="button-secondary focus-ring"
+        disabled={busy}
+        onClick={() => {
+          setCursor("");
+          setAttempt(attempt + 1);
+        }}
+      >
+        {t("common.refresh")}
+      </button>
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button type="button" onClick={() => setAttempt(attempt + 1)}>
+            {t("common.retry")}
+          </button>
+        </p>
+      )}
+      {runs.map((run) => (
+        <details
+          key={run.id}
+          className="min-w-0 [overflow-wrap:anywhere]"
+          onToggle={(event) => {
+            const open = event.currentTarget.open;
+            setExpanded((ids) => {
+              const next = new Set(ids);
+              if (open) next.add(run.id);
+              else next.delete(run.id);
+              return next;
+            });
+          }}
+        >
+          <summary className="focus-ring cursor-pointer">
+            {run.createdAt ? new Date(run.createdAt).toLocaleString() : t("mods.detail.notProvided")} ·{" "}
+            {t("projectAutomation.kinds." + run.updateKind)} · {run.status} · {run.id}
+            {run.startedAt &&
+              run.finishedAt &&
+              " · " + Math.round((Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000) + "s"}
+            {run.lastErrorCode || run.lastError ? " · " + (run.lastErrorCode || run.lastError.slice(0, 120)) : ""}
+          </summary>
+          <button
+            type="button"
+            className="button-secondary focus-ring"
+            onClick={() =>
+              Promise.resolve()
+                .then(() => navigator.clipboard.writeText(JSON.stringify(run, null, 2)))
+                .catch(() => setError(t("common.copyFailed")))
+            }
+          >
+            {t("editorFlow.copy")}
+          </button>
+          <pre className="max-h-72 overflow-auto whitespace-pre-wrap">
+            {expanded.has(run.id) && JSON.stringify(run, null, 2)}
+          </pre>
+        </details>
+      ))}
+      {next && !error && (
+        <button type="button" disabled={busy} className="button-secondary focus-ring" onClick={() => setCursor(next)}>
+          {t("editorFlow.more")}
+        </button>
+      )}
+    </div>
+  );
 }
 
 function normalizeSettings(settings: Setting[], sources: Source[]) {
@@ -321,7 +751,11 @@ function normalizeSettings(settings: Setting[], sources: Source[]) {
     return {
       ...fallback,
       ...current,
-      sourceType: current?.sourceType ?? sources.find((source) => fallback.updateKind !== "minecraft_versions" || source.sourceType !== "github")?.sourceType ?? "",
+      sourceType:
+        current?.sourceType ??
+        sources.find((source) => fallback.updateKind !== "minecraft_versions" || source.sourceType !== "github")
+          ?.sourceType ??
+        "",
     };
   });
 }

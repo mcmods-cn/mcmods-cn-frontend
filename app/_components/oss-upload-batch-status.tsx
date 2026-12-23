@@ -6,9 +6,11 @@ import { useI18n } from "../_lib/i18n-provider";
 export function OSSUploadBatchStatus({
   busy,
   onRetry,
+  onRemove,
   tasks,
 }: {
   busy: boolean;
+  onRemove?: (key:string)=>void;
   onRetry: (key: string) => void;
   tasks: Array<Pick<OSSUploadBatchTask<unknown>, "error" | "key" | "name" | "stage" | "uploadedFileId">>;
 }) {
@@ -35,6 +37,7 @@ export function OSSUploadBatchStatus({
               </span>
             </div>
             {task.error ? <p className="mt-1 text-[var(--red)]">{task.error}</p> : null}
+            {onRemove&&failed(task)>0&&<button className="button-secondary focus-ring mt-2" type="button" disabled={busy} onClick={()=>onRemove(task.key)}>{t("common.delete")} {task.name}</button>}
             {task.stage === "failed" ? (
               <button className="button-secondary mt-2" disabled={busy} type="button" onClick={() => onRetry(task.key)}>
                 {t("common.retry")}

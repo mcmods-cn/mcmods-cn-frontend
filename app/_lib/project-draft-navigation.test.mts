@@ -29,9 +29,9 @@ test("login returns to the full internal resource, import and recipient queries"
 });
 
 test("Next repeated import parameters are rejected before an editor can start a job", () => {
-  const allowed = ["modrinth", "curseforge"];
+  const allowed = "plugin";
   for (const input of [{ url: ["a", "b"] }, { method: ["x"] }, { provider: ["x"] }, { method: "modrinth", provider: "curseforge" },
     { url: "a", method: "github" }, { method: "modrinth", url: "  " }]) assert.equal(parseProjectImportQuery(input, allowed), null);
   assert.deepEqual(parseProjectImportQuery({}, allowed), { importMethod: "manual", importURL: "" });
-  assert.deepEqual(parseProjectImportQuery({ method: "modrinth", url: " https://modrinth.com/mod/a " }, allowed), { importMethod: "modrinth", importURL: "https://modrinth.com/mod/a" });
+  assert.deepEqual(parseProjectImportQuery({ method: "modrinth", url: " https://modrinth.com/plugin/a/files?secret=private#details " }, allowed), { importMethod: "modrinth", importURL: "https://modrinth.com/plugin/a" });
 });

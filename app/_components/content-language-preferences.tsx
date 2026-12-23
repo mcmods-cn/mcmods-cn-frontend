@@ -20,6 +20,8 @@ function ContentLanguagePreferencesSession({ token }: { token: string }) {
   const [editableLocales, setEditableLocales] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState("");
+  const dirty = saved !== JSON.stringify([primary.trim(), secondary.trim()]);
   const [loaded, setLoaded] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const savingRef = useRef(false);
@@ -30,7 +32,8 @@ function ContentLanguagePreferencesSession({ token }: { token: string }) {
     [editableLocales, primary],
   );
   const secondaryIsEditable = useMemo(
-    () => editableLocales.some((locale) => locale.toLowerCase() === secondary.trim().replaceAll("_", "-").toLowerCase()),
+    () =>
+      editableLocales.some((locale) => locale.toLowerCase() === secondary.trim().replaceAll("_", "-").toLowerCase()),
     [editableLocales, secondary],
   );
 
@@ -43,6 +46,7 @@ function ContentLanguagePreferencesSession({ token }: { token: string }) {
         loadedToken.current = token;
         setLoaded(true);
         setMessage("");
+        setSaved(JSON.stringify([settings.primaryLocale, settings.secondaryLocale]));
         setPrimary(settings.primaryLocale);
         setSecondary(settings.secondaryLocale);
         setEditableLocales(settings.editableLocales);
@@ -53,11 +57,13 @@ function ContentLanguagePreferencesSession({ token }: { token: string }) {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [attempt, t, token]);
 
   async function save() {
-    if (!loaded || savingRef.current) return;
+    if (!loaded || !dirty || savingRef.current) return;
     if (!primary.trim() || !secondary.trim()) {
       setMessage(t("contentLanguage.required"));
       return;
@@ -71,6 +77,7 @@ function ContentLanguagePreferencesSession({ token }: { token: string }) {
     setMessage("");
     try {
       const settings = await saveContentLanguageSettings(primary.trim(), secondary.trim(), token);
+      setSaved(JSON.stringify([settings.primaryLocale, settings.secondaryLocale]));
       setPrimary(settings.primaryLocale);
       setSecondary(settings.secondaryLocale);
       setEditableLocales(settings.editableLocales);
@@ -83,48 +90,84 @@ function ContentLanguagePreferencesSession({ token }: { token: string }) {
     }
   }
 
-  return <section className="rounded-lg border border-[var(--line)] p-4">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h3 className="font-semibold">{t("contentLanguage.title")}</h3>
-        <p className="mt-1 max-w-3xl text-sm text-[var(--muted)]">{t("contentLanguage.description")}</p>
+  return (
+    <section className="rounded-lg border border-[var(--line)] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="font-semibold">{t("contentLanguage.title")}</h3>
+          <p className="mt-1 max-w-3xl text-sm text-[var(--muted)]">{t("contentLanguage.description")}</p>
+        </div>
+        {primary && !loading ? (
+          <span
+            className={`rounded-md px-2 py-1 text-xs font-bold ${primaryIsEditable ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}
+          >
+            {t(primaryIsEditable ? "contentLanguage.editablePrimary" : "contentLanguage.translationOnlyPrimary")}
+          </span>
+        ) : null}
       </div>
-      {primary && !loading ? <span className={`rounded-md px-2 py-1 text-xs font-bold ${primaryIsEditable ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
-        {t(primaryIsEditable ? "contentLanguage.editablePrimary" : "contentLanguage.translationOnlyPrimary")}
-      </span> : null}
-    </div>
-    <div className="mt-4 grid gap-4 md:grid-cols-2">
-      <div className="grid gap-2 text-sm font-semibold">
-        <span>{t("contentLanguage.primary")}</span>
-        <MinecraftLanguagePicker
-          disabled={loading || saving || !loaded}
-          multiple={false}
-          title={t("contentLanguage.selectPrimary")}
-          values={primary ? [primary] : []}
-          onChange={(values) => setPrimary(values[0] ?? "")}
-        />
-        <small className="font-normal text-[var(--muted)]">{t("contentLanguage.primaryHint")}</small>
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <div className="grid gap-2 text-sm font-semibold">
+          <span>{t("contentLanguage.primary")}</span>
+          <MinecraftLanguagePicker
+            disabled={loading || saving || !loaded}
+            multiple={false}
+            title={t("contentLanguage.selectPrimary")}
+            values={primary ? [primary] : []}
+            onChange={(values) => {
+              setMessage("");
+              setPrimary(values[0] ?? "");
+            }}
+          />
+          <small className="font-normal text-[var(--muted)]">{t("contentLanguage.primaryHint")}</small>
+        </div>
+        <div className="grid gap-2 text-sm font-semibold">
+          <span>{t("contentLanguage.secondary")}</span>
+          <MinecraftLanguagePicker
+            disabled={loading || saving || !loaded}
+            multiple={false}
+            optionCodes={editableLocales}
+            title={t("contentLanguage.selectSecondary")}
+            values={secondary ? [secondary] : []}
+            onChange={(values) => {
+              setMessage("");
+              setSecondary(values[0] ?? "");
+            }}
+          />
+          <small className="font-normal text-[var(--muted)]">{t("contentLanguage.secondaryHint")}</small>
+        </div>
       </div>
-      <div className="grid gap-2 text-sm font-semibold">
-        <span>{t("contentLanguage.secondary")}</span>
-        <MinecraftLanguagePicker
-          disabled={loading || saving || !loaded}
-          multiple={false}
-          optionCodes={editableLocales}
-          title={t("contentLanguage.selectSecondary")}
-          values={secondary ? [secondary] : []}
-          onChange={(values) => setSecondary(values[0] ?? "")}
-        />
-        <small className="font-normal text-[var(--muted)]">{t("contentLanguage.secondaryHint")}</small>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-[var(--muted)]">{t("contentLanguage.chineseFallbackHint")}</p>
+        <button
+          className="button-primary focus-ring"
+          disabled={loading || saving || !loaded || !dirty}
+          type="button"
+          onClick={() => void save()}
+        >
+          {saving ? t("admin.saving") : t("contentLanguage.save")}
+        </button>
       </div>
-    </div>
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-      <p className="text-xs text-[var(--muted)]">{t("contentLanguage.chineseFallbackHint")}</p>
-      <button className="button-primary focus-ring" disabled={loading || saving || !loaded} type="button" onClick={() => void save()}>
-        {saving ? t("admin.saving") : t("contentLanguage.save")}
-      </button>
-    </div>
-    {!loading && !loaded ? <button className="button-secondary focus-ring mt-3" type="button" onClick={() => { setLoading(true); setAttempt(value => value + 1); }}>{t("common.retry")}</button> : null}
-    {message ? <p role="status" className="mt-3 rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm">{message}</p> : null}
-  </section>;
+      {!loading && !loaded ? (
+        <button
+          className="button-secondary focus-ring mt-3"
+          type="button"
+          onClick={() => {
+            setLoading(true);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          {t("common.retry")}
+        </button>
+      ) : null}
+      {dirty && loaded && !message ? <p role="status">{t("editorFlow.unsaved")}</p> : null}
+      {message ? (
+        <p
+          role="status"
+          className="mt-3 rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm"
+        >
+          {message}
+        </p>
+      ) : null}
+    </section>
+  );
 }

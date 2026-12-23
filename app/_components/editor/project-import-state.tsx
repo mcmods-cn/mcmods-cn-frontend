@@ -33,7 +33,7 @@ export function ProjectImportState({ state }: { state: ImportState }) {
           </div>
         </>
       ) : (
-        <p role="status">{t("common.loading")}</p>
+        <button type="button" className="button-secondary focus-ring" onClick={state.pause}>{t("editorFlow.pause")}</button>
       )}
     </section>
   );

@@ -57,6 +57,7 @@ import { ReviewLockGate } from "./review-edit-lock";
 import { modDraftProject } from "../_lib/draft-project-link.mts";
 import { useAutoDraft } from "../_lib/use-auto-draft";
 import { mergeImported } from "../_lib/editor-merge.mts";
+import {hasProjectTranslation} from "../_lib/project-form.mts";
 import { ProjectImportState } from "./editor/project-import-state";
 import { FilePreview } from "./editor/file-preview";
 import { useProjectImages } from "./editor/use-project-images";
@@ -545,6 +546,7 @@ function ModEditorForm({
       <PageFeedback
         title={importing ? t("mods.submission.importProgress", { progress: importProgress }) : t("common.loading")}
         progress={importing ? importProgress : undefined}
+        action={importing?<ProjectImportState state={importState}/>:undefined}
       />
     );
   }
@@ -1160,9 +1162,7 @@ function payloadFromDraft(draft: ModDraft): CreateModPayload {
     summary: draft.summary,
     modIds: draft.modIds,
     defaultLocale: draft.defaultLocale,
-    localizations: draft.localizations.filter(
-      (item) => item.name.trim() || item.summary.trim() || item.contentMarkdown.trim(),
-    ),
+    localizations: draft.localizations.filter(hasProjectTranslation),
     environment: draft.environment,
     primaryCategory: draft.primaryCategory,
     compatibilities: draft.compatibilities,

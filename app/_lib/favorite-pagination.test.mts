@@ -35,7 +35,8 @@ test("favorite selectors and public pages keep bounded cursor histories", () => 
     assert.equal(source.match(/useHistoryPage\(true,/g)?.length, expected);
     assert.equal(source.match(/<FavoritePages pages=/g)?.length, expected);
   }
-  assert.match(history, /setLoaded\(\{ path: requested\.path, page \}\)/);
+  assert.match(history, /setLoaded\(\{ path: requested\.path, page, read \}\)/);
+  assert.match(history, /loaded\?\.read === read \? loaded\.page : undefined/);
   assert.match(history, /const path = loaded\?\.path/);
   assert.match(history, /canGoNext: !loading && !message && Boolean\(page\?\.hasMore && page\.nextCursor\)/);
   assert.match(history, /request\(\[\.\.\.path, page\.nextCursor\]\)/);

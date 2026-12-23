@@ -24,7 +24,7 @@ test("project automation consumes the canonical camelCase response contract dire
   ]) {
     assert.doesNotMatch(source, new RegExp(`\\b${legacy}\\b`));
   }
-  assert.match(source, /apiRequest<\{ items: AutomationRun\[\] \}>/);
+  assert.match(source, /apiRequest<\{\s*items: ?AutomationRun\[\];\s*hasMore: ?boolean;\s*nextCursor: ?string;?\s*\}>/);
   assert.match(source, /key=\{run\.id\}/);
 });
 

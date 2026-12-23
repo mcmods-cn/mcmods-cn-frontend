@@ -203,7 +203,12 @@ test("OCT02-FP-063: source binding retains its form after await and refresh erro
     assert.equal(saves, 1);
     await panel.getByRole("button", { name: "Run now", exact: true }).nth(1).click();
     await panel.getByRole("alert").filter({ hasText: "Synthetic automation refresh unavailable" }).waitFor();
-    assert.equal(await panel.getByText("The auto-update run was queued.", { exact: true }).count(), 0);
+    assert.equal(await panel.getByText(/The auto-update run was queued/).count(), 0);
+    assert.equal(runs, 0, "a failed prerequisite read must not run stale settings");
+    failRead = false;
+    await panel.getByRole("button", { name: "Run now", exact: true }).nth(1).click();
+    await panel.getByText(/The auto-update run was queued/).waitFor();
+    await panel.getByRole("alert").filter({ hasText: "Synthetic automation refresh unavailable" }).waitFor();
     assert.equal(runs, 1);
   } finally { pendingBind.resolve({ data: {} }); await browser.close(); }
 });
@@ -225,13 +230,14 @@ test("P1 running a changed source saves only that kind and retains the other uns
     if (path === base && method === "PUT") {
       const payload = JSON.parse(body) as { items: Array<{kind: string; sourceType: string; interval: string}> };
       assert.equal(payload.items.length, 3);
+      assert.equal(payload.items.find(item => item.kind === "minecraft_versions")?.interval, "week", "preserves concurrent updates to a sibling setting");
       assert.equal(payload.items.find(item => item.kind === "changelog")?.sourceType, "github");
       assert.equal(payload.items.find(item => item.kind === "site_downloads")?.interval, "never");
       settings[1].sourceType = "github";
       actions.push("save");
       return { data };
     }
-    if (path === base) return { data };
+    if (path === base) return actions.includes("run")?{status:503,error:"Refresh unavailable"}:{ data };
     if (path === base + "/runs" && method === "POST") {
       assert.equal(JSON.parse(body).kind, "changelog");
       assert.equal(settings[1].sourceType, "github");
@@ -247,9 +253,12 @@ test("P1 running a changed source saves only that kind and retains the other uns
     const changelog = panel.locator("article").nth(1);
     const downloads = panel.locator("article").nth(2);
     await downloads.getByRole("combobox").nth(1).selectOption("month");
+    settings[0].interval="week";
+    settings[0].updatedAt="2026-11-03T00:00:00Z";
     await changelog.getByRole("combobox").first().selectOption("github");
     await changelog.getByRole("button", { name: "Save and run" }).click();
-    await panel.getByText("The auto-update run was queued.").waitFor();
+    await panel.getByText("Refresh unavailable",{exact:false}).first().waitFor();
+    await panel.getByText(/The auto-update run was queued.*run000001/).waitFor();
     assert.deepEqual(actions, ["save", "run"]);
     assert.equal(await downloads.getByRole("combobox").nth(1).inputValue(), "month");
   } finally { await browser.close(); }
@@ -570,7 +579,8 @@ test("project automation viewers read configuration or history independently of 
   for (const permission of ["project.auto_update.view", "project.auto_update.view_logs", "project.auto_update.configure"]) {
     const paths: string[] = [];
     const grants = permission.endsWith("configure") ? [permission, "project.auto_update.view"] : [permission];
-    const exception = { licenseOverride: true, licenseOverrideReason: "Publisher permission", licenseOverrideSource: "https://example.invalid/license" };
+    // The viewer lacks redistribution_override. The API hides the reason and source.
+    const exception = { licenseOverride: true };
     let interval = "month";
     let writes = 0;
     const browser = await providerPage(({ path, method, body }) => {
@@ -580,7 +590,7 @@ test("project automation viewers read configuration or history independently of 
         writes++;
         const items = JSON.parse(body).items as Array<Record<string, unknown>>;
         const selected = items.find(item => item.kind === "site_downloads");
-        assert.deepEqual(selected, { kind: "site_downloads", sourceType: "modrinth", interval: "week", enabled: true, ...exception });
+        assert.deepEqual(selected, { kind: "site_downloads", sourceType: "modrinth", interval: "week", enabled: true });
         interval = "week";
         return { data: {} };
       }
@@ -598,8 +608,10 @@ test("project automation viewers read configuration or history independently of 
       const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Project auto updates", exact: true }) });
       await panel.getByRole("heading", { name: "Project auto updates", exact: true }).waitFor();
       if (permission.endsWith("logs")) {
+        assert.deepEqual(paths, [], "closed history must not fetch logs");
         await panel.locator("summary").click();
-        await panel.getByText(/visible-run/).waitFor();
+        await panel.locator("summary").filter({hasText:"visible-run"}).waitFor();
+        assert.equal(await panel.locator("pre").filter({hasText:"visible-run"}).isVisible(),false);
         assert.deepEqual(paths, [base + "/runs"]);
         assert.equal(await panel.getByRole("button", { name: "Save", exact: true }).count(), 0);
       } else {
@@ -609,13 +621,14 @@ test("project automation viewers read configuration or history independently of 
           const downloads = panel.locator("article").filter({ has: page.getByRole("heading", { name: "Site downloads", exact: true }) });
           assert.equal(await downloads.getByRole("combobox", { name: "Source", exact: true }).isDisabled(), true);
           assert.equal(await downloads.getByRole("checkbox", { name: "Use a manual license exception" }).isDisabled(), true);
-          assert.equal(await downloads.getByRole("textbox", { name: "Exception reason" }).isDisabled(), true);
+          assert.equal(await downloads.getByRole("textbox", { name: "Exception reason" }).count(), 0);
+          assert.equal(await downloads.getByRole("textbox", {name:"Exception source"}).count(),0);
           await downloads.getByRole("combobox", { name: "Schedule" }).selectOption("week");
           await save.click();
           await panel.getByText("Auto-update settings saved.", { exact: true }).waitFor();
         } else assert.equal(await save.isDisabled(), true);
         assert.equal(await panel.locator("summary").count(), 0);
-        assert.deepEqual(paths, permission.endsWith("configure") ? [base, base] : [base]);
+        assert.deepEqual(paths, permission.endsWith("configure") ? [base, base, base] : [base]);
       }
       assert.equal(writes, permission.endsWith("configure") ? 1 : 0);
       assert.equal(await panel.locator('input[name="url"]').count(), 0);

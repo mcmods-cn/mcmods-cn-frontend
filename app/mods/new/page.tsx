@@ -3,7 +3,7 @@ import { parseProjectImportQuery, type ProjectImportQuery } from "../../_lib/pro
 import { ModEditor } from "../../_components/mod-editor";
 
 export default async function NewModPage({ searchParams }: { searchParams: Promise<ProjectImportQuery> }) {
-  const source = parseProjectImportQuery(await searchParams, ["modrinth", "curseforge", "github"]);
+  const source = parseProjectImportQuery(await searchParams, "mod");
   if (!source) return <InvalidProjectImport manualPath="/mods/new" />;
   return <ModEditor {...source} />;
 }

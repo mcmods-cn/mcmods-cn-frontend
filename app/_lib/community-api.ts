@@ -45,6 +45,8 @@ export type CreatorLocalization = {
 };
 
 type CreatorWork = {
+  type: string;
+  url: string;
   uniqueId: string;
   siteId: string;
   primaryName: string;
@@ -63,6 +65,11 @@ export type CreatorDetail = {
   members: CreatorMember[];
   teams: CreatorTeamMembership[];
   works: CreatorWork[];
+  worksHasMore: boolean;
+  collaboratorsHasMore: boolean;
+  claimUnavailableReason?: "permission" | "team" | "unpublished" | "claimed" | "pending" | "";
+  membersVersion: string;
+  managedMembers: Array<{creatorId:string;roleId:string;title:string;status:string;displayOrder:number}> | null;
   claimedUser: {
     id: string;
     publicId: string;

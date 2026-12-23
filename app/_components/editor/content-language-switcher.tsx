@@ -53,7 +53,7 @@ export function ContentLanguageSwitcher<TFields>({
       <strong className="text-sm">{labels.title ?? t("common.language")}</strong>
       <LocalizationStatusBadge version={selectedVersion as LocalizationVersion<unknown> | undefined} labels={labels} />
     </div>
-    <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label={labels.title ?? t("common.language")}>
+    <div className="mt-3 flex flex-wrap gap-2" role={panelId ? "tablist" : "group"} aria-label={labels.title ?? t("common.language")}>
       {supportedLocales.map((item) => {
         const version = findLocalizationVersion(versions, item.code);
         const editableLocale = toEditableContentLanguage(item.code);
@@ -62,7 +62,8 @@ export function ContentLanguageSwitcher<TFields>({
         const errorId = errorIds?.[item.code];
         return <button
           aria-describedby={errorId}
-          aria-selected={selected}
+          aria-selected={panelId ? selected : undefined}
+          aria-pressed={panelId ? undefined : selected}
           aria-controls={panelId}
           className={`focus-ring rounded-md border px-3 py-2 text-left text-sm font-bold transition ${selected ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-subtle)] hover:border-[var(--accent)]"}`}
           disabled={disabled || unavailable}
@@ -72,8 +73,8 @@ export function ContentLanguageSwitcher<TFields>({
             if (node) buttonRefs.current.set(item.code, node);
             else buttonRefs.current.delete(item.code);
           }}
-          role="tab"
-          tabIndex={selected ? 0 : -1}
+          role={panelId ? "tab" : undefined}
+          tabIndex={!panelId || selected ? 0 : -1}
           title={unavailable ? labels.unavailable : undefined}
           type="button"
           onClick={() => onChange(item.code)}

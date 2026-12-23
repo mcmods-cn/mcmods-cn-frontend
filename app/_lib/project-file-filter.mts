@@ -1,0 +1,43 @@
+import type { ProjectFilesResponse } from "./project-download-api";
+
+export type FileFilter = { version: string; loader: string };
+
+// Limit upstream work even when a rare combination only occurs on very old releases.
+export async function filteredFilePage(
+  filter: FileFilter,
+  cursor: string,
+  read: (cursor: string) => Promise<ProjectFilesResponse>,
+) {
+  const versions = new Set<string>(),
+    loaders = new Set<string>();
+  const seen = new Set<string>();
+  for (let count = 1; ; count++) {
+    if (seen.has(cursor)) throw new Error("Invalid file cursor");
+    seen.add(cursor);
+    const page = await read(cursor);
+    if (page.warnings?.[page.source] || page.warnings?.providers) return page;
+    for (const value of page.versions) versions.add(value);
+    for (const value of page.loaders) loaders.add(value);
+    const items = page.items.filter(
+      (item) =>
+        (!filter.version || item.gameVersions.includes(filter.version)) &&
+        (!filter.loader || item.loaders.includes(filter.loader)),
+    );
+    if (page.hasMore && (!page.nextCursor || seen.has(page.nextCursor))) throw new Error("Invalid file cursor");
+    if (items.length || !page.hasMore || count === 3)
+      return { ...page, items, versions: [...versions], loaders: [...loaders] };
+    cursor = page.nextCursor;
+  }
+}
+export function decodeFileCursor(scope: string, encoded: string) {
+  if (!encoded) return "";
+  try {
+    const [value, cursor] = JSON.parse(Buffer.from(encoded, "base64url").toString());
+    if (value === scope && typeof cursor === "string" && cursor.length <= 4096 && /^[a-z0-9_-]+$/i.test(cursor))
+      return cursor;
+  } catch {}
+  return null;
+}
+export function encodeFileCursor(scope: string, cursor: string) {
+  return cursor ? Buffer.from(JSON.stringify([scope, cursor])).toString("base64url") : "";
+}

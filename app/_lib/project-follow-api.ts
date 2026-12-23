@@ -25,8 +25,8 @@ export type FollowedProjectPage = {
   nextCursor: string;
 };
 
-export function loadProjectFollowStatus(token: string, publicId: string) {
-  return apiRequest<ProjectFollowStatus>(`/api/v1/projects/${encodeURIComponent(publicId)}/follow`, {}, token);
+export function loadProjectFollowStatus(token: string, publicId: string,signal?:AbortSignal) {
+  return apiRequest<ProjectFollowStatus>(`/api/v1/projects/${encodeURIComponent(publicId)}/follow`, {signal}, token);
 }
 
 export function followProject(token: string, publicId: string) {

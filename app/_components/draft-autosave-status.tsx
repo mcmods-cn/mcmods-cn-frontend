@@ -114,16 +114,19 @@ export function DraftRevisionComparison<T extends object>({
   draft,
   snapshot,
   original,
+  requireResolution = false,
   onConfirm,
 }: {
   draft: T;
   snapshot: T;
   original?: T;
+  requireResolution?: boolean;
   onConfirm: (merged: T) => void;
 }) {
   const { t } = useI18n();
   const { differences, merge } = compareDraft(draft, snapshot, original);
   const [picks, setPicks] = useState<Record<string, boolean>>({});
+  const unresolved = (d: (typeof differences)[number]) => requireResolution && d.conflict && picks[d.id] === undefined;
   const chosen = new Set(differences.filter((d) => picks[d.id] ?? d.preferPublished).map((d) => d.id));
   return (
     <section className="my-4 grid min-w-0 gap-2 rounded-lg border border-[var(--warning)] p-3" aria-live="polite">
@@ -148,7 +151,7 @@ export function DraftRevisionComparison<T extends object>({
                   <input
                     type="radio"
                     name={"merge-" + d.id}
-                    checked={chosen.has(d.id) === remote}
+                    checked={!unresolved(d) && chosen.has(d.id) === remote}
                     onChange={() => setPicks({ ...picks, [d.id]: remote })}
                   />
                   {t(remote ? "editorFlow.published" : "editorFlow.mine")}
@@ -160,7 +163,7 @@ export function DraftRevisionComparison<T extends object>({
             </div>
           </fieldset>
         ))}
-        <button className="button-secondary focus-ring" type="button" onClick={() => onConfirm(merge(chosen))}>
+        <button className="button-secondary focus-ring" type="button" disabled={differences.some(unresolved)} onClick={() => onConfirm(merge(chosen))}>
           {t("editorFlow.merge")}
         </button>
       </details>

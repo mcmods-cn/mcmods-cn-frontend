@@ -3,7 +3,7 @@ import { parseProjectImportQuery, type ProjectImportQuery } from "../../_lib/pro
 import { ModpackEditor } from "../../_components/modpack-editor";
 
 export default async function NewModpackPage({ searchParams }: { searchParams: Promise<ProjectImportQuery> }) {
-  const source = parseProjectImportQuery(await searchParams, ["modrinth", "curseforge"]);
+  const source = parseProjectImportQuery(await searchParams, "modpack");
   if (!source) return <InvalidProjectImport manualPath="/modpacks/new" />;
   return <ModpackEditor {...source} />;
 }

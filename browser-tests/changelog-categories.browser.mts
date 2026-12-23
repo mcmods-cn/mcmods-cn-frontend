@@ -21,14 +21,15 @@ for (const editing of [false, true]) test(`OCT02 category pagination ${editing ?
     if (path === "/api/v1/review-locks/project_changelog/catlog001") return { data: { locked: false, subscribed: false, canSubscribe: false } };
     if (path === "/api/v1/users/me/drafts" && method === "POST") return { data: { id: "draft0001", updatedAt: "2026-10-02T00:00:00Z" } };
     if (path === "/api/v1/changelogs/catlog001") return { data: { target, item: { id: "catlog001", eventAt: "2026-10-02T00:00:00Z", minecraftVersions: ["1.21"], projectVersion: "Existing version", defaultLocale: "en-US", category: categories[100], localizations: [{ locale: "en-US", bodyMarkdown: "Existing body" }] } } };
-    if (path === "/api/v1/changelogs") {
-      if (method !== "GET") { writes++; return { status: 500, error: "This fixture must not submit a changelog" }; }
-      assert.equal(url.searchParams.get("targetType"), "mod");
-      assert.equal(url.searchParams.get("targetId"), target.id);
-      const locale = url.searchParams.get("locale") || "en-US";
-      return { data: { target, categories: categories.slice(0, 100), categoriesHasMore: true, categoriesNextCursor: `category-page-2-${locale}`, items: [], limit: 20, hasMore: false, nextCursor: "" } };
-    }
-    if (path === "/api/v1/changelogs/categories") {
+    if(path==="/api/v1/changelogs"){writes++;return {status:500,error:"Editor should not fetch the timeline or submit a changelog"}}
+    if(path==="/api/v1/changelogs/categories"){
+      if(!url.searchParams.has("cursor")){
+        assert.equal(method,"GET");
+        assert.equal(url.searchParams.get("targetType"),"mod");
+        assert.equal(url.searchParams.get("targetId"),target.id);
+        const locale=url.searchParams.get("locale")||"en-US";
+        return {data:{target,categories:categories.slice(0,100),hasMore:true,nextCursor:`category-page-2-${locale}`,limit:100}};
+      }
       assert.equal(method, "GET");
       assert.equal(url.searchParams.get("targetType"), "mod");
       assert.equal(url.searchParams.get("targetId"), target.id);
@@ -78,7 +79,7 @@ for (const leave of ["route", "account"] as const) test(`pending changelog write
       return { data: { id: "catlog001", reviewStatus: "pending", changeRequestId: "change001" } };
     }
     if (path === "/api/v1/changelogs/catlog001") return { data: { target, item: { id: "catlog001", eventAt: "2026-10-02T00:00:00Z", minecraftVersions: ["1.21"], projectVersion: "1.0", defaultLocale: "en-US", localizations: [{ locale: "en-US", bodyMarkdown: "Working release" }] } } };
-    if (path === "/api/v1/changelogs") return { data: { target, categories: [], items: [], hasMore: false } };
+    if (path === "/api/v1/changelogs/categories") return { data: { target, categories: [], nextCursor:"", hasMore: false } };
     if (path === "/api/v1/community/posts") return { data: { items: [], hasMore: false } };
     if (path === "/api/v1/users/me/drafts") return { data: { updatedAt: "2026-12-03T00:00:00Z" } };
     if (path === "/api/v1/users/me/drafts/complete") { completions++; return { data: { completed: true } }; }

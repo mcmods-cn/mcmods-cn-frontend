@@ -17,7 +17,7 @@ export function useLibraryLocation(fields: readonly CatalogSortField[], fallback
   const params = new URLSearchParams(search);
   const candidate = normalizeCatalogSortField(params.get("sort"), fallback);
   const sort = fields.includes(candidate) ? candidate : fallback;
-  const order = normalizeCatalogSortDirection(params.get("order"));
+  const order = normalizeCatalogSortDirection(params.get("order"), "desc", fallback === "name" ? fallback : undefined);
   const q = params.get("q") || "";
   const kind = params.get("kind");
   const model = params.get("model");
@@ -61,7 +61,7 @@ export function useLibraryPosition(target: number, page: number, settled: boolea
 
 // Only carry the catalog query and a public card ID across same-tab navigation.
 // Never interpret an arbitrary return URL supplied by a detail link.
-export function useLibraryReturn(path: "/skins" | "/blueprints", id: string, actor = "guest") {
+export function useLibraryReturn(path: "/skins" | "/blueprints" | "/authors", id: string, actor = "guest") {
   const storageKey = "mcmods:library-return:" + path + ":" + actor;
   return useSyncExternalStore(subscribe, () => {
     try {
@@ -75,7 +75,7 @@ export function useLibraryReturn(path: "/skins" | "/blueprints", id: string, act
   }, () => path);
 }
 
-export function markLibraryCard(path: "/skins" | "/blueprints", id: string, actor = "guest") {
+export function markLibraryCard(path: "/skins" | "/blueprints" | "/authors", id: string, actor = "guest") {
   const params = new URLSearchParams(location.search);
   for (const key of Array.from(params.keys())) {
     if (!["q", "kind", "model", "sort", "order", "page"].includes(key)) params.delete(key);

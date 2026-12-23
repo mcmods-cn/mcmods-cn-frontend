@@ -77,20 +77,20 @@ function SkinResults({ actor, target, query, kind, model, sort, order, ready, to
   const read = useCallback((cursor: string, signal: AbortSignal) => loadSkins({
     q: query, kind, model: kind === "cape" ? "" : model, sort, order, limit: pageSize, cursor,
   }, token || undefined, signal), [query, kind, model, sort, order, token]);
-  const pages = useHistoryPage(ready, read, t("skins.loadFailed"));
+  const {headingRef,...pages} = useHistoryPage(ready, read, t("skins.loadFailed"));
   const { page: records, loading, message: error } = pages;
   useLibraryPosition(target, pages.pageNumber, !!records && !loading && !error, pages.canGoNext, pages.next);
   const start = records?.items.length ? (pages.pageNumber - 1) * pageSize + 1 : 0;
   const end = start ? start + (records?.items.length ?? 0) - 1 : 0;
   return <section className="mx-auto max-w-7xl px-4 py-7">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--muted)]">
-          <span>{t("skins.cursorResults", { start, end })}</span>
+          <h2 ref={headingRef} tabIndex={-1} className="focus-ring">{t("skins.cursorResults", { start, end })}</h2>
           <button className="font-bold text-[var(--accent)] hover:underline" type="button" onClick={resetFilters}>{t("skins.resetFilters")}</button>
         </div>
         {error ? <div className="surface rounded-lg border border-[var(--red)]/40 bg-[var(--red)]/10 p-4 text-sm font-bold text-[var(--red)]"><p role="alert">{error}</p><button className="button-secondary focus-ring mt-2" type="button" onClick={pages.retry}>{t("common.retry")}</button></div> : null}
-        {loading ? <p className="py-20 text-center font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
+        {loading && !records ? <p className="py-20 text-center font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
         {!loading && !error && records?.items.length === 0 ? <p className="surface rounded-lg p-12 text-center text-[var(--muted)]">{t("skins.empty")}</p> : null}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div aria-busy={loading} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {records?.items.map((texture) => <SkinCard actor={actor} key={texture.publicId} locale={locale} texture={texture} />)}
         </div>
         {pages.hasPagination ? (

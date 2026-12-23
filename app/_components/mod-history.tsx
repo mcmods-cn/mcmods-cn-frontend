@@ -30,7 +30,7 @@ function ModHistoryPage({ siteId }: { siteId: string }) {
       apiRequest<BackendModRevisionList>(modRevisionHistoryPagePath(siteId, cursor), { signal }, token),
     [siteId, token],
   );
-  const { page, message, loading, retry, pageNumber, hasPagination, canGoNext, canGoBack, next, previous } =
+  const { headingRef,page, message, loading, retry, pageNumber, hasPagination, canGoNext, canGoBack, next, previous } =
     useHistoryPage(ready, read, t("mods.history.loadFailed"));
   const items = page?.items ?? [];
   // The revision aggregate key (modId) is the project's public unique ID.
@@ -43,14 +43,14 @@ function ModHistoryPage({ siteId }: { siteId: string }) {
 
   const sortedSelection = [...selected].sort((left, right) => left.version - right.version);
   return (
-    <main className="min-h-screen bg-[var(--background)] px-4 py-6 text-[var(--foreground)]">
+    <main aria-busy={loading} className="min-h-screen bg-[var(--background)] px-4 py-6 text-[var(--foreground)]">
       <div className="mx-auto max-w-6xl">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <Link className="text-sm font-bold text-[var(--accent)]" href={`/mods/${siteId}`}>
               {t("mods.history.back")}
             </Link>
-            <h1 className="mt-2 text-3xl font-black">{t("mods.history.title")}</h1>
+            <h1 ref={headingRef} tabIndex={-1} className="mt-2 text-3xl font-black">{t("mods.history.title")}</h1>
             <p className="mt-2 text-sm text-[var(--muted)]">{t("mods.history.description")}</p>
           </div>
           <div className="flex flex-wrap gap-2">

@@ -43,9 +43,9 @@ export function SiteChangelogListPage() {
 function SiteChangelogList({ locale }: { locale: string }) {
   const { t } = useI18n();
   const read = useCallback((cursor: string, signal: AbortSignal) => loadSiteChangelogs(locale, cursor, signal), [locale]);
-  const { page, message, loading, retry, canGoBack, canGoNext, previous, next } = useHistoryPage(true, read, t("common.loadFailed"));
+  const { headingRef,page, message, loading, retry, canGoBack, canGoNext, previous, next } = useHistoryPage(true, read, t("common.loadFailed"));
   return <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]"><section className="mx-auto max-w-5xl">
-    <AffairsHeader kicker={t("siteAffairs.title")} title={t("siteAffairs.changelogs")} />
+    <AffairsHeader kicker={t("siteAffairs.title")} title={t("siteAffairs.changelogs")}  headingRef={headingRef} />
     <ListStatus loading={loading} message={message} retry={retry} initial={!page} />
     <div aria-busy={loading} className="mt-7 grid gap-4">{page?.items.map((item) => <article className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5" key={item.id}>
       <time className="text-sm font-bold text-[var(--accent)]" dateTime={item.changeDate}>{formatDate(item.changeDate, locale)}</time>
@@ -79,9 +79,9 @@ function SiteChangelogDetailContent({ id }: { id: string }) {
 
 export function BlackroomListPage() {
   const { t } = useI18n();
-  const { page, message, loading, retry, canGoBack, canGoNext, previous, next } = useHistoryPage(true, loadBlackroom, t("common.loadFailed"));
+  const { headingRef,page, message, loading, retry, canGoBack, canGoNext, previous, next } = useHistoryPage(true, loadBlackroom, t("common.loadFailed"));
   return <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]"><section className="mx-auto max-w-6xl">
-    <AffairsHeader kicker={t("siteAffairs.title")} title={t("siteAffairs.blackroom")} />
+    <AffairsHeader kicker={t("siteAffairs.title")} title={t("siteAffairs.blackroom")}  headingRef={headingRef} />
     <ListStatus loading={loading} message={message} retry={retry} initial={!page} />
     <div aria-busy={loading} className="mt-7 grid gap-4 md:grid-cols-2">{page?.items.map((item) => <BlackroomCard item={item} key={item.id} />)}</div>
     {!loading && page?.items.length === 0 && !message ? <p className="mt-8 text-center font-bold text-[var(--muted)]">{t("siteAffairs.noBans")}</p> : null}
@@ -128,7 +128,7 @@ function banStatus(item: BlackroomRecord, t: (key: string, params?: Record<strin
   return hours >= 24 ? t("siteAffairs.daysRemaining", { count: Math.ceil(hours / 24) }) : t("siteAffairs.hoursRemaining", { count: hours });
 }
 
-function AffairsHeader({ kicker, title }: { kicker: string; title: string }) { return <header className="border-b border-[var(--line)] pb-6"><p className="font-black text-[var(--accent)]">{kicker}</p><h1 className="mt-2 text-3xl font-black sm:text-4xl">{title}</h1></header>; }
+function AffairsHeader({ kicker, title,headingRef }: {headingRef?:React.Ref<HTMLHeadingElement>; kicker: string; title: string }) { return <header className="border-b border-[var(--line)] pb-6"><p className="font-black text-[var(--accent)]">{kicker}</p><h1 ref={headingRef} tabIndex={-1} className="mt-2 text-3xl font-black sm:text-4xl">{title}</h1></header>; }
 function Meta({ label, value }: { label: string; value: string }) { return <div><dt className="text-xs font-black uppercase tracking-wide text-[var(--muted)]">{label}</dt><dd className="mt-1 font-bold">{value}</dd></div>; }
 function PageMessage({ message, retry }: { message: string; retry: () => void }) {
   const { t } = useI18n();
@@ -162,7 +162,7 @@ function ListStatus({ loading, message, retry, initial }: { loading: boolean; me
   const { t } = useI18n();
   if (message) return <PageMessage message={message} retry={retry} />;
   if (!loading) return null;
-  return <div role="status" className="mt-4">{t("common.loading")}
+  return <div role="status" className={initial?"mt-4":"sr-only"}>{t("common.loading")}
     {initial && <div aria-hidden="true" className="mt-2 h-32 rounded-xl bg-[var(--panel-subtle)] motion-safe:animate-pulse" />}
   </div>;
 }
