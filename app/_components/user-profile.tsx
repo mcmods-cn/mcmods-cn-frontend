@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { SectionStatus } from "./section-status";
+import { useSectionData } from "./use-section-data";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
@@ -25,40 +27,30 @@ function UserProfileSession({ userId }: { userId: string }) {
   const searchParams = useSearchParams();
   const preview = searchParams.get("preview") === "1";
   const [profile, setProfile] = useState<PublicUserProfile | null>(null);
-  const [playerProfiles, setPlayerProfiles] = useState<PlayerProfile[]>([]);
+  const own = !!user && user.id === userId;
+  const players = useSectionData(useCallback((signal: AbortSignal) =>
+    loadPublicPlayerProfiles(userId, token || undefined, signal), [userId, token]), ready && (!own || preview));
+  const playerProfiles = players.data?.filter(item => item.visibility === "public") ?? [];
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
-  const [playersError, setPlayersError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [mutating, setMutating] = useState(false);
   const [relationshipNeedsRefresh, setRelationshipNeedsRefresh] = useState(false);
   const [blockNotice, setBlockNotice] = useState("");
   const mutationInFlight = useRef(false);
-  const loadErrorText = useEffectEvent((error: unknown, key: string) => error instanceof Error ? error.message : t(key));
-
   useEffect(() => {
-    if (!ready) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      setLoading(true);
-      Promise.allSettled([
-        loadPublicUserProfile(userId, token || undefined),
-        loadPublicPlayerProfiles(userId, token || undefined),
-      ]).then(([profileResult, playersResult]) => {
-        if (cancelled) return;
-        if (profileResult.status === "fulfilled") {
-          setProfile(profileResult.value);
-          setRelationshipNeedsRefresh(false);
-          setMessage("");
-        } else {
-          setMessage(loadErrorText(profileResult.reason, "user.profileLoadFailed"));
-        }
-        if (playersResult.status === "fulfilled") { setPlayerProfiles(playersResult.value); setPlayersError(""); }
-        else setPlayersError(loadErrorText(playersResult.reason, "common.loadFailed"));
-      }).finally(() => { if (!cancelled) setLoading(false); });
-    }, 0);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [attempt, ready, token, userId]);
+    if (!ready || own && !preview) return;
+    const controller = new AbortController();
+    void loadPublicUserProfile(userId, token || undefined, controller.signal).then(value => {
+      if (controller.signal.aborted) return;
+      setProfile(value);
+      setRelationshipNeedsRefresh(false);
+      setMessage("");
+    }).catch(error => {
+      if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : t("user.profileLoadFailed"));
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [attempt, ready, own, preview, token, userId, t]);
 
   async function toggleFollow() {
     if (!token || !profile || relationshipNeedsRefresh || mutationInFlight.current) return;
@@ -102,6 +94,7 @@ function UserProfileSession({ userId }: { userId: string }) {
     } finally { mutationInFlight.current = false; setMutating(false); }
   }
 
+  if (ready && own && !preview) return <UserHome />;
   if (loading) {
     return <ProfileState text={t("common.loading")} />;
   }
@@ -114,7 +107,7 @@ function UserProfileSession({ userId }: { userId: string }) {
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <section className="mx-auto grid max-w-5xl gap-4 px-4 py-8">
+      <section className="mx-auto grid max-w-5xl grid-cols-1 gap-4 px-4 py-8">
         <div
           className="surface relative overflow-hidden p-6"
           style={profile.profileBackgroundUrl ? {
@@ -128,13 +121,12 @@ function UserProfileSession({ userId }: { userId: string }) {
           ) : null}
           <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
             <div className="flex w-full min-w-0 items-center gap-4 sm:w-auto sm:flex-1">
-              <UserAvatar avatarUrl={profile.avatarUrl} className="rounded-lg text-white" onlineStatus={profile.onlineStatus} size={80} username={profile.username} />
+              <UserAvatar avatarUrl={profile.avatarUrl} className="rounded-lg" onlineStatus={profile.onlineStatus} size={80} username={profile.username} />
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-[var(--accent)]">{preview ? t("user.previewMode") : t("user.publicProfile")}</p>
               <h1 className="truncate text-2xl font-black">{profile.username}</h1>
                 <p className="mt-1 text-sm text-[var(--muted)]">ID {profile.id}</p>
                 <p className="mt-2 text-sm text-[var(--muted)]">{t("user.joinedAt", { time: new Date(profile.createdAt).toLocaleDateString(locale) })}</p>
-                {profile.signature ? <p className="mt-3 max-w-2xl whitespace-pre-wrap text-sm leading-6">{profile.signature}</p> : null}
               </div>
             </div>
             <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end">
@@ -164,6 +156,7 @@ function UserProfileSession({ userId }: { userId: string }) {
               )}
             </div>
           </div>
+          {profile.signature && <p className="relative mt-3 w-full whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{profile.signature}</p>}
           {blockNotice ? <p className="relative z-10 mt-4 text-sm font-bold" role="status">{blockNotice}</p> : null}
           {message ? <p className="relative z-10 mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm"><span>{message}</span>{relationshipNeedsRefresh ? <button className="button-secondary focus-ring ml-3" type="button" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button> : null}</p> : null}
         </div>
@@ -184,8 +177,8 @@ function UserProfileSession({ userId }: { userId: string }) {
         <section className="surface p-5">
           <h2 className="text-xl font-black">{t("skins.publicPlayerProfiles")}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("skins.publicPlayerProfilesDescription")}</p>
-          {playersError ? <p role="alert" className="mt-5 text-sm text-[var(--danger)]">{playersError}<button className="button-secondary focus-ring ml-3" type="button" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button></p> : null}
-          {playerProfiles.length ? <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{playerProfiles.map((item) => <PublicPlayerCard key={item.publicId} profile={item} />)}</div> : !playersError ? <p className="mt-5 rounded-lg border border-dashed border-[var(--line)] p-8 text-center text-sm text-[var(--muted)]">{t("skins.noPublicProfiles")}</p> : null}
+          <SectionStatus {...players} retry={players.refresh} />
+          {playerProfiles.length ? <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{playerProfiles.map((item) => <PublicPlayerCard key={item.publicId} profile={item} />)}</div> : !players.loading && !players.error ? <p className="mt-5 rounded-lg border border-dashed border-[var(--line)] p-8 text-center text-sm text-[var(--muted)]">{t("skins.noPublicProfiles")}</p> : null}
         </section>
       </section>
     </main>

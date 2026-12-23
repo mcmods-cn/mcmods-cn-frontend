@@ -9,6 +9,7 @@ import {
   FavoriteModpackExportPreview,
   FavoriteModpackExportStatus,
   FavoriteModpackExportTask,
+  loadExportStatus,
   loadFavoriteModpackExport,
   loadFavoriteModpackExports,
   preflightFavoriteModpackExport,
@@ -35,7 +36,11 @@ export function FavoriteModpackExport(props: Props) {
 function FavoriteModpackExportSession({ token, collectionId, collectionName, initialTaskId = "" }: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [activeCollectionId, setActiveCollectionId] = useState(collectionId);
+  const [origin, setOrigin] = useState<{ name: string; id: string; taskId: string; source: "current_collection" | "original_snapshot" }>();
+  const activeCollectionId = origin?.id ?? collectionId;
+  const reading = useRef<AbortController | null>(null);
+  const automatic = useRef<AbortController | null>(null);
+  const [writing, setWriting] = useState(false);
   const [history, setHistory] = useState<FavoriteModpackExportTask[]>([]);
   const [historyStatus, setHistoryStatus] = useState<FavoriteModpackExportStatus>("all");
   const [historyCursor, setHistoryCursor] = useState("");
@@ -48,7 +53,7 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
   const [unreadTaskId, setUnreadTaskId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const autoAttempted = useRef(new Set<string>());
+  const [autoTask, setAutoTask] = useState("");
   const downloads = useRef(new Set<string>());
   const [downloadStates, setDownloadStates] = useState<Record<string, string>>({});
   const [pollError, setPollError] = useState<{ id: string; message: string }>();
@@ -68,31 +73,84 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
   }, [open]);
 
   useEffect(() => {
-    if (open && busy) dialog.current?.focus();
-  }, [busy, open]);
+    if (writing) dialog.current?.focus({ preventScroll: true });
+  }, [writing]);
+
+  useEffect(() => () => {
+    reading.current?.abort();
+    automatic.current?.abort();
+  }, []);
+
+  function resetContext() {
+    automatic.current?.abort();
+    setAutoTask("");
+    setOrigin(undefined);
+    setPreview(null);
+    setDetail(null);
+    setShowHistory(false);
+    setError("");
+    setUnreadTaskId("");
+  }
+
+  function close() {
+    if (mutationInFlight.current) return;
+    reading.current?.abort();
+    setBusy(false);
+    resetContext();
+    setOpen(false);
+    if (initialTaskId) {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("exportTask") === initialTaskId) {
+        url.searchParams.delete("exportTask");
+        window.history.replaceState(null, "", url);
+      }
+    }
+  }
+
+  async function read(action: (signal: AbortSignal) => Promise<void>) {
+    if (mutationInFlight.current) return;
+    reading.current?.abort();
+    const request = new AbortController();
+    reading.current = request;
+    setBusy(true);
+    setError("");
+    try {
+      await action(request.signal);
+    } catch (reason) {
+      if (!request.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      if (!request.signal.aborted) setBusy(false);
+    }
+  }
+
+  const openTask = useCallback(async (id: string, signal: AbortSignal) => {
+    const value = await loadFavoriteModpackExport(token, id, signal);
+    signal.throwIfAborted();
+    setDetail(value);
+    setAcceptedTaskId(saved => saved === id ? "" : saved);
+    setUnreadTaskId("");
+  }, [token]);
 
   useEffect(() => {
     if (!initialTaskId) return;
     let cancelled = false;
-    loadFavoriteModpackExport(token, initialTaskId)
-      .then((result) => {
-        if (cancelled) return;
-        setOpen(true);
-        setError("");
-        setDetail(result);
-        setActiveCollectionId(result.task.collectionId);
-      })
-      .catch((reason) => {
-        if (!cancelled) {
-          setOpen(true);
-          setUnreadTaskId(initialTaskId);
-          setError(reason instanceof Error ? reason.message : String(reason));
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [initialTaskId, token]);
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setOpen(true);
+      setUnreadTaskId(initialTaskId);
+      void read(signal => openTask(initialTaskId, signal));
+    });
+    return () => { cancelled = true; reading.current?.abort(); };
+  }, [initialTaskId, openTask]);
+
+  useEffect(() => {
+    if (!preview) return;
+    const timer = window.setTimeout(() => {
+      setPreview(null);
+      setError(t("social.expired"));
+    }, Math.max(0, Date.parse(preview.expiresAt) - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [preview, t]);
 
   const hasOmissions = Boolean(preview && preview.skippedItemCount + preview.failedItemCount > 0);
   const selectedVersion = minecraftVersions[0] ?? "";
@@ -100,141 +158,100 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
   async function inspect() {
     if (!selectedVersion || busy || mutationInFlight.current) return;
     mutationInFlight.current = true;
+    setWriting(true);
     setBusy(true);
+    setPreview(null);
     setError("");
     setDetail(null);
     try {
-      setPreview(await preflightFavoriteModpackExport(token, activeCollectionId, selectedVersion, loader));
+      const next = origin?.source === "original_snapshot"
+        ? await rebuildFavoriteModpackExportPreview(token, origin.taskId, origin.source)
+        : await preflightFavoriteModpackExport(token, activeCollectionId, selectedVersion, loader);
+      if (next.collectionId !== activeCollectionId || (origin && next.rebuildSource !== origin.source) || next.minecraftVersion !== selectedVersion || next.loader !== loader) throw new Error(t("social.expired"));
+      setPreview(next);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t("favorites.modpackExport.preflightFailed"));
     } finally {
       mutationInFlight.current = false;
+      setWriting(false);
       setBusy(false);
     }
   }
 
   async function createExport() {
-    if (!preview || unreadTaskId || busy || mutationInFlight.current || preview.minecraftVersion !== selectedVersion || preview.loader !== loader) return;
+    if (!preview || unreadTaskId || busy || mutationInFlight.current) return;
+    if (preview.collectionId !== activeCollectionId || preview.minecraftVersion !== selectedVersion || preview.loader !== loader
+      || !(Date.parse(preview.expiresAt) > Date.now()) || preview.items.some(item => item.reasonCode === "REQUIRED_DEPENDENCY_UNRESOLVED")) {
+      setPreview(null);
+      setError(t("social.expired"));
+      return;
+    }
     mutationInFlight.current = true;
+    setWriting(true);
     setBusy(true);
     setError("");
+    let id = "";
     try {
       const result = await createFavoriteModpackExport(token, activeCollectionId, preview, preview.allowCompatibleOnly || hasOmissions);
-      setAcceptedTaskId(result.taskId);
-      setUnreadTaskId(result.taskId);
+      id = result.taskId;
+      setAcceptedTaskId(id);
+      setUnreadTaskId(id);
+      setAutoTask(id);
       setPreview(null);
-      setDetail(await loadFavoriteModpackExport(token, result.taskId));
-      setUnreadTaskId("");
     } catch (reason) {
+      if (reason instanceof ApiError && reason.code?.startsWith("MODPACK_EXPORT_PREVIEW_")) setPreview(null);
       setError(reason instanceof Error ? reason.message : t("favorites.modpackExport.createFailed"));
     } finally {
       mutationInFlight.current = false;
+      setWriting(false);
       setBusy(false);
     }
+    if (id && dialog.current?.open) await read(signal => openTask(id, signal));
   }
 
-  async function retryTask() {
-    if (!unreadTaskId || mutationInFlight.current) return;
-    mutationInFlight.current = true; setBusy(true); setError("");
-    try {
-      const value = await loadFavoriteModpackExport(token, unreadTaskId);
-      setDetail(value); setActiveCollectionId(value.task.collectionId); setUnreadTaskId("");
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally { mutationInFlight.current = false; setBusy(false); }
-  }
-
-  async function showExportHistory() {
-    if (busy || mutationInFlight.current) return;
-    mutationInFlight.current = true;
-    setBusy(true);
-    setError("");
-    setDetail(null);
-    setShowHistory(true);
-    try {
-      const page = await loadFavoriteModpackExports(token, { status: historyStatus });
-      setHistory(page.items);
-      setHistoryCursor(page.nextCursor);
-      setHistoryHasMore(page.hasMore);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      mutationInFlight.current = false;
-      setBusy(false);
-    }
-  }
-
-  async function loadMoreHistory() {
-    if (!historyHasMore || !historyCursor || busy || mutationInFlight.current) return;
-    mutationInFlight.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const page = await loadFavoriteModpackExports(token, { status: historyStatus, cursor: historyCursor });
-      setHistory((current) => {
-        const known = new Set(current.map((task) => task.id));
-        return [...current, ...page.items.filter((task) => !known.has(task.id))];
-      });
-      setHistoryCursor(page.nextCursor);
-      setHistoryHasMore(page.hasMore);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      mutationInFlight.current = false;
-      setBusy(false);
-    }
-  }
-
-  async function changeHistoryStatus(status: FavoriteModpackExportStatus) {
-    if (busy || mutationInFlight.current) return;
+  async function changeHistoryStatus(status: FavoriteModpackExportStatus, cursor = "") {
     setHistoryStatus(status);
-    mutationInFlight.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const page = await loadFavoriteModpackExports(token, { status });
-      setHistory(page.items);
-      setHistoryCursor(page.nextCursor);
-      setHistoryHasMore(page.hasMore);
-    } catch (reason) {
+    if (!cursor) {
       setHistory([]);
-      setHistoryCursor("");
       setHistoryHasMore(false);
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      mutationInFlight.current = false;
-      setBusy(false);
     }
+    await read(async signal => {
+      const page = await loadFavoriteModpackExports(token, { status, cursor, signal });
+      signal.throwIfAborted();
+      setHistory(current => cursor ? [...new Map([...current, ...page.items].map(task => [task.id, task])).values()] : page.items);
+      setHistoryCursor(page.nextCursor);
+      setHistoryHasMore(page.hasMore && !!page.nextCursor);
+    });
+  }
+
+  function showExportHistory() {
+    resetContext();
+    setShowHistory(true);
+    return changeHistoryStatus(historyStatus);
+  }
+
+  function loadMoreHistory() {
+    return changeHistoryStatus(historyStatus, historyCursor);
   }
 
   async function openHistoryTask(task: FavoriteModpackExportTask) {
-    if (busy || mutationInFlight.current) return;
-    mutationInFlight.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      setDetail(await loadFavoriteModpackExport(token, task.id));
-      setUnreadTaskId(current => current === task.id ? "" : current);
-      setActiveCollectionId(task.collectionId);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      mutationInFlight.current = false;
-      setBusy(false);
-    }
+    await read(signal => openTask(task.id, signal));
   }
 
   async function rebuildFromHistory(source: "current_collection" | "original_snapshot") {
-    if (busy || mutationInFlight.current) return;
-    if (!detail) return;
+    if (!detail || busy || mutationInFlight.current) return;
     mutationInFlight.current = true;
+    setWriting(true);
     setBusy(true);
     setError("");
+    setPreview(null);
+    setAutoTask("");
     try {
       const next = await rebuildFavoriteModpackExportPreview(token, detail.task.id, source);
+      if (next.collectionId !== detail.task.collectionId || next.rebuildSource !== source) throw new Error(t("social.expired"));
       setMinecraftVersions([next.minecraftVersion]);
       setLoader(next.loader);
-      setActiveCollectionId(next.collectionId);
+      setOrigin({ name: next.collectionName, id: next.collectionId, taskId: detail.task.id, source });
       setShowHistory(false);
       setUnreadTaskId("");
       setDetail(null);
@@ -243,6 +260,7 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       mutationInFlight.current = false;
+      setWriting(false);
       setBusy(false);
     }
   }
@@ -252,10 +270,16 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
   useEffect(() => {
     if (!open || !polledTaskID || !["pending", "processing"].includes(polledTaskStatus || "")) return;
     let cancelled = false;
+    const controller = new AbortController();
     let timer = 0;
     const refresh = async () => {
       try {
-        const next = await loadFavoriteModpackExport(token, polledTaskID);
+        const status = await loadExportStatus(token, polledTaskID, controller.signal);
+        if (status.status === polledTaskStatus && status.reportVersion === detail?.task.reportVersion) {
+          setPollError(undefined);
+          return;
+        }
+        const next = await loadFavoriteModpackExport(token, polledTaskID, controller.signal);
         if (!cancelled) { setDetail(next); setPollError(undefined); }
       } catch (reason) {
         if (!cancelled) setPollError({ id: polledTaskID, message: reason instanceof Error ? reason.message : String(reason) });
@@ -266,18 +290,19 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
     timer = window.setTimeout(refresh, 1500);
     return () => {
       cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
-  }, [polledTaskID, polledTaskStatus, open, token]);
+  }, [polledTaskID, polledTaskStatus, detail?.task.reportVersion, open, token]);
 
-  const downloadTask = useCallback(async (task: FavoriteModpackExportTask) => {
+  const downloadTask = useCallback(async (task: FavoriteModpackExportTask, signal?: AbortSignal) => {
     if (downloads.current.has(task.id)) return;
     downloads.current.add(task.id);
     setDownloadStates(states => ({ ...states, [task.id]: "loading" }));
     let result = "";
     try {
-      await downloadFavoriteModpackExport(token, task.id, exportFilename(task));
-    } catch (reason) { result = favoriteModpackExportDownloadErrorKey(reason); }
+      await downloadFavoriteModpackExport(token, task.id, exportFilename(task), signal);
+    } catch (reason) { if (!signal?.aborted) result = favoriteModpackExportDownloadErrorKey(reason); }
     finally {
       downloads.current.delete(task.id);
       setDownloadStates(states => ({ ...states, [task.id]: result }));
@@ -285,10 +310,12 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
   }, [token]);
 
   useEffect(() => {
-    if (!detail?.downloadAvailable || detail.task.status !== "ready" || autoAttempted.current.has(detail.task.id)) return;
-    autoAttempted.current.add(detail.task.id);
-    void downloadTask(detail.task);
-  }, [detail, downloadTask]);
+    if (!open || !dialog.current?.open || !autoTask || autoTask !== detail?.task.id || !detail.downloadAvailable || detail.task.status !== "ready") return;
+    const controller = new AbortController();
+    automatic.current = controller;
+    void downloadTask(detail.task, controller.signal);
+    queueMicrotask(() => setAutoTask(""));
+  }, [open, autoTask, detail, downloadTask]);
 
   const downloadState = detail && downloadStates[detail.task.id];
   const visibleError = error || (pollError?.id === detail?.task.id && pollError?.message)
@@ -300,11 +327,8 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
         className="button-primary focus-ring"
         type="button"
         onClick={() => {
-          setActiveCollectionId(collectionId);
-          setPreview(null);
-          setDetail(null);
-          setShowHistory(false);
-          if (!unreadTaskId) setError("");
+          resetContext();
+          setUnreadTaskId(acceptedTaskId);
           setOpen(true);
         }}
       >
@@ -314,35 +338,41 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
         <dialog
           ref={dialog}
           tabIndex={-1}
-          onKeyDown={(event) => {
-            if (busy && event.key === "Tab") {
-              event.preventDefault();
-              event.currentTarget.focus();
-            }
-          }}
+          aria-busy={busy}
           aria-labelledby={titleId}
           className="surface fixed inset-0 m-auto max-h-[92vh] w-[calc(100%_-_1.5rem)] max-w-5xl overflow-y-auto rounded-xl p-4 backdrop:bg-black/55 md:p-6"
-          onCancel={(event) => { event.preventDefault(); if (!busy) setOpen(false); }}
-          onClick={(event) => { if (event.currentTarget === event.target && !busy) setOpen(false); }}
+          onKeyDown={event => {
+            // A write disables all controls. Keep focus inside the modal until it completes.
+            if (writing && event.key === "Tab") {
+              event.preventDefault();
+              event.currentTarget.focus({ preventScroll: true });
+            }
+          }}
+          onCancel={(event) => { event.preventDefault(); close(); }}
+          onClick={(event) => { if (event.currentTarget === event.target) close(); }}
         >
-          <fieldset disabled={busy}>
-            <div className="flex items-start justify-between gap-4">
-              <div>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 [overflow-wrap:anywhere]">
                 <h2 className="text-xl font-black" id={titleId}>{t("favorites.modpackExport.title")}</h2>
-                <p className="mt-1 text-sm text-[var(--muted)]">{collectionName}</p>
+                <p className="mt-1 text-sm text-[var(--muted)]">{preview?.collectionName || detail?.task.packName || origin?.name || (showHistory ? t("favorites.modpackExport.history") : collectionName)}</p>
+                {origin && <p>{t(origin.source === "original_snapshot" ? "favorites.modpackExport.rebuildOriginalSnapshot" : "favorites.modpackExport.rebuildCurrentCollection")}</p>}
               </div>
               <div className="flex gap-2">
-                <button className="button-secondary focus-ring" type="button" onClick={() => void showExportHistory()}>
+                <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={() => void showExportHistory()}>
                   {t("favorites.modpackExport.history")}
                 </button>
-                <button aria-label={t("common.close")} className="button-secondary focus-ring" type="button" onClick={() => setOpen(false)}>
+                <button aria-label={t("common.close")} className="button-secondary focus-ring" type="button" disabled={writing} onClick={close}>
                   ×
                 </button>
               </div>
             </div>
 
+          <fieldset className="min-w-0" disabled={busy}>
+            {busy && <p role="status">{t("common.loading")}</p>}
+            {(origin || detail || unreadTaskId) && <button className="button-secondary focus-ring mt-2" type="button" onClick={resetContext}>{t("social.returnFolder", { name: collectionName })}</button>}
             {!detail && !showHistory && !unreadTaskId ? (
               <div className="mt-5 grid gap-4 md:grid-cols-2">
+                <fieldset className="contents" disabled={origin?.source === "original_snapshot"}>
                 <label className="grid gap-2 font-bold">
                   {t("favorites.modpackExport.minecraftVersion")}
                   <MinecraftVersionPicker
@@ -368,6 +398,7 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
                     <option value="forge">Forge</option>
                   </select>
                 </label>
+                </fieldset>
                 <div className="md:col-span-2 flex justify-end">
                   <button className="button-primary focus-ring" disabled={!selectedVersion || busy} type="button" onClick={() => void inspect()}>
                     {busy ? t("common.loading") : t("favorites.modpackExport.preflight")}
@@ -383,7 +414,7 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
             ) : null}
             {unreadTaskId && !detail && !showHistory ? <div className="mt-4">
               <p>{unreadTaskId === acceptedTaskId ? t("favorites.modpackExport.savedTask", { id: unreadTaskId }) : unreadTaskId}</p>
-              <button className="button-secondary focus-ring mt-2" disabled={busy} type="button" onClick={() => void retryTask()}>{t("common.retry")}</button>
+              <button className="button-secondary focus-ring mt-2" disabled={busy} type="button" onClick={() => void read(signal => openTask(unreadTaskId, signal))}>{t("common.retry")}</button>
             </div> : null}
             {preview && !detail && !showHistory && !unreadTaskId ? <ExportPreview preview={preview} busy={busy} onCreate={() => void createExport()} /> : null}
             {showHistory && !detail ? (
@@ -393,7 +424,7 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
                 hasMore={historyHasMore}
                 history={history}
                 status={historyStatus}
-                onBack={() => setShowHistory(false)}
+                onBack={resetContext}
                 onLoadMore={loadMoreHistory}
                 onSelect={openHistoryTask}
                 onStatusChange={changeHistoryStatus}
@@ -409,6 +440,11 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
                 onRebuildOriginal={() => rebuildFromHistory("original_snapshot")}
               />
             ) : null}
+            {detail?.hasMore && detail.nextCursor && <button className="button-secondary focus-ring" type="button" onClick={() => void read(async signal => {
+              const next = await loadFavoriteModpackExport(token, detail.task.id, signal, detail.nextCursor);
+              signal.throwIfAborted();
+              setDetail({ ...next, items: [...detail.items, ...next.items] });
+            })}>{t("social.more")}</button>}
           </fieldset>
         </dialog>
       ) : null}
@@ -498,7 +534,7 @@ function ExportPreview({ preview, busy, onCreate }: { preview: FavoriteModpackEx
         <p className="text-sm font-bold text-[var(--red)]">{t("favorites.modpackExport.noCompatibleMods")}</p>
       ) : null}
       <div className="flex justify-end">
-        <button className="button-primary focus-ring" disabled={busy || successful.length + dependencies.length === 0} type="button" onClick={onCreate}>
+        <button className="button-primary focus-ring" disabled={busy || omitted.some(item => item.reasonCode === "REQUIRED_DEPENDENCY_UNRESOLVED") || successful.length + dependencies.length === 0} type="button" onClick={onCreate}>
           {omitted.length ? t("favorites.modpackExport.exportCompatible") : t("favorites.modpackExport.create")}
         </button>
       </div>

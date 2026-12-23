@@ -72,8 +72,9 @@ export type CommentPage = {
   capabilities: { canCreate: boolean };
 };
 
-export type CommentWatchListItem = {
+export type CommentWatchListItem = { id: string; unavailable: true } | {
   id: string;
+  unavailable?: false;
   comment: CommentItem;
   target: CommentTarget;
   mutedUntil?: string;

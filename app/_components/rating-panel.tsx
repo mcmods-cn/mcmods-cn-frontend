@@ -1,9 +1,10 @@
 "use client";
 
+import { loginReturnHref } from "../_lib/navigation";
 import { PickerDialog } from "./picker-dialog";
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import {
@@ -74,15 +75,15 @@ function RatingPanelContent({ targetType, targetId, targetName }: RatingPanelPro
   if (!summary) return null;
 
   return (
-    <section className="mt-8 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 sm:p-6">
+    <section id="ratings" className="mt-8 scroll-mt-24 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-2xl font-black">{t("ratings.title")}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("ratings.description", { name: targetName })}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {summary.canViewReviews ? <button className="button-secondary focus-ring" type="button" onClick={() => setReviewsOpen(true)}>{t("ratings.viewReviews", { count: summary.ratingCount })}</button> : null}
-          {summary.canRate ? <button className="button-primary focus-ring" type="button" onClick={() => setEditorOpen(true)}>{summary.myRating ? t("ratings.editMine") : t("ratings.rate")}</button> : !user ? <Link className="button-primary focus-ring" href="/login">{t("ratings.loginToRate")}</Link> : null}
+          {summary.canViewReviews ? <button className="button-secondary focus-ring" type="button" onClick={() => setReviewsOpen(true)}>{t("ratings.viewReviews", { count: summary.publishedReviewCount ?? summary.ratingCount })}</button> : null}
+          {summary.canRate ? <button className="button-primary focus-ring" type="button" onClick={() => setEditorOpen(true)}>{summary.myRating ? t("ratings.editMine") : t("ratings.rate")}</button> : !user ? <Link className="button-primary focus-ring" href={loginReturnHref(location.pathname + location.search + "#ratings", null, "")}>{t("ratings.loginToRate")}</Link> : null}
         </div>
       </div>
 
@@ -92,7 +93,7 @@ function RatingPanelContent({ targetType, targetId, targetName }: RatingPanelPro
         <div className="rounded-xl bg-[var(--panel-subtle)] p-5 text-center">
           <strong className="block text-5xl font-black text-[var(--accent)]">{summary.ratingCount ? summary.overallAverage.toFixed(1) : "—"}</strong>
           <div className="mt-2 flex justify-center"><ReadonlyStars value={summary.overallAverage} /></div>
-          <span className="mt-2 block text-sm font-bold text-[var(--muted)]">{t("ratings.ratingCount", { count: summary.ratingCount })}</span>
+          <span className="mt-2 block text-sm font-bold text-[var(--muted)]">{t("ratings.ratingCount", { count: summary.includedRatingCount ?? summary.ratingCount })}</span>
           <dl className="mt-5 grid grid-cols-2 gap-2 text-left text-xs">
             <Metric label={t("ratings.heat")} value={formatNumber(summary.heatScore, locale)} />
             <Metric label={t("ratings.views")} value={formatNumber(summary.engagement.views, locale)} />
@@ -118,8 +119,9 @@ function RatingPanelContent({ targetType, targetId, targetName }: RatingPanelPro
 
 function RatingEditor({ summary, targetName, token, onClose, onSaved }: { summary: RatingSummary; targetName: string; token: string; onClose: () => void; onSaved: () => Promise<void> }) {
   const { t } = useI18n();
-  const initialScores = useMemo(() => Object.fromEntries(summary.dimensions.map((dimension) => [dimension.code, summary.myRating?.scores[dimension.code] ?? 3])), [summary.dimensions, summary.myRating]);
-  const [overallScore, setOverallScore] = useState(summary.myRating?.overallScore ?? 5);
+  const editor = useRef<HTMLFieldSetElement>(null);
+  const initialScores = Object.fromEntries(summary.dimensions.map(({ code }) => [code, summary.myRating?.scores[code] ?? 0]));
+  const [overallScore, setOverallScore] = useState(summary.myRating?.overallScore ?? 0);
   const [scores, setScores] = useState<Record<string, number>>(initialScores);
   const [message, setMessage] = useState(summary.myRating?.message ?? "");
   const [submitting, setSubmitting] = useState(false);
@@ -130,6 +132,13 @@ function RatingEditor({ summary, targetName, token, onClose, onSaved }: { summar
 
   async function submit() {
     if (mutationInFlight.current) return;
+    const missing = summary.dimensions.find(({ code }) => !scores[code]);
+    if (!overallScore || missing) {
+      const name = !overallScore ? t("ratings.overall") : t(`ratings.dimensions.${missing?.code}`);
+      setError(t("social.score", { name }));
+      editor.current?.querySelector<HTMLInputElement>('fieldset[data-empty="true"] input')?.focus();
+      return;
+    }
     mutationInFlight.current = true;
     setSubmitting(true);
     setError("");
@@ -164,12 +173,11 @@ function RatingEditor({ summary, targetName, token, onClose, onSaved }: { summar
   }
 
   return <Modal title={t("ratings.editorTitle", { name: targetName })} onClose={close} busy={submitting}>
-    <fieldset disabled={submitting} aria-busy={submitting} className="grid min-w-0 gap-6">
-      <div><span className="block text-sm font-black">{t("ratings.overall")}</span><div className="mt-2"><StarInput value={overallScore} onChange={setOverallScore} /></div></div>
-      <div className="overflow-hidden rounded-lg border border-[var(--line)]">
-        {summary.dimensions.map((dimension) => <div key={dimension.code} className="grid gap-3 border-b border-[var(--line)] p-4 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"><span className="font-bold">{t(`ratings.dimensions.${dimension.code}`)}</span><StarInput value={scores[dimension.code]} onChange={(value) => setScores((current) => ({ ...current, [dimension.code]: value }))} /></div>)}
-      </div>
-      <label className="grid gap-2"><span className="font-black">{t("ratings.message")}</span><textarea className="input min-h-32 resize-y" maxLength={2000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder={t("ratings.messagePlaceholder")} /><span className="text-right text-xs text-[var(--muted)]">{message.length}/2000</span></label>
+    <fieldset ref={editor} disabled={submitting} aria-busy={submitting} className="grid min-w-0 gap-6">
+      <StarInput label={t("ratings.overall")} value={overallScore} onChange={setOverallScore} />
+      {summary.dimensions.map(({ code }) => <StarInput key={code} label={t(`ratings.dimensions.${code}`)} value={scores[code]}
+        onChange={value => setScores(current => ({ ...current, [code]: value }))} />)}
+      <label className="grid gap-2"><span className="font-black">{t("ratings.message")}</span><textarea className="field min-h-32 resize-y" maxLength={2000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder={t("ratings.messagePlaceholder")} /><span className="text-right text-xs text-[var(--muted)]">{message.length}/2000</span></label>
       {error ? <p role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-sm font-bold text-[var(--danger)]">{error}</p> : null}
       <div className="flex flex-wrap justify-between gap-3">
         <div>{summary.myRating ? <button className="button-secondary focus-ring text-[var(--danger)]" disabled={submitting} type="button" onClick={remove}>{t("common.delete")}</button> : null}</div>
@@ -253,9 +261,18 @@ function DimensionBar({ code, value, count }: { code: string; value: number; cou
   return <div><div className="flex items-center justify-between gap-3 text-sm"><strong>{t(`ratings.dimensions.${code}`)}</strong><span className="font-bold text-[var(--muted)]">{count ? value.toFixed(2) : "—"} / 5</span></div><div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-[var(--panel-subtle)]"><span className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.max(0, Math.min(100, value * 20))}%` }} /></div></div>;
 }
 
-function StarInput({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+function StarInput({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
   const { t } = useI18n();
-  return <div className="flex gap-1" role="radiogroup" aria-label={t("ratings.scoreAria")}>{[1, 2, 3, 4, 5].map((score) => <button key={score} className={`focus-ring rounded px-1 text-3xl leading-none ${score <= value ? "text-amber-500" : "text-[var(--line)]"}`} type="button" role="radio" aria-checked={score === value} aria-label={t("ratings.starScore", { score })} onClick={() => onChange(score)}>★</button>)}</div>;
+  const name = useId();
+  return <fieldset data-empty={!value} className="min-w-0 border-b border-[var(--line)] pb-2">
+    <legend className="font-bold">{label} · {t("social.required")}</legend>
+    <div className="flex">{[1, 2, 3, 4, 5].map(score =>
+      <label key={score} className="relative grid size-11 cursor-pointer place-items-center rounded focus-within:ring-2">
+        <input className="absolute inset-0 size-full cursor-pointer opacity-0" name={name} required type="radio" value={score}
+          checked={score === value} onChange={() => onChange(score)} aria-label={t("ratings.starScore", { score })} />
+        <span aria-hidden="true" className="text-3xl text-[var(--foreground)]">{score <= value ? "★" : "☆"}</span>
+      </label>)}</div>
+  </fieldset>;
 }
 
 function ReadonlyStars({ value }: { value: number }) {

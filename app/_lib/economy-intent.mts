@@ -1,6 +1,7 @@
 export type TransferInput = { recipient: string; recipientPublicId?: never } | { recipientPublicId: string; recipient?: never };
 export type EconomyIntent =
   | { kind: "transfer"; payload: TransferInput & { currency: string; amount: number } }
+  | { kind: "use"; payload: { itemCode: string } & ({ fileId: string } | { targetId: string; targetType: string }) }
   | { kind: "purchase"; payload: { itemCode: string; quantity: number } };
 export type PendingEconomyIntent = EconomyIntent & { key: string };
 
@@ -17,6 +18,12 @@ export function pendingEconomyIntent(storage: Storage, subjectId: string): Pendi
 function parsePending(raw: string) {
   const value = JSON.parse(raw) as PendingEconomyIntent;
   if (!value || typeof value.key !== "string" || !/^[!-~]{1,128}$/.test(value.key) || !value.payload) throw new Error("Invalid pending transaction");
+  if (value.kind === "use" && typeof value.payload.itemCode === "string" && value.payload.itemCode.trim()) {
+    const input = value.payload;
+    if ("fileId" in input && typeof input.fileId === "string" && input.fileId.trim() && Object.keys(input).length === 2) return value;
+    if ("targetId" in input && typeof input.targetId === "string" && input.targetId.trim()
+      && typeof input.targetType === "string" && input.targetType.trim() && Object.keys(input).length === 3) return value;
+  }
   if (value.kind === "purchase" && typeof value.payload.itemCode === "string" && value.payload.itemCode.trim() && value.payload.quantity === 1) return value;
   if (value.kind === "transfer" && typeof value.payload.currency === "string" && value.payload.currency.trim() && Number.isSafeInteger(value.payload.amount) && value.payload.amount > 0
     && (typeof value.payload.recipient === "string" ? value.payload.recipient.trim() && value.payload.recipientPublicId === undefined : value.payload.recipient === undefined && typeof value.payload.recipientPublicId === "string" && value.payload.recipientPublicId.trim())) return value;
@@ -60,6 +67,10 @@ export function settleEconomyIntent(storage: Storage, subjectId: string, key: st
 }
 
 export function economyIntentRequest(intent: PendingEconomyIntent) {
+  if (intent.kind === "use") return {
+    path: "/api/v1/users/me/shop/use",
+    options: { method: "POST", headers: { "Idempotency-Key": intent.key }, body: JSON.stringify(intent.payload) },
+  };
   // Older replicas reject unknown JSON fields. Including the same key in both
   // locations prevents a legacy writer from accepting a keyless debit.
   return {

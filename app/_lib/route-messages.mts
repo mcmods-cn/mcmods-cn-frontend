@@ -3,7 +3,7 @@ import type { Messages } from "./locale-dictionaries.mts";
 // Every route includes the header and its signed-in menu. Keep the projection
 // server-side so the browser never imports the source dictionary to filter it.
 const shell = "common nav site user.title user.settings user.fileManager user.accountSections user.economyAndProgression favorites.title skins.playerProfiles";
-const shared = "apiErrors contentLanguage antiAbuse reviewStatuses";
+const shared = "social apiErrors contentLanguage antiAbuse reviewStatuses";
 const pickers = "minecraftLanguagePicker minecraftVersionPicker timezonePicker admin.minecraftVersions.types";
 const catalog = "catalogSort mods modpacks largeProjects projectSubmission servers skins blueprints creators globalCatalog communityPosts home";
 const reading = "markdown preview commentFeedback stickers user reports contentTranslation contentHistory contentMetrics reviewLock uploadBatch ratings projectFollows favorites tools";

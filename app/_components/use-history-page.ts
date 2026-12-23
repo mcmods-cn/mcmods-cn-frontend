@@ -33,6 +33,9 @@ export function useHistoryPage<T extends Page>(ready: boolean, read: (cursor: st
 
   return {
     page: loading ? undefined : page,
+    committed: page,
+    refresh: () => request([...path]),
+    reset: () => request([""]),
     message, loading,
     pageNumber: path.length,
     hasPagination: Boolean(page?.hasMore || path.length > 1),
@@ -40,6 +43,6 @@ export function useHistoryPage<T extends Page>(ready: boolean, read: (cursor: st
     canGoNext: !loading && !message && Boolean(page?.hasMore && page.nextCursor),
     previous: () => { if (path.length > 1) request(path.slice(0, -1)); },
     next: () => { if (page?.hasMore && page.nextCursor) request([...path, page.nextCursor]); },
-    retry: () => request(requested.path),
+    retry: () => request([...requested.path]),
   };
 }

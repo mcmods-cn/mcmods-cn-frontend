@@ -34,6 +34,8 @@ export type RatingSummary = {
   targetId: string;
   overallAverage: number;
   ratingCount: number;
+  includedRatingCount: number;
+  publishedReviewCount: number;
   dimensions: RatingDimensionSummary[];
   heatScore: number;
   heatComponents: {

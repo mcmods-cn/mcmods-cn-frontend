@@ -3,7 +3,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { pendingWrite } from "../_lib/write-intent.mts";
+import { useSectionData } from "./use-section-data";
+import { SectionStatus } from "./section-status";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { communityPostCollection, communityPostCoverURL, communityPostProjectReferenceLimit, communityPostResourceReferenceLimit, communityProjectTypes, loadCommunityPost, loadCommunityPostCategories, type CommunityPostDraft, type CommunityPostKind, type CommunityPostSeverity, saveCommunityPost } from "../_lib/community-post-api";
@@ -50,10 +53,17 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
   const { locale, t } = useI18n();
   const { ready, token, user } = useAuthSnapshot();
   const [draft, setDraft] = useState<CommunityPostDraft>(() => emptyDraft(kind));
-  const [categories, setCategories] = useState<string[]>([]);
+  const categoryList = useSectionData(useCallback((signal: AbortSignal) => loadCommunityPostCategories(kind, signal), [kind]));
+  const categories = categoryList.data?.items ?? [];
+  const validCategory = categories.includes(draft.category);
+  const article = useRef<HTMLElement>(null);
+  const [submitted, setSubmitted] = useState(false);
   const [smallPickerOpen, setSmallPickerOpen] = useState(false);
   const [coverCropFile, setCoverCropFile] = useState<File>();
-  const [coverPreview, setCoverPreview] = useState("");
+  const [cover, setCover] = useState<{ id?: string; url: string }>();
+  const coverPreview = cover?.id === draft.coverFileId ? cover?.url : "";
+  const [restoredCover, setRestoredCover] = useState("");
+  const [coverError, setCoverError] = useState("");
   const [busy, setBusy] = useState(false);
   const [markdownUploading, setMarkdownUploading] = useState(false);
   const write = useEditorWrite();
@@ -82,18 +92,26 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
     value: { ...draft, baseRevisionId },
     onRestore: ({ baseRevisionId: restoredRevision, ...restoredDraft }) => {
       restoreBaseline(restoredRevision);
+      setCover(undefined);
+      setCoverError("");
+      setRestoredCover(restoredDraft.coverFileId ?? "");
       setDraft(restoredDraft);
     },
   });
 
-  useEffect(() => () => { if (coverPreview) URL.revokeObjectURL(coverPreview); }, [coverPreview]);
+  useEffect(() => () => { if (coverPreview?.startsWith("blob:")) URL.revokeObjectURL(coverPreview); }, [coverPreview]);
   useEffect(() => {
+    if (!restoredCover || restoredCover !== draft.coverFileId || !token) return;
     const controller = new AbortController();
-    loadCommunityPostCategories(kind, controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setCategories(result.items); })
-      .catch(() => undefined);
+    apiRequest<{ url: string }>("/api/v1/users/me/files/presign", {
+      method: "POST", signal: controller.signal, body: JSON.stringify({ fileId: restoredCover }),
+    }, token).then(result => {
+      if (controller.signal.aborted) return;
+      if (!result.url) throw new Error();
+      setCover({ id: restoredCover, url: result.url });
+    }).catch(() => { if (!controller.signal.aborted) setCoverError(restoredCover); });
     return () => controller.abort();
-  }, [kind]);
+  }, [draft.coverFileId, restoredCover, token]);
 
   useEffect(() => {
     if (kind !== "discussion") return;
@@ -117,17 +135,26 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
         projects: post.projects, resources: post.resources,
       });
       loadPublished(post.publishedRevisionId, post);
-      setCoverPreview(communityPostCoverURL(post.coverUrl));
+      setCover({ id: post.coverFileId, url: communityPostCoverURL(post.coverUrl) });
       setRecordLoaded(true);
       setMessage("");
     }).catch((error) => { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : String(error)); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [id, kind, loadAttempt, loadPublished, token]);
 
+  function invalid(selector: string, message: string) {
+    setMessage(message);
+    article.current?.querySelector<HTMLElement>(selector)?.focus();
+  }
+
   async function submit() {
-    if (!token || busy || loading || !recordLoaded || conflict || autoDraft.status === "restoring" || markdownUploading) return;
-    if (!draft.title.trim() || !draft.bodyMarkdown.trim()) { setMessage(t("communityPosts.validation.content")); return; }
-    if (!draft.sourceLocale) { setMessage(t("communityPosts.validation.sourceLocale")); return; }
+    if (!token || !user || busy || submitted || loading || !recordLoaded || conflict || autoDraft.status === "restoring" || markdownUploading) return;
+    if (!draft.title.trim()) return invalid("#post-title", t("communityPosts.validation.content"));
+    if (!validCategory || categoryList.error || categoryList.loading) return invalid("#post-category", t("social.category"));
+    if (!draft.sourceLocale) return invalid("#post-locale", t("communityPosts.validation.sourceLocale"));
+    if (!draft.bodyMarkdown.trim()) return invalid("#post-body textarea, #post-body [contenteditable=true]", t("communityPosts.validation.content"));
+    const issue = draft.issueUrl?.trim();
+    if (kind === "issue" && issue && (!/^https?:\/\//i.test(issue) || !URL.canParse(issue))) return invalid("#issue-url", t("social.issueUrl"));
     if (draft.projects.length > communityPostProjectReferenceLimit || draft.resources.length > communityPostResourceReferenceLimit) { setMessage(t("communityPosts.validation.referenceLimit", { projects: communityPostProjectReferenceLimit, resources: communityPostResourceReferenceLimit })); return; }
     if (kind === "issue" && !draft.projects.length) { setMessage(t("communityPosts.validation.issueProject")); return; }
     if (kind === "issue" && (!draft.minecraftVersions.length || (!(draft.modVersionMin || "").trim() && !(draft.modVersionMax || "").trim()))) { setMessage(t("communityPosts.validation.issueVersions")); return; }
@@ -137,7 +164,11 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
     setBusy(true);
     setMessage("");
     try {
-      const result = await saveCommunityPost(draft, token, id, baseRevisionId ?? "", request.signal);
+      const intent = id ? undefined : await pendingWrite(sessionStorage, user.id, "/api/v1/community/posts", draft);
+      request.signal.throwIfAborted();
+      const result = await saveCommunityPost(draft, token, id, baseRevisionId ?? "", request.signal, intent?.key);
+      intent?.settle();
+      setSubmitted(true);
       if (request.signal.aborted) return;
       const targetUrl = `/${communityPostCollection(kind)}/${result.id}`;
       await autoDraft.completeDraft({
@@ -169,7 +200,9 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
       const uploaded = await uploadUserFileToOSS(file, token, "community_cover", undefined, request.signal);
       if (request.signal.aborted) { URL.revokeObjectURL(output.previewUrl); return; }
       setDraft((current) => ({ ...current, coverFileId: uploaded.id }));
-      setCoverPreview(output.previewUrl);
+      setRestoredCover("");
+      setCoverError("");
+      setCover({ id: uploaded.id, url: output.previewUrl });
     } catch (error) {
       URL.revokeObjectURL(output.previewUrl);
       if (!request.signal.aborted) setMessage(error instanceof Error ? error.message : String(error));
@@ -184,28 +217,36 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
   if (!recordLoaded) return <PageFeedback tone="danger" title={message || t("communityPosts.validation.saveFailed")} action={<button className="button-secondary focus-ring" type="button" onClick={() => { setLoading(true); setMessage(""); setLoadAttempt((attempt) => attempt + 1); }}>{t("communityPosts.catalog.retry")}</button>} />;
 
   const editor = <main onInputCapture={autoDraft.markEdited} className="min-h-screen bg-[var(--background)] px-4 py-7 text-[var(--foreground)]">
-    <article className="mx-auto max-w-6xl">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="font-bold text-[var(--accent)] hover:underline" href={`/${communityPostCollection(kind)}`}>← {t(`communityPosts.${kind}.title`)}</Link><h1 className="mt-2 text-3xl font-black">{id ? t("common.edit") : t(`communityPosts.${kind}.create`)}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} /><button className="button-primary focus-ring" disabled={busy || loading || conflict || autoDraft.status === "restoring" || markdownUploading} type="button" onClick={() => void submit()}>{busy ? t("common.loading") : t("common.submit")}</button></div></header>
+    <article className="mx-auto max-w-6xl" aria-busy={busy} ref={article}>
+      <fieldset className="min-w-0" disabled={busy || submitted} inert={busy || submitted}>
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5"><div><Link className="font-bold text-[var(--accent)] hover:underline" href={`/${communityPostCollection(kind)}`}>← {t(`communityPosts.${kind}.title`)}</Link><h1 className="mt-2 text-3xl font-black">{id ? t("common.edit") : t(`communityPosts.${kind}.create`)}</h1></div><div className="grid justify-items-end gap-2"><DraftAutosaveStatus error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} /><button className="button-primary focus-ring" disabled={busy || submitted || loading || !validCategory || categoryList.loading || !!categoryList.error || conflict || autoDraft.status === "restoring" || markdownUploading} type="button" onClick={() => void submit()}>{busy ? t("common.loading") : t("common.submit")}</button></div></header>
       {comparison}
       {message ? <p role="alert" className="mt-5 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]">{message}</p> : null}
       <div className="mt-6 grid gap-6">
-        <label className="block font-black">{t("communityPosts.fields.title")}<input className="field mt-2" maxLength={160} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
-        <label className="font-black">{t("communityPosts.fields.category")}<select className="field mt-2" value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })}>{categories.map((category) => <option key={category} value={category}>{t(`communityPosts.categories.${kind}.${category}`)}</option>)}</select></label>
-        <label className="font-black">{t("communityPosts.fields.sourceLocale")}<select className="field mt-2" required value={draft.sourceLocale || ""} onChange={(event) => setDraft({ ...draft, sourceLocale: event.target.value })}><option disabled value="">{t("communityPosts.fields.sourceLocalePlaceholder")}</option>{supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select><span className="mt-2 block text-sm font-normal text-[var(--muted)]">{t("communityPosts.fields.sourceLocaleHint")}</span></label>
+        <label className="block font-black">{t("communityPosts.fields.title")}<input className="field mt-2" id="post-title" maxLength={160} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
+        <label className="font-black">{t("communityPosts.fields.category")}<select id="post-category" aria-invalid={!validCategory} className="field mt-2" value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })}>{!validCategory && <option disabled value={draft.category}>{draft.category}</option>}{categories.map((category) => <option key={category} value={category}>{t(`communityPosts.categories.${kind}.${category}`)}</option>)}</select></label>
+        <SectionStatus {...categoryList} retry={categoryList.refresh} />
+        {!validCategory && !categoryList.loading && !categoryList.error && <p role="alert">{t("social.category")}</p>}
+        <label className="font-black">{t("communityPosts.fields.sourceLocale")}<select id="post-locale" className="field mt-2" required value={draft.sourceLocale || ""} onChange={(event) => setDraft({ ...draft, sourceLocale: event.target.value })}><option disabled value="">{t("communityPosts.fields.sourceLocalePlaceholder")}</option>{supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select><span className="mt-2 block text-sm font-normal text-[var(--muted)]">{t("communityPosts.fields.sourceLocaleHint")}</span></label>
         {kind !== "news" ? <fieldset><legend className="mb-2 font-black">{t("communityPosts.fields.minecraftVersions")}</legend><MinecraftVersionPicker values={draft.minecraftVersions} onChange={(minecraftVersions) => setDraft({ ...draft, minecraftVersions })} /></fieldset> : null}
         {kind === "issue" ? <section className="grid gap-4 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5 md:grid-cols-2">
           <label className="font-black">{t("communityPosts.fields.modVersionMin")}<input className="field mt-2" value={draft.modVersionMin} onChange={(event) => setDraft({ ...draft, modVersionMin: event.target.value })} /></label>
           <label className="font-black">{t("communityPosts.fields.modVersionMax")}<input className="field mt-2" value={draft.modVersionMax} onChange={(event) => setDraft({ ...draft, modVersionMax: event.target.value })} /></label>
           <label className="font-black">{t("communityPosts.fields.severity")}<select className="field mt-2" value={draft.severity} onChange={(event) => setDraft({ ...draft, severity: event.target.value as CommunityPostSeverity })}>{severities.map((severity) => <option key={severity} value={severity}>{t(`communityPosts.severity.${severity}`)}</option>)}</select></label>
           <label className="flex items-center gap-3 self-end rounded-lg border border-[var(--line)] px-4 py-3 font-black"><input checked={draft.hasFix} type="checkbox" onChange={(event) => setDraft({ ...draft, hasFix: event.target.checked })} />{t("communityPosts.fields.hasFix")}</label>
-          <label className="font-black md:col-span-2">{t("communityPosts.fields.issueUrl")}<input className="field mt-2" type="url" value={draft.issueUrl} onChange={(event) => setDraft({ ...draft, issueUrl: event.target.value })} /></label>
+          <label className="font-black md:col-span-2">{t("communityPosts.fields.issueUrl")}<input className="field mt-2" id="issue-url" type="url" value={draft.issueUrl} onChange={(event) => setDraft({ ...draft, issueUrl: event.target.value })} /></label>
         </section> : null}
         {kind === "discussion" ? <section className="grid gap-4 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5 md:grid-cols-2"><div className="md:col-span-2"><h2 className="text-xl font-black">{t("communityPosts.bounty.title")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{id ? t("communityPosts.bounty.immutable") : t("communityPosts.bounty.description")}</p></div><label className="font-black">{t("communityPosts.bounty.currency")}<select className="field mt-2" disabled={Boolean(id)} value={draft.bountyCurrency || ""} onChange={(event) => setDraft({ ...draft, bountyCurrency: event.target.value, bountyAmount: event.target.value ? draft.bountyAmount || 1 : 0 })}><option value="">{t("communityPosts.bounty.none")}</option>{currencies.map((currency) => <option key={currency.publicId} value={currency.code}>{translatedRecord(currency.translations, locale, "name", currency.name || currency.code)}</option>)}</select></label><label className="font-black">{t("communityPosts.bounty.amount")}<input className="field mt-2" disabled={Boolean(id) || !draft.bountyCurrency} max={1_000_000_000_000} min={draft.bountyCurrency ? 1 : 0} step={1} type="number" value={draft.bountyAmount || 0} onChange={(event) => setDraft({ ...draft, bountyAmount: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })} /></label>{selectedCurrency ? <p className="md:col-span-2 text-sm font-bold text-[var(--warning)]">{t("communityPosts.bounty.taxHint", { rate: (selectedCurrency.transferTaxBps / 100).toFixed(2) })}</p> : null}</section> : null}
         <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"><h2 className="text-xl font-black">{t("communityPosts.fields.projects")}{kind === "issue" ? " *" : ""}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("communityPosts.fields.projectsHint")}</p><div className="mt-4"><ModResourceSelectionField buttonLabel={t("communityPosts.fields.selectProjects")} projectTypes={communityProjectTypes} token={token} value={projectValues} onChange={(values) => { if (values.length > communityPostProjectReferenceLimit) { setMessage(t("communityPosts.validation.referenceLimit", { projects: communityPostProjectReferenceLimit, resources: communityPostResourceReferenceLimit })); return; } setDraft({ ...draft, projects: values.map(pickerResourceToProjectReference) }); }} /></div></section>
         <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"><h2 className="text-xl font-black">{t("communityPosts.fields.resources")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("communityPosts.fields.resourcesHint")}</p><div className="mt-4 grid gap-3"><SelectedResourceList items={resourceValues} onRemove={(resource) => setDraft({ ...draft, resources: draft.resources.filter((item) => referenceToPickerResource(item).publicId !== resource.publicId) })} /><button className="button-secondary focus-ring justify-self-start" type="button" onClick={() => setSmallPickerOpen(true)}>{t("communityPosts.fields.selectResources")}</button></div></section>
-        {kind !== "issue" ? <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"><h2 className="text-xl font-black">{t("communityPosts.fields.cover")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("communityPosts.fields.coverHint")}</p><div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_360px] md:items-start"><input className="field" accept="image/png,image/jpeg,image/webp" type="file" onChange={(event) => setCoverCropFile(event.target.files?.[0])} /><div className="relative aspect-[121/75] overflow-hidden rounded-lg bg-[var(--panel-subtle)]">{coverPreview ? <Image unoptimized fill alt="" className="object-cover" src={coverPreview} /> : <span className="grid h-full place-items-center font-bold text-[var(--muted)]">121 : 75</span>}</div></div></section> : null}
-        <section><div className="mb-2 flex items-center justify-between"><h2 className="text-xl font-black">{t("communityPosts.fields.content")}</h2><span className="text-sm text-[var(--muted)]">Markdown</span></div><ToolsPlayground embedded onBusyChange={setMarkdownUploading} documentId={`community-post:${kind}:${id || "draft"}:body`} editorTitle={t("communityPosts.fields.content")} uploadSource="community_post_text:draft" value={draft.bodyMarkdown} onChange={(bodyMarkdown) => setDraft({ ...draft, bodyMarkdown })} /></section>
+        {kind !== "issue" ? <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"><h2 className="text-xl font-black">{t("communityPosts.fields.cover")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("communityPosts.fields.coverHint")}</p><div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_360px] md:items-start"><input className="field" accept="image/png,image/jpeg,image/webp" type="file" onChange={(event) => setCoverCropFile(event.target.files?.[0])} /><div className="relative aspect-[121/75] overflow-hidden rounded-lg bg-[var(--panel-subtle)]">{coverPreview && !coverError ? <Image unoptimized fill alt={t("communityPosts.fields.cover")} className="object-cover" src={coverPreview} onError={() => setCoverError(draft.coverFileId ?? "")} /> : <span className="grid h-full place-items-center font-bold text-[var(--muted)]">121 : 75</span>}</div></div></section> : null}
+        {draft.coverFileId && kind !== "issue" && <div>
+          {coverError ? <p role="alert">{t("social.expiredCover", { id: draft.coverFileId })}</p> : !coverPreview && restoredCover ? <p role="status">{t("common.loading")}</p> : null}
+          <button className="button-secondary focus-ring" type="button" onClick={() => { setCover(undefined); setRestoredCover(""); setCoverError(""); setDraft({ ...draft, coverFileId: "" }); }}>{t("social.remove")} · {t("communityPosts.fields.cover")}</button>
+        </div>}
+        <section id="post-body"><div className="mb-2 flex items-center justify-between"><h2 className="text-xl font-black">{t("communityPosts.fields.content")}</h2><span className="text-sm text-[var(--muted)]">Markdown</span></div><ToolsPlayground embedded onBusyChange={setMarkdownUploading} documentId={`community-post:${kind}:${id || "draft"}:body`} editorTitle={t("communityPosts.fields.content")} uploadSource="community_post_text:draft" value={draft.bodyMarkdown} onChange={(bodyMarkdown) => setDraft({ ...draft, bodyMarkdown })} /></section>
       </div>
+      </fieldset>
     </article>
     <ResourcePickerDialog allowUnresolved multiple initialKind="minecraft.item" kindOptions={resourceKindOptions} open={smallPickerOpen} token={token} value={resourceValues} labels={{ title: t("communityPosts.fields.selectResources"), kind: t("communityPosts.fields.resourceKind"), manualPlaceholder: "minecraft:resource_id" }} onClose={() => setSmallPickerOpen(false)} onConfirm={(values) => { if (values.length > communityPostResourceReferenceLimit) { setMessage(t("communityPosts.validation.referenceLimit", { projects: communityPostProjectReferenceLimit, resources: communityPostResourceReferenceLimit })); return; } setDraft({ ...draft, resources: values.map(pickerResourceToSmallReference) }); setSmallPickerOpen(false); }} />
     <AspectImageCropDialog aspectHeight={75} aspectWidth={121} file={coverCropFile} outputs={[{ key: "cover", width: 1210, height: 750, type: "image/webp", quality: 0.86 }]} onCancel={() => setCoverCropFile(undefined)} onConfirm={(output) => void confirmCoverCrop(output)} />

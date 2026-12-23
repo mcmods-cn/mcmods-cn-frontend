@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useSectionData } from "./use-section-data";
+import { SectionStatus } from "./section-status";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
-import { loadPublicUserProfile, type PublicUserProfile } from "../_lib/user-api";
+import { loadPublicUserProfile } from "../_lib/user-api";
 import { advanceUserNetworkCursor, rewindUserNetworkCursor, userNetworkPagePath } from "../_lib/user-network-pagination.mts";
 
 type NetworkType = "followers" | "following" | "blocked";
@@ -28,16 +30,17 @@ type UserConnectionsPayload = {
 };
 
 export function UserNetworkList(props: { network: NetworkType; userId: string }) {
-  const { locale } = useI18n();
   const { token, user } = useAuthSnapshot();
-  return <UserNetworkListSession key={`${user?.id || "guest"}:${token || "guest"}:${locale}:${props.userId}:${props.network}`} {...props} />;
+  return <UserNetworkListSession key={`${user?.id || "guest"}:${token || "guest"}:${props.userId}:${props.network}`} {...props} />;
 }
 
 function UserNetworkListSession({ network, userId }: { network: NetworkType; userId: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { ready, token } = useAuthSnapshot();
-  const [profile, setProfile] = useState<PublicUserProfile | null>(null);
-  const [payload, setPayload] = useState<UserConnectionsPayload | null>(null);
+  const header = useSectionData(useCallback((signal: AbortSignal) => loadPublicUserProfile(userId, token || undefined, signal), [userId, token]), ready);
+  const profile = header.data;
+  const [result, setPayload] = useState<{ data: UserConnectionsPayload; locale: string } | null>(null);
+  const payload = result?.locale === locale ? result.data : null;
   const [page, setPage] = useState(1);
   const [cursorHistory, setCursorHistory] = useState<string[]>([""]);
   const [message, setMessage] = useState("");
@@ -46,39 +49,18 @@ function UserNetworkListSession({ network, userId }: { network: NetworkType; use
   const [unblocking, setUnblocking] = useState(false);
   const unblockInFlight = useRef(false);
   const currentCursor = cursorHistory[cursorHistory.length - 1] || "";
-  const canLoadNetwork = profile !== null && (network !== "blocked" || profile.isOwn);
-
-  useEffect(() => {
-    if (!ready) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const nextProfile = await loadPublicUserProfile(userId, token || undefined);
-        if (cancelled) return;
-        setProfile(nextProfile);
-        setLoadFailed(false);
-        if (network === "blocked" && !nextProfile.isOwn) {
-          setPayload(null);
-          setLoadFailed(true);
-          setMessage(t("user.blacklistPrivate"));
-        }
-      } catch (error) {
-        if (!cancelled) { setLoadFailed(true); setMessage(error instanceof Error ? error.message : t("user.networkLoadFailed")); }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [attempt, network, ready, t, token, userId]);
+  const canLoadNetwork = network !== "blocked" || !!profile?.isOwn;
 
   useEffect(() => {
     if (!ready || !canLoadNetwork) return;
-    let cancelled = false;
+    const request = new AbortController();
     void (async () => {
       try {
         const endpoint = network === "blocked"
           ? `/api/v1/users/me/blocks?page=${page}&pageSize=24`
           : userNetworkPagePath(userId, network, 24, currentCursor);
-        const nextPayload = await apiRequest<UserConnectionsPayload>(endpoint, {}, token || undefined);
-        if (cancelled) return;
+        const nextPayload = await apiRequest<UserConnectionsPayload>(endpoint, { signal: request.signal }, token || undefined);
+        if (request.signal.aborted) return;
         if (network === "blocked" && typeof nextPayload.total === "number") {
           const lastPage = Math.max(1, Math.ceil(nextPayload.total / (nextPayload.pageSize || 24)));
           if (page > lastPage) {
@@ -86,15 +68,15 @@ function UserNetworkListSession({ network, userId }: { network: NetworkType; use
             return;
           }
         }
-        setPayload(nextPayload);
+        setPayload({ data: nextPayload, locale });
         setLoadFailed(false);
-        setMessage("");
+        if (network !== "blocked") setMessage("");
       } catch (error) {
-        if (!cancelled) { setLoadFailed(true); setMessage(error instanceof Error ? error.message : t("user.networkLoadFailed")); }
+        if (!request.signal.aborted) { setLoadFailed(true); setMessage(error instanceof Error ? error.message : t("user.networkLoadFailed")); }
       }
     })();
-    return () => { cancelled = true; };
-  }, [attempt, canLoadNetwork, currentCursor, network, page, ready, t, token, userId]);
+    return () => request.abort();
+  }, [attempt, canLoadNetwork, currentCursor, locale, network, page, ready, t, token, userId]);
 
   async function unblockUser(item: UserConnection) {
     if (!token || unblockInFlight.current) return;
@@ -102,32 +84,28 @@ function UserNetworkListSession({ network, userId }: { network: NetworkType; use
     setUnblocking(true);
     try {
       await apiRequest<{ blocked: boolean }>(`/api/v1/users/${encodeURIComponent(item.id)}/block`, { method: "DELETE" }, token);
-      if (page > 1 && payload?.items.length === 1) {
-        setPayload(null);
-        setPage(page - 1);
-      } else {
-        setPayload((current) => current ? {
-          ...current,
-          items: current.items.filter((value) => value.id !== item.id),
-          total: current.total === undefined ? undefined : Math.max(0, current.total - 1),
-        } : current);
-      }
-      setProfile((current) => current ? { ...current, blocked: Math.max(0, current.blocked - 1) } : current);
+      // The private endpoint uses offsets. Deletion shifts the next row
+      // onto this page, so re-read it before allowing further navigation.
+      setPayload(null);
+      if (page > 1 && payload?.items.length === 1 && page === pages) setPage(page - 1);
+      else setAttempt(value => value + 1);
+      if (profile) header.commit({ ...profile, blocked: Math.max(0, profile.blocked - 1) });
       setMessage(t("user.unblockSucceeded"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("user.unblockFailed"));
     } finally { unblockInFlight.current = false; setUnblocking(false); }
   }
 
-  const pages = useMemo(() => Math.max(1, Math.ceil((payload?.total || 0) / (payload?.pageSize || 24))), [payload]);
+  const pages = Math.max(1, Math.ceil((payload?.total || 0) / (payload?.pageSize || 24)));
   const showPagination = Boolean(payload && (network === "blocked" ? pages > 1 : cursorHistory.length > 1 || payload.hasMore));
   const profileHref = `/user/${encodeURIComponent(userId)}`;
   return (
     <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]">
-      <div className="mx-auto grid max-w-5xl gap-4">
+      <div className="mx-auto grid max-w-5xl grid-cols-1 gap-4">
         <Link className="focus-ring w-fit font-bold text-[var(--accent)] hover:underline" href={profileHref}>← {t("user.backToProfile")}</Link>
         <section className="surface p-5 sm:p-6">
-          <p className="text-sm font-bold text-[var(--accent)]">{profile?.username || t("common.loading")}</p>
+          <p className="text-sm font-bold text-[var(--accent)]">{profile?.username || userId}</p>
+          <SectionStatus {...header} retry={header.refresh} />
           <h1 className="mt-1 text-2xl font-black">{t(networkTitleKey(network))}</h1>
           <nav className="mt-5 flex overflow-x-auto border-b border-[var(--line)]" aria-label={t("user.networkTabs")}>
             <NetworkTab active={network === "followers"} count={profile?.followers} href={`${profileHref}/followers`} label={t("user.followers")} />
@@ -135,7 +113,7 @@ function UserNetworkListSession({ network, userId }: { network: NetworkType; use
             {profile?.isOwn ? <NetworkTab active={network === "blocked"} count={profile.blocked} href={`${profileHref}/blocked`} label={t("user.blocked")} /> : null}
           </nav>
           {message ? <p role="status" className="mt-5 rounded-lg border border-[var(--line)] px-4 py-3 text-sm">{message}</p> : null}
-          {!payload ? loadFailed ? <button className="button-secondary focus-ring mt-3" type="button" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button> : <p className="mt-5 text-sm text-[var(--muted)]">{t("common.loading")}</p> : payload.items.length ? (
+          {!canLoadNetwork ? profile && <p role="alert">{t("user.blacklistPrivate")}</p> : !payload ? loadFailed ? <button className="button-secondary focus-ring mt-3" type="button" onClick={() => { setLoadFailed(false); setMessage(""); setAttempt(value => value + 1); }}>{t("common.retry")}</button> : <p className="mt-5 text-sm text-[var(--muted)]">{t("common.loading")}</p> : payload.items.length ? (
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {payload.items.map((item) => <UserConnectionCard item={item} key={item.id} unblocking={unblocking} onUnblock={network === "blocked" ? unblockUser : undefined} />)}
             </div>

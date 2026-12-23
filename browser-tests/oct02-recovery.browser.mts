@@ -307,6 +307,14 @@ test("OCT02 rating mutations are exclusive, keep the pending dialog and recover 
     const trigger = page.getByRole("button", { name: "Write a review", exact: true });
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: "Review “Rating fixture”", exact: true });
+    assert.equal(await dialog.locator("input[type=radio]:checked").count(), 0);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await dialog.getByRole("alert").waitFor();
+    assert.equal(writes, 0);
+    assert.equal(await dialog.getByRole("radio").first().evaluate(input => input === document.activeElement), true);
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await dialog.getByRole("radio").nth(1).isChecked(), true);
+    await dialog.getByRole("radio").last().check();
     await dialog.getByRole("textbox").fill("Keep this review after failure");
     await dialog.getByRole("button", { name: "Save", exact: true }).evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
     await started.promise;
@@ -519,11 +527,12 @@ test("a recovered import unlocks its current version workspace when it finishes"
 });
 
 test("OCT02 own-profile language changes keep private settings input without remounting", { timeout: 30_000 }, async () => {
-  let profiles = 0;
+  let profiles = 0, privateReads = 0, playerReads = 0;
   const browser = await controlled(({ path }) => {
     if (path === "/api/v1/users/test048u1/profile") { profiles++; return { data: { id: "test048u1", username: "Test reviewer", isOwn: true, followers: 0, following: 0, blocked: 0 } }; }
-    if (path === "/api/v1/users/test048u1/player-profiles") return { data: { items: [] } };
+    if (path === "/api/v1/users/test048u1/player-profiles") { playerReads++; return { data: { items: [] } }; }
     if (path === "/api/v1/users/me/content-languages") return { data: { primaryLocale: "en-US", secondaryLocale: "", editableLocales: ["en-US", "zh-CN"] } };
+    if (path === "/api/v1/users/me/profile-settings") privateReads++;
     if (path === "/api/v1/users/me/profile-settings") return { data: { publicId: "test048u1", username: "Test reviewer", signature: "Original signature", signatureMaxBytes: 1000, avatarUrl: "", profileBackgroundUrl: "", timezone: "UTC", messageReceive: true, showOnlineStatus: false, onlineStatus: "hidden", publicCardStatSlots: [], cardStatisticOptions: [], canUpdateAvatar: false, canUseAnimatedAvatar: false } };
     if (path === "/api/v1/users/me/notification-settings") return { data: { emailEnabled: false, projectUpdatesEnabled: true } };
     if (path === "/api/v1/users/me/overview") return { data: { followers: 0, following: 0, blocked: 0, aiBalance: { limitTokens: 0, remainingTokens: 0, usedTokens: 0, reservedTokens: 0, unlimited: false } } };
@@ -539,6 +548,6 @@ test("OCT02 own-profile language changes keep private settings input without rem
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     assert.equal(await originalInput?.evaluate(node => node.isConnected), true, "Changing UI language must keep the private settings component mounted");
     assert.equal(await signature.inputValue(), "Unsaved private signature");
-    assert.equal(profiles, 1);
+    assert.deepEqual({ profiles, playerReads, privateReads }, { profiles: 0, playerReads: 0, privateReads: 1 });
   } finally { await browser.close(); }
 });

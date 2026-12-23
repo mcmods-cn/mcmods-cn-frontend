@@ -3,7 +3,7 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { captureAuthenticatedSession, hasPermission, type AuthUser } from "../_lib/auth";
-import { discardDamagedPayment, inspectEconomyIntent, beginEconomyIntent, economyIntentRequest, pendingEconomyIntent, settleEconomyIntent, type EconomyIntent, type PendingEconomyIntent } from "../_lib/economy-intent.mts";
+import { discardDamagedPayment, inspectEconomyIntent, beginEconomyIntent, economyIntentRequest, pendingEconomyIntent, settleEconomyIntent, type EconomyIntent } from "../_lib/economy-intent.mts";
 import { ApiError, apiRequest } from "../_lib/api";
 import { withVerifiedSession } from "../_lib/verified-session-write";
 import {
@@ -17,7 +17,7 @@ import { useI18n } from "../_lib/i18n-provider";
 import { CatalogResourceIconValue } from "./catalog-resource-icon";
 import { uploadUserFileToOSS } from "../_lib/oss-upload";
 import { notifySite } from "../_lib/site-notice";
-import type { CatalogResourceRef } from "../_lib/editor-types";
+import { prependTransactions, taskProgress, transferEstimate } from "../_lib/economy-display.mts";
 import { ModResourcePickerDialog, type ProjectResourceType } from "./editor/mod-resource-picker";
 
 type ProfileSettingsResult = {
@@ -46,7 +46,7 @@ type ExperienceTransaction = {
 
 type TransactionPage<T> = { items: T[]; nextCursor: string };
 
-const economySections = ["overview", "currencies", "shop", "tasks", "currencyHistory", "experienceHistory"] as const;
+const economySections = ["overview", "currencies", "shop", "tasks"] as const;
 type EconomySection = (typeof economySections)[number];
 
 export function UserEconomyPanel({
@@ -63,29 +63,23 @@ export function UserEconomyPanel({
   const targetType = query.get("objectType") || "";
   const targetId = query.get("publicId") || "";
   const targetDOMId = targetId && ["currency", "task", "shop_item"].includes(targetType) ? `economy-${targetType}-${targetId}` : "";
-  const [record, setRecord] = useState(() => inspectEconomyIntent(user.id));
-  const pendingPayment = record.state === "pending" ? record.payment : null;
-  function refreshRecord() {
-    setRecord(inspectEconomyIntent(user.id));
-  }
-  const paymentBlocked = record.state !== "empty";
+  const { record, pendingPayment, refreshRecord, submit, paymentBlocked } = usePaymentIntent(user, token);
   const canTransfer = hasPermission(user, "economy.transfer");
   const canPurchase = hasPermission(user, "shop.purchase");
   const [overview, setOverview] = useState<EconomyOverview | null>(null);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [shopItems, setShopItems] = useState<ShopItem[]>([]);
   const [tasks, setTasks] = useState<TaskDefinition[]>([]);
-  const [currencyTransactions, setCurrencyTransactions] = useState<CurrencyTransaction[]>([]);
-  const [experienceTransactions, setExperienceTransactions] = useState<ExperienceTransaction[]>([]);
-  const [currencyCursor, setCurrencyCursor] = useState("");
-  const [experienceCursor, setExperienceCursor] = useState("");
+  const money = useTransactionHistory<CurrencyTransaction>(token, "/api/v1/users/me/economy/transactions");
+  const experience = useTransactionHistory<ExperienceTransaction>(token, "/api/v1/users/me/experience/transactions");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [recipient, setRecipient] = useState("");
   const [recipientType, setRecipientType] = useState<"identifier" | "public_id">("identifier");
   const recipientHintId = useId();
   const [transferCurrency, setTransferCurrency] = useState("");
-  const [transferAmount, setTransferAmount] = useState(1);
+  const [transferAmount, setTransferAmount] = useState("");
+  const amountHintId = useId();
   const [heatBoostItem, setHeatBoostItem] = useState<ShopItem | null>(null);
   const [usingBackground, setUsingBackground] = useState(false);
   const [refreshingBackground, setRefreshingBackground] = useState(false);
@@ -98,7 +92,6 @@ export function UserEconomyPanel({
   const actionsBusy = Boolean(busy) || usingBackground || loading;
   const backgroundUseInFlight = useRef(false);
   const backgroundPreviewRequest = useRef<AbortController | null>(null);
-  const backgroundUseVersion = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -115,7 +108,6 @@ export function UserEconomyPanel({
     const controller = new AbortController();
     currentLoad.current = controller;
     const { signal } = controller;
-    const shopVersion = backgroundUseVersion.current;
     const failed: EconomySection[] = [];
     setLoading(true);
     async function read<T>(section: EconomySection, path: string, apply: (value: T) => void) {
@@ -132,15 +124,9 @@ export function UserEconomyPanel({
       }),
       read<{ items: Currency[] }>("currencies", "/api/v1/economy/currencies", value => setCurrencies(value.items)),
       read<{ items: ShopItem[] }>("shop", "/api/v1/shop/items", value => {
-        if (backgroundUseVersion.current === shopVersion) setShopItems(value.items);
+        setShopItems(value.items);
       }),
       read<{ items: TaskDefinition[] }>("tasks", "/api/v1/users/me/tasks", value => setTasks(value.items)),
-      read<TransactionPage<CurrencyTransaction>>("currencyHistory", "/api/v1/users/me/economy/transactions", value => {
-        setCurrencyTransactions(value.items); setCurrencyCursor(value.nextCursor);
-      }),
-      read<TransactionPage<ExperienceTransaction>>("experienceHistory", "/api/v1/users/me/experience/transactions", value => {
-        setExperienceTransactions(value.items); setExperienceCursor(value.nextCursor);
-      }),
     ]);
     if (!signal.aborted) {
       setFailedSections(previous => [...previous.filter(section => !sections.includes(section)), ...failed]);
@@ -171,44 +157,6 @@ export function UserEconomyPanel({
     if (mounted.current) setBusy("");
   }
 
-  async function loadMoreCurrencyTransactions() {
-    if (!currencyCursor) return;
-    if (!beginOperation("currency-history")) return;
-    try {
-      const page = await apiRequest<TransactionPage<CurrencyTransaction>>(
-        `/api/v1/users/me/economy/transactions?cursor=${encodeURIComponent(currencyCursor)}`,
-        {},
-        token,
-      );
-      if (!mounted.current) return;
-      setCurrencyTransactions((current) => [...current, ...page.items]);
-      setCurrencyCursor(page.nextCursor);
-    } catch (error) {
-      if (mounted.current) notifySite(errorMessage(error, t("user.transactionHistoryFailed")), t("user.transactionHistory"), "danger");
-    } finally {
-      endOperation();
-    }
-  }
-
-  async function loadMoreExperienceTransactions() {
-    if (!experienceCursor) return;
-    if (!beginOperation("experience-history")) return;
-    try {
-      const page = await apiRequest<TransactionPage<ExperienceTransaction>>(
-        `/api/v1/users/me/experience/transactions?cursor=${encodeURIComponent(experienceCursor)}`,
-        {},
-        token,
-      );
-      if (!mounted.current) return;
-      setExperienceTransactions((current) => [...current, ...page.items]);
-      setExperienceCursor(page.nextCursor);
-    } catch (error) {
-      if (mounted.current) notifySite(errorMessage(error, t("user.transactionHistoryFailed")), t("user.experienceHistory"), "danger");
-    } finally {
-      endOperation();
-    }
-  }
-
   async function checkIn() {
     if (!beginOperation("checkin")) return;
     try {
@@ -226,7 +174,8 @@ export function UserEconomyPanel({
         t("user.dailyCheckin"),
         "success",
       );
-      await load();
+      void money.refresh();
+      await load(["overview"]);
     } catch (error) {
       if (mounted.current) notifySite(errorMessage(error, t("user.checkinFailed")), t("user.dailyCheckin"), "danger");
     } finally {
@@ -237,12 +186,14 @@ export function UserEconomyPanel({
   const recipientValue = recipient.trim();
   const validRecipient = recipientType === "public_id" ? /^[a-z0-9]{9}$/i.test(recipientValue) : Boolean(recipientValue);
 
+  const estimate = transferEstimate(transferAmount, currencyByCode.get(transferCurrency)?.transferTaxBps ?? 0);
+
   function transfer(event: FormEvent) {
     event.preventDefault();
-    if (pendingPayment || !canTransfer || !validRecipient || !currencyByCode.has(transferCurrency) || !Number.isSafeInteger(transferAmount) || transferAmount <= 0) return;
+    if (pendingPayment || !canTransfer || !validRecipient || !currencyByCode.has(transferCurrency) || !estimate || estimate.received <= 0) return;
     void pay({ kind: "transfer", payload: {
       ...(recipientType === "public_id" ? { recipientPublicId: recipientValue.toLowerCase() } : { recipient: recipientValue }),
-      currency: transferCurrency, amount: transferAmount,
+      currency: transferCurrency, amount: estimate.amount,
     } });
   }
 
@@ -250,45 +201,47 @@ export function UserEconomyPanel({
     if (!pendingPayment && canPurchase && item.canPurchase) void pay({ kind: "purchase", payload: { itemCode: item.code, quantity: 1 } });
   }
 
+  function permitted(intent: EconomyIntent) {
+    if (intent.kind === "transfer") return canTransfer;
+    if (intent.kind === "purchase") return canPurchase;
+    // An unconfirmed receipt must remain retrievable when the last item was consumed.
+    return pendingPayment?.key !== undefined || shopItems.some(item => item.code === intent.payload.itemCode && item.canUse);
+  }
+
   async function pay(intent: EconomyIntent, retryKey?: string) {
-    const session = captureAuthenticatedSession(token, user.id);
-    if (!session.isCurrent() || !(intent.kind === "transfer" ? canTransfer : canPurchase) || !beginOperation(intent.kind)) return;
-    let payment: PendingEconomyIntent | undefined;
+    if (!permitted(intent) || !beginOperation(intent.kind)) return;
     const title = t(intent.kind === "transfer" ? "user.transfer" : "user.shop");
     try {
-      const previous = pendingEconomyIntent(window.sessionStorage, user.id);
-      if (previous?.key !== retryKey) { refreshRecord(); return; }
-      payment = previous || beginEconomyIntent(window.sessionStorage, user.id, intent);
-      refreshRecord();
-      const request = economyIntentRequest(payment);
-      const receipt = await withVerifiedSession(token, session, async () => {
-        if (retryKey) await apiRequest("/api/v1/users/me/economy", { signal: session.signal }, token);
-        session.signal.throwIfAborted();
-        return apiRequest<{ received?: number; tax?: number }>(request.path, { ...request.options, signal: session.signal }, token);
-      });
-      settleEconomyIntent(window.sessionStorage, user.id, payment.key);
-      if (!mounted.current || !session.isCurrent()) return;
-      refreshRecord();
+      const result = await submit(intent, retryKey);
+      if (!mounted.current || !result) return;
+      const { payment, receipt } = result;
+      if (!receipt) notifySite(t("social.archived"), title, "success");
+      if (payment.kind === "use") {
+        const input = payment.payload;
+        setHeatBoostItem(null);
+        if (receipt?.remaining !== undefined) {
+          const remaining = receipt.remaining;
+          setShopItems(items => items.map(item => item.code === input.itemCode ? { ...item, inventoryQuantity: remaining } : item));
+          notifySite(t("fileId" in input ? "user.profileBackgroundUpdated" : "user.heatBoostApplied"), title, "success");
+        } else void load(["shop"]);
+        if ("fileId" in input) await refreshProfileBackground();
+        return;
+      }
       if (payment.kind === "transfer") {
-        notifySite(t("user.transferSuccess", { received: receipt.received ?? 0, tax: receipt.tax ?? 0 }), title, "success");
-        setRecipient(""); setTransferAmount(1);
-      } else {
+        const input = payment.payload;
+        if (receipt) notifySite(`${input.recipient ?? input.recipientPublicId} · ${input.currency} · ${t("user.transferSuccess", { received: receipt.received ?? 0, tax: receipt.tax ?? 0 })}`, title, "success");
+        setRecipient(""); setTransferAmount("");
+      } else if (receipt) {
         const code = payment.payload.itemCode;
         const item = shopItems.find(candidate => candidate.code === code);
         notifySite(t("user.purchaseSuccess", { name: item ? localizedName(item, locale) : code }), title, "success");
       }
-      await load();
+      void money.refresh();
+      await load(payment.kind === "transfer" ? ["overview"] : ["overview", "shop"]);
     } catch (error) {
-      // A conclusive rejection on the first attempt never occupied the key.
-      // A later 401/403 says nothing about an earlier, unacknowledged commit.
-      if (payment && !retryKey && error instanceof ApiError && error.status >= 400 && error.status < 500
-        && ![408, 429].includes(error.status) && error.code !== "IDEMPOTENCY_KEY_CONFLICT") {
-        settleEconomyIntent(window.sessionStorage, user.id, payment.key);
-        if (mounted.current) refreshRecord();
-      }
-      if (mounted.current && session.isCurrent()) refreshRecord();
-      if (mounted.current && session.isCurrent()) notifySite(error instanceof ApiError && error.code === "TRANSFER_RECIPIENT_AMBIGUOUS"
-        ? t("user.transferRecipientAmbiguous") : payment ? errorMessage(error, t(intent.kind === "transfer" ? "user.transferFailed" : "user.purchaseFailed")) : t("user.paymentStorageFailed"), title, "danger");
+      if (mounted.current) notifySite(error instanceof ApiError && error.code === "TRANSFER_RECIPIENT_AMBIGUOUS"
+        ? t("user.transferRecipientAmbiguous") : errorMessage(error, t(intent.kind === "transfer" ? "user.transferFailed"
+          : intent.kind === "purchase" ? "user.purchaseFailed" : "user.itemUseFailed")), title, "danger");
     } finally {
       endOperation();
     }
@@ -321,18 +274,8 @@ export function UserEconomyPanel({
     try {
       const uploaded = await uploadUserFileToOSS(file, token, "profile_background", undefined, controller.signal);
       if (!mounted.current) return;
-      const receipt = await apiRequest<{ remaining: number }>(
-        "/api/v1/users/me/shop/use",
-        { method: "POST", body: JSON.stringify({ itemCode: item.code, fileId: uploaded.id }) },
-        token,
-      );
-      if (!mounted.current) return;
-      backgroundUseVersion.current++;
-      setShopItems((current) => current.map((entry) => entry.publicId === item.publicId
-        ? { ...entry, inventoryQuantity: receipt.remaining }
-        : entry));
-      notifySite(t("user.profileBackgroundUpdated"), t("user.shop"), "success");
-      await refreshProfileBackground();
+      backgroundUseInFlight.current = false;
+      await pay({ kind: "use", payload: { itemCode: item.code, fileId: uploaded.id } });
     } catch (error) {
       if (mounted.current) notifySite(errorMessage(error, t("user.itemUseFailed")), t("user.shop"), "danger");
     } finally {
@@ -342,31 +285,7 @@ export function UserEconomyPanel({
     }
   }
 
-  async function applyHeatBoost(item: ShopItem, target: CatalogResourceRef) {
-    if (!beginOperation(`use:${item.code}`)) return;
-    try {
-      await apiRequest(
-        "/api/v1/users/me/shop/use",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            itemCode: item.code,
-            targetType: target.kind || target.registry,
-            targetId: target.publicId,
-          }),
-        },
-        token,
-      );
-      if (!mounted.current) return;
-      setHeatBoostItem(null);
-      notifySite(t("user.heatBoostApplied"), t("user.shop"), "success");
-      await load();
-    } catch (error) {
-      if (mounted.current) notifySite(errorMessage(error, t("user.itemUseFailed")), t("user.shop"), "danger");
-    } finally {
-      endOperation();
-    }
-  }
+
 
   useEffect(() => {
     if (loading || !targetDOMId) return;
@@ -378,7 +297,7 @@ export function UserEconomyPanel({
   const targetCurrency = targetType === "currency" ? currencies.find((item) => item.publicId === targetId) : undefined;
   const targetExists = targetType === "currency" ? Boolean(targetCurrency) : targetType === "task" ? tasks.some((item) => item.publicId === targetId) : targetType === "shop_item" ? shopItems.some((item) => item.publicId === targetId) : false;
   const targetSection = targetType === "currency" ? "currencies" : targetType === "task" ? "tasks" : "shop";
-  const sectionLabels: Record<EconomySection, string> = { overview: t("user.economyAndProgression"), currencies: t("user.transferCurrency"), shop: t("user.shop"), tasks: t("user.tasks"), currencyHistory: t("user.transactionHistory"), experienceHistory: t("user.experienceHistory") };
+  const sectionLabels: Record<EconomySection, string> = { overview: t("user.economyAndProgression"), currencies: t("user.transferCurrency"), shop: t("user.shop"), tasks: t("user.tasks") };
   if (loading && !overview && !failedSections.length) {
     return <section className="surface rounded-lg p-12 text-center font-bold text-[var(--muted)]">{t("common.loading")}</section>;
   }
@@ -397,10 +316,12 @@ export function UserEconomyPanel({
         }}>{t("user.paymentReconciled")}</button>
       </div>}
       {pendingPayment && !busy && <div role="status" className="surface rounded p-4">
-        <p>{t("user.paymentUnconfirmed", { operation: pendingPayment.kind === "purchase"
+        <p>{t("user.paymentUnconfirmed", { operation: pendingPayment.kind === "use"
+          ? t("social.useItem", { item: pendingPayment.payload.itemCode, target: "fileId" in pendingPayment.payload ? pendingPayment.payload.fileId : pendingPayment.payload.targetId })
+          : pendingPayment.kind === "purchase"
           ? pendingPayment.payload.itemCode : `${pendingPayment.payload.amount} ${pendingPayment.payload.currency} → ${pendingPayment.payload.recipient ?? pendingPayment.payload.recipientPublicId}` })}</p>
         <div className="mt-2 flex gap-3">
-          <button className="button-primary" disabled={actionsBusy || !(pendingPayment.kind === "purchase" ? canPurchase : canTransfer)} type="button" onClick={() => void pay(pendingPayment, pendingPayment.key)}>{t("common.retry")}</button>
+          <button className="button-primary" disabled={actionsBusy || !permitted(pendingPayment)} type="button" onClick={() => void pay(pendingPayment, pendingPayment.key)}>{t("common.retry")}</button>
           <button className="button-secondary" disabled={actionsBusy} type="button" onClick={() => {
             if (window.confirm(t("user.paymentReconciledConfirm"))) {
               settleEconomyIntent(window.sessionStorage, user.id, pendingPayment.key);
@@ -423,7 +344,7 @@ export function UserEconomyPanel({
               {overview && t("user.economyDescription", { timezone: overview.timezone || "UTC" })}
             </p>
           </div>
-          <button className="button-secondary focus-ring" disabled={actionsBusy} type="button" onClick={() => void load()}>
+          <button className="button-secondary focus-ring" disabled={actionsBusy} type="button" onClick={() => { void load(); void money.refresh(); void experience.refresh(); }}>
             {t("common.refresh")}
           </button>
         </div>
@@ -431,6 +352,9 @@ export function UserEconomyPanel({
         <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {overview && <Metric label={t("user.currentLevel")} value={String(overview.level)} />}
           {overview && <Metric label={t("user.experience")} value={formatNumber(overview.experience, locale)} />}
+          {overview?.pendingExperience && overview.pendingExperience !== "0" && <Metric label={t("social.pendingRewards")} value={overview.pendingExperience + " XP"} />}
+          {Object.entries(overview?.pendingCurrency || {}).filter(([, amount]) => amount !== "0").map(([code, amount]) =>
+            <Metric key={"pending-" + code} label={t("social.pendingRewards")} value={amount + " " + code} />)}
           {(overview?.balances ?? []).map((balance) => (
             <Metric
               key={balance.code}
@@ -442,82 +366,14 @@ export function UserEconomyPanel({
         </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <span id="payment-history" tabIndex={-1} />
-        <TransactionHistory
-          title={t("user.transactionHistory")}
-          empty={loading || failedSections.includes("currencyHistory") ? "" : t("user.noTransactions")}
-          hasMore={Boolean(currencyCursor)}
-          loading={actionsBusy}
-          onLoadMore={() => void loadMoreCurrencyTransactions()}
-        >
-          {currencyTransactions.map((transaction, index) => (
-            <HistoryRow
-              key={`${transaction.createdAt}:${transaction.currency.code}:${index}`}
-              amount={transaction.amountDelta}
-              balance={transaction.balanceAfter}
-              label={transactionLabel(transaction.transactionType, t)}
-              detail={transaction.counterparty.username || transaction.referenceKey}
-              icon={transaction.currency.icon}
-              time={transaction.createdAt}
-              locale={locale}
-            />
-          ))}
-        </TransactionHistory>
-        <TransactionHistory
-          title={t("user.experienceHistory")}
-          empty={loading || failedSections.includes("experienceHistory") ? "" : t("user.noExperienceTransactions")}
-          hasMore={Boolean(experienceCursor)}
-          loading={actionsBusy}
-          onLoadMore={() => void loadMoreExperienceTransactions()}
-        >
-          {experienceTransactions.map((transaction, index) => (
-            <HistoryRow
-              key={`${transaction.createdAt}:${transaction.reason}:${index}`}
-              amount={transaction.amountDelta}
-              balance={transaction.experienceAfter}
-              label={experienceReasonLabel(transaction.reason, t)}
-              detail={transaction.referenceKey}
-              time={transaction.createdAt}
-              locale={locale}
-            />
-          ))}
-        </TransactionHistory>
-      </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <section className="surface rounded-lg p-5">
-          <h3 className="text-lg font-black">{t("user.dailyCheckin")}</h3>
-          <p className="mt-2 text-sm text-[var(--muted)]">
-            {overview?.checkin.enabled
-              ? t("user.checkinReward", {
-                  amount: overview.checkin.amount,
-                  currency: currencyName(currencyByCode.get(overview.checkin.currency), locale),
-                })
-              : overview ? t("user.checkinDisabled") : null}
-          </p>
-          {overview?.checkin.eligibleAt && !overview.checkin.checkedInToday ? (
-            <p className="mt-2 text-xs text-[var(--muted)]">
-              {t("user.checkinEligibleAt", { time: new Date(overview.checkin.eligibleAt).toLocaleString(locale) })}
-            </p>
-          ) : null}
-          <button
-            className="button-primary focus-ring mt-5"
-            disabled={
-              !overview?.checkin.enabled ||
-              overview.checkin.checkedInToday ||
-              actionsBusy || failedSections.includes("overview")
-            }
-            type="button"
-            onClick={() => void checkIn()}
-          >
-            {overview?.checkin.checkedInToday ? t("user.checkedInToday") : t("user.checkinNow")}
-          </button>
-        </section>
+        <CheckIn overview={overview} currencyByCode={currencyByCode} disabled={actionsBusy || failedSections.includes("overview")} checkIn={checkIn} />
 
         <section className="surface rounded-lg p-5">
           <h3 className="text-lg font-black">{t("user.transfer")}</h3>
-          <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={transfer}>
+          <form onSubmit={transfer}>
+            <fieldset disabled={busy === "transfer" || paymentBlocked} className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
             <label className="grid gap-2 sm:col-span-2">
               <span className="text-sm font-bold">{t("user.transferRecipientType")}</span>
               <select aria-label={t("user.transferRecipientType")} className="field" value={recipientType} disabled={busy === "transfer"} onChange={(event) => setRecipientType(event.target.value as "identifier" | "public_id")}>
@@ -556,26 +412,70 @@ export function UserEconomyPanel({
               <span className="text-sm font-bold">{t("user.transferAmount")}</span>
               <input
                 className="field"
-                min={1}
-                type="number"
+                type="text"
+                inputMode="numeric"
+                required
+                aria-describedby={amountHintId}
+                aria-invalid={Boolean(transferAmount && (!estimate || estimate.received <= 0))}
                 value={transferAmount}
-                onChange={(event) => setTransferAmount(Math.max(1, Number(event.target.value) || 1))}
+                onChange={(event) => setTransferAmount(event.target.value)}
               />
             </label>
-            <p className="text-xs text-[var(--muted)] sm:col-span-2">
+            <div id={amountHintId} className="text-xs text-[var(--muted)] sm:col-span-2">
+              {estimate && estimate.received > 0
+                ? <p role="status">{t("social.estimate", { ...estimate, currency: transferCurrency })}</p>
+                : <p>{t("social.invalidAmount")}</p>}
               {currencyByCode.has(transferCurrency) && t("user.transferTax", {
                 rate: ((currencyByCode.get(transferCurrency)?.transferTaxBps ?? 0) / 100).toFixed(2),
               })}
-            </p>
+            </div>
             <button
               className="button-primary focus-ring justify-self-start"
-              disabled={paymentBlocked || !canTransfer || !validRecipient || !currencyByCode.has(transferCurrency) || !Number.isSafeInteger(transferAmount) || transferAmount <= 0 || actionsBusy || failedSections.includes("overview") || failedSections.includes("currencies")}
+              disabled={paymentBlocked || !canTransfer || !validRecipient || !currencyByCode.has(transferCurrency) || !estimate || estimate.received <= 0 || actionsBusy || failedSections.includes("overview") || failedSections.includes("currencies")}
               type="submit"
             >
               {t("user.confirmTransfer")}
             </button>
+            </fieldset>
           </form>
         </section>
+      </div>
+
+      <div id="payment-history" tabIndex={-1} className="grid gap-4 xl:grid-cols-2">
+        <TransactionHistory
+          title={t("user.transactionHistory")}
+          history={money} empty={t("user.noTransactions")}
+        >
+          {money.items.map((transaction, index) => (
+            <HistoryRow
+              key={`${transaction.createdAt}:${transaction.currency.code}:${index}`}
+              amount={transaction.amountDelta}
+              balance={transaction.balanceAfter}
+              label={transactionLabel(transaction.transactionType, t)}
+              detail={transaction.counterparty.username || transaction.referenceKey}
+              unit={transaction.currency.code}
+              icon={transaction.currency.icon}
+              time={transaction.createdAt}
+              locale={locale}
+            />
+          ))}
+        </TransactionHistory>
+        <TransactionHistory
+          title={t("user.experienceHistory")}
+          history={experience} empty={t("user.noExperienceTransactions")}
+        >
+          {experience.items.map((transaction, index) => (
+            <HistoryRow
+              key={`${transaction.createdAt}:${transaction.reason}:${index}`}
+              amount={transaction.amountDelta}
+              balance={transaction.experienceAfter}
+              label={experienceReasonLabel(transaction.reason, t)}
+              detail={transaction.referenceKey}
+              time={transaction.createdAt}
+              locale={locale}
+            />
+          ))}
+        </TransactionHistory>
       </div>
 
       <section className="surface rounded-lg p-5">
@@ -585,7 +485,7 @@ export function UserEconomyPanel({
           {tasks.map((task) => {
             const target = Math.max(1, Number(task.condition.target ?? 1));
             const progress = Math.max(0, Number(task.progress ?? 0));
-            const percent = Math.min(100, Math.round((progress / target) * 100));
+            const { complete, percent } = taskProgress(progress, target);
             return (
               <article className={`rounded-lg border p-4 ${targetId === task.publicId && targetType === "task" ? "border-[var(--accent)]" : "border-[var(--line)]"}`} id={`economy-task-${task.publicId}`} tabIndex={-1} key={task.publicId}>
                 <div className="flex items-start justify-between gap-3">
@@ -605,7 +505,7 @@ export function UserEconomyPanel({
                 </div>
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
                   <span>{t("user.taskProgress", { progress, target })}</span>
-                  <span>{task.rewardedAt ? t("user.taskRewarded") : percent >= 100 ? t("user.taskCompleted") : rewardText(task, currencyByCode, locale, t)}</span>
+                  <span>{task.rewardedAt ? t("user.taskRewarded") : complete ? t("user.taskCompleted") : rewardText(task, currencyByCode, locale, t)}</span>
                 </div>
               </article>
             );
@@ -621,73 +521,13 @@ export function UserEconomyPanel({
           <p>{t("user.profileBackgroundPreviewUnavailable")}</p>
           <button className="button-secondary focus-ring" disabled={usingBackground || refreshingBackground} type="button" onClick={() => void refreshProfileBackground()}>{t("common.retry")}</button>
         </div> : null}
-        <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {shopItems.map((item) => {
-            const quantity = item.inventoryQuantity ?? 0;
-            const name = localizedName(item, locale);
-            return (
-              <article className={`flex min-h-64 flex-col rounded-lg border p-4 ${targetId === item.publicId && targetType === "shop_item" ? "border-[var(--accent)]" : "border-[var(--line)]"}`} id={`economy-shop_item-${item.publicId}`} tabIndex={-1} key={item.publicId}>
-                <div className="flex items-center gap-3">
-                  <ItemIcon icon={item.icon} name={name} />
-                  <div className="min-w-0">
-                    <h4 className="truncate font-black">{name}</h4>
-                    <p className="text-xs text-[var(--muted)]">{t("user.inventoryQuantity", { count: quantity })}</p>
-                  </div>
-                </div>
-                <p className="mt-4 line-clamp-3 text-sm leading-6 text-[var(--muted)]">
-                  {localizedDescription(item, locale)}
-                </p>
-                <div className="mt-auto pt-5">
-                  <p className="font-black text-[var(--accent)]">
-                    {item.priceAmount} {currencyName(currencyByCode.get(item.priceCurrency), locale, item.priceCurrency)}
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      className="button-primary focus-ring"
-                      disabled={paymentBlocked || !canPurchase || !item.canPurchase || actionsBusy || failedSections.includes("shop")}
-                      type="button"
-                      onClick={() => void purchase(item)}
-                    >
-                      {t("user.purchase")}
-                    </button>
-                    {item.itemType === "profile_background" && quantity > 0 ? (
-                      <label className={`button-secondary focus-ring cursor-pointer ${item.canUse ? "" : "pointer-events-none opacity-50"}`}>
-                        {t("user.uploadAndUse")}
-                        <input
-                          accept="image/png,image/jpeg,image/webp"
-                          className="sr-only"
-                          disabled={!item.canUse || actionsBusy || refreshingBackground || failedSections.includes("shop")}
-                          type="file"
-                          onChange={(event) => {
-                            const file = event.target.files?.[0];
-                            event.target.value = "";
-                            if (file) void applyProfileBackground(item, file);
-                          }}
-                        />
-                      </label>
-                    ) : null}
-                    {(item.itemType === "project_heat_boost" || item.itemType === "server_heat_boost") && quantity > 0 ? (
-                      <button
-                        className="button-secondary focus-ring"
-                        disabled={!item.canUse || actionsBusy || failedSections.includes("shop")}
-                        type="button"
-                        onClick={() => setHeatBoostItem(item)}
-                      >
-                        {t("user.selectHeatBoostTarget")}
-                      </button>
-                    ) : null}
-                  </div>
-                  {!item.canPurchase && quantity === 0 ? (
-                    <p className="mt-2 text-xs font-bold text-[var(--muted)]">{t("user.shopPermissionRequired")}</p>
-                  ) : null}
-                </div>
-              </article>
-            );
-          })}
-          {!loading && !failedSections.includes("shop") && shopItems.length === 0 ? <EmptyState>{t("user.noShopItems")}</EmptyState> : null}
-        </div>
+        <Inventory items={shopItems} targetId={targetType === "shop_item" ? targetId : ""}
+          disabled={actionsBusy || failedSections.includes("shop")} paymentBlocked={paymentBlocked} canPurchase={canPurchase}
+          refreshingBackground={refreshingBackground} currencyByCode={currencyByCode} purchase={purchase}
+          applyProfileBackground={applyProfileBackground} setHeatBoostItem={setHeatBoostItem} />
       </section>
       <ModResourcePickerDialog
+        editableBy={user}
         allowUnresolved={false}
         multiple={false}
         open={heatBoostItem !== null}
@@ -704,7 +544,9 @@ export function UserEconomyPanel({
         onConfirm={(resources) => {
           const item = heatBoostItem;
           const target = resources[0];
-          if (item && target) void applyHeatBoost(item, target);
+          if (item && target) void pay({ kind: "use", payload: {
+            itemCode: item.code, targetType: target.kind || target.registry, targetId: target.publicId,
+          } });
         }}
       />
     </section>
@@ -723,35 +565,225 @@ function Metric({ label, value, icon }: { label: string; value: string; icon?: s
   );
 }
 
-function TransactionHistory({
-  title,
-  empty,
-  hasMore,
-  loading,
-  onLoadMore,
-  children,
-}: {
-  title: string;
-  empty: string;
-  hasMore: boolean;
-  loading: boolean;
-  onLoadMore: () => void;
-  children: ReactNode;
+function CheckIn({ overview, currencyByCode, disabled, checkIn }: {
+  overview: EconomyOverview | null; currencyByCode: Map<string, Currency>; disabled: boolean; checkIn: () => Promise<void>;
 }) {
-  const { t } = useI18n();
-  const hasItems = Array.isArray(children) ? children.length > 0 : Boolean(children);
+  const { locale, t } = useI18n();
   return (
     <section className="surface rounded-lg p-5">
-      <h3 className="text-lg font-black">{title}</h3>
-      <div className="mt-4 grid gap-2">
-        {hasItems ? children : <p className="rounded-lg border border-dashed border-[var(--line)] p-6 text-center text-sm text-[var(--muted)]">{empty}</p>}
-      </div>
-      {hasMore ? <button className="button-secondary focus-ring mt-4" disabled={loading} type="button" onClick={onLoadMore}>{loading ? t("common.loading") : t("user.loadMoreTransactions")}</button> : null}
+      <h3 className="text-lg font-black">{t("user.dailyCheckin")}</h3>
+      <p className="mt-2 text-sm text-[var(--muted)]">
+        {overview?.checkin.enabled
+          ? t("user.checkinReward", {
+              amount: overview.checkin.amount,
+              currency: currencyName(currencyByCode.get(overview.checkin.currency), locale),
+            })
+          : overview ? t("user.checkinDisabled") : null}
+      </p>
+      {overview?.checkin.eligibleAt && !overview.checkin.checkedInToday ? (
+        <p className="mt-2 text-xs text-[var(--muted)]">
+          {t("user.checkinEligibleAt", { time: new Date(overview.checkin.eligibleAt).toLocaleString(locale) })}
+        </p>
+      ) : null}
+      <button
+        className="button-primary focus-ring mt-5"
+        disabled={
+          !overview?.checkin.enabled ||
+          overview.checkin.checkedInToday ||
+          !overview.checkin.canCheckin || disabled
+        }
+        type="button"
+        onClick={() => void checkIn()}
+      >
+        {overview?.checkin.checkedInToday ? t("user.checkedInToday") : t("user.checkinNow")}
+      </button>
     </section>
   );
 }
 
+function Inventory({ canPurchase, items, targetId, paymentBlocked, disabled, refreshingBackground, currencyByCode, purchase, applyProfileBackground, setHeatBoostItem }: {
+  canPurchase: boolean; items: ShopItem[]; targetId: string; paymentBlocked: boolean; disabled: boolean; refreshingBackground: boolean;
+  currencyByCode: Map<string, Currency>; purchase: (item: ShopItem) => void; applyProfileBackground: (item: ShopItem, file: File) => Promise<void>;
+  setHeatBoostItem: (item: ShopItem) => void;
+}) {
+  const { locale, t } = useI18n();
+  return (
+    <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {items.map((item) => {
+        const quantity = item.inventoryQuantity ?? 0;
+        const name = localizedName(item, locale);
+        return (
+          <article className={`flex min-h-64 flex-col rounded-lg border p-4 ${targetId === item.publicId ? "border-[var(--accent)]" : "border-[var(--line)]"}`} id={`economy-shop_item-${item.publicId}`} tabIndex={-1} key={item.publicId}>
+            <div className="flex items-center gap-3">
+              <ItemIcon icon={item.icon} name={name} />
+              <div className="min-w-0">
+                <h4 className="truncate font-black">{name}</h4>
+                <p className="text-xs text-[var(--muted)]">{t("user.inventoryQuantity", { count: quantity })}</p>
+              </div>
+            </div>
+            <p className="mt-4 line-clamp-3 text-sm leading-6 text-[var(--muted)]">
+              {localizedDescription(item, locale)}
+            </p>
+            <div className="mt-auto pt-5">
+              <p className="font-black text-[var(--accent)]">
+                {item.priceAmount} {currencyName(currencyByCode.get(item.priceCurrency), locale, item.priceCurrency)}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  className="button-primary focus-ring"
+                  disabled={paymentBlocked || !canPurchase || !item.canPurchase || disabled}
+                  type="button"
+                  onClick={() => void purchase(item)}
+                >
+                  {t("user.purchase")}
+                </button>
+                {item.itemType === "profile_background" && quantity > 0 ? (
+                  <label className={`button-secondary focus-ring cursor-pointer ${item.canUse ? "" : "pointer-events-none opacity-50"}`}>
+                    {t("user.uploadAndUse")}
+                    <input
+                      accept="image/png,image/jpeg,image/webp"
+                      className="sr-only"
+                      disabled={paymentBlocked || !item.canUse || disabled || refreshingBackground}
+                      type="file"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (file) void applyProfileBackground(item, file);
+                      }}
+                    />
+                  </label>
+                ) : null}
+                {(item.itemType === "project_heat_boost" || item.itemType === "server_heat_boost") && quantity > 0 ? (
+                  <button
+                    className="button-secondary focus-ring"
+                    disabled={paymentBlocked || !item.canUse || disabled}
+                    type="button"
+                    onClick={() => setHeatBoostItem(item)}
+                  >
+                    {t("user.selectHeatBoostTarget")}
+                  </button>
+                ) : null}
+              </div>
+              {!item.canPurchase && quantity === 0 ? (
+                <p className="mt-2 text-xs font-bold text-[var(--muted)]">{t("user.shopPermissionRequired")}</p>
+              ) : null}
+            </div>
+          </article>
+        );
+      })}
+      {!disabled && items.length === 0 ? <EmptyState>{t("user.noShopItems")}</EmptyState> : null}
+    </div>
+  );
+}
+
+type Receipt = { received?: number; tax?: number; remaining?: number };
+
+function usePaymentIntent(user: AuthUser, token: string) {
+  const [record, setRecord] = useState(() => inspectEconomyIntent(user.id));
+  const pendingPayment = record.state === "pending" ? record.payment : null;
+  function refreshRecord() { setRecord(inspectEconomyIntent(user.id)); }
+
+  async function submit(intent: EconomyIntent, retryKey?: string) {
+    const session = captureAuthenticatedSession(token, user.id);
+    if (!session.isCurrent()) return;
+    const previous = pendingEconomyIntent(window.sessionStorage, user.id);
+    if (previous?.key !== retryKey) { refreshRecord(); return; }
+    const payment = previous || beginEconomyIntent(window.sessionStorage, user.id, intent);
+    refreshRecord();
+    const request = economyIntentRequest(payment);
+    let receipt: Receipt | undefined;
+    try {
+      receipt = await withVerifiedSession(token, session, async () => {
+        if (retryKey) await apiRequest("/api/v1/users/me/economy", { signal: session.signal }, token);
+        session.signal.throwIfAborted();
+        return apiRequest<Receipt>(request.path, { ...request.options, signal: session.signal }, token);
+      });
+    } catch (error) {
+      // An archived receipt confirms the original commit. A later denial, e.g.
+      // after losing permission, cannot settle an earlier ambiguous attempt.
+      if (!(error instanceof ApiError && error.code === "RECEIPT_ARCHIVED" && error.status === 409)) {
+        if (!retryKey && error instanceof ApiError && error.status >= 400 && error.status < 500
+          && ![408, 429].includes(error.status) && error.code !== "IDEMPOTENCY_KEY_CONFLICT") {
+          settleEconomyIntent(window.sessionStorage, user.id, payment.key);
+        }
+        throw error;
+      }
+    } finally {
+      if (session.isCurrent()) refreshRecord();
+    }
+    settleEconomyIntent(window.sessionStorage, user.id, payment.key);
+    if (!session.isCurrent()) return;
+    refreshRecord();
+    return { payment, receipt };
+  }
+
+  return { record, pendingPayment, refreshRecord, submit, paymentBlocked: record.state !== "empty" };
+}
+
+function transactionIdentity(item: CurrencyTransaction | ExperienceTransaction) {
+  return JSON.stringify([item.createdAt, item.referenceType, item.referenceKey, item.amountDelta,
+    ...("currency" in item ? [item.currency.code, item.transactionType, item.balanceAfter] : [item.reason, item.experienceAfter])]);
+}
+
+function useTransactionHistory<T extends CurrencyTransaction | ExperienceTransaction>(token: string, path: string) {
+  const [page, setPage] = useState<TransactionPage<T>>();
+  const [loading, setLoading] = useState(true);
+  const [failedCursor, setFailedCursor] = useState<string>();
+  const current = useRef<AbortController | null>(null);
+  const load = useCallback(async (cursor = "") => {
+    current.current?.abort();
+    const controller = new AbortController();
+    current.current = controller;
+    const { signal } = controller;
+    setLoading(true);
+    setFailedCursor(undefined);
+    try {
+      const result = await apiRequest<TransactionPage<T>>(path + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""), { signal }, token);
+      if (signal.aborted) return;
+      setPage(previous => {
+        if (!previous?.items.length) return result;
+        if (cursor) return { ...result, items: [...previous.items, ...result.items] };
+        if (!result.nextCursor) return result;
+        return { items: prependTransactions(result.items, previous.items, transactionIdentity), nextCursor: previous.nextCursor };
+      });
+    } catch {
+      if (!signal.aborted) setFailedCursor(cursor);
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }, [token, path]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => { window.clearTimeout(timer); current.current?.abort(); };
+  }, [load]);
+  return { items: page?.items ?? [], hasMore: Boolean(page?.nextCursor), loading,
+    failed: failedCursor !== undefined, refresh: load, more: () => void load(failedCursor ?? page?.nextCursor) };
+}
+
+function TransactionHistory({ title, empty, history, children }: {
+  title: string;
+  empty: string;
+  history: ReturnType<typeof useTransactionHistory>;
+  children: ReactNode[];
+}) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  return <section className="surface min-w-0 rounded-lg p-5">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-lg font-black">{title}</h3>
+      {(children.length > 2 || history.hasMore) && <button type="button" className="button-secondary focus-ring"
+        aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{t(expanded ? "social.collapse" : "social.expand")}</button>}
+    </div>
+    <div className="mt-4 grid gap-2">{expanded ? children : children.slice(0, 2)}</div>
+    {history.loading ? <p role="status">{t("common.loading")}</p>
+      : history.failed ? <p role="alert">{t("user.transactionHistoryFailed")} <button type="button" className="button-secondary focus-ring" onClick={history.more}>{t("common.retry")}</button></p>
+      : !children.length ? <EmptyState>{empty}</EmptyState>
+      : expanded && history.hasMore ? <button type="button" className="button-secondary focus-ring mt-4" onClick={history.more}>{t("user.loadMoreTransactions")}</button> : null}
+  </section>;
+}
+
 function HistoryRow({
+  unit,
   amount,
   balance,
   label,
@@ -760,6 +792,7 @@ function HistoryRow({
   time,
   locale,
 }: {
+  unit?: string;
   amount: number;
   balance: number;
   label: string;
@@ -771,15 +804,16 @@ function HistoryRow({
   const { t } = useI18n();
   return (
     <article className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border border-[var(--line)] p-3">
-      {icon ? <CatalogResourceIconValue className="h-9 w-9" fallbackName={label} value={icon} /> : <span className="grid h-9 w-9 place-items-center rounded-md bg-[var(--panel-subtle)] font-black">XP</span>}
+      {icon ? <CatalogResourceIconValue className="h-9 w-9" fallbackName={label} value={icon} /> : <span className="grid h-9 w-9 place-items-center rounded-md bg-[var(--panel-subtle)] font-black" aria-hidden>{unit ? "¤" : "XP"}</span>}
       <div className="min-w-0">
         <p className="truncate font-bold">{label}</p>
-        <p className="truncate text-xs text-[var(--muted)]">{detail || t("user.noTransactionReference")} · {new Date(time).toLocaleString(locale)}</p>
+        <p className="truncate text-xs text-[var(--muted)]">{detail || t("user.noTransactionReference")}</p>
       </div>
-      <div className="text-right">
-        <strong className={amount >= 0 ? "text-[var(--accent)]" : "text-red-600"}>{amount >= 0 ? "+" : ""}{formatSignedNumber(amount, locale)}</strong>
+      <div className="max-w-36 text-right [overflow-wrap:anywhere]">
+        <strong className={amount >= 0 ? "text-[var(--accent)]" : "text-red-600"}>{amount >= 0 ? "+" : ""}{formatSignedNumber(amount, locale)} {unit || "XP"}</strong>
         <span className="mt-1 block text-xs text-[var(--muted)]">{t("user.balanceAfter", { amount: formatNumber(balance, locale) })}</span>
       </div>
+      <time className="col-span-3 text-right text-xs text-[var(--muted)]" dateTime={time}>{new Date(time).toLocaleString(locale)}</time>
     </article>
   );
 }

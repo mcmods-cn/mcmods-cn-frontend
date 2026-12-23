@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { apiRequest } from "../../_lib/api";
+import { canEditProjectTarget, type AuthUser } from "../../_lib/auth";
 import type { CatalogResourceRef, ResourcePageLoader } from "../../_lib/editor-types";
 import type { BackendModList, BackendModRecord } from "../../_lib/mod-api";
 import type { BackendModpackCard, BackendModpackList } from "../../_lib/modpack-api";
@@ -24,6 +25,7 @@ type ModResourcePickerDialogProps = {
   projectTypes?: readonly ProjectResourceType[];
   allowUnresolved?: boolean;
   labels?: ResourcePickerLabels;
+  editableBy?: AuthUser;
   onClose: () => void;
   onConfirm: (resources: CatalogResourceRef[]) => void;
 };
@@ -49,6 +51,7 @@ export function ModResourcePickerDialog({
   excludeSiteId = "",
   projectTypes = ["mod"],
   allowUnresolved = true,
+  editableBy,
   labels,
   onClose,
   onConfirm,
@@ -56,6 +59,11 @@ export function ModResourcePickerDialog({
   const { locale, t } = useI18n();
   const projectTypeKey = projectTypes.join(",");
   const loadModPage = useCallback<ResourcePageLoader>(async (options, requestToken, signal) => {
+    // Keep the source cursor intact even when this page has no editable projects.
+    const visible = (items: CatalogResourceRef[]) => editableBy ? items
+      .filter(item => canEditProjectTarget(editableBy, item.kind || item.registry, item.publicId))
+      .map(item => ({ ...item, source: { ...item.source, publicId: item.publicId, siteId: item.source?.siteId || item.id,
+        name: `${item.publicId} · ${t("social.capability")}` } })) : items;
     const requestedTypes = projectTypeKey.split(",").filter((value): value is ProjectResourceType => value === "mod" || value === "modpack" || value === "minecraft_server" || isSimpleProjectType(value));
     const fetchProjectPage = async (projectType: ProjectResourceType, limit: number, offset: number, cursor = ""): Promise<ProjectResourceSourcePage<CatalogResourceRef>> => {
       const parameters = new URLSearchParams({ limit: String(limit) });
@@ -88,7 +96,7 @@ export function ModResourcePickerDialog({
     if (requestedTypes.length === 1) {
       const page = await fetchProjectPage(requestedTypes[0], options.limit, options.offset, options.cursor);
       return {
-        items: page.items,
+        items: visible(page.items),
         total: page.total ?? 0,
         limit: options.limit,
         offset: options.offset,
@@ -99,14 +107,14 @@ export function ModResourcePickerDialog({
     const scope = JSON.stringify([requestedTypes, options.query, excludeSiteId, locale]);
     const page = await loadCompositeProjectPage(requestedTypes, scope, options.limit, options.cursor ?? "", fetchProjectPage);
     return {
-      items: page.items,
+      items: visible(page.items),
       total: 0,
       limit: options.limit,
       offset: options.offset,
       hasMore: page.hasMore,
       nextCursor: page.nextCursor,
     };
-  }, [excludeSiteId, locale, projectTypeKey]);
+  }, [editableBy, excludeSiteId, locale, projectTypeKey, t]);
   const defaultLabels: ResourcePickerLabels = {
     title: t("mods.submission.relationshipPicker.title"),
     description: t("mods.submission.relationshipPicker.description"),
@@ -227,7 +235,7 @@ function serverRecordToPickerResource(server: ServerCatalogItem): CatalogResourc
     kind: "minecraft_server",
     names: {},
     resolvedName: server.name,
-    iconUrl: server.iconDataUri,
+    iconUrl: server.iconUrl,
     source: { publicId: server.id, siteId: server.id, name: server.name },
   };
 }

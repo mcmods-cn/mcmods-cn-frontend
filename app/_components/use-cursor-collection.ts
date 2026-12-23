@@ -1,14 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 type CursorPage<T> = { items: T[]; nextCursor: string };
 
 export function useCursorCollection<T, P extends CursorPage<T>>({
-  scope, ready = true, debounceMs = 0, loadPage, mergeItems,
+  scope, ready = true, debounceMs = 0, loadPage, mergeItems, retainOnResume = false,
 }: {
   scope: string;
   ready?: boolean;
+  retainOnResume?: boolean;
   debounceMs?: number;
   loadPage: (cursor: string, signal: AbortSignal) => Promise<P>;
   mergeItems: (current: T[], incoming: T[]) => T[];
@@ -19,10 +20,18 @@ export function useCursorCollection<T, P extends CursorPage<T>>({
   const appendRequest = useRef<AbortController | null>(null);
   const current = ready && result?.key === key ? result : undefined;
 
+  // React Activity disconnects effects while a section is hidden. Reuse its
+  // committed pages only when scope and refresh generation still match.
+  const resume = useEffectEvent(() => {
+    if (!retainOnResume || !current?.page) return false;
+    if (current.loadingMore) setResult(previous => previous?.key === key ? { ...previous, loadingMore: false } : previous);
+    return true;
+  });
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
     async function firstPage() {
+      if (resume()) return;
       try {
         const page = await loadPage("", controller.signal);
         if (!controller.signal.aborted) setResult({ key, page: { ...page, items: mergeItems([], page.items) } });

@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEditorWrite } from "./editor/use-editor-write";
 import { waitForPolledJob } from "../_lib/job-polling.mts";
-import { apiRequest } from "../_lib/api";
+import { ApiError, apiRequest } from "../_lib/api";
 import { loadPublicUserProfile, type AITokenBalance, type OnlineStatus } from "../_lib/user-api";
-import { useAuthSnapshot } from "../_lib/auth";
+import { SectionStatus } from "./section-status";
+import { useSectionData } from "./use-section-data";
+import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
 import { normalizeInternalPath } from "../_lib/navigation";
@@ -27,7 +29,7 @@ type NotificationItem = {
   actors: Array<{ id: string; username: string }>;
   createdAt: string;
   updatedAt: string;
-	translationAllowed: boolean;
+  translationAllowed: boolean;
 };
 
 type NotificationPage = {
@@ -95,35 +97,177 @@ function mergeMessagePage(current: MessageTimeline, items: DirectMessage[], plac
   return { loaded, acknowledged: current.acknowledged.filter((item) => !received.has(item.id)) };
 }
 
-export function MessagesCenter() {
-  const { token, user } = useAuthSnapshot();
-  return <MessagesCenterSession key={`${user?.id || "guest"}:${token || "guest"}`} />;
+
+type Feed<T> = { items: T[]; limit: number; hasMore: boolean; nextCursor: string };
+
+function useInboxPages<T extends { id: string }>(scope: string, empty: () => Feed<T>, first: () => Promise<Feed<T>>, more: (page: Feed<T>, signal: AbortSignal) => Promise<Feed<T>>) {
+  const [page, setPage] = useState(empty);
+  const [ready, setReady] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [failure, setFailure] = useState<{ error: unknown; append: boolean }>();
+  const sequence = useRef(0);
+  const tail = useRef<AbortController | null>(null);
+  const expanded = useRef(false);
+
+  useLayoutEffect(() => () => {
+    sequence.current++;
+    tail.current?.abort();
+    tail.current = null;
+    expanded.current = false;
+  }, [scope]);
+
+  const reset = () => {
+    setPage(empty());
+    setReady(false);
+    setFailure(undefined);
+    setLoadingMore(false);
+  };
+
+  const reload = useCallback(async () => {
+    const version = ++sequence.current;
+    setFailure(current => current?.append ? current : undefined);
+    try {
+      const result = await first();
+      if (version !== sequence.current) return;
+      const keepTail = expanded.current && result.hasMore;
+      if (!result.hasMore) expanded.current = false;
+      setPage(current => {
+        if (!result.hasMore) return result;
+        const ids = new Set(result.items.map(item => item.id));
+        return { ...(keepTail ? current : result), items: [...result.items, ...current.items.filter(item => !ids.has(item.id))] };
+      });
+      setReady(true);
+    } catch (error) {
+      if (version === sequence.current) setFailure({ error, append: false });
+    }
+  }, [first]);
+
+  async function append() {
+    if (!page.hasMore || !page.nextCursor || tail.current) return;
+    const controller = new AbortController();
+    tail.current = controller;
+    setLoadingMore(true);
+    setFailure(undefined);
+    try {
+      const result = await more(page, controller.signal);
+      if (controller.signal.aborted) return;
+      expanded.current = true;
+      setPage(current => {
+        const ids = new Set(current.items.map(item => item.id));
+        return { ...result, items: [...current.items, ...result.items.filter(item => !ids.has(item.id))] };
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) setFailure({ error, append: true });
+    } finally {
+      if (tail.current === controller) {
+        tail.current = null;
+        setLoadingMore(false);
+      }
+    }
+  }
+  return { page, setPage, reset, reload, append, ready, loadingMore, failure, retry: failure?.append ? append : reload };
 }
 
-function MessagesCenterSession() {
+function useNotificationPages(kind: NotificationKind, token: string, owner: string) {
+  return useInboxPages(kind, emptyNotificationPage, useCallback(() => realtimeQueryCoordinator.readQuery(
+    realtimeQueryKeys.notifications(owner, kind),
+    () => apiRequest<NotificationPage>(`/api/v1/notifications?kind=${kind}`, {}, token),
+    { maxAgeMs: 1_000 },
+  ), [kind, owner, token]), (page, signal) => apiRequest<NotificationPage>(
+    `/api/v1/notifications?kind=${kind}&limit=${page.limit}&cursor=${encodeURIComponent(page.nextCursor)}`, { signal }, token));
+}
+
+function useConversationPages(token: string, owner: string) {
+  return useInboxPages(owner, emptyConversationPage, useCallback(() => realtimeQueryCoordinator.readQuery(
+    realtimeQueryKeys.conversations(owner),
+    () => apiRequest<ConversationPage>("/api/v1/messages/conversations?limit=30", {}, token),
+    { maxAgeMs: 1_000 },
+  ), [owner, token]), (page, signal) => apiRequest<ConversationPage>(
+    `/api/v1/messages/conversations?limit=${page.limit}&cursor=${encodeURIComponent(page.nextCursor)}`, { signal }, token));
+}
+
+function useNotificationTranslation(notifications: NotificationPage, token: string) {
   const { t, locale } = useI18n();
-  const { ready, token, user } = useAuthSnapshot();
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const targetUserID = searchParams.get("user") ?? "";
-  const [mode, setMode] = useState<"notifications" | "chats">(targetUserID ? "chats" : "notifications");
-  const activeMode = useRef(mode);
-  const modeRevision = useRef(0);
-  const [kind, setKind] = useState<NotificationKind>("system");
-  const [notifications, setNotifications] = useState<NotificationPage>(emptyNotificationPage);
-  const [unreadNotifications, setUnreadNotifications] = useState(0);
-  const [conversationPage, setConversationPage] = useState<ConversationPage>(emptyConversationPage);
-  const [selectedConversationID, setSelectedConversationID] = useState<string | null>(null);
-  const [timeline, setTimeline] = useState<MessageTimeline>(emptyTimeline);
-  const [messageHistory, setMessageHistory] = useState<DirectMessagePage>(emptyDirectMessagePage);
-  const [messageDraft, setMessageDraft] = useState("");
-  const [sendingMessage, setSendingMessage] = useState(false);
-  const sendingMessageRef = useRef(false);
   const [translations, setTranslations] = useState<Record<string, Translation>>({});
   const translationWrite = useEditorWrite();
   const [translatingID, setTranslatingID] = useState<string | null>(null);
-  const [markingAllRead, setMarkingAllRead] = useState(false);
   const [aiBalanceSnapshot, setAIBalanceSnapshot] = useState<{ token: string; balance: AITokenBalance } | null>(null);
+  const [status, setStatus] = useState("");
+  const hasTranslatableNotifications = notifications.items.some((item) => item.translationAllowed);
+  const aiBalance = aiBalanceSnapshot?.token === token ? aiBalanceSnapshot.balance : null;
+  const hasCurrentAIBalance = aiBalance !== null;
+  const loadBalance = useCallback(async (signal?: AbortSignal) => {
+    if (!token) return;
+    const balance = await apiRequest<AITokenBalance>("/api/v1/notifications/ai-balance", { signal }, token);
+    if (signal?.aborted) return;
+    setAIBalanceSnapshot({ token, balance });
+  }, [token]);
+
+  useEffect(() => {
+    if (!hasTranslatableNotifications || hasCurrentAIBalance) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void loadBalance(controller.signal).catch((error) => {
+        if (!controller.signal.aborted) setStatus(error instanceof Error ? error.message : t("messages.loadFailed"));
+      });
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [hasCurrentAIBalance, hasTranslatableNotifications, loadBalance, t]);
+
+  async function translate(item: NotificationItem) {
+    if (!token || translatingID || !item.translationAllowed) return;
+    const request = translationWrite.beginWrite();
+    if (!request) return;
+    setTranslatingID(item.id);
+    setStatus("");
+    let balanceRefreshNeeded = false;
+    let translationFailed = false;
+    try {
+      const started = await apiRequest<{ cached: boolean; original?: boolean; countsTowardDailyTokenQuota?: boolean; taskId?: string; translation?: Translation }>(
+        `/api/v1/notifications/${item.id}/translate`,
+        { method: "POST", signal: request.signal, body: JSON.stringify({ targetLocale: locale }) },
+        token,
+      );
+      if (request.signal.aborted) return;
+      balanceRefreshNeeded = !started.cached && !started.original && started.countsTowardDailyTokenQuota !== false;
+      let translation = started.translation;
+      if (!started.cached && started.taskId) {
+        translation = await waitForTranslation(started.taskId, token, request.signal);
+      }
+      if (!translation) throw new Error(t("messages.translationFailed"));
+      if (!request.signal.aborted) setTranslations((current) => ({ ...current, [`${locale}:${item.id}`]: translation! }));
+    } catch (error) {
+      if (request.signal.aborted) return;
+      translationFailed = true;
+      setStatus(error instanceof Error ? error.message : t("messages.translationFailed"));
+    } finally {
+      if (balanceRefreshNeeded && !request.signal.aborted) {
+        try {
+          await loadBalance(request.signal);
+        } catch (error) {
+          if (!translationFailed && !request.signal.aborted) setStatus(error instanceof Error ? error.message : t("messages.loadFailed"));
+        }
+      }
+      if (translationWrite.finishWrite(request)) setTranslatingID(null);
+    }
+  }
+  return { translations, translate, translatingID, aiBalance, hasCurrentAIBalance, hasTranslatableNotifications, status };
+}
+
+type Mode = "notifications" | "chats";
+
+function useMessageTimeline(initial: Mode, loadConversations: () => Promise<void>) {
+  const { t } = useI18n();
+  const { token, user } = useAuthSnapshot();
+  const [mode, setMode] = useState<Mode>(initial);
+  const activeMode = useRef(mode);
+  const modeRevision = useRef(0);
+  const [selectedConversationID, setSelectedConversationID] = useState<string | null>(null);
+  const [timeline, setTimeline] = useState<MessageTimeline>(emptyTimeline);
+  const [messageHistory, setMessageHistory] = useState<DirectMessagePage>(emptyDirectMessagePage);
   const [status, setStatus] = useState("");
   const lastLoadedMessageID = useRef("");
   const selectedConversationIDRef = useRef<string | null>(null);
@@ -131,22 +275,17 @@ function MessagesCenterSession() {
   const messageRefreshSequenceRef = useRef(0);
   const messageRequestAbortRef = useRef<AbortController | null>(null);
   const olderMessageRequestAbortRef = useRef<AbortController | null>(null);
-  const conversationRequestVersionRef = useRef(0);
   const messageRequestVersionRef = useRef(0);
-  const notificationRequestVersionRef = useRef(0);
-  const [loadingMoreNotifications, setLoadingMoreNotifications] = useState(false);
-  const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
 
   const reportLoadError = useCallback((error: unknown) => {
     setStatus(error instanceof Error ? error.message : t("messages.loadFailed"));
   }, [t]);
 
-  const conversations = conversationPage.items;
-  const selectedConversation = conversations.find((item) => item.id === selectedConversationID) ?? null;
-  const hasTranslatableNotifications = notifications.items.some((item) => item.translationAllowed);
-  const aiBalance = aiBalanceSnapshot?.token === token ? aiBalanceSnapshot.balance : null;
-  const hasCurrentAIBalance = aiBalance !== null;
+  const log = useRef<HTMLDivElement>(null);
+  const stickToEnd = useRef(true);
+  const anchor = useRef<{ element: Element; y: number } | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     selectedConversationIDRef.current = selectedConversationID;
@@ -180,111 +319,20 @@ function MessagesCenterSession() {
   const canReadConversation = useCallback((id: string) =>
     activeMode.current === "chats" && selectedConversationIDRef.current === id && document.visibilityState === "visible", []);
 
-  const selectConversation = useCallback((conversationID: string) => {
+  const selectConversation = useCallback((conversationID: string | null) => {
+    modeRevision.current++;
     if (selectedConversationIDRef.current === conversationID) return;
     invalidateMessageRequests();
     selectedConversationIDRef.current = conversationID;
     lastLoadedMessageID.current = "";
     setTimeline(emptyTimeline());
     setMessageHistory(emptyDirectMessagePage());
-    setMessageDraft("");
+    setStatus("");
+    stickToEnd.current = true;
+    anchor.current = null;
     setLoadingOlderMessages(false);
     setSelectedConversationID(conversationID);
   }, [invalidateMessageRequests]);
-
-  const loadNotifications = useCallback(async () => {
-    if (!token || !user) return;
-    const requestVersion = ++notificationRequestVersionRef.current;
-    const result = await realtimeQueryCoordinator.readQuery(
-      realtimeQueryKeys.notifications(user.id, kind),
-      () => apiRequest<NotificationPage>(`/api/v1/notifications?kind=${kind}`, {}, token),
-      { maxAgeMs: 1_000 },
-    );
-    if (requestVersion === notificationRequestVersionRef.current) setNotifications(result);
-  }, [kind, token, user]);
-
-  async function loadMoreNotifications() {
-    if (!token || !notifications.hasMore || !notifications.nextCursor || loadingMoreNotifications) return;
-    const requestVersion = notificationRequestVersionRef.current;
-    setLoadingMoreNotifications(true);
-    try {
-      const result = await apiRequest<NotificationPage>(`/api/v1/notifications?kind=${kind}&limit=${notifications.limit}&cursor=${encodeURIComponent(notifications.nextCursor)}`, {}, token);
-      if (requestVersion !== notificationRequestVersionRef.current) return;
-      setNotifications((current) => {
-        const existing = new Set(current.items.map((item) => item.id));
-        return { ...result, items: [...current.items, ...result.items.filter((item) => !existing.has(item.id))] };
-      });
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : t("messages.loadFailed"));
-    } finally {
-      setLoadingMoreNotifications(false);
-    }
-  }
-
-  const loadUnreadNotifications = useCallback(async () => {
-    if (!token || !user) return;
-    const result = await realtimeQueryCoordinator.readQuery(
-      realtimeQueryKeys.unreadSummary(user.id),
-      () => apiRequest<{ notifications: number }>("/api/v1/me/unread-summary", {}, token),
-      { maxAgeMs: 1_000 },
-    );
-    setUnreadNotifications(result.notifications);
-  }, [token, user]);
-
-  const loadConversations = useCallback(async () => {
-    if (!token || !user) return;
-    const requestVersion = ++conversationRequestVersionRef.current;
-    const result = await realtimeQueryCoordinator.readQuery(
-      realtimeQueryKeys.conversations(user.id),
-      () => apiRequest<ConversationPage>("/api/v1/messages/conversations?limit=30", {}, token),
-      { maxAgeMs: 1_000 },
-    );
-    if (requestVersion !== conversationRequestVersionRef.current) return;
-    setConversationPage((current) => {
-      const selected = current.items.find((item) => item.id === selectedConversationIDRef.current);
-      if (!selected || result.items.some((item) => item.id === selected.id)) return result;
-      return { ...result, items: [...result.items, selected] };
-    });
-  }, [token, user]);
-
-  async function loadMoreConversations() {
-    if (!token || !conversationPage.hasMore || !conversationPage.nextCursor || loadingMoreConversations) return;
-    const requestVersion = conversationRequestVersionRef.current;
-    setLoadingMoreConversations(true);
-    try {
-      const result = await apiRequest<ConversationPage>(`/api/v1/messages/conversations?limit=${conversationPage.limit}&cursor=${encodeURIComponent(conversationPage.nextCursor)}`, {}, token);
-      if (requestVersion !== conversationRequestVersionRef.current) return;
-      setConversationPage((current) => {
-        const existing = new Set(current.items.map((item) => item.id));
-        return { ...result, items: [...current.items, ...result.items.filter((item) => !existing.has(item.id))] };
-      });
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : t("messages.loadFailed"));
-    } finally {
-      setLoadingMoreConversations(false);
-    }
-  }
-
-  const loadBalance = useCallback(async (signal?: AbortSignal) => {
-    if (!token) return;
-    const balance = await apiRequest<AITokenBalance>("/api/v1/notifications/ai-balance", { signal }, token);
-    if (signal?.aborted) return;
-    setAIBalanceSnapshot({ token, balance });
-  }, [token]);
-
-  useEffect(() => {
-    if (!hasTranslatableNotifications || hasCurrentAIBalance) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void loadBalance(controller.signal).catch((error) => {
-        if (!controller.signal.aborted) setStatus(error instanceof Error ? error.message : t("messages.loadFailed"));
-      });
-    }, 0);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [hasCurrentAIBalance, hasTranslatableNotifications, loadBalance, t]);
 
   const loadMessages = useCallback(async (conversationID: string) => {
     if (!token || !canReadConversation(conversationID)) return;
@@ -343,6 +391,8 @@ function MessagesCenterSession() {
     try {
       const result = await apiRequest<DirectMessagePage>(`/api/v1/messages/conversations/${conversationID}?limit=${messageHistory.limit}&cursor=${encodeURIComponent(messageHistory.nextCursor)}`, { signal: requestController.signal }, token);
       if (requestController.signal.aborted || selectedConversationIDRef.current !== conversationID) return;
+      const first = log.current?.querySelector("[data-message]");
+      if (first) anchor.current = { element: first, y: first.getBoundingClientRect().top };
       setTimeline((current) => mergeMessagePage(current, result.items, "older"));
       setMessageHistory(result);
     } catch (error) {
@@ -355,74 +405,6 @@ function MessagesCenterSession() {
       }
     }
   }
-
-  useEffect(() => {
-    if (!token) return;
-    const timer = window.setTimeout(() => {
-      void Promise.all([loadNotifications(), loadUnreadNotifications(), loadConversations()]).catch((error) => {
-        setStatus(error instanceof Error ? error.message : t("messages.loadFailed"));
-      });
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [loadConversations, loadNotifications, loadUnreadNotifications, t, token]);
-
-  useEffect(() => {
-    if (!token || !user) return;
-    const unsubscribeNotifications = realtimeQueryCoordinator.subscribe(
-      realtimeQueryKeys.notifications(user.id, kind),
-      () => { void loadNotifications().catch(reportLoadError); },
-    );
-    const unsubscribeConversations = realtimeQueryCoordinator.subscribe(
-      realtimeQueryKeys.conversations(user.id),
-      () => { void loadConversations().catch(reportLoadError); },
-    );
-    const unsubscribeUnread = realtimeQueryCoordinator.subscribe(
-      realtimeQueryKeys.unreadSummary(user.id),
-      () => { void loadUnreadNotifications().catch(reportLoadError); },
-    );
-    return () => {
-      unsubscribeNotifications();
-      unsubscribeConversations();
-      unsubscribeUnread();
-    };
-  }, [kind, loadConversations, loadNotifications, loadUnreadNotifications, reportLoadError, token, user]);
-
-  useEffect(() => {
-    if (!token || !user || !targetUserID || targetUserID === user.id) return;
-    let cancelled = false;
-    const requestedModeRevision = modeRevision.current;
-    Promise.all([
-      apiRequest<{ id: string }>(
-        "/api/v1/messages/conversations",
-        { method: "POST", body: JSON.stringify({ userId: targetUserID }) },
-        token,
-      ),
-      loadPublicUserProfile(targetUserID, token),
-    ]).then(async ([result, profile]) => {
-      if (cancelled || modeRevision.current !== requestedModeRevision) return;
-      chooseMode("chats");
-      selectConversation(result.id);
-      realtimeQueryCoordinator.invalidate(realtimeQueryKeys.conversations(user.id));
-      await loadConversations();
-      if (cancelled) return;
-      setConversationPage((current) => current.items.some((item) => item.id === result.id) ? current : {
-        ...current,
-        items: [...current.items, {
-          id: result.id,
-          partnerId: profile.id,
-          username: profile.username,
-          avatarUrl: profile.avatarUrl,
-          onlineStatus: profile.onlineStatus,
-          lastMessage: "",
-          unreadCount: 0,
-          canMessage: profile.canMessage,
-        }],
-      });
-    }).catch((error) => setStatus(error instanceof Error ? error.message : t("messages.startFailed")));
-    return () => {
-      cancelled = true;
-    };
-  }, [chooseMode, loadConversations, selectConversation, t, targetUserID, token, user]);
 
   useEffect(() => {
     if (mode !== "chats" || !selectedConversationID || !token || !user) return;
@@ -474,23 +456,313 @@ function MessagesCenterSession() {
     };
   }, [canReadConversation, invalidateMessageRequests, loadConversations, loadMessages, mode, reportLoadError, selectedConversationID, token, user]);
 
-  async function markRead(item: NotificationItem) {
-    if (!token || !user || item.read) return;
+  useLayoutEffect(() => {
+    const node = log.current;
+    if (!node) return;
+    if (anchor.current?.element.isConnected) {
+      node.scrollTop += anchor.current.element.getBoundingClientRect().top - anchor.current.y;
+      anchor.current = null;
+    } else if (stickToEnd.current) node.scrollTop = node.scrollHeight;
+  }, [mode, timeline]);
+
+  useLayoutEffect(() => {
+    if (mode !== "chats" || !selectedConversationID) return;
+    const heading = title.current;
+    heading?.focus({ preventScroll: true });
+    const viewport = window.visualViewport;
+    function fit() {
+      const pane = heading?.closest("section");
+      if (!pane || window.innerWidth >= 1024) return;
+      pane.style.setProperty("--chat-height", Math.max(180, (viewport?.height ?? window.innerHeight) - 88) + "px");
+      const bottom = pane.getBoundingClientRect().bottom - (viewport?.offsetTop ?? 0);
+      if (bottom > (viewport?.height ?? window.innerHeight)) window.scrollBy(0, bottom - (viewport?.height ?? window.innerHeight) + 8);
+      if (stickToEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight;
+    }
+    fit();
+    viewport?.addEventListener("resize", fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      viewport?.removeEventListener("resize", fit);
+      window.removeEventListener("resize", fit);
+    };
+  }, [mode, selectedConversationID]);
+
+  const receipts = useRef(new Set<string>());
+  useEffect(() => {
+    if (mode !== "chats" || !selectedConversationID || !user || !log.current) return;
+    const owner = user.id;
+    const pending = new Set<string>();
+    let timer = 0;
+    async function flush() {
+      if (!selectedConversationID || !canReadConversation(selectedConversationID)) return;
+      const messageIds = [...pending].filter(id => !receipts.current.has(id)).slice(0, 100);
+      for (const id of messageIds) { receipts.current.add(id); pending.delete(id); }
+      if (!messageIds.length) return;
+      try {
+        await apiRequest(`/api/v1/messages/conversations/${selectedConversationID}/read`,
+          { method: "POST", body: JSON.stringify({ messageIds }) }, token);
+        realtimeQueryCoordinator.invalidate(realtimeQueryKeys.unreadSummary(owner));
+        realtimeQueryCoordinator.invalidate(realtimeQueryKeys.conversations(owner));
+      } catch (error) {
+        for (const id of messageIds) receipts.current.delete(id);
+        if (canReadConversation(selectedConversationID)) reportLoadError(error);
+      }
+      if (pending.size) void flush();
+    }
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const id = entry.target.getAttribute("data-unread");
+        if (entry.isIntersecting && id && !receipts.current.has(id)) pending.add(id);
+      }
+      if (pending.size) {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(flush, 60);
+      }
+    });
+    log.current.querySelectorAll("[data-unread]").forEach(element => observer.observe(element));
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", flush);
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [mode, selectedConversationID, user, token, timeline, canReadConversation, reportLoadError]);
+
+  function acknowledge(conversationID: string, message: DirectMessage) {
+    if (selectedConversationIDRef.current !== conversationID) return;
+    stickToEnd.current = true;
+    setTimeline(current => [...current.loaded, ...current.acknowledged].some(item => item.id === message.id)
+      ? current : { ...current, acknowledged: [...current.acknowledged, message] });
+    void loadMessages(conversationID).catch(reportLoadError);
+  }
+  const beginLaunch = useCallback(() => {
+    const revision = ++modeRevision.current;
+    return () => revision === modeRevision.current;
+  }, []);
+  function trackScroll(el: HTMLDivElement) {
+    stickToEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+  }
+  return { selectedConversationID, selectConversation, mode, chooseMode, beginLaunch, timeline, messageHistory,
+    loadingOlderMessages, loadOlderMessages, acknowledge, log, title, trackScroll, status, reportLoadError };
+}
+type Draft = { body: string; key: string };
+
+function useMessageDrafts() {
+  const { token, user } = useAuthSnapshot();
+  const { t } = useI18n();
+  const [drafts, setDrafts] = useState(new Map<string, Draft>());
+  const [results, setResults] = useState<Record<string, { sending?: boolean; status?: string; denied?: boolean }>>({});
+  const sending = useRef(new Set<string>());
+
+  function edit(id: string, body: string) {
+    const key = crypto.randomUUID();
+    setDrafts(current => new Map(current).set(id, { body, key }));
+    setResults(current => ({ ...current, [id]: { sending: current[id]?.sending } }));
+  }
+
+  async function send(id: string, acknowledge: (id: string, message: DirectMessage) => void) {
+    const draft = drafts.get(id);
+    if (!draft?.body.trim() || !user || !token || sending.current.has(id)) return;
+    sending.current.add(id);
+    setResults(current => ({ ...current, [id]: { sending: true } }));
+    let message: DirectMessage;
     try {
-      await apiRequest(`/api/v1/notifications/${item.id}/read`, { method: "POST" }, token);
-      setNotifications((current) => ({ ...current, items: current.items.map((entry) => entry.id === item.id ? { ...entry, read: true } : entry) }));
-      setUnreadNotifications((current) => Math.max(0, current - 1));
+      const response = await apiRequest<{ message: DirectMessage }>(
+        `/api/v1/messages/conversations/${id}`,
+        { method: "POST", headers: { "Idempotency-Key": draft.key }, body: JSON.stringify({ body: draft.body }) }, token);
+      message = response.message;
+    } catch (error) {
+      const denied = error instanceof ApiError && error.status === 403;
+      setResults(current => ({ ...current, [id]: { denied, status: denied ? t("social.unavailable") : error instanceof Error ? error.message : t("messages.sendFailed") } }));
+      return;
+    } finally {
+      sending.current.delete(id);
+    }
+    setResults(current => ({ ...current, [id]: { status: t("social.sent") } }));
+    setDrafts(current => {
+      if (current.get(id) !== draft) return current;
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+    acknowledge(id, message);
+    realtimeQueryCoordinator.invalidate(realtimeQueryKeys.conversations(user.id));
+  }
+  return { drafts, edit, send, results };
+}
+
+function Composer({ conversation, drafts, acknowledge }: {
+  conversation: Conversation; drafts: ReturnType<typeof useMessageDrafts>; acknowledge: (id: string, message: DirectMessage) => void;
+}) {
+  const { t } = useI18n();
+  const { token, user } = useAuthSnapshot();
+  const { id, partnerId } = conversation;
+  const allowed = conversation.canMessage && hasPermission(user, "user.message.send");
+  const eligibility = useSectionData(useCallback((signal: AbortSignal) =>
+    loadPublicUserProfile(partnerId, token, signal), [partnerId, token]), allowed);
+  const result = drafts.results[id];
+  const body = drafts.drafts.get(id)?.body ?? "";
+  const canSend = allowed && eligibility.data?.canMessage && eligibility.data.id === partnerId && !result?.denied && !eligibility.error;
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (canSend) void drafts.send(id, acknowledge);
+  }
+  return <div className="shrink-0 border-t border-[var(--line)] p-3">
+    {allowed && <SectionStatus {...eligibility} retry={eligibility.refresh} />}
+    {result?.status && <p role="status" className="text-sm">{result.status}</p>}
+    {canSend ? <form className="flex items-end gap-2" onSubmit={submit}>
+      <textarea aria-label={t("messages.messagePlaceholder")} className="field min-h-16 min-w-0 flex-1 resize-none" maxLength={4000}
+        value={body} placeholder={t("messages.messagePlaceholder")} onChange={event => drafts.edit(id, event.target.value)} />
+      <button className="button-primary focus-ring" disabled={result?.sending || !body.trim()} type="submit">{t("messages.send")}</button>
+    </form> : !result?.denied && !eligibility.loading && !eligibility.error ? <p>{t("social.unavailable")}</p> : null}
+  </div>;
+}
+
+function consumeTarget() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has("user")) return;
+  url.searchParams.delete("user");
+  window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+}
+
+export function MessagesCenter() {
+  const { generation, token, user } = useAuthSnapshot();
+  return <MessagesCenterSession key={`${generation}:${user?.id || "guest"}:${token || "guest"}`} />;
+}
+
+function MessagesCenterSession() {
+  const { t, locale } = useI18n();
+  const { ready, token, user } = useAuthSnapshot();
+  const searchParams = useSearchParams();
+  const targetUserID = searchParams.get("user") ?? "";
+  const [kind, setKind] = useState<NotificationKind>("system");
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
+  const [status, setStatus] = useState("");
+  const inbox = useNotificationPages(kind, token, user?.id ?? "");
+  const directory = useConversationPages(token, user?.id ?? "");
+  const { page: notifications, reload: loadNotifications, loadingMore: loadingMoreNotifications, append: loadMoreNotifications, setPage: setNotifications } = inbox;
+  const { page: conversationPage, reload: loadConversations, loadingMore: loadingMoreConversations, append: loadMoreConversations } = directory;
+  const translationsState = useNotificationTranslation(notifications, token);
+  const { translations, translate, translatingID, aiBalance, hasCurrentAIBalance, hasTranslatableNotifications } = translationsState;
+  const { mode, chooseMode, selectConversation, selectedConversationID, beginLaunch, timeline, messageHistory,
+    loadingOlderMessages, loadOlderMessages, log: logRef, title: headingRef, trackScroll, acknowledge, status: timelineStatus,
+  } = useMessageTimeline(targetUserID ? "chats" : "notifications", loadConversations);
+  const drafts = useMessageDrafts();
+  const [started, setStarted] = useState<Conversation>();
+  const [recipient, setRecipient] = useState("");
+  const [starting, setStarting] = useState(false);
+  const launch = useRef<AbortController | null>(null);
+  const reads = useRef(new Set<string>());
+  const conversations = started && !conversationPage.items.some(item => item.id === started.id) ? [started, ...conversationPage.items] : conversationPage.items;
+  const selectedConversation = conversations.find((item) => item.id === selectedConversationID) ?? null;
+  const reportLoadError = useCallback((error: unknown) => {
+    setStatus(error instanceof Error ? error.message : t("messages.loadFailed"));
+  }, [t]);
+
+  const loadUnreadNotifications = useCallback(async () => {
+    if (!token || !user) return;
+    const result = await realtimeQueryCoordinator.readQuery(
+      realtimeQueryKeys.unreadSummary(user.id),
+      () => apiRequest<{ notifications: number }>("/api/v1/me/unread-summary", {}, token),
+      { maxAgeMs: 1_000 },
+    );
+    setUnreadNotifications(result.notifications);
+  }, [token, user]);
+
+  useEffect(() => {
+    if (!token) return;
+    const timer = window.setTimeout(() => {
+      void Promise.all([loadNotifications(), loadUnreadNotifications(), loadConversations()]).catch((error) => {
+        setStatus(error instanceof Error ? error.message : t("messages.loadFailed"));
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadConversations, loadNotifications, loadUnreadNotifications, t, token]);
+
+  useEffect(() => {
+    if (!token || !user) return;
+    const unsubscribeNotifications = realtimeQueryCoordinator.subscribe(
+      realtimeQueryKeys.notifications(user.id, kind),
+      () => { void loadNotifications().catch(reportLoadError); },
+    );
+    const unsubscribeConversations = realtimeQueryCoordinator.subscribe(
+      realtimeQueryKeys.conversations(user.id),
+      () => { void loadConversations().catch(reportLoadError); },
+    );
+    const unsubscribeUnread = realtimeQueryCoordinator.subscribe(
+      realtimeQueryKeys.unreadSummary(user.id),
+      () => { void loadUnreadNotifications().catch(reportLoadError); },
+    );
+    return () => {
+      unsubscribeNotifications();
+      unsubscribeConversations();
+      unsubscribeUnread();
+    };
+  }, [kind, loadConversations, loadNotifications, loadUnreadNotifications, reportLoadError, token, user]);
+
+  const start = useCallback(async (target: string) => {
+    if (!token || !user || !target || target === user.id) return;
+    launch.current?.abort();
+    const controller = new AbortController();
+    launch.current = controller;
+    const currentLaunch = beginLaunch();
+    const { signal } = controller;
+    setStarting(true);
+    setStatus("");
+    try {
+      const profile = await loadPublicUserProfile(target, token, signal);
+      if (signal.aborted || !currentLaunch()) return;
+      if (profile.id !== target || !profile.canMessage || !hasPermission(user, "user.message.send")) throw new Error(t("social.unavailable"));
+      const result = await apiRequest<{ id: string }>("/api/v1/messages/conversations",
+        { method: "POST", signal, body: JSON.stringify({ userId: target }) }, token);
+      if (signal.aborted || !currentLaunch()) return;
+      setStarted({ id: result.id, partnerId: profile.id, username: profile.username, avatarUrl: profile.avatarUrl, onlineStatus: profile.onlineStatus,
+        lastMessage: "", unreadCount: 0, canMessage: profile.canMessage });
+      chooseMode("chats");
+      selectConversation(result.id);
+      setRecipient("");
+      consumeTarget();
+      realtimeQueryCoordinator.invalidate(realtimeQueryKeys.conversations(user.id));
+    } catch (error) {
+      if (!signal.aborted && currentLaunch()) setStatus(error instanceof Error ? error.message : t("messages.startFailed"));
+    } finally {
+      if (launch.current === controller) setStarting(false);
+    }
+  }, [beginLaunch, chooseMode, selectConversation, t, token, user]);
+
+  useEffect(() => {
+    if (!targetUserID) return;
+    const timer = window.setTimeout(() => void start(targetUserID), 0);
+    return () => { window.clearTimeout(timer); launch.current?.abort(); };
+  }, [start, targetUserID]);
+
+  useEffect(() => () => launch.current?.abort(), []);
+
+  function cancelLaunch() {
+    launch.current?.abort();
+    setStarting(false);
+    setStatus("");
+    consumeTarget();
+  }
+
+  async function markRead(item: NotificationItem) {
+    const receipt = item.id + ":" + item.updatedAt;
+    if (!token || !user || item.read || reads.current.has(receipt)) return;
+    reads.current.add(receipt);
+    try {
+      await apiRequest(`/api/v1/notifications/${item.id}/read`, { method: "POST", keepalive: true }, token);
+      setNotifications(current => ({ ...current, items: current.items.map(entry => entry.id === item.id && entry.updatedAt === item.updatedAt ? { ...entry, read: true } : entry) }));
       realtimeQueryCoordinator.invalidate(realtimeQueryKeys.unreadSummary(user.id));
     } catch (error) {
+      reads.current.delete(receipt);
       setStatus(error instanceof Error ? error.message : t("messages.markReadFailed"));
     }
   }
 
-  async function openNotificationTarget(event: React.MouseEvent<HTMLAnchorElement>, item: NotificationItem, href: string) {
-    event.preventDefault();
+  function openNotificationTarget(event: React.MouseEvent<HTMLAnchorElement>, item: NotificationItem) {
     event.stopPropagation();
-    await markRead(item);
-    router.push(href);
+    void markRead(item);
   }
 
   async function markAllRead() {
@@ -498,80 +770,15 @@ function MessagesCenterSession() {
     setMarkingAllRead(true);
     setStatus("");
     try {
-      await apiRequest<{ read: true; readBefore: string }>("/api/v1/notifications/read-all", { method: "POST" }, token);
+      const result = await apiRequest<{ read: true; readBefore: string }>("/api/v1/notifications/read-all", { method: "POST" }, token);
+      setNotifications(current => ({ ...current, items: current.items.map(item =>
+        Date.parse(item.updatedAt) <= Date.parse(result.readBefore) ? { ...item, read: true } : item) }));
       realtimeQueryCoordinator.invalidatePrefix(realtimeQueryKeys.notificationPrefix(user.id));
       realtimeQueryCoordinator.invalidate(realtimeQueryKeys.unreadSummary(user.id));
     } catch (error) {
       setStatus(error instanceof Error ? error.message : t("messages.markReadFailed"));
     } finally {
       setMarkingAllRead(false);
-    }
-  }
-
-  async function translate(item: NotificationItem) {
-    if (!token || translatingID || !item.translationAllowed) return;
-    const request = translationWrite.beginWrite();
-    if (!request) return;
-    setTranslatingID(item.id);
-    setStatus("");
-    let balanceRefreshNeeded = false;
-    let translationFailed = false;
-    try {
-      const started = await apiRequest<{ cached: boolean; taskId?: string; translation?: Translation }>(
-        `/api/v1/notifications/${item.id}/translate`,
-        { method: "POST", signal: request.signal, body: JSON.stringify({ targetLocale: locale }) },
-        token,
-      );
-      if (request.signal.aborted) return;
-      balanceRefreshNeeded = !started.cached;
-      let translation = started.translation;
-      if (!started.cached && started.taskId) {
-        translation = await waitForTranslation(started.taskId, token, request.signal);
-      }
-      if (!translation) throw new Error(t("messages.translationFailed"));
-      if (!request.signal.aborted) setTranslations((current) => ({ ...current, [`${locale}:${item.id}`]: translation! }));
-    } catch (error) {
-      if (request.signal.aborted) return;
-      translationFailed = true;
-      setStatus(error instanceof Error ? error.message : t("messages.translationFailed"));
-    } finally {
-      if (balanceRefreshNeeded && !request.signal.aborted) {
-        try {
-          await loadBalance(request.signal);
-        } catch (error) {
-          if (!translationFailed && !request.signal.aborted) setStatus(error instanceof Error ? error.message : t("messages.loadFailed"));
-        }
-      }
-      if (translationWrite.finishWrite(request)) setTranslatingID(null);
-    }
-  }
-
-  async function sendMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (sendingMessageRef.current || !token || !user || !selectedConversationID || !selectedConversation?.canMessage || !messageDraft.trim()) return;
-    const conversationID = selectedConversationID;
-    const submittedBody = messageDraft;
-    sendingMessageRef.current = true;
-    setSendingMessage(true);
-    try {
-      const result = await apiRequest<{ message: DirectMessage }>(
-        `/api/v1/messages/conversations/${conversationID}`,
-        { method: "POST", body: JSON.stringify({ body: submittedBody }) },
-        token,
-      );
-      if (selectedConversationIDRef.current !== conversationID) return;
-      setTimeline((current) => current.loaded.some((item) => item.id === result.message.id) || current.acknowledged.some((item) => item.id === result.message.id)
-        ? current
-        : { ...current, acknowledged: [...current.acknowledged, result.message] });
-      setMessageDraft((current) => current === submittedBody ? "" : current);
-      realtimeQueryCoordinator.invalidate(realtimeQueryKeys.conversations(user.id));
-      void loadMessages(conversationID).catch(reportLoadError);
-      await loadConversations();
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : t("messages.sendFailed"));
-    } finally {
-      sendingMessageRef.current = false;
-      setSendingMessage(false);
     }
   }
 
@@ -587,8 +794,8 @@ function MessagesCenterSession() {
             <h1 className="text-2xl font-black">{t("messages.title")}</h1>
           </div>
           <div className="flex rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1">
-            <ModeButton active={mode === "notifications"} onClick={() => chooseMode("notifications")}>{t("messages.notifications")}</ModeButton>
-            <ModeButton active={mode === "chats"} onClick={() => chooseMode("chats")}>{t("messages.privateChats")}</ModeButton>
+            <ModeButton active={mode === "notifications"} onClick={() => { cancelLaunch(); chooseMode("notifications"); }}>{t("messages.notifications")}</ModeButton>
+            <ModeButton active={mode === "chats"} onClick={() => { cancelLaunch(); chooseMode("chats"); }}>{t("messages.privateChats")}</ModeButton>
           </div>
         </div>
         {status ? <div className="mb-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-4 py-3 text-sm">{status}</div> : null}
@@ -598,19 +805,21 @@ function MessagesCenterSession() {
             <aside className="surface h-fit p-3">
               <nav className="grid gap-1">
                 {notificationKinds.map((item) => (
-                  <button key={item} aria-pressed={kind === item} className={`focus-ring rounded-md px-3 py-3 text-left text-sm font-bold ${kind === item ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"}`} type="button" onClick={() => { if (item === kind) return; notificationRequestVersionRef.current++; setNotifications(emptyNotificationPage()); setTranslations({}); setKind(item); }}>
+                  <button key={item} aria-pressed={kind === item} className={`focus-ring rounded-md px-3 py-3 text-left text-sm font-bold ${kind === item ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"}`} type="button" onClick={() => { if (item === kind) return; inbox.reset(); setStatus(""); setKind(item); }}>
                     {t(`messages.kinds.${item}`)}
                   </button>
                 ))}
               </nav>
-			  {hasTranslatableNotifications && hasCurrentAIBalance && aiBalance ? <AIBalanceCard balance={aiBalance} /> : null}
+              {hasTranslatableNotifications && hasCurrentAIBalance && aiBalance ? <AIBalanceCard balance={aiBalance} /> : null}
             </aside>
-            <section className="grid content-start gap-3">
+            <section className="grid min-w-0 grid-cols-1 content-start gap-3 [overflow-wrap:anywhere]">
               <div className="flex justify-end">
                 <button className="button-secondary focus-ring px-3 py-2 text-sm" disabled={markingAllRead || unreadNotifications === 0} type="button" onClick={() => void markAllRead()}>
                   {markingAllRead ? t("messages.markingAllRead") : t("messages.markAllRead")}
                 </button>
               </div>
+              <SectionStatus loading={!inbox.ready && !inbox.failure} error={inbox.failure?.error} retry={inbox.retry} />
+              {translationsState.status && <p role="status">{translationsState.status}</p>}
               {notifications.items.map((item) => {
                 const translated = translations[`${locale}:${item.id}`];
                 const target = notificationTarget(item, t("messages.openRelatedContent"));
@@ -622,7 +831,7 @@ function MessagesCenterSession() {
                       <div className="min-w-0">
                         <h2 className="text-lg font-bold">
                           {target ? (
-                            <Link className="focus-ring rounded-sm hover:text-[var(--accent)] hover:underline" href={target.href} onClick={(event) => void openNotificationTarget(event, item, target.href)}>
+                            <Link className="focus-ring rounded-sm hover:text-[var(--accent)] hover:underline" href={target.href} onClick={(event) => void openNotificationTarget(event, item)}>
                               {title}
                             </Link>
                           ) : title}
@@ -638,7 +847,7 @@ function MessagesCenterSession() {
                         {item.actors.slice(0, 3).map((actor) => {
                           const actorHref = `/user/${encodeURIComponent(actor.id)}`;
                           return (
-                            <Link key={actor.id} className="focus-ring rounded-sm text-xs font-semibold text-[var(--accent)] hover:underline" href={actorHref} onClick={(event) => void openNotificationTarget(event, item, actorHref)}>
+                            <Link key={actor.id} className="focus-ring rounded-sm text-xs font-semibold text-[var(--accent)] hover:underline" href={actorHref} onClick={(event) => void openNotificationTarget(event, item)}>
                               {actor.username}
                             </Link>
                           );
@@ -649,7 +858,7 @@ function MessagesCenterSession() {
                       <time className="text-xs text-[var(--muted)]">{new Date(item.updatedAt).toLocaleString()}</time>
                       <div className="flex flex-wrap items-center justify-end gap-2">
                         {target ? (
-                          <Link className="button-secondary focus-ring px-3 py-2 text-sm" href={target.href} onClick={(event) => void openNotificationTarget(event, item, target.href)}>
+                          <Link className="button-secondary focus-ring px-3 py-2 text-sm" href={target.href} onClick={(event) => void openNotificationTarget(event, item)}>
                             {t("messages.openRelatedContent")}
                           </Link>
                         ) : null}
@@ -661,17 +870,22 @@ function MessagesCenterSession() {
                   </article>
                 );
               })}
-              {notifications.items.length === 0 ? <MessageState text={t("messages.emptyNotifications")} /> : null}
+              {inbox.ready && !inbox.failure && notifications.items.length === 0 ? <MessageState text={t("messages.emptyNotifications")} /> : null}
               {notifications.hasMore ? <button className="button-secondary focus-ring justify-self-center" disabled={loadingMoreNotifications} type="button" onClick={() => void loadMoreNotifications()}>{loadingMoreNotifications ? t("messages.loadingMoreNotifications") : t("messages.loadMoreNotifications")}</button> : null}
             </section>
           </div>
         ) : (
-          <div className="grid min-h-[620px] overflow-hidden border border-[var(--line)] bg-[var(--panel)] lg:grid-cols-[300px_minmax(0,1fr)]">
-            <aside className="border-b border-[var(--line)] lg:border-b-0 lg:border-r">
-              <div className="border-b border-[var(--line)] p-4 font-bold">{t("messages.conversations")}</div>
-              <div className="max-h-[620px] overflow-y-auto">
+          <div className="grid min-w-0 grid-cols-1 overflow-hidden border border-[var(--line)] bg-[var(--panel)] lg:h-[min(76dvh,820px)] lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-1">
+            <aside className={`min-h-0 min-w-0 flex-col border-[var(--line)] lg:flex lg:border-r ${selectedConversationID ? "hidden" : "flex"}`}>
+              <h2 className="border-b border-[var(--line)] p-4 font-bold">{t("messages.conversations")}</h2>
+              {hasPermission(user, "user.message.send") && <form className="flex gap-2 p-2" onSubmit={event => { event.preventDefault(); void start(recipient.trim()); }}>
+                <input className="field min-w-0 flex-1" aria-label={t("social.recipient")} placeholder={t("social.recipient")} value={recipient} onChange={event => setRecipient(event.target.value)} />
+                <button className="button-secondary focus-ring" disabled={starting || !recipient.trim()}>{t("social.newChat")}</button>
+              </form>}
+              <SectionStatus loading={!directory.ready && !directory.failure} error={directory.failure?.error} retry={directory.retry} />
+              <div className="max-h-[70dvh] overflow-y-auto lg:max-h-none">
                 {conversations.map((item) => (
-                  <button key={item.id} className={`focus-ring flex w-full items-start gap-3 border-b border-[var(--line)] p-4 text-left ${selectedConversationID === item.id ? "bg-[var(--accent-soft)]" : "hover:bg-[var(--panel-subtle)]"}`} type="button" onClick={() => selectConversation(item.id)}>
+                  <button key={item.id} className={`focus-ring flex w-full items-start gap-3 border-b border-[var(--line)] p-4 text-left ${selectedConversationID === item.id ? "bg-[var(--accent-soft)]" : "hover:bg-[var(--panel-subtle)]"}`} type="button" onClick={() => { cancelLaunch(); selectConversation(item.id); }}>
                     <UserAvatar avatarUrl={item.avatarUrl} onlineStatus={item.onlineStatus} size={40} username={item.username} />
                     <span className="min-w-0 flex-1">
 <span className="flex items-center justify-between gap-2"><strong className="truncate">{item.username}</strong>{item.unreadCount > 0 ? <b className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs text-[var(--on-accent)]">{item.unreadCount}</b> : null}</span>
@@ -682,22 +896,23 @@ function MessagesCenterSession() {
                 {conversationPage.hasMore ? <button className="button-secondary focus-ring m-3 w-[calc(100%-1.5rem)]" disabled={loadingMoreConversations} type="button" onClick={() => void loadMoreConversations()}>{loadingMoreConversations ? t("messages.loadingMoreConversations") : t("messages.loadMoreConversations")}</button> : null}
               </div>
             </aside>
-            <section className="flex min-h-0 flex-col">
-              {selectedConversation ? (
-                <>
-                  <div className="flex items-center justify-between border-b border-[var(--line)] p-4">
-                    <Link className="flex items-center gap-2 font-bold hover:text-[var(--accent)]" href={`/user/${selectedConversation.partnerId}`}><OnlineStatusDot className="h-3 w-3" status={selectedConversation.onlineStatus} />{selectedConversation.username}</Link>
-                  </div>
-                  <div className="flex-1 space-y-3 overflow-y-auto bg-[var(--background)] p-4">
+            <section className={`min-h-0 min-w-0 flex-col lg:flex ${selectedConversation ? "flex h-[var(--chat-height,calc(100dvh-6rem))] lg:h-auto" : "hidden"}`}>
+              {selectedConversation ? (<>
+                <div className="flex shrink-0 items-center gap-2 border-b border-[var(--line)] p-3">
+                  <button className="button-secondary focus-ring lg:hidden" type="button" onClick={() => { cancelLaunch(); selectConversation(null); }}>{t("messages.conversations")}</button>
+                  <h2 className="min-w-0 font-bold" tabIndex={-1} ref={headingRef}>
+                    <Link className="flex items-center gap-2 hover:text-[var(--accent)]" href={`/user/${selectedConversation.partnerId}`}>
+                      <OnlineStatusDot className="h-3 w-3" status={selectedConversation.onlineStatus} /><span className="truncate">{selectedConversation.username}</span>
+                    </Link>
+                  </h2>
+                </div>
+                {timelineStatus && <p role="alert" className="p-2 text-sm">{timelineStatus}</p>}
+                <div role="log" ref={logRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-[var(--background)] p-4 [overflow-anchor:none] [overflow-wrap:anywhere]"
+                  onScroll={event => trackScroll(event.currentTarget)}>
                     {messageHistory.hasMore ? <div className="flex justify-center"><button className="button-secondary focus-ring" disabled={loadingOlderMessages} type="button" onClick={() => void loadOlderMessages()}>{loadingOlderMessages ? t("messages.loadingOlderMessages") : t("messages.loadOlderMessages")}</button></div> : null}
                     {[...timeline.loaded, ...timeline.acknowledged].map((item) => <MessageBubble key={item.id} item={item} own={item.senderId === user.id} />)}
                   </div>
-                  {selectedConversation.canMessage ? (
-                    <form className="flex gap-3 border-t border-[var(--line)] p-4" onSubmit={sendMessage}>
-                      <textarea className="field min-h-16 flex-1 resize-none" maxLength={4000} value={messageDraft} placeholder={t("messages.messagePlaceholder")} onChange={(event) => setMessageDraft(event.target.value)} />
-                      <button className="button-primary focus-ring self-end" disabled={sendingMessage} type="submit">{t("messages.send")}</button>
-                    </form>
-                  ) : <p className="border-t border-[var(--line)] p-4 text-sm text-[var(--muted)]">{t("messages.blockedConversation")}</p>}
+                <Composer key={selectedConversation.id} conversation={selectedConversation} drafts={drafts} acknowledge={acknowledge} />
                 </>
               ) : <MessageState text={t("messages.selectConversation")} />}
             </section>
@@ -717,7 +932,7 @@ function NotificationBody({
   body: string;
   item: NotificationItem;
   target: NotificationTarget | null;
-  onOpen: (event: React.MouseEvent<HTMLAnchorElement>, item: NotificationItem, href: string) => Promise<void>;
+  onOpen: (event: React.MouseEvent<HTMLAnchorElement>, item: NotificationItem) => void;
 }) {
   if (!target || target.label.length === 0) return body;
   const labelIndex = body.indexOf(target.label);
@@ -725,7 +940,7 @@ function NotificationBody({
   return (
     <>
       {body.slice(0, labelIndex)}
-      <Link className="focus-ring rounded-sm font-semibold text-[var(--accent)] hover:underline" href={target.href} onClick={(event) => void onOpen(event, item, target.href)}>
+      <Link className="focus-ring rounded-sm font-semibold text-[var(--accent)] hover:underline" href={target.href} onClick={(event) => void onOpen(event, item)}>
         {target.label}
       </Link>
       {body.slice(labelIndex + target.label.length)}
@@ -756,7 +971,7 @@ function ModeButton({ active, children, onClick }: { active: boolean; children: 
 
 function MessageBubble({ item, own }: { item: DirectMessage; own: boolean }) {
   return (
-    <div className={`flex ${own ? "justify-end" : "justify-start"}`}>
+    <div data-message={item.id} data-unread={!own && !item.readAt ? item.id : undefined} className={`flex ${own ? "justify-end" : "justify-start"}`}>
       <div className={`max-w-[75%] rounded-lg px-4 py-3 text-sm leading-6 ${own ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--line)] bg-[var(--panel)]"}`}>
         <p className="whitespace-pre-wrap break-words">{item.body}</p>
         <time className={`mt-1 block text-right text-[11px] ${own ? "text-[var(--on-accent)]" : "text-[var(--muted)]"}`}>{new Date(item.createdAt).toLocaleTimeString()}</time>

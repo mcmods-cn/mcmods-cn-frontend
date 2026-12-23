@@ -112,11 +112,14 @@ export type FavoriteModpackExportDetail = {
   task: FavoriteModpackExportTask;
   items: FavoriteModpackExportItem[];
   downloadAvailable: boolean;
+  hasMore: boolean;
+  nextCursor: string;
+  limit: number;
 };
 
-export function loadFavoriteCollections(token: string, cursor = "") {
+export function loadFavoriteCollections(token: string, cursor = "", signal?: AbortSignal) {
   const query = favoritePageQuery(cursor);
-  return apiRequest<FavoritePage<FavoriteCollection>>(`/api/v1/users/me/favorite-collections?${query}`, {}, token);
+  return apiRequest<FavoritePage<FavoriteCollection>>(`/api/v1/users/me/favorite-collections?${query}`, { signal }, token);
 }
 
 export async function createFavoriteCollection(token: string, name: string, isPublic = false) {
@@ -134,9 +137,9 @@ export async function deleteFavoriteCollection(token: string, id: string) {
   await apiRequest<void>(`/api/v1/users/me/favorite-collections/${id}`, { method: "DELETE" }, token);
 }
 
-export function loadFavoriteItems(token: string, id: string, cursor = "") {
+export function loadFavoriteItems(token: string, id: string, cursor = "", signal?: AbortSignal) {
   const query = favoritePageQuery(cursor);
-  return apiRequest<FavoritePage<FavoriteCollectionItem>>(`/api/v1/users/me/favorite-collections/${id}/items?${query}`, {}, token);
+  return apiRequest<FavoritePage<FavoriteCollectionItem>>(`/api/v1/users/me/favorite-collections/${id}/items?${query}`, { signal }, token);
 }
 
 export function preflightFavoriteModpackExport(token: string, collectionId: string, minecraftVersion: string, loader: string) {
@@ -171,17 +174,23 @@ export function createFavoriteModpackExport(
 
 export function loadFavoriteModpackExports(
   token: string,
-  options: { status?: FavoriteModpackExportStatus; cursor?: string; limit?: number } = {},
+  options: { status?: FavoriteModpackExportStatus; signal?: AbortSignal; cursor?: string; limit?: number } = {},
 ) {
   const query = new URLSearchParams();
   query.set("status", options.status ?? "all");
   query.set("limit", String(options.limit ?? 30));
   if (options.cursor) query.set("cursor", options.cursor);
-  return apiRequest<FavoriteModpackExportPage>(`/api/v1/users/me/modpack-exports?${query}`, {}, token);
+  return apiRequest<FavoriteModpackExportPage>(`/api/v1/users/me/modpack-exports?${query}`, { signal: options.signal }, token);
 }
 
-export function loadFavoriteModpackExport(token: string, taskId: string) {
-  return apiRequest<FavoriteModpackExportDetail>(`/api/v1/users/me/modpack-exports/${taskId}`, {}, token);
+export function loadFavoriteModpackExport(token: string, taskId: string, signal?: AbortSignal, cursor = "") {
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  return apiRequest<FavoriteModpackExportDetail>(`/api/v1/users/me/modpack-exports/${encodeURIComponent(taskId)}${query}`, { signal }, token);
+}
+
+export function loadExportStatus(token: string, taskId: string, signal: AbortSignal) {
+  return apiRequest<Pick<FavoriteModpackExportTask, "status" | "reportVersion" | "errorCode"> & { downloadAvailable: boolean }>(
+    `/api/v1/users/me/modpack-exports/${encodeURIComponent(taskId)}?statusOnly=1`, { signal }, token);
 }
 
 export function rebuildFavoriteModpackExportPreview(token: string, taskId: string, source: FavoriteModpackExportRebuildSource) {
@@ -195,9 +204,9 @@ function favoriteModpackExportDownloadURL(taskId: string) {
   return `${API_BASE_URL}/api/v1/users/me/modpack-exports/${taskId}/download`;
 }
 
-export async function downloadFavoriteModpackExport(token: string, taskId: string, fallbackName: string) {
+export async function downloadFavoriteModpackExport(token: string, taskId: string, fallbackName: string, signal?: AbortSignal) {
   const response = await backendFetch(favoriteModpackExportDownloadURL(taskId), {
-    protectedSession: true,
+    signal, protectedSession: true,
     credentials: "include",
     headers: isBearerAccessToken(token) ? { Authorization: `Bearer ${token}` } : undefined,
   });
@@ -210,6 +219,7 @@ export async function downloadFavoriteModpackExport(token: string, taskId: strin
     );
   }
   const blob = await response.blob();
+  signal?.throwIfAborted();
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -220,16 +230,16 @@ export async function downloadFavoriteModpackExport(token: string, taskId: strin
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-export function loadPublicFavoriteCollections(userId: string, token?: string, cursor = "") {
+export function loadPublicFavoriteCollections(userId: string, token?: string, cursor = "", signal?: AbortSignal) {
   const query = favoritePageQuery(cursor);
-  return apiRequest<FavoritePage<FavoriteCollection>>(`/api/v1/users/${userId}/favorite-collections?${query}`, {}, token);
+  return apiRequest<FavoritePage<FavoriteCollection>>(`/api/v1/users/${userId}/favorite-collections?${query}`, { signal }, token);
 }
 
-export function loadPublicFavoriteItems(userId: string, collectionId: string, token?: string, cursor = "") {
+export function loadPublicFavoriteItems(userId: string, collectionId: string, token?: string, cursor = "", signal?: AbortSignal) {
   const query = favoritePageQuery(cursor);
   return apiRequest<FavoritePage<FavoriteCollectionItem>>(
     `/api/v1/users/${userId}/favorite-collections/${collectionId}/items?${query}`,
-    {},
+    { signal },
     token,
   );
 }
@@ -239,9 +249,9 @@ export type FavoriteMembershipSummary = {
   collectionIdsByEntity: Record<string, string[]>;
 };
 
-export function loadFavoriteMembershipSummary(token: string, entityType: string, entityPublicIds: string[], collectionIds: string[] = []) {
+export function loadFavoriteMembershipSummary(token: string, entityType: string, entityPublicIds: string[], collectionIds: string[] = [], signal?: AbortSignal) {
   return apiRequest<FavoriteMembershipSummary>("/api/v1/users/me/favorites/summary", {
-    method: "POST",
+    method: "POST", signal,
     body: JSON.stringify({ entityType, entityPublicIds, collectionIds }),
   }, token);
 }

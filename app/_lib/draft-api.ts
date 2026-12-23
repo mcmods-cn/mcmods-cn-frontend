@@ -39,10 +39,10 @@ export type UserDraftList = {
 
 export type UserDraftCategory = "active" | "completed";
 
-export function loadUserDrafts(token: string, category: UserDraftCategory, cursor = "") {
+export function loadUserDrafts(token: string, category: UserDraftCategory, cursor = "", signal?: AbortSignal) {
   const query = new URLSearchParams({ category, limit: "30" });
   if (cursor) query.set("cursor", cursor);
-  return apiRequest<UserDraftList>(`/api/v1/users/me/drafts?${query}`, { cache: "no-store" }, token);
+  return apiRequest<UserDraftList>(`/api/v1/users/me/drafts?${query}`, { cache: "no-store", signal }, token);
 }
 
 export function loadUserDraft<T extends object>(id: string, token: string, signal?: AbortSignal) {

@@ -169,6 +169,9 @@ export type ShopItem = {
   inventoryQuantity?: number;
   canPurchase?: boolean;
   canUse?: boolean;
+  purchaseCapacity?: number;
+  purchaseReason?: string;
+  useReason?: string;
 };
 
 export type EconomyOverview = {
@@ -176,17 +179,24 @@ export type EconomyOverview = {
   experience: number;
   level: number;
   timezone: string;
+  pendingCurrency?: Record<string, string>;
+  pendingExperience?: string;
   checkin: {
     enabled: boolean;
+    canCheckin?: boolean;
     currency: string;
     amount: number;
     checkedInToday: boolean;
-    eligibleAt?: string;
+    eligibleAt?: string | null;
   };
   inventory: Array<{
     publicId: string;
     code: string;
     itemType: ShopItemType;
+    status?: "active" | "disabled" | "delisted";
+    retained?: boolean;
+    canUse?: boolean;
+    useReason?: string;
     name: string;
     icon: string;
     quantity: number;

@@ -48,6 +48,7 @@ export type ServerCatalogItem = {
   id: string;
   name: string;
   shortDescription: string;
+  iconUrl?: string;
   iconDataUri?: string;
   modded: boolean;
   loader?: string;

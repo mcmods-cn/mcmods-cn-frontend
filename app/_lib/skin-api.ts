@@ -183,8 +183,8 @@ export async function loadMyPlayerProfiles(token: string, signal?: AbortSignal) 
   return normalizeItems(response);
 }
 
-export async function loadPublicPlayerProfiles(userId: string, token?: string) {
-  const response = await apiRequest<ItemsResponse<PlayerProfile>>(`/api/v1/users/${userId}/player-profiles`, {}, token);
+export async function loadPublicPlayerProfiles(userId: string, token?: string, signal?: AbortSignal) {
+  const response = await apiRequest<ItemsResponse<PlayerProfile>>(`/api/v1/users/${encodeURIComponent(userId)}/player-profiles`, { signal }, token);
   return normalizeItems(response);
 }
 

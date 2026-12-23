@@ -670,7 +670,7 @@ test("OCT03 FP061 export preview is bound to version and loader, busy modal reta
   let history = false;
   let historyReads = 0;
   const item = { sourceProjectType: "mod", sourceProjectName: "Synthetic export mod", resultType: "exported", selectedFileName: "synthetic.jar" };
-  const preview = (loader: string) => ({ previewId: `preview-${loader}`, previewHash: `hash-${loader}`, expiresAt: "2027-01-01T00:00:00Z", collectionId: "collection01", collectionName: "Synthetic collection", minecraftVersion: "1.21", loader, loaderVersion: "1.0", allowCompatibleOnly: false, reportVersion: 1, rebuildSource: "current_collection", collectionItemCount: 1, exportedModCount: 1, autoDependencyCount: 0, skippedItemCount: 0, failedItemCount: 0, items: [item] });
+  const preview = (loader: string) => ({ previewId: `preview-${loader}`, previewHash: `hash-${loader}`, expiresAt: "2099-01-01T00:00:00Z", collectionId: "collection01", collectionName: "Synthetic collection", minecraftVersion: "1.21", loader, loaderVersion: "1.0", allowCompatibleOnly: false, reportVersion: 1, rebuildSource: "current_collection", collectionItemCount: 1, exportedModCount: 1, autoDependencyCount: 0, skippedItemCount: 0, failedItemCount: 0, items: [item] });
   const task = (status: string) => ({ id: "task-one", collectionId: "collection01", packName: "Synthetic historical pack", packVersion: "1.0", minecraftVersion: "1.21", loader: "fabric", loaderVersion: "1.0", allowCompatibleOnly: false, reportVersion: 1, status, collectionItemCount: 1, exportedModCount: 1, autoDependencyCount: 0, skippedItemCount: 0, failedItemCount: 0, finalFileCount: 1, fileSize: 128, createdAt: stamp });
   const browser = await controlled(({ path, method, body }) => {
     if (path === "/api/v1/users/me/favorite-collections") return { data: { items: [{ id: "collection01", name: "Synthetic collection", isPublic: false, isDefault: false }], limit: 20, hasMore: false, nextCursor: "" } };
@@ -743,6 +743,9 @@ test("OCT03 FP061 export preview is bound to version and loader, busy modal reta
     assert.equal(inspections, 2);
     const download = dialog.getByRole("button", { name: "Download .mrpack", exact: true });
     await download.waitFor();
+    assert.equal(downloads, 0, "reopening a closed task must not resume an automatic download");
+    assert.ok(await download.isEnabled());
+    await download.click();
     assert(await download.isDisabled());
     assert.equal(await dialog.getByText("Controlled export status unavailable", { exact: true }).count(), 0);
     automaticDownload.resolve({ status: 503, error: "Controlled download failure" });

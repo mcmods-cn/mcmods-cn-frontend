@@ -505,8 +505,8 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
   const visibleVersions = mod.versions.slice(0, 4);
   const stale = catalogReferenceTime - Date.parse(mod.updatedAt) > 730 * 86_400_000;
   const cardClass = view === "list"
-    ? "grid gap-4 p-4 lg:grid-cols-[96px_minmax(0,1fr)_190px]"
-    : "flex h-full flex-col p-4";
+    ? "grid min-w-0 grid-cols-1 gap-4 p-4 lg:grid-cols-[96px_minmax(0,1fr)_190px]"
+    : "flex h-full min-w-0 flex-col p-4";
 
   function openDetails() {
     router.push(`${basePath}/${mod.siteId}`);
@@ -580,7 +580,7 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
 }
 
 function CardTitle({ mod, displayName, secondaryName, t }: { mod: ModCatalogEntry; displayName: string; secondaryName: string; t: Translation }) {
-  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 text-lg font-black group-hover:text-[var(--accent)]">{mod.abbreviation && ![displayName, secondaryName].some(name => name?.trim().toLowerCase() === mod.abbreviation.toLowerCase()) ? `[${mod.abbreviation}] ` : ""}{displayName}</h3>{mod.certified ? <Tag accent>{t("mods.card.verified")}</Tag> : null}<Tag>{t(`mods.statuses.${mod.status}`)}</Tag>{mod.claimed ? <Tag>{t("mods.card.claimed")}</Tag> : null}</div>{secondaryName !== displayName ? <p className="mt-1 truncate text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}</div>;
+  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 text-lg font-black [overflow-wrap:anywhere] group-hover:text-[var(--accent)]">{mod.abbreviation && ![displayName, secondaryName].some(name => name?.trim().toLowerCase() === mod.abbreviation.toLowerCase()) ? `[${mod.abbreviation}] ` : ""}{displayName}</h3>{mod.certified ? <Tag accent>{t("mods.card.verified")}</Tag> : null}<Tag>{t(`mods.statuses.${mod.status}`)}</Tag>{mod.claimed ? <Tag>{t("mods.card.claimed")}</Tag> : null}</div>{secondaryName !== displayName ? <p className="mt-1 truncate text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}</div>;
 }
 
 function Tag({ children, accent = false }: { children: React.ReactNode; accent?: boolean }) {

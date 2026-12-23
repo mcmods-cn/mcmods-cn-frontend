@@ -424,7 +424,10 @@ export function canAccessReviewQueue(user: AuthUser | null) {
 }
 
 export function hasPermission(user: AuthUser | null | undefined, required: string) {
-  if (!user) return false;
+  return !!user && selectedPermissionRule(user, required)?.allow === true;
+}
+
+function selectedPermissionRule(user: AuthUser, required: string) {
   let selected: AuthPermissionRule | undefined;
   let selectedSpecificity = -1;
   for (const rule of user.permissionRules ?? []) {
@@ -437,7 +440,16 @@ export function hasPermission(user: AuthUser | null | undefined, required: strin
       selectedSpecificity = specificity;
     }
   }
-  return selected?.allow === true;
+  return selected;
+}
+
+// Mirrors canEditProjectReviewTarget. A scoped denial takes precedence over the parent permission.
+export function canEditProjectTarget(user: AuthUser, kind: string, id: string) {
+  if (!id || !kind) return false;
+  if (["admin.*", "content.review", "project.review"].some(permission => hasPermission(user, permission))) return true;
+  const scoped = selectedPermissionRule(user, `project.edit.${id}`);
+  if (kind === "minecraft_server" || kind === "server") return Boolean(scoped?.allow || hasPermission(user, "server.review"));
+  return scoped?.allow ?? hasPermission(user, "project.edit");
 }
 
 function permissionSpecificity(rule: string, required: string) {

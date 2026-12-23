@@ -1,9 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { FavoritePages } from "./favorite-pages";
+import { useHistoryPage } from "./use-history-page";
+import { useSectionData } from "./use-section-data";
+import { SectionStatus } from "./section-status";
 import { apiRequest } from "../_lib/api";
-import { favoriteItemHref, FavoriteCollection, FavoriteCollectionItem, FavoritePage, loadPublicFavoriteCollections, loadPublicFavoriteItems } from "../_lib/favorite-api";
+import { favoriteItemHref, FavoriteCollectionItem, loadPublicFavoriteCollections, loadPublicFavoriteItems } from "../_lib/favorite-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { CatalogResourceIconValue } from "./catalog-resource-icon";
 
@@ -38,174 +42,103 @@ type ContributionsPayload = {
   recentActivityTruncated: boolean;
 };
 
+const sections = ["claimedAuthors", "developerProjects", "editorProjects", "uploads", "posts"] as const;
+type ShowcaseSectionKey = (typeof sections)[number];
+
 type ShowcasePayload = {
   claimedAuthors: ShowcaseItem[];
   developerProjects: ShowcaseItem[];
   editorProjects: ShowcaseItem[];
   uploads: ShowcaseItem[];
   posts: ShowcaseItem[];
+  pages?: Record<ShowcaseSectionKey, { hasMore: boolean; nextCursor: string }>;
   contributions: ContributionsPayload;
 };
 
-export function UserProfileOverview({ userId, token }: { userId: string; token?: string }) {
+type Owner = { userId: string; token?: string };
+
+export function UserProfileOverview(props: Owner) {
+  return <Overview key={JSON.stringify([props.userId, props.token])} {...props} />;
+}
+
+function Overview({ userId, token }: Owner) {
   const { t } = useI18n();
-  const [showcase, setShowcase] = useState<ShowcasePayload | null>(null);
-  const [collections, setCollections] = useState<FavoriteCollection[]>([]);
-  const [collectionPage, setCollectionPage] = useState<FavoritePage<FavoriteCollection> | null>(null);
-  const [publicFavoriteCollectionCursorHistory, setPublicFavoriteCollectionCursorHistory] = useState<string[]>([]);
-  const [selectedCollection, setSelectedCollection] = useState("");
-  const [favoriteItems, setFavoriteItems] = useState<FavoriteCollectionItem[]>([]);
-  const [itemPage, setItemPage] = useState<FavoritePage<FavoriteCollectionItem> | null>(null);
-  const [publicFavoriteItemCursorHistory, setPublicFavoriteItemCursorHistory] = useState<string[]>([]);
-  const [contribution, setContribution] = useState<ContributionsPayload | null>(null);
-  const [contributionLoading, setContributionLoading] = useState(false);
-  const [contributionMessage, setContributionMessage] = useState("");
-  const [message, setMessage] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  const [collectionAttempt, setCollectionAttempt] = useState(0);
-  const [itemAttempt, setItemAttempt] = useState(0);
-  const [collectionError, setCollectionError] = useState("");
-  const [itemError, setItemError] = useState("");
-  const [collectionLoading, setCollectionLoading] = useState(true);
-  const [itemLoading, setItemLoading] = useState(false);
-  const contributionInFlight = useRef(false);
-  const showcaseFailed = useEffectEvent((reason: unknown) => reason instanceof Error ? reason.message : t("user.showcaseLoadFailed"));
-  const favoritesFailed = useEffectEvent((reason: unknown) => reason instanceof Error ? reason.message : t("favorites.loadFailed"));
-  const currentCollectionCursor = publicFavoriteCollectionCursorHistory.at(-1) ?? "";
-  const currentItemCursor = publicFavoriteItemCursorHistory.at(-1) ?? "";
+  const endpoint = `/api/v1/users/${encodeURIComponent(userId)}/showcase`;
+  const data = useSectionData(useCallback((signal: AbortSignal) => apiRequest<ShowcasePayload>(endpoint, { signal }, token), [endpoint, token]));
+  const showcase = data.data;
+  const [chosen, setChosen] = useState("");
+  const folders = useHistoryPage(true, useCallback((cursor, signal) => loadPublicFavoriteCollections(userId, token, cursor, signal), [userId, token]), t("favorites.loadFailed"));
+  const collections = folders.committed?.items ?? [];
+  const selected = collections.find(item => item.id === chosen) ?? collections[0];
+  const [year, setYear] = useState<number>();
+  const years = useSectionData(useCallback((signal: AbortSignal) => apiRequest<ContributionsPayload>(
+    `/api/v1/users/${encodeURIComponent(userId)}/contributions?year=${year}`, { signal }, token), [userId, token, year]), year !== undefined);
 
-  useEffect(() => {
-    let cancelled = false;
-    void apiRequest<ShowcasePayload>(`/api/v1/users/${userId}/showcase`, {}, token).then((result) => {
-      if (!cancelled) {
-        setShowcase(result);
-        setContribution(result.contributions);
-        setMessage("");
-      }
-    }).catch((reason) => { if (!cancelled) setMessage(showcaseFailed(reason)); });
-    return () => { cancelled = true; };
-  }, [attempt, token, userId]);
+  return <div className="grid min-w-0 grid-cols-1 gap-4">
+    <SectionStatus {...data} retry={data.refresh} />
+    {showcase && (sections.some(key => showcase[key]?.length)
+      ? sections.map(key => showcase[key]?.length ? <ShowcaseSection key={key} section={key} initial={showcase} endpoint={endpoint} token={token} /> : null)
+      : <p className="surface p-4 text-sm">{t("social.noWorks")}</p>)}
+    {(folders.loading || folders.message || selected || folders.hasPagination) && <section className="surface min-w-0 p-5">
+      <h2 className="text-xl font-black">{t("favorites.publicCollections")}</h2>
+      <p className="mt-1 text-sm text-[var(--muted)]">{t("favorites.publicCollectionsDescription")}</p>
+      {selected && <select aria-label={t("favorites.publicCollections")} disabled={folders.loading} className="field mt-2 w-full sm:max-w-xs" value={selected.id} onChange={event => setChosen(event.target.value)}>
+        {collections.map(item => <option key={item.id} value={item.id}>{item.isDefault ? t("favorites.defaultFolder") : item.name}</option>)}
+      </select>}
+      <FavoritePages pages={folders} />
+      {selected && <PublicItems key={selected.id} userId={userId} token={token} folderId={selected.id} />}
+    </section>}
+    {!!years.error && <SectionStatus {...years} retry={years.refresh} />}
+    {showcase?.contributions && <ContributionHeatmap contribution={years.data ?? showcase.contributions}
+      loading={years.loading} message="" onYearChange={setYear} />}
+  </div>;
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setFavoriteItems([]);
-        setItemPage(null);
-        setCollectionLoading(true);
-        setCollectionError("");
-      }
-    });
-    void loadPublicFavoriteCollections(userId, token, currentCollectionCursor).then((page) => {
-      if (cancelled) return;
-      setCollections(page.items);
-      setCollectionPage(page);
-      setSelectedCollection(page.items[0]?.id ?? "");
-      setPublicFavoriteItemCursorHistory([]);
-    }).catch(reason => {
-      if (!cancelled) {
-        setCollectionError(favoritesFailed(reason));
-        setCollections([]);
-        setCollectionPage(null);
-        setSelectedCollection("");
-      }
-    }).finally(() => { if (!cancelled) setCollectionLoading(false); });
-    return () => { cancelled = true; };
-  }, [collectionAttempt, currentCollectionCursor, token, userId]);
+function PublicItems({ userId, token, folderId }: Owner & { folderId: string }) {
+  const { t } = useI18n();
+  const pages = useHistoryPage(true, useCallback((cursor, signal) =>
+    loadPublicFavoriteItems(userId, folderId, token, cursor, signal), [userId, folderId, token]), t("favorites.loadFailed"));
+  return <>
+    {pages.page && (pages.page.items.length ? <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {pages.page.items.map(item => <FavoriteCard item={item} key={item.entityType + item.entityPublicId} />)}
+    </div> : <p className="mt-4">{t("favorites.empty")}</p>)}
+    <FavoritePages pages={pages} />
+  </>;
+}
 
-  useEffect(() => {
-    if (!selectedCollection) {
-      queueMicrotask(() => {
-        setFavoriteItems([]);
-        setItemPage(null);
-      });
-      return;
-    }
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setFavoriteItems([]);
-        setItemPage(null);
-        setItemLoading(true);
-        setItemError("");
-      }
-    });
-    void loadPublicFavoriteItems(userId, selectedCollection, token, currentItemCursor).then((page) => {
-      if (!cancelled) { setFavoriteItems(page.items); setItemPage(page); }
-    }).catch(reason => {
-      if (!cancelled) {
-        setItemError(favoritesFailed(reason));
-        setFavoriteItems([]);
-        setItemPage(null);
-      }
-    }).finally(() => { if (!cancelled) setItemLoading(false); });
-    return () => { cancelled = true; };
-  }, [currentItemCursor, itemAttempt, selectedCollection, token, userId]);
+function ShowcaseSection({ section, initial, endpoint, token }: { section: ShowcaseSectionKey; initial: ShowcasePayload; endpoint: string; token?: string }) {
+  const { t } = useI18n();
+  const [items, setItems] = useState(initial[section]);
+  const [page, setPage] = useState(initial.pages?.[section]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const request = useRef(false);
 
-  async function selectContributionYear(year: number) {
-    if (!contribution || contribution.year === year || contributionLoading || contributionInFlight.current) return;
-    contributionInFlight.current = true;
-    setContributionLoading(true);
-    setContributionMessage("");
+  async function append() {
+    if (!page?.nextCursor || request.current) return;
+    request.current = true;
+    setLoading(true);
+    setError("");
     try {
-      const result = await apiRequest<ContributionsPayload>(
-        `/api/v1/users/${encodeURIComponent(userId)}/contributions?year=${year}`,
-        {},
-        token,
-      );
-      setContribution(result);
-    } catch (error) {
-      setContributionMessage(error instanceof Error ? error.message : t("user.contributionLoadFailed"));
+      const params = new URLSearchParams({ [section + "Cursor"]: page.nextCursor });
+      const next = await apiRequest<ShowcasePayload>(endpoint + "?" + params, {}, token);
+      setItems(current => [...new Map([...current, ...next[section]].map(item => [item.entityType + item.publicId, item])).values()]);
+      setPage(next.pages?.[section]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t("user.showcaseLoadFailed"));
     } finally {
-      contributionInFlight.current = false;
-      setContributionLoading(false);
+      request.current = false;
+      setLoading(false);
     }
   }
 
-  if (!showcase && !message) return <section className="surface p-5 text-sm text-[var(--muted)]">{t("common.loading")}</section>;
-  if (!showcase) return <section className="surface p-5 text-sm text-[var(--danger)]"><p role="alert">{message || t("user.showcaseLoadFailed")}</p><button className="button-secondary focus-ring mt-3" type="button" onClick={() => { setMessage(""); setAttempt(value => value + 1); }}>{t("common.retry")}</button></section>;
-
-  return (
-    <div className="grid gap-4">
-      <ShowcaseSection description={t("user.claimedAuthorsDescription")} empty={t("user.noClaimedAuthors")} items={showcase.claimedAuthors} title={t("user.claimedAuthors")} />
-      <ShowcaseSection description={t("user.developerProjectsDescription")} empty={t("user.noDeveloperProjects")} items={showcase.developerProjects} title={t("user.developerProjects")} />
-      <ShowcaseSection description={t("user.editorProjectsDescription")} empty={t("user.noEditorProjects")} items={showcase.editorProjects} title={t("user.editorProjects")} />
-      <ShowcaseSection description={t("user.uploadsDescription")} empty={t("user.noUploads")} items={showcase.uploads} title={t("user.uploads")} />
-      <ShowcaseSection description={t("user.postsDescription")} empty={t("user.noPosts")} items={showcase.posts} title={t("user.communityPosts")} />
-      {collectionLoading || collectionError || collections.length || publicFavoriteCollectionCursorHistory.length > 0 ? (
-        <section className="surface p-5">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-black">{t("favorites.publicCollections")}</h2>
-              <p className="mt-1 text-sm text-[var(--muted)]">{t("favorites.publicCollectionsDescription")}</p>
-            </div>
-            <select aria-label={t("favorites.publicCollections")} disabled={collectionLoading || Boolean(collectionError)} className="field max-w-xs" value={selectedCollection} onChange={(event) => { setSelectedCollection(event.target.value); setPublicFavoriteItemCursorHistory([]); }}>
-              {collections.map((collection) => <option key={collection.id} value={collection.id}>{collection.isDefault ? t("favorites.defaultFolder") : collection.name}</option>)}
-            </select>
-          </div>
-          {collectionPage && (publicFavoriteCollectionCursorHistory.length > 0 || collectionPage.hasMore) ? <div className="mt-3 flex items-center justify-between gap-2"><button className="button-secondary focus-ring" disabled={publicFavoriteCollectionCursorHistory.length === 0} type="button" onClick={() => setPublicFavoriteCollectionCursorHistory((history) => history.slice(0, -1))}>{t("common.previous")}</button><span className="text-xs font-bold text-[var(--muted)]">{t("favorites.page", { page: publicFavoriteCollectionCursorHistory.length + 1 })}</span><button className="button-secondary focus-ring" disabled={!collectionPage.hasMore || !collectionPage.nextCursor} type="button" onClick={() => setPublicFavoriteCollectionCursorHistory((history) => [...history, collectionPage.nextCursor])}>{t("common.next")}</button></div> : null}
-          {collectionError ? <div className="mt-4"><p role="alert">{collectionError}</p><button className="button-secondary focus-ring mt-3" type="button" onClick={() => setCollectionAttempt(value => value + 1)}>{t("common.retry")}</button></div> : itemError ? <div className="mt-4"><p role="alert">{itemError}</p><button className="button-secondary focus-ring mt-3" type="button" onClick={() => setItemAttempt(value => value + 1)}>{t("common.retry")}</button></div> : collectionLoading || itemLoading ? <p className="mt-4">{t("common.loading")}</p> : favoriteItems.length ? <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{favoriteItems.map((item) => <FavoriteCard item={item} key={`${item.entityType}:${item.entityPublicId}`} />)}</div> : <p className="mt-4 rounded-lg border border-dashed border-[var(--line)] p-8 text-center text-sm text-[var(--muted)]">{t("favorites.empty")}</p>}
-          {itemPage && (publicFavoriteItemCursorHistory.length > 0 || itemPage.hasMore) ? <div className="mt-4 flex items-center justify-between gap-2"><button className="button-secondary focus-ring" disabled={publicFavoriteItemCursorHistory.length === 0} type="button" onClick={() => setPublicFavoriteItemCursorHistory((history) => history.slice(0, -1))}>{t("common.previous")}</button><span className="text-xs font-bold text-[var(--muted)]">{t("favorites.page", { page: publicFavoriteItemCursorHistory.length + 1 })}</span><button className="button-secondary focus-ring" disabled={!itemPage.hasMore || !itemPage.nextCursor} type="button" onClick={() => setPublicFavoriteItemCursorHistory((history) => [...history, itemPage.nextCursor])}>{t("common.next")}</button></div> : null}
-        </section>
-      ) : null}
-      <ContributionHeatmap
-        contribution={contribution ?? showcase.contributions}
-        loading={contributionLoading}
-        message={contributionMessage}
-        onYearChange={(year) => void selectContributionYear(year)}
-      />
-    </div>
-  );
-}
-
-function ShowcaseSection({ description, empty, items, title }: { description: string; empty: string; items: ShowcaseItem[]; title: string }) {
-  return (
-    <section className="surface p-5">
-      <h2 className="text-xl font-black">{title}</h2>
-      <p className="mt-1 text-sm text-[var(--muted)]">{description}</p>
-      {items.length ? <div className="mt-4 grid gap-3 sm:grid-cols-2">{items.map((item) => <ShowcaseCard item={item} key={`${item.entityType}:${item.publicId}`} />)}</div> : <p className="mt-4 rounded-lg border border-dashed border-[var(--line)] p-8 text-center text-sm text-[var(--muted)]">{empty}</p>}
-    </section>
-  );
+  return <section className="surface min-w-0 p-5">
+    <h2 className="text-xl font-black">{t(section === "posts" ? "user.communityPosts" : "user." + section)}</h2>
+    <p className="mt-1 text-sm text-[var(--muted)]">{t("user." + section + "Description")}</p>
+    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">{items.map(item => <ShowcaseCard item={item} key={item.entityType + item.publicId} />)}</div>
+    {error && <p role="alert">{error}</p>}
+    {page?.hasMore && page.nextCursor && <button className="button-secondary focus-ring mt-2" type="button" disabled={loading} onClick={append}>{t(error ? "common.retry" : "social.more")}</button>}
+  </section>;
 }
 
 function ShowcaseCard({ item }: { item: ShowcaseItem }) {
@@ -282,8 +215,7 @@ function ContributionHeatmap({ contribution, loading, message, onYearChange }: {
                 {cells.map((cell) => {
                   if (cell.padding) return <span aria-hidden="true" className="h-3 w-3" key={cell.key} />;
                   const label = t("user.contributionDateLabel", { count: cell.count, date: formatter.format(dateFromKey(cell.date)) });
-                  if (cell.count > 0) return <button aria-label={label} className={`h-3 w-3 rounded-sm p-0 focus:outline-2 focus:outline-offset-1 focus:outline-[var(--accent)] ${contributionTone(cell.count)}`} key={cell.key} title={label} type="button" />;
-                  return <span aria-hidden="true" className={`h-3 w-3 rounded-sm ${contributionTone(0)}`} key={cell.key} title={label} />;
+                  return <span aria-hidden="true" className={`h-3 w-3 rounded-sm ${contributionTone(cell.count)}`} key={cell.key} title={label} />;
                 })}
               </div>
             </div>
@@ -351,7 +283,17 @@ function contributionMonthLabels(contribution: ContributionsPayload, locale: str
     }
     dayIndex += 1;
   }
-  return labels;
+  // The rolling year may start one day before the next month.
+  const spaced: typeof labels = [];
+  for (const entry of labels) {
+    const prior = spaced.at(-1);
+    if (prior && (entry.week - prior.week) * 15 < Math.max(45, prior.label.length * 9 + 6)) {
+      if (spaced.length === 1) spaced[0] = entry;
+      continue;
+    }
+    spaced.push(entry);
+  }
+  return spaced;
 }
 
 function groupContributionActivities(items: ContributionActivity[], locale: string) {

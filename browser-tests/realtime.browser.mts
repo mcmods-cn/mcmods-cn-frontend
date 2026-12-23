@@ -92,6 +92,8 @@ test("TEST023 actual React clears A and its draft, aborts both A reads, and reje
     requests.push(`${method} ${url.pathname}${url.search}`);
     if (path === "/api/v1/notifications") return { data: pageOf([], 50) };
     if (path === "/api/v1/messages/conversations") return { data: pageOf(conversations, 30) };
+    if (/^\/api\/v1\/users\/partner-[ab]\/profile$/.test(path)) return { data: { id: path.split("/")[4], canMessage: true } };
+    if (/^\/api\/v1\/messages\/conversations\/conv-[ab]\/read$/.test(path) && method === "POST") return { data: { updated: 1, readAt: timestamp } };
     if (method === "PUT" && path.endsWith("/presence")) return { data: { online: true } };
     if (path.endsWith("/conv-a") && method === "GET") {
       callsA++;
@@ -157,6 +159,8 @@ test("TEST023 actual shell and message center deduplicate echoes and refresh onl
     if (path === "/api/v1/me/unread-summary") { calls.unread++; return { data: { total: 0, notifications: 0 } }; }
     if (path === "/api/v1/notifications") { calls.notifications++; return { data: pageOf([], 50) }; }
     if (path === "/api/v1/messages/conversations") { calls.conversations++; return { data: pageOf(conversations, 30) }; }
+    if (/^\/api\/v1\/users\/partner-[ab]\/profile$/.test(path)) return { data: { id: path.split("/")[4], canMessage: true } };
+    if (/^\/api\/v1\/messages\/conversations\/conv-[ab]\/read$/.test(path) && method === "POST") return { data: { updated: 1, readAt: timestamp } };
     if (method === "PUT" && path.endsWith("/presence")) return { data: { online: true } };
     if (path.endsWith("/conv-b") && method === "GET") {
       calls.b++;
@@ -244,6 +248,8 @@ test("reopening the realtime stream catches up the active conversation without a
       calls.conversations++;
       return { data: pageOf(conversations, 30) };
     }
+    if (/^\/api\/v1\/users\/partner-[ab]\/profile$/.test(path)) return { data: { id: path.split("/")[4], canMessage: true } };
+    if (/^\/api\/v1\/messages\/conversations\/conv-[ab]\/read$/.test(path) && method === "POST") return { data: { updated: 1, readAt: timestamp } };
     if (method === "PUT" && path.endsWith("/presence")) return { data: { online: true } };
     if (method === "GET" && path.endsWith("/conv-a")) {
       const after = url.searchParams.get("after");
@@ -335,6 +341,8 @@ test("an acknowledged reply does not skip an earlier unread message or disturb h
     if (path === "/api/v1/notifications") return { data: pageOf([], 50) };
     if (path === "/api/v1/messages/conversations") return { data: pageOf(conversations, 30) };
     if (method === "PUT" && path.endsWith("/presence")) return { data: { active: true } };
+    if (path === "/api/v1/users/partner-b/profile") return { data: { id: "partner-b", canMessage: true } };
+    if (path.endsWith("/conv-b/read")) return { data: { updated: 1, readAt: timestamp } };
     if (!path.endsWith("/conv-b")) return;
     if (method === "POST") {
       writes++;
