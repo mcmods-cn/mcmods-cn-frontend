@@ -2,6 +2,7 @@
 
 import { skinPreviewAppearance } from "../_lib/skin-preview.mts";
 import dynamic from "next/dynamic";
+import { useLibraryReturn } from "./use-library-location";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -39,6 +40,7 @@ export function SkinDetail({ publicId }: { publicId: string }) {
 function SkinDetailContent({ publicId }: { publicId: string }) {
   const { locale, t } = useI18n();
   const { ready, token, user } = useAuthSnapshot();
+  const library = useLibraryReturn("/skins", publicId, user?.id);
   const router = useRouter();
   const [baseTexture, setTexture] = useState<SkinTexture | null>(null);
   const [localization, setLocalization] = useState<{ locale: string; name?: string; summary?: string }>();
@@ -57,6 +59,8 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
   const [profileError, setProfileError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
 
+  const canWriteProfile = hasPermission(user, "skin.profile.write");
+  const [loadedAttempt, setLoadedAttempt] = useState(-1);
   const [profileAttempt, setProfileAttempt] = useState(0);
   const alive = useRef(false);
   const mutating = useRef(false);
@@ -93,21 +97,23 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
 
   useEffect(() => {
     if (!ready || !token) return;
+    if (!canWriteProfile) return;
     const controller = new AbortController();
     loadMyPlayerProfiles(token, controller.signal).then(value => {
       if (controller.signal.aborted) return;
+      setLoadedAttempt(profileAttempt);
       setProfiles(value);
       setSelectedProfile(current => value.some(profile => profile.publicId === current) ? current : value[0]?.publicId || "");
       setProfileError("");
     }).catch(reason => { if (!controller.signal.aborted) showFailure(reason, true); });
     return () => controller.abort();
-  }, [profileAttempt, ready, token]);
+  }, [canWriteProfile, profileAttempt, ready, token]);
 
   const compatible = (profile: typeof profiles[number]) => texture?.reviewStatus === "approved" && (texture.visibility !== "private" || profile.visibility === "private");
   const options = compatibleOnly ? profiles.filter(compatible) : profiles;
   const selected = options.find(profile => profile.publicId === selectedProfile) ?? options.find(compatible);
   const privateMismatch = texture?.visibility === "private" && selected?.visibility !== "private";
-  const canApply = texture?.canUse && texture.reviewStatus === "approved" && selected && !privateMismatch && hasPermission(user, "skin.profile.write");
+  const canApply = texture?.canUse && texture.reviewStatus === "approved" && selected && !privateMismatch && canWriteProfile;
 
   async function toggleWardrobe() {
     if (!token || !texture?.canUse || mutating.current) return;
@@ -173,16 +179,16 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <article className="mx-auto max-w-7xl px-4 py-7">
-        {error || profileError ? <div className="mb-4"><p role="alert" className="text-sm text-[var(--red)]">{error || profileError}</p><button className="button-secondary focus-ring mt-2" type="button" onClick={() => { if (error) setLoadAttempt(value => value + 1); if (profileError) setProfileAttempt(value => value + 1); }}>{t("common.retry")}</button></div> : null}
-        <Link className="text-sm font-black text-[var(--accent)] hover:underline" href="/skins">← {t("skins.backLibrary")}</Link>
+        {error || profileError ? <div className="mb-4"><p role="alert" className="text-sm text-[var(--red)]">{error || profileError}</p><button className="button-secondary focus-ring mt-2" type="button" onClick={() => { if (error) setLoadAttempt(value => value + 1); if (profileError) { setProfileError(""); setProfileAttempt(value => value + 1); } }}>{t("common.retry")}</button></div> : null}
+        <Link className="text-sm font-black text-[var(--accent)] hover:underline" href={library}>← {t("skins.backLibrary")}</Link>
         <div className="mt-5 grid gap-7 lg:grid-cols-[minmax(0,1fr)_400px]">
           <div className="space-y-5">
             <section className="surface overflow-hidden rounded-lg">
-              <div className="grid min-h-[520px] place-items-center bg-[var(--panel-subtle)]">
+              <div className="grid min-w-0 place-items-center bg-[var(--panel-subtle)]">
                 {view3D ? (
-                  <SkinViewerCanvas autoRotate={autoRotate} capeUrl={skinTextureURL(appearance.cape)} className="h-[520px] w-full" model={appearance.model} showOuterLayer={outerLayer} skinUrl={skinTextureURL(appearance.skin)} />
+                  <SkinViewerCanvas autoRotate={autoRotate} capeUrl={skinTextureURL(appearance.cape)} className="h-[45dvh] lg:h-[520px] w-full" model={appearance.model} showOuterLayer={outerLayer} skinUrl={skinTextureURL(appearance.skin)} />
                 ) : (
-                  <SkinPreview2D className="h-[520px] w-full p-12" kind={texture.kind} label={texture.name} model={texture.model} src={textureURL} />
+                  <SkinPreview2D className="h-[45dvh] lg:h-[520px] w-full p-12" kind={texture.kind} label={texture.name} model={texture.model} src={textureURL} />
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line)] p-3">
@@ -193,14 +199,14 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
               </div>
             </section>
 
-            <section className="surface rounded-lg p-5">
-              <h2 className="text-xl font-black">{t("skins.description")}</h2>
+            <details className="surface rounded-lg p-5 [overflow-wrap:anywhere]">
+              <summary className="focus-ring cursor-pointer text-xl font-black">{t("skins.description")}</summary>
               <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-[var(--muted)]">{texture.description || t("skins.noDescription")}</p>
               {texture.tags.length ? <div className="mt-4 flex flex-wrap gap-2">{texture.tags.map((tag) => <span className="rounded-md bg-[var(--panel-subtle)] px-2 py-1 text-xs font-bold" key={tag}>#{tag}</span>)}</div> : null}
-            </section>
+            </details>
           </div>
 
-          <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
+          <aside className="order-first min-w-0 [overflow-wrap:anywhere] lg:order-none space-y-4 lg:sticky lg:top-24 lg:self-start">
             <section className="surface rounded-lg p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -213,7 +219,7 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
               <dl className="mt-5 grid gap-3 border-y border-[var(--line)] py-4 text-sm">
                 <DetailLine label={t("skins.owner")} value={texture.owner?.id ? <Link className="font-bold text-[var(--accent)]" href={`/user/${texture.owner.id}`}>{ownerName}</Link> : ownerName} />
                 <DetailLine label={t("skins.visibility")} value={t(`skins.visibility${capitalize(texture.visibility)}`)} />
-                <DetailLine label={t("skins.downloads")} value={Math.max(0, texture.downloads || 0).toLocaleString(locale)} />
+                <DetailLine label={t("interaction.adopters")} value={Math.max(0, texture.downloads || 0).toLocaleString(locale)} />
                 <DetailLine label={t("skins.createdAt")} value={formatDate(texture.createdAt, locale)} />
               </dl>
               <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
@@ -224,7 +230,16 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
               </div>
             </section>
 
-            {token && profiles.length ? (
+            {token && !profileError && (!canWriteProfile || loadedAttempt !== profileAttempt || !profiles.length) ? (
+              <section className="surface grid gap-3 rounded-lg p-5">
+                <h2 className="font-black">{t("skins.applyToProfile")}</h2>
+                {!canWriteProfile ? <p>{t("interaction.noProfileWrite")}</p> : loadedAttempt !== profileAttempt ? <p role="status">{t("common.loading")}</p> : <>
+                  <p>{t("interaction.noProfiles")}</p>
+                  {hasPermission(user, "skin.profile.create") && <Link className="button-primary focus-ring" href="/user?section=players" target="_blank" rel="noopener">{t("skins.manageProfiles")} ↗</Link>}
+                  <button className="button-secondary focus-ring" type="button" onClick={() => setProfileAttempt(value => value + 1)}>{t("interaction.reloadProfiles")}</button>
+                </>}
+              </section>
+            ) : token && !profileError && profiles.length ? (
               <section className="surface rounded-lg p-5">
                 <h2 className="font-black">{t("skins.applyToProfile")}</h2>
                 <p className="mt-1 text-sm text-[var(--muted)]">{t(texture.reviewStatus !== "approved" ? "skins.applyApprovalHint" : texture.visibility === "private" ? "skins.applyPrivateHint" : "skins.selectProfileHint")}</p>

@@ -1,5 +1,7 @@
 "use client";
 
+import { PickerDialog } from "./picker-dialog";
+
 /* eslint-disable @next/next/no-img-element */
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { apiErrorMessage } from "../_lib/api-error.mts";
@@ -306,9 +308,8 @@ export function ServerSubmissionWizard({
     <section
       onInputCapture={autoDraft.markEdited}
       aria-labelledby="server-submission-title"
-      aria-modal={presentation === "dialog" ? true : undefined}
       className={`surface flex w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-[var(--line)] shadow-2xl ${presentation === "dialog" ? "max-h-[96dvh]" : ""}`}
-      role={presentation === "dialog" ? "dialog" : "region"}
+      role="region"
       onMouseDown={(event) => event.stopPropagation()}
     >
         <header className="border-b border-[var(--line)] px-4 py-4 sm:px-6">
@@ -504,9 +505,9 @@ export function ServerSubmissionWizard({
   }
 
   return (
-    <div className="fixed inset-0 z-[100] grid place-items-center bg-black/55 p-2 sm:p-5" role="presentation" onMouseDown={close}>
+    <PickerDialog aria-labelledby="server-submission-title" className="bg-black/55 p-2 sm:p-5" onDismiss={close}>
       {form}
-    </div>
+    </PickerDialog>
   );
 }
 

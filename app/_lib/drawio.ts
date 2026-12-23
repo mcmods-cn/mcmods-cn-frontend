@@ -1,4 +1,4 @@
-export const DRAWIO_ORIGIN = "https://embed.diagrams.net";
+export { DRAWIO_ORIGIN } from "./diagram-origin.mts";
 
 export type DrawioEditorMessage = {
   event?: string;

@@ -129,7 +129,7 @@ function OpenMinecraftLanguagePickerDialog({
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => { searchRef.current?.focus(); }, []);
   const [search, setSearch] = useState("");
-  const [submittedSearch, setSubmittedSearch] = useState("");
+  const results = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState(() => uniqueLanguageCodes(values));
   const availableLanguages = useMemo(() => {
     if (!optionCodes) return minecraftLanguages;
@@ -137,11 +137,11 @@ function OpenMinecraftLanguagePickerDialog({
     return minecraftLanguages.filter((language) => allowed.has(language.code.toLowerCase()));
   }, [optionCodes]);
   const filteredLanguages = useMemo(() => {
-    const query = submittedSearch.trim().toLocaleLowerCase();
+    const query = search.trim().toLocaleLowerCase();
     return query
       ? availableLanguages.filter((language) => language.searchText.includes(query))
       : availableLanguages;
-  }, [availableLanguages, submittedSearch]);
+  }, [availableLanguages, search]);
   const selectionLimitReached = Boolean(multiple && maxSelections && selected.length >= maxSelections);
 
   function toggle(code: string) {
@@ -175,7 +175,7 @@ function OpenMinecraftLanguagePickerDialog({
           onSubmit={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            setSubmittedSearch(search.trim());
+            results.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
           }}
         >
           <input
@@ -191,7 +191,7 @@ function OpenMinecraftLanguagePickerDialog({
         </form>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+      <div ref={results} key={search} className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
         {filteredLanguages.length ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {filteredLanguages.map((language) => {
             const active = selected.includes(language.code);

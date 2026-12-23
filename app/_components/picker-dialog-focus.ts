@@ -19,17 +19,23 @@ export function usePickerDialog(open: boolean) {
     return () => {
       if (dialog?.open) dialog.close();
       if (--modalCount === 0) document.body.style.overflow = originalOverflow;
-      if (previousFocus?.isConnected) previousFocus.focus();
+      if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus({ preventScroll: true });
+      else {
+        const scope = document.querySelector("dialog[open]") ?? document.querySelector("main");
+        scope?.querySelector<HTMLElement>("button:enabled, a[href], input:enabled")?.focus({ preventScroll: true });
+      }
     };
   }, [open]);
   return dialogRef;
 }
 
 export function keepFocusInDialog(event: KeyboardEvent<HTMLDialogElement>) {
+  if (event.target instanceof Element && event.target.closest("dialog") !== event.currentTarget) return;
+  if (event.key === "Escape") event.stopPropagation();
   if (event.key !== "Tab") return;
   const controls = [...event.currentTarget.querySelectorAll<HTMLElement>(
-    "button, input, select, textarea, a[href], [tabindex]",
-  )].filter((control) => control.tabIndex >= 0 && !control.matches(":disabled") && control.getClientRects().length > 0);
+    "button, input, select, textarea, a[href], summary, iframe, [tabindex]",
+  )].filter((control) => control.closest("dialog") === event.currentTarget && control.tabIndex >= 0 && !control.matches(":disabled") && control.getClientRects().length > 0);
   const first = controls[0];
   const last = controls.at(-1);
   if (!first || !last) {

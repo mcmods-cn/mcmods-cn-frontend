@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useI18n } from "../_lib/i18n-provider";
+import { useSiteMarkdownConfig } from "../_lib/site-markdown-config";
 import { IconFont } from "./iconfont";
 
 const tools = [
+  { key: "plantuml", href: "/tools/plantuml", accent: "bg-violet-700" },
   {
     key: "logs",
     href: "/tools/logs",
@@ -24,6 +26,7 @@ const tools = [
 
 export function ToolsIndex() {
   const { t } = useI18n();
+  const { plantUML } = useSiteMarkdownConfig();
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
@@ -49,7 +52,7 @@ export function ToolsIndex() {
                   {t(`tools.cards.${tool.key}.title`)}
                 </span>
                 <span className="mt-2 block text-sm leading-6 text-[var(--muted)]">
-                  {t(`tools.cards.${tool.key}.description`)}
+                  {tool.key === "plantuml" && !plantUML ? t("interaction.proxy") : t(`tools.cards.${tool.key}.description`)}
                 </span>
               </span>
             </Link>

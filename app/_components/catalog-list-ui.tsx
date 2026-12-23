@@ -33,6 +33,7 @@ export function CatalogSortControl({
   field,
   direction,
   fields,
+  labels,
   onFieldChange,
   onDirectionChange,
   fixedDirection = false,
@@ -41,6 +42,7 @@ export function CatalogSortControl({
   field: CatalogSortField;
   direction: CatalogSortDirection;
   fields: readonly CatalogSortField[];
+  labels?: Partial<Record<CatalogSortField, string>>;
   onFieldChange: (field: CatalogSortField) => void;
   onDirectionChange: (direction: CatalogSortDirection) => void;
   fixedDirection?: boolean;
@@ -57,7 +59,7 @@ export function CatalogSortControl({
           value={field}
           onChange={(event) => onFieldChange(event.target.value as CatalogSortField)}
         >
-          {fields.map((item) => <option key={item} value={item}>{t(`catalogSort.fields.${item}`)}</option>)}
+          {fields.map((item) => <option key={item} value={item}>{labels?.[item] ?? t(`catalogSort.fields.${item}`)}</option>)}
         </select>
       </label>
       <label className="min-w-28 flex-1 sm:flex-none">

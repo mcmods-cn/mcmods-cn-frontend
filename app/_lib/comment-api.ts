@@ -161,11 +161,11 @@ export async function createComment(
   return result;
 }
 
-export function loadCommentReplies(commentId: string, cursor: string | undefined, token?: string) {
+export function loadCommentReplies(commentId: string, cursor: string | undefined, token?: string, signal?: AbortSignal) {
   const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
   return apiRequest<{ items: CommentItem[]; nextCursor: string }>(
     `/api/v1/comments/${encodeURIComponent(commentId)}/replies${query}`,
-    {},
+    { signal },
     token,
   );
 }
@@ -219,7 +219,7 @@ export function parseCommentEditConflict(value: unknown): CommentEditConflict | 
 }
 
 export function setCommentPinned(commentId: string, pinned: boolean, token: string) {
-  return apiRequest<CommentItem>(
+  return apiRequest<Pick<CommentItem, "id" | "pinned" | "pinnedAt" | "updatedAt"> & Partial<CommentItem>>(
     `/api/v1/comments/${encodeURIComponent(commentId)}/pin`,
     { method: pinned ? "PUT" : "DELETE" },
     token,

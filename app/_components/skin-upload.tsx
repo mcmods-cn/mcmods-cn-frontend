@@ -1,5 +1,7 @@
 "use client";
 
+import { useDefaultLocaleName } from "./default-locale-name";
+import { ApiError } from "../_lib/api";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -25,6 +27,10 @@ function SkinUploadContent() {
   const { locale, t } = useI18n();
   const { ready, token, user } = useAuthSnapshot();
   const canUpload = hasPermission(user, "skin.library.upload");
+  const [libraryOnly, setLibraryOnly] = useState(false);
+  const [wardrobeFull, setWardrobeFull] = useState(false);
+  const [candidate, setCandidate] = useState("");
+  const [validating, setValidating] = useState(false);
   const [file, setFile] = useState<File>();
   const initialLocale = locale as Locale;
   const [selectedLocale, setSelectedLocale] = useState<Locale>(initialLocale);
@@ -45,6 +51,7 @@ function SkinUploadContent() {
   const uploadedFile = useRef<{ file: File; kind: SkinKind; id: string } | null>(null);
   const selected = localizations.find((item) => item.locale === selectedLocale) ?? createEmptyLocalizedContent(selectedLocale);
   const defaultVersion = localizations.find((item) => item.locale === defaultLocale) ?? createEmptyLocalizedContent(defaultLocale);
+  const nameField = useDefaultLocaleName(defaultLocale, defaultVersion.fields.name, setSelectedLocale);
 
   useEffect(() => {
     let active = true;
@@ -60,6 +67,8 @@ function SkinUploadContent() {
   async function chooseFile(nextFile?: File, nextKind = kind) {
     const generation = ++validationGeneration.current;
     candidateFile.current = nextFile;
+    setCandidate(nextFile?.name || "");
+    setValidating(!!nextFile);
     validated.current = null;
     setError("");
     setDimensions("");
@@ -68,6 +77,7 @@ function SkinUploadContent() {
     try {
       const size = await validateTexture(nextFile, nextKind, t);
       if (generation !== validationGeneration.current) return;
+      setValidating(false);
       validated.current = { file: nextFile, kind: nextKind };
       setFile(nextFile);
       setDimensions(`${size.width} × ${size.height}`);
@@ -75,6 +85,7 @@ function SkinUploadContent() {
         ? items : updateLocalizedContent(items, selectedLocale, { name: nextFile.name.replace(/\.png$/i, "") }));
     } catch (reason) {
       if (generation !== validationGeneration.current) return;
+      setValidating(false);
       setFile(undefined);
       setError(reason instanceof Error ? reason.message : t("skins.invalidPng"));
     }
@@ -96,6 +107,7 @@ function SkinUploadContent() {
         uploadedFile.current = { file, kind, id: fileId };
       }
       const created = await createSkin({
+        ...(libraryOnly ? { libraryOnly } : {}),
         fileId,
         name: defaultVersion.fields.name.trim(),
         description: defaultVersion.fields.summary,
@@ -110,6 +122,7 @@ function SkinUploadContent() {
       router.push(`/skins/${created.publicId}`);
     } catch (reason) {
       if (controller.signal.aborted) return;
+      if (reason instanceof ApiError && reason.code === "WARDROBE_FULL") setWardrobeFull(true);
       const message = reason instanceof Error ? reason.message : t("skins.uploadFailed");
       setError(message);
       notifySite(message, t("skins.uploadTitle"), "danger");
@@ -135,22 +148,28 @@ function SkinUploadContent() {
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_380px]">
         <fieldset disabled={uploading} className="surface grid min-w-0 gap-5 rounded-lg p-5">
           <ContentLanguageSwitcher value={selectedLocale} versions={localizations} onChange={setSelectedLocale} />
-          <label className="text-sm font-black">{t("mods.submission.defaultLocale")}<select className="field mt-2" value={defaultLocale} onChange={(event) => { const next = event.target.value as Locale; setDefaultLocale(next); setLocalizations((items) => ensureLocalizedContent(items, next)); }}>
+          <label className="text-sm font-black">{t("mods.submission.defaultLocale")}<select className="field mt-2" value={defaultLocale} onChange={(event) => { const next = event.target.value as Locale; setDefaultLocale(next); nameField.focus(next); setLocalizations((items) => ensureLocalizedContent(items, next)); }}>
             {supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
           </select></label>
           <label className="block text-sm font-black">{t("skins.textureFile")}
-            <input className="field mt-2" accept="image/png,.png" disabled={uploading} type="file" onChange={(event) => { const selected = event.target.files?.[0]; event.target.value = ""; void chooseFile(selected); }} />
+            <span className="button-secondary mt-2 flex cursor-pointer items-center has-focus-visible:outline">
+              {t(candidate ? "interaction.replace" : "skins.textureFile")}
+              <input className="sr-only" accept="image/png,.png" disabled={uploading} type="file" onChange={(event) => { const selected = event.target.files?.[0]; event.target.value = ""; if (selected) void chooseFile(selected); }} />
+            </span>
+            <span className="mt-2 block [overflow-wrap:anywhere]" role="status">{candidate} {validating ? t("interaction.validating") : dimensions}</span>
             <span className="mt-2 block text-xs font-normal leading-5 text-[var(--muted)]">{t("skins.textureHint")}</span>
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-black">{t("skins.kind")}<select className="field mt-2" disabled={uploading} value={kind} onChange={(event) => { const next = event.target.value as SkinKind; setKind(next); void chooseFile(candidateFile.current, next); }}><option value="skin">{t("skins.kindSkin")}</option><option value="cape">{t("skins.kindCape")}</option></select></label>
             <label className="text-sm font-black">{t("skins.model")}<select className="field mt-2" disabled={kind === "cape"} value={model} onChange={(event) => setModel(event.target.value as SkinModel)}><option value="default">{t("skins.modelDefault")}</option><option value="slim">{t("skins.modelSlim")}</option></select></label>
           </div>
-          <label className="text-sm font-black">{t("skins.name")} ({selectedLocale})<input className="field mt-2" maxLength={80} value={selected.fields.name} onChange={(event) => setLocalizations((items) => updateLocalizedContent(items, selectedLocale, { name: event.target.value }))} /></label>
+          <label className="text-sm font-black">{t("skins.name")} ({selectedLocale})<input id={nameField.inputId} className="field mt-2" maxLength={80} value={selected.fields.name} onChange={(event) => setLocalizations((items) => updateLocalizedContent(items, selectedLocale, { name: event.target.value }))} /></label>
           <label className="text-sm font-black">{t("skins.description")} ({selectedLocale})<textarea className="field mt-2 min-h-32 resize-y" maxLength={1000} value={selected.fields.summary} onChange={(event) => setLocalizations((items) => updateLocalizedContent(items, selectedLocale, { summary: event.target.value }))} /></label>
           <label className="text-sm font-black">{t("skins.tags")}<input className="field mt-2" value={tags} placeholder={t("skins.tagInput")} onChange={(event) => setTags(event.target.value)} /><span className="mt-2 block text-xs font-normal text-[var(--muted)]">{t("skins.tagHint")}</span></label>
           <label className="text-sm font-black">{t("skins.visibility")}<select className="field mt-2" value={visibility} onChange={(event) => setVisibility(event.target.value as SkinVisibility)}><option value="public">{t("skins.visibilityPublic")}</option><option value="unlisted">{t("skins.visibilityUnlisted")}</option><option value="private">{t("skins.visibilityPrivate")}</option></select></label>
           {error ? <p className="rounded-lg border border-[var(--red)]/40 bg-[var(--red)]/10 p-3 text-sm font-bold text-[var(--red)]">{error}</p> : null}
+          {wardrobeFull && <label><input type="checkbox" checked={libraryOnly} onChange={event => setLibraryOnly(event.target.checked)} /> {t("interaction.libraryOnly")}</label>}
+          {nameField.hint}
           <button className="button-primary focus-ring" disabled={!file || !defaultVersion.fields.name.trim() || uploading} type="button" onClick={() => void submit()}>{uploading ? t("skins.uploading") : t("skins.submit")}</button>
         </fieldset>
 
@@ -159,7 +178,7 @@ function SkinUploadContent() {
             <SkinPreview2D className="h-[430px] w-full p-8" kind={kind} label={selected.fields.name} model={model} src={previewURL} />
             <div className="border-t border-[var(--line)] p-4">
               <h2 className="font-black">{t("skins.preview2D")}</h2>
-              <p className="mt-1 text-sm text-[var(--muted)]">{dimensions || t("skins.noFileSelected")}</p>
+              <p className="mt-1 text-sm text-[var(--muted)]">{dimensions || (validating ? t("interaction.validating") : candidate || t("skins.noFileSelected"))}</p>
             </div>
           </section>
           <section className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4 text-sm leading-6 text-[var(--muted)]">{t("skins.reviewHint")}</section>

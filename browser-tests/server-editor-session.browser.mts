@@ -118,7 +118,7 @@ test("a read-only server detail retries transient failure without opening a prev
   let draftReads = 0;
   const browser = await fixture.page(request => {
     if (request.path === "/api/v1/auth/me") {
-      return { data: { id: "readonlyactor", username: "Read-only user", email: "readonly@example.invalid", roleCodes: [], permissionRules: [] } };
+      return { data: { id: "readonlyactor", username: "Read-only user", email: "readonly@example.invalid", roleCodes: [], permissionRules: [], permissionVersion: 1, rbacVersion: 1, sessionMarker: "r".repeat(43) } };
     }
     if (request.path === serverPath) {
       reads += 1;

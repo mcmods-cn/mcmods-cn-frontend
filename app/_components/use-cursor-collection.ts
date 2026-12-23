@@ -16,7 +16,7 @@ export function useCursorCollection<T, P extends CursorPage<T>>({
 }) {
   const [attempt, setAttempt] = useState(0);
   const key = useMemo(() => ({ scope, attempt, ready }), [scope, attempt, ready]);
-  const [result, setResult] = useState<{ key: typeof key; page?: P; error?: unknown; loadingMore?: boolean }>();
+  const [result, setResult] = useState<{ key: typeof key; page?: P; error?: unknown; pageNumber?: number; loadingMore?: boolean }>();
   const appendRequest = useRef<AbortController | null>(null);
   const current = ready && result?.key === key ? result : undefined;
 
@@ -60,7 +60,7 @@ export function useCursorCollection<T, P extends CursorPage<T>>({
       setResult(previous => {
         if (previous?.key !== key || !previous.page) return previous;
         const items = mergeItems(previous.page.items, next.items);
-        return { key, page: { ...previous.page, ...next, items } };
+        return { key, pageNumber: (previous.pageNumber ?? 1) + 1, page: { ...previous.page, ...next, items } };
       });
     } catch (error) {
       if (!controller.signal.aborted) setResult(previous => previous?.key === key ? { ...previous, error, loadingMore: false } : previous);
@@ -70,7 +70,7 @@ export function useCursorCollection<T, P extends CursorPage<T>>({
   }
 
   return {
-    page: current?.page, error: current?.error, loading: !current,
+    pageNumber: current?.pageNumber ?? 1, page: current?.page, error: current?.error, loading: !current,
     loadingMore: !!current?.loadingMore, loadMore,
     refresh: useCallback(() => setAttempt(value => value + 1), []),
   };

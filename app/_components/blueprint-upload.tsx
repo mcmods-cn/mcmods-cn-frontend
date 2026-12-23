@@ -1,5 +1,6 @@
 "use client";
 
+import { useDefaultLocaleName } from "./default-locale-name";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -10,7 +11,7 @@ import { createEmptyLocalizedContent, ensureLocalizedContent, updateLocalizedCon
 import { supportedLocales, useI18n, type Locale } from "../_lib/i18n-provider";
 import { localizedAssetContentPayload } from "../_lib/localized-asset-update.mts";
 import type { LocalizedContentFields, LocalizationVersion } from "../_lib/editor-types";
-import { uploadUserFileToOSS } from "../_lib/oss-upload";
+import { formatBytes, type OSSUploadMetrics, uploadUserFileToOSS } from "../_lib/oss-upload";
 import { notifySite } from "../_lib/site-notice";
 import { ToolsPlayground } from "./tools-playground";
 import { ContentLanguageSwitcher } from "./editor/content-language-switcher";
@@ -40,11 +41,16 @@ function BlueprintUploadContent() {
   const [uploading, setUploading] = useState(false);
   const submitAbort = useRef<AbortController | null>(null);
   useEffect(() => () => submitAbort.current?.abort(), []);
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState<{ loaded: number; total: number; stalled: boolean; retryCount: number }>();
+  const [stage, setStage] = useState("blueprints.uploadPage.uploading");
+  function report(loaded: number, total: number, { stalled, retryCount }: OSSUploadMetrics) {
+    setProgress({ loaded, total, stalled, retryCount });
+  }
   const [uploadedBlueprint, setUploadedBlueprint] = useState<{ file: File; publicId: string }>();
-  const uploadedCover = useRef<{ publicId: string; file: File } | null>(null);
+  const uploadedCover = useRef<{ publicId: string; file: File; fileId: string } | null>(null);
   const selected = localizations.find((item) => item.locale === selectedLocale) ?? createEmptyLocalizedContent(selectedLocale);
   const defaultVersion = localizations.find((item) => item.locale === defaultLocale) ?? createEmptyLocalizedContent(defaultLocale);
+  const nameField = useDefaultLocaleName(defaultLocale, defaultVersion.fields.name, setSelectedLocale);
 
   useEffect(() => () => { if (coverPreview) URL.revokeObjectURL(coverPreview); }, [coverPreview]);
 
@@ -61,34 +67,45 @@ function BlueprintUploadContent() {
     const controller = new AbortController();
     submitAbort.current = controller;
     setUploading(true);
-    setProgress(5);
+    setStage("blueprints.uploadPage.uploading");
+    setProgress(undefined);
     try {
       let publicId = uploadedBlueprint?.file === blueprint ? uploadedBlueprint.publicId : undefined;
       if (!publicId) {
-        const uploaded = await uploadUserFileToOSS(blueprint, token, "blueprint_library", undefined, controller.signal);
+        const uploaded = await uploadUserFileToOSS(blueprint, token, "blueprint_library", report, controller.signal);
         controller.signal.throwIfAborted();
-        publicId = uploaded.blueprintId || uploaded.blueprint?.id;
-        if (!publicId) throw new Error(t("blueprints.uploadFailed"));
+        const receipt = uploaded.blueprint;
+        if (!receipt?.id) throw new Error(t("blueprints.uploadFailed"));
+        publicId = receipt.id;
+        if (receipt.disposition !== "new" || !receipt.canEdit || receipt.nextAction !== "edit") {
+          const resume = receipt.canEdit && receipt.disposition === "owned" && receipt.nextAction === "resume";
+          router.push(`/blueprints/${encodeURIComponent(publicId)}${resume ? "/edit" : ""}`);
+          return;
+        }
         setUploadedBlueprint({ file: blueprint, publicId });
       }
-      setProgress(55);
       if (cover && (uploadedCover.current?.publicId !== publicId || uploadedCover.current.file !== cover)) {
-        await uploadUserFileToOSS(cover, token, `blueprint_cover:${publicId}`, undefined, controller.signal);
+        setProgress(undefined);
+        setStage("blueprints.uploadPage.cover");
+        const receipt = await uploadUserFileToOSS(cover, token, `blueprint_cover:${publicId}`, report, controller.signal);
         controller.signal.throwIfAborted();
-        uploadedCover.current = { publicId, file: cover };
+        uploadedCover.current = { publicId, file: cover, fileId: receipt.id };
       }
-      setProgress(82);
+      setStage("interaction.savingMetadata");
+      setProgress(undefined);
+      const coverFileId = cover && uploadedCover.current?.file === cover ? uploadedCover.current.fileId : "";
+      const detail = coverFileId ? await apiRequest<{ coverFileId: string }>(`/api/v1/blueprints/${encodeURIComponent(publicId)}`, { signal: controller.signal }, token) : null;
       await apiRequest(`/api/v1/blueprints/${encodeURIComponent(publicId)}`, {
         method: "PUT",
         signal: controller.signal,
         body: JSON.stringify({
+          ...(detail && detail.coverFileId !== coverFileId ? { coverFileId, expectedCoverFileId: detail.coverFileId } : {}),
           title: defaultVersion.fields.name.trim(),
           description: defaultVersion.fields.contentMarkdown,
           ...localizedAssetContentPayload(defaultLocale, localizations),
         }),
       }, token);
       if (controller.signal.aborted) return;
-      setProgress(100);
       notifySite(t("blueprints.uploadQueuedNotice"), t("blueprints.title"), "success");
       router.push(`/blueprints/${publicId}`);
     } catch (error) {
@@ -108,11 +125,11 @@ function BlueprintUploadContent() {
     <div className="mx-auto max-w-6xl px-4 py-8">
       <fieldset disabled={uploading} className="space-y-6">
         <ContentLanguageSwitcher value={selectedLocale} versions={localizations} onChange={setSelectedLocale} />
-        <label className="block font-black">{t("mods.submission.defaultLocale")}<select className="field mt-2" value={defaultLocale} onChange={(event) => { const next = event.target.value as Locale; setDefaultLocale(next); setLocalizations((items) => ensureLocalizedContent(items, next)); }}>
+        <label className="block font-black">{t("mods.submission.defaultLocale")}<select className="field mt-2" value={defaultLocale} onChange={(event) => { const next = event.target.value as Locale; setDefaultLocale(next); nameField.focus(next); setLocalizations((items) => ensureLocalizedContent(items, next)); }}>
           {supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
         </select></label>
         <div><span className="mb-2 block font-black">{t("blueprints.uploadPage.file")}</span><FileDropZone accept={blueprintAccept} className="min-h-44 p-6" disabled={uploading} hint={t("blueprints.dropFileHint")} title={blueprint?.name || t("blueprints.dropFile")} onFiles={(files) => selectBlueprint(files[0])} /></div>
-        <label className="block"><span className="mb-2 block font-black">{t("blueprints.uploadPage.name")} ({selectedLocale})</span><input className="field" maxLength={120} value={selected.fields.name} onChange={(event) => setLocalizations((items) => updateLocalizedContent(items, selectedLocale, { name: event.target.value }))} /></label>
+        <label className="block"><span className="mb-2 block font-black">{t("blueprints.uploadPage.name")} ({selectedLocale})</span><input id={nameField.inputId} className="field" maxLength={120} value={selected.fields.name} onChange={(event) => setLocalizations((items) => updateLocalizedContent(items, selectedLocale, { name: event.target.value }))} /></label>
         <section className="surface rounded-lg border border-[var(--line)] p-5">
           <h2 className="font-black">{t("blueprints.uploadPage.cover")}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("blueprints.uploadPage.coverHint")}</p>
@@ -126,7 +143,15 @@ function BlueprintUploadContent() {
         <section><div className="mb-2 flex items-center justify-between gap-3"><h2 className="font-black">{t("blueprints.introduction")} ({selectedLocale})</h2><span className="text-sm text-[var(--muted)]">Markdown</span></div><ToolsPlayground embedded documentId={`blueprint-upload:${selectedLocale}:content`} editorTitle={t("blueprints.introduction")} value={selected.fields.contentMarkdown} onChange={(contentMarkdown) => setLocalizations((items) => updateLocalizedContent(items, selectedLocale, { contentMarkdown }))} /></section>
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_280px] sm:items-center">
           {uploadedBlueprint && !uploading ? <Link className="button-secondary focus-ring" href={`/blueprints/${encodeURIComponent(uploadedBlueprint.publicId)}`}>{t("blueprints.open")}</Link> : null}
-        {uploading ? <div className="surface rounded-lg border border-[var(--line)] p-5"><div className="flex justify-between font-bold"><span>{t("blueprints.uploadPage.uploading")}</span><span>{progress}%</span></div><div className="mt-3 h-2 overflow-hidden rounded bg-[var(--panel-subtle)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${progress}%` }} /></div><p className="mt-3 text-sm text-[var(--muted)]">{t("blueprints.uploadPage.canClose")}</p></div> : null}
+        {uploading ? <div className="surface grid gap-2 rounded-lg p-5" role="status">
+          <strong>{t(stage)}</strong>
+          {progress && progress.total > 0 ? <>
+            <progress className="w-full" max={progress.total} value={progress.loaded} />
+            <span>{formatBytes(progress.loaded)} / {formatBytes(progress.total)} · {Math.floor(progress.loaded * 100 / progress.total)}%</span>
+            {progress.stalled ? t("interaction.stalled") : progress.retryCount ? t("common.retry") + " × " + progress.retryCount : null}
+          </> : <progress className="w-full" />}
+        </div> : null}
+          {nameField.hint}
           <button className="button-primary focus-ring w-full sm:col-start-2" disabled={!blueprint || !defaultVersion.fields.name.trim() || uploading} type="button" onClick={() => void submit()}>{uploading ? t("tools.playground.uploading") : t("blueprints.upload")}</button>
         </div>
       </fieldset>

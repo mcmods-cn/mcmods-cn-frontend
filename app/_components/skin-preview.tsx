@@ -1,10 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useNearViewport } from "./use-near-viewport";
+import { useI18n } from "../_lib/i18n-provider";
 import { skinTextureCrossOrigin } from "../_lib/skin-texture-access.mts";
 import { SkinModel } from "../_lib/skin-api";
 
+const thumbnails = new Map<string, HTMLCanvasElement>();
+
 export function SkinPreview2D({
+  publicHash,
   src,
   kind = "skin",
   model = "default",
@@ -12,48 +17,71 @@ export function SkinPreview2D({
   label = "",
 }: {
   src: string;
+  publicHash?: string;
   kind?: "skin" | "cape";
   model?: SkinModel;
   className?: string;
   label?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [failed, setFailed] = useState(false);
-
+  const { t } = useI18n();
+  const { ref, near } = useNearViewport<HTMLDivElement>();
+  const key = JSON.stringify([src, model, kind, publicHash]);
+  const [result, setResult] = useState<{ key: string; failed: boolean }>();
+  const failed = result?.key === key && result.failed;
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !src) return;
+    if (!near || !canvas || !src) return;
     let cancelled = false;
+    const cacheKey = publicHash ? JSON.stringify([publicHash, model, kind]) : "";
+    const cached = thumbnails.get(cacheKey);
     const image = new Image();
-    image.crossOrigin = skinTextureCrossOrigin(src);
-    image.onload = () => {
+    const fail = () => { if (!cancelled) setResult({ key, failed: true }); };
+    function render(target: HTMLCanvasElement) {
       if (cancelled) return;
-      const context = canvas.getContext("2d");
-      if (!context) return;
-      context.clearRect(0, 0, canvas.width, canvas.height);
+      const context = target.getContext("2d");
+      if (!context) return fail();
+      context.clearRect(0, 0, target.width, target.height);
       context.imageSmoothingEnabled = false;
-      if (kind === "cape") drawCape(context, image);
+      if (cached) context.drawImage(cached, 0, 0);
+      else if (kind === "cape") drawCape(context, image);
       else drawSkin(context, image, model);
-      setFailed(false);
-    };
-    image.onerror = () => { if (!cancelled) setFailed(true); };
-    image.src = src;
-    return () => { cancelled = true; image.src = ""; };
-  }, [kind, model, src]);
+      if (cacheKey) {
+        const copy = cached || document.createElement("canvas");
+        if (!cached) {
+          copy.width = target.width;
+          copy.height = target.height;
+          copy.getContext("2d")?.drawImage(target, 0, 0);
+        }
+        thumbnails.delete(cacheKey);
+        thumbnails.set(cacheKey, copy);
+        if (thumbnails.size > 128) thumbnails.delete(thumbnails.keys().next().value!);
+      }
+      setResult({ key, failed: false });
+    }
+    if (cached) queueMicrotask(() => render(canvas));
+    else {
+      image.crossOrigin = skinTextureCrossOrigin(src);
+      image.onload = () => render(canvas);
+      image.onerror = fail;
+      image.src = src;
+    }
+    return () => { cancelled = true; image.onload = image.onerror = null; image.removeAttribute("src"); };
+  }, [key, kind, model, near, publicHash, src]);
 
   return (
-    <div className={`relative grid place-items-center overflow-hidden bg-[linear-gradient(45deg,var(--panel-subtle)_25%,transparent_25%,transparent_75%,var(--panel-subtle)_75%),linear-gradient(45deg,var(--panel-subtle)_25%,transparent_25%,transparent_75%,var(--panel-subtle)_75%)] bg-[length:16px_16px] bg-[position:0_0,8px_8px] ${className}`}>
+    <div ref={ref} className={`relative grid place-items-center overflow-hidden bg-[linear-gradient(45deg,var(--panel-subtle)_25%,transparent_25%,transparent_75%,var(--panel-subtle)_75%),linear-gradient(45deg,var(--panel-subtle)_25%,transparent_25%,transparent_75%,var(--panel-subtle)_75%)] bg-[length:16px_16px] bg-[position:0_0,8px_8px] ${className}`}>
       <canvas
         ref={canvasRef}
         aria-label={label}
-        className={`h-full max-h-full w-full max-w-full object-contain [image-rendering:pixelated] ${src && !failed ? "" : "invisible"}`}
+        className={`h-full max-h-full w-full max-w-full object-contain [image-rendering:pixelated] ${src && result?.key === key && !failed ? "" : "invisible"}`}
         height={192}
         role="img"
         width={96}
       />
-      {!src || failed ? (
+      {!src || result?.key !== key || failed ? (
         <span className="absolute grid h-28 w-16 place-items-center rounded-t-[45%] rounded-b-lg border-2 border-dashed border-[var(--line)] text-xs font-black text-[var(--muted)]">
-          {kind === "cape" ? "CAPE" : "SKIN"}
+          {failed ? t("interaction.textureFailed") : src ? t("common.loading") : kind === "cape" ? "CAPE" : "SKIN"}
         </span>
       ) : null}
     </div>

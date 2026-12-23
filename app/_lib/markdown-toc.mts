@@ -16,21 +16,21 @@ export function extractMarkdownToc(markdown: string, plugins: PluggableList, min
   return indexHeadings(tree, minDepth, maxDepth);
 }
 
-function indexHeadings(tree: Root, min: number, max: number) {
+function indexHeadings(tree: Root, min: number, max: number, prefix = "") {
   const slugger = new GithubSlugger();
   const result: MarkdownTocItem[] = [];
   visit(tree, "heading", node => {
     const text = restoreMarkdownMarkerLiterals(headingText(node));
-    const id = slugger.slug(text);
+    const id = prefix + slugger.slug(text);
     node.data = { ...node.data, hProperties: { ...node.data?.hProperties, id } };
     if (node.depth >= min && node.depth <= max) result.push({ depth: node.depth, id, text });
   });
   return result;
 }
 
-export function remarkHeadingIndex(options: { toc: boolean; tocMinDepth: number; tocMaxDepth: number }) {
+export function remarkHeadingIndex(options: { toc: boolean; tocMinDepth: number; tocMaxDepth: number; headingPrefix?: string }) {
   return (tree: Root) => {
-    const items = indexHeadings(tree, options.tocMinDepth, options.tocMaxDepth);
+    const items = indexHeadings(tree, options.tocMinDepth, options.tocMaxDepth, options.headingPrefix);
     if (options.toc && items.length) tree.children.unshift({
       type: "paragraph", children: [],
       data: { hName: "nav", hProperties: { dataHeadings: JSON.stringify(items) } },

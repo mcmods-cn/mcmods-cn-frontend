@@ -102,6 +102,7 @@ export type SkinQuery = {
 };
 
 export type CreateSkinInput = {
+  libraryOnly?: boolean;
   fileId: string;
   name: string;
   description: string;

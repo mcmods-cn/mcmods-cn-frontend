@@ -30,7 +30,9 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
   const [fileTasks, setFileTasks] = useState<Array<LogUploadTask<File>>>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [results, setResults] = useState<CreatedLogShare[]>([]);
+  const [results, setResults] = useState<(CreatedLogShare & { name: string; number: number })[]>([]);
+  const [copied, setCopied] = useState("");
+  const removed = useRef(new Set<string>());
   const [history, setHistory] = useState<LogShareHistoryItem[]>([]);
   const [pageLinks, setPageLinks] = useState<{ previousCursor?: string; nextCursor?: string }>({});
   const [historyQueryInput, setHistoryQueryInput] = useState("");
@@ -65,7 +67,7 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
     queueMicrotask(() => { if (!controller.signal.aborted) setHistoryState({ scope: historyScope, busy: true }); });
     void loadMyLogShares(token, { query: historyQuery, sourceType: historySourceType, status: historyStatus, direction: historyDirection, ...historyPage, signal: controller.signal }).then((page) => {
       if (controller.signal.aborted) return;
-      setHistory(page.items);
+      setHistory(page.items.filter(item => !removed.current.has(item.publicCode)));
       setPageLinks({ previousCursor: page.previousCursor, nextCursor: page.nextCursor });
       setHistoryState({ scope: historyScope, busy: false });
     }).catch((error: unknown) => {
@@ -84,7 +86,7 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
     try {
       const result = await createPastedLogShare(title, submittedContent, retentionDays, token);
       if (!current(run)) return;
-      setResults([result]);
+      setResults([{ ...result, name: title.trim() || t("logShare.fallbackTitle"), number: 1 }]);
       setContent((value) => value === submittedContent ? "" : value);
       setMessage(t("logShare.tool.saved"));
       if (token) refreshHistory();
@@ -116,7 +118,7 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
           if (!current(run)) throw new DOMException("Request cancelled", "AbortError");
           return createFileLogShares(fileIds, retentionDays, token, ownedFiles.signal());
         },
-        onChange: (tasks) => { if (current(run)) setFileTasks(tasks); },
+        onChange: (tasks) => { if (current(run)) setFileTasks(tasks.filter(task => !removed.current.has(task.share?.publicCode || ""))); },
         messages: {
           unsupportedFile: (name) => t("logShare.tool.unsupportedFile", { name }),
           missingUploadID: t("logShare.tool.missingUploadID"), missingResult: t("logShare.tool.missingResult"),
@@ -124,8 +126,9 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
         },
       });
       if (!current(run)) return;
-      setFileTasks(completed);
-      setResults(completed.map((task) => logUploadTaskResult(task, t)));
+      setFileTasks(completed.filter(task => !removed.current.has(task.share?.publicCode || "")));
+      setResults(completed.map((task, index) => ({ ...logUploadTaskResult(task, t), name: task.name, number: index + 1 }))
+        .filter(item => !removed.current.has(item.publicCode)));
       const readyCount = completed.filter((task) => task.stage === "ready").length;
       const unfinishedCount = completed.length - readyCount;
       if (readyCount) refreshHistory();
@@ -146,7 +149,11 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
     try {
       await deleteLogShare(code, token);
       if (!current(run)) return;
+      removed.current.add(code);
+      setResults(current => current.filter(item => item.publicCode !== code));
+      setFileTasks(current => current.filter(task => task.share?.publicCode !== code));
       setHistory((current) => current.filter((item) => item.publicCode !== code));
+      setMessage(t("interaction.deleted"));
       refreshHistory();
     } catch (error) { if (current(run)) setMessage(apiErrorMessage(error, t, t("logShare.tool.failed"))); }
     finally { if (current(run)) { deletingRef.current.delete(code); setDeleting([...deletingRef.current]); } }
@@ -156,7 +163,7 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
     const run = generation.current;
     try {
       await navigator.clipboard.writeText(new URL(logShareURL(code), location.origin).toString());
-      if (current(run)) setMessage(t("logShare.tool.copied"));
+      if (current(run) && !removed.current.has(code)) { setCopied(code); setMessage(t("logShare.tool.copied")); }
     } catch { if (current(run)) setMessage(t("common.copyFailed")); }
   }
 
@@ -204,11 +211,14 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
         {message ? <p className="text-sm font-bold" role="status">{message}</p> : null}
       </section>
       {results.length ? <section className="mt-7"><h2 className="text-xl font-black">{t("logShare.tool.results")}</h2><div className="mt-3 grid gap-3">{results.map((result, index) => <article className="surface rounded-lg border border-[var(--line)] p-4" key={`${result.publicCode || result.fileId}:${index}`}>
+        <h3 className="font-bold [overflow-wrap:anywhere]">{result.number}. {result.name}</h3>
+        {result.expiresAt && <p className="text-sm">{t("logShare.tool.expires")} · {formatDate(result.expiresAt, locale)}</p>}
         <strong>{result.error ? t("logShare.tool.failed") : result.status === "ready" ? t("logShare.tool.ready") : t("logShare.tool.processing")}</strong>
         {result.error ? <p className="mt-2 text-sm text-[var(--red)]">{result.error}</p> : result.status === "ready" && result.publicCode ? <div className="mt-2 flex flex-wrap items-center gap-3">
           <Link className="text-[var(--accent)] hover:underline" href={logShareURL(result.publicCode)}>{t("logShare.tool.preview")}</Link>
           <p className="text-sm text-[var(--muted)]">{t("logShare.privacyHint")}</p>
           <button className="button-secondary" type="button" onClick={() => void copyLink(result.publicCode)}>{t("logShare.tool.copyLink")}</button>
+          {copied === result.publicCode && <span role="status" className="[overflow-wrap:anywhere]">{t("interaction.copied")} · {result.name}</span>}
         </div> : <p className="mt-2 text-sm text-[var(--muted)]">{t("logShare.tool.pending")}</p>}
       </article>)}</div></section> : null}
       {token ? <section className="mt-9"><h2 className="text-xl font-black">{t("logShare.tool.history")}</h2>
@@ -219,10 +229,10 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
           <select className="field" aria-label={t("logShare.tool.created")} value={historyDirection} onChange={(event) => { setHistoryDirection(event.target.value === "asc" ? "asc" : "desc"); setHistoryPage({}); }}><option value="desc">{t("logShare.tool.newest")}</option><option value="asc">{t("logShare.tool.oldest")}</option></select>
           <button className="button-secondary" type="submit">{t("common.search")}</button>
         </form>
-        {!historyCurrent || historyState.busy ? <p className="mt-3 text-sm" role="status">{t("common.loading")}</p> : historyState.error ? <div className="mt-3"><p className="text-sm text-[var(--red)]" role="alert">{apiErrorMessage(historyState.error, t, t("logShare.tool.historyFailed"))}</p><button className="button-secondary mt-2" type="button" onClick={refreshHistory}>{t("common.retry")}</button></div> : history.length ? <div className="mt-3 overflow-x-auto rounded-lg border border-[var(--line)]"><table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="bg-[var(--panel-subtle)]"><tr><th className="p-3">{t("logShare.tool.titleFile")}</th><th className="p-3">{t("logShare.tool.sourceType")}</th><th className="p-3">{t("logShare.tool.status")}</th><th className="p-3">{t("logShare.tool.created")}</th><th className="p-3">{t("logShare.tool.expires")}</th><th className="p-3">{t("logShare.tool.actions")}</th></tr></thead>
-          <tbody>{history.map((item) => <tr className="border-t border-[var(--line)]" key={item.publicCode}>
-            <td className="p-3 font-bold">{item.title || item.originalName || item.publicCode}</td><td className="p-3">{item.sourceType === "file" ? t("logShare.tool.file") : t("logShare.tool.paste")}</td><td className="p-3">{logShareStatus(item.status, t)}</td><td className="p-3">{formatDate(item.createdAt, locale)}</td><td className="p-3">{formatDate(item.expiresAt, locale)}</td>
+        {!historyCurrent || historyState.busy ? <p className="mt-3 text-sm" role="status">{t("common.loading")}</p> : historyState.error ? <div className="mt-3"><p className="text-sm text-[var(--red)]" role="alert">{apiErrorMessage(historyState.error, t, t("logShare.tool.historyFailed"))}</p><button className="button-secondary mt-2" type="button" onClick={refreshHistory}>{t("common.retry")}</button></div> : history.length ? <div className="mt-3 overflow-x-auto rounded-lg border border-[var(--line)]"><table className="w-full text-left text-sm [overflow-wrap:anywhere] max-md:block md:min-w-[760px]">
+          <thead className="bg-[var(--panel-subtle)] max-md:sr-only"><tr><th className="p-3">{t("logShare.tool.titleFile")}</th><th className="p-3">{t("logShare.tool.sourceType")}</th><th className="p-3">{t("logShare.tool.status")}</th><th className="p-3">{t("logShare.tool.created")}</th><th className="p-3">{t("logShare.tool.expires")}</th><th className="p-3">{t("logShare.tool.actions")}</th></tr></thead>
+          <tbody className="max-md:block">{history.map((item) => <tr className="border-t border-[var(--line)] max-md:grid max-md:grid-cols-2 max-md:[&_td]:py-1.5 max-md:[&_td:first-child]:col-span-2 max-md:[&_td:last-child]:col-span-2 max-md:[&_a]:py-2 max-md:[&_button]:min-h-9" key={item.publicCode}>
+            <td className="p-3 font-bold">{item.title || item.originalName || item.publicCode}</td><td className="p-3">{item.sourceType === "file" ? t("logShare.tool.file") : t("logShare.tool.paste")}</td><td className="p-3">{logShareStatus(item.status, t)}</td><td className="p-3"><span className="block md:hidden">{t("logShare.tool.created")}</span>{formatDate(item.createdAt, locale)}</td><td className="p-3"><span className="block md:hidden">{t("logShare.tool.expires")}</span>{formatDate(item.expiresAt, locale)}</td>
             <td className="p-3"><div className="flex gap-2"><Link className="text-[var(--accent)] hover:underline" href={logShareURL(item.publicCode)}>{t("logShare.tool.view")}</Link><button className="text-[var(--red)] hover:underline" disabled={deleting.includes(item.publicCode)} type="button" onClick={() => void remove(item.publicCode)}>{t("logShare.tool.delete")}</button></div></td>
           </tr>)}</tbody>
         </table></div> : <p className="mt-3 text-sm text-[var(--muted)]">{t("logShare.tool.empty")}</p>}

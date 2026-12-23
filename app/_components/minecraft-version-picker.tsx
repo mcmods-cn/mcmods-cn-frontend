@@ -148,7 +148,7 @@ export function MinecraftVersionPicker({
   const fullSummary = values.length ? compressedValues.map((item) => item.label).join(" / ") : t(emptyLabelKey);
   const summary = values.length ? summarizeMinecraftVersions(compressedValues.map((item) => item.label)) : fullSummary;
   const selectedValues = multiple ? pendingValues : values;
-  const compressedSelected = compressMinecraftVersionSelection(selectedValues, selectableGroups, t);
+  const compressedSelected = compressMinecraftVersionSelection(selectedValues, selectableGroups.filter(([, items]) => !items.some(item => disabledSet.has(item.code))), t);
 
   return (
     <>
@@ -172,20 +172,23 @@ export function MinecraftVersionPicker({
                 <button aria-pressed={showSnapshots} className={`button-secondary focus-ring ${showSnapshots ? "border-[var(--accent)] text-[var(--accent)]" : ""}`} type="button" onClick={() => setShowSnapshots((current) => !current)}>{t("minecraftVersionPicker.showSnapshots")}</button>
                 <button aria-pressed={showAprilFools} className={`button-secondary focus-ring ${showAprilFools ? "border-[var(--accent)] text-[var(--accent)]" : ""}`} type="button" onClick={() => setShowAprilFools((current) => !current)}>{t("minecraftVersionPicker.showAprilFools")}</button>
               </div>
-              {multiple && selectedValues.length ? <div className="mt-3 flex max-h-28 flex-wrap gap-2 overflow-y-auto overscroll-contain pr-1">{compressedSelected.map((item) => <button key={`${item.group}:${item.label}`} className="rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-sm font-bold" type="button" onClick={() => item.codes.length > 1 ? chooseGroup(item.codes) : choose(item.codes[0])}>{item.label} x</button>)}</div> : null}
+              {multiple && selectedValues.length ? <div className="mt-3 flex max-h-28 flex-wrap gap-2 overflow-y-auto overscroll-contain pr-1">{compressedSelected.map((item) => <button key={`${item.group}:${item.label}`} className="rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-sm font-bold" disabled={disabledSet.has(item.codes[0])} type="button" onClick={() => item.codes.length > 1 ? chooseGroup(item.codes) : choose(item.codes[0])}>{item.label} {disabledSet.has(item.codes[0]) ? t("interaction.locked") : "×"}</button>)}</div> : null}
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
               <div className="grid gap-6">
-                {groups.map(([group, versions]) => (
+                {groups.map(([group, versions]) => {
+                  const all = selectableGroups.find(([key]) => key === group)?.[1] ?? versions;
+                  const mutable = (items: typeof versions) => items.map(item => item.code).filter(code => !disabledSet.has(code));
+                  return (
                   <section key={group}>
-                    <div className="sticky top-0 z-10 flex min-h-11 items-center gap-3 border-b border-[var(--line)] bg-[var(--panel)] py-2 text-sm font-black text-[var(--muted)]">
-                      {multiple ? <VersionGroupCheckbox
-                        codes={(selectableGroups.find(([key]) => key === group)?.[1] ?? versions).map((version) => version.code)}
-                        toggleCodes={(selectableGroups.find(([key]) => key === group)?.[1] ?? versions).map((version) => version.code).filter((code) => !disabledSet.has(code))}
-                        label={groupLabel(group, t)}
-                        selectedValues={selectedValues}
-                        onToggle={chooseGroup}
-                      /> : <span>{groupLabel(group, t)}</span>}
+                    <div className="sticky top-0 z-10 flex min-h-11 flex-wrap items-center gap-3 border-b border-[var(--line)] bg-[var(--panel)] py-2 text-sm font-black text-[var(--muted)]">
+                      <span>{groupLabel(group, t)} ({versions.length}/{all.length})</span>
+                      {multiple && <>
+                        {versions.length < all.length && <VersionGroupCheckbox codes={mutable(versions)}
+                          label={t("interaction.matching", { count: versions.length })} selectedValues={selectedValues} onToggle={chooseGroup} />}
+                        <VersionGroupCheckbox codes={mutable(all)} label={t("interaction.allGroup", { count: all.length })}
+                          selectedValues={selectedValues} onToggle={chooseGroup} />
+                      </>}
                     </div>
                     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
                       {versions.map((version) => {
@@ -195,7 +198,7 @@ export function MinecraftVersionPicker({
                       })}
                     </div>
                   </section>
-                ))}
+                ); })}
                 {remote.error ? <div role="alert"><p>{remote.error}</p><button className="button-secondary focus-ring mt-2" type="button" onClick={remote.retry}>{t("common.retry")}</button></div> : remote.loading ? <p role="status">{t("common.loading")}</p> : null}
                 {!remote.loading && !remote.error && groups.length === 0 ? <p className="py-12 text-center font-bold text-[var(--muted)]">{t("minecraftVersionPicker.empty")}</p> : null}
               </div>
@@ -243,13 +246,11 @@ export function compressMinecraftVersionSelection(
 
 function VersionGroupCheckbox({
   codes,
-  toggleCodes,
   label,
   selectedValues,
   onToggle,
 }: {
   codes: readonly string[];
-  toggleCodes: readonly string[];
   label: string;
   selectedValues: readonly string[];
   onToggle: (codes: readonly string[]) => void;
@@ -268,9 +269,9 @@ function VersionGroupCheckbox({
       aria-checked={indeterminate ? "mixed" : checked}
       checked={checked}
       className="size-4 accent-[var(--accent)]"
-      disabled={toggleCodes.length === 0}
+      disabled={codes.length === 0}
       type="checkbox"
-      onChange={() => onToggle(toggleCodes)}
+      onChange={() => onToggle(codes)}
     />
     <span>{label}</span>
   </label>;

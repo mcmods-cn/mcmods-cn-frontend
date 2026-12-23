@@ -50,9 +50,9 @@ function PlayerProfileDetailContent({ publicId }: { publicId: string }) {
         <div className="flex flex-wrap items-center justify-between gap-3"><Link className="text-sm font-black text-[var(--accent)]" href="/skins">← {t("skins.title")}</Link>{own ? <Link className="button-secondary focus-ring" href="/user?section=players">{t("skins.manageProfiles")}</Link> : null}</div>
         <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <section className="surface overflow-hidden rounded-lg bg-[var(--panel-subtle)]">
-            <SkinViewerCanvas capeUrl={skinTextureURL(profile.cape)} className="h-[640px]" model={profile.skin?.model || "default"} skinUrl={skinTextureURL(profile.skin)} />
+            <SkinViewerCanvas capeUrl={skinTextureURL(profile.cape)} className="h-[45dvh] lg:h-[640px]" model={profile.skin?.model || "default"} skinUrl={skinTextureURL(profile.skin)} />
           </section>
-          <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
+          <aside className="order-first min-w-0 [overflow-wrap:anywhere] lg:order-none space-y-4 lg:sticky lg:top-24 lg:self-start">
             <section className="surface rounded-lg p-5">
               <p className="text-sm font-black text-[var(--accent)]">{t("skins.profileDetail")}</p>
               <h1 className="mt-1 break-words text-3xl font-black">{profile.name}</h1>
