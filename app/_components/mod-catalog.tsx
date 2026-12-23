@@ -2,8 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { KeyboardEvent, MouseEvent, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ProjectShare } from "./project-share";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { writeBrowserStorage } from "../_lib/browser-storage.mts";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -53,7 +53,7 @@ import { useMinecraftVersionConfig } from "./minecraft-version-picker";
 
 type CatalogFilters = ReturnType<typeof parseFilters>;
 
-const filterParams = ["version", "versionMode", "loader", "primary", "tag", "mods", "environment", "status", "source", "license", "updated", "feature"];
+const filterParams = ["q", "version", "versionMode", "loader", "primary", "tag", "mods", "environment", "status", "source", "license", "updated", "feature"];
 const defaultExpandedGroups = ["versions", "containedMods", "loaders", "primary", "tags", "environment", "status", "source", "updated"];
 const expandedStorageKey = "mcmods-mod-filter-groups";
 const catalogReferenceTime = Date.now();
@@ -206,16 +206,6 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
     });
   }
 
-  async function shareMod(mod: ModCatalogEntry) {
-    const url = `${window.location.origin}${basePath}/${mod.siteId}`;
-    try {
-      if (navigator.share) await navigator.share({ title: mod.name, url });
-      else await navigator.clipboard.writeText(url);
-      setNotice(t("mods.notices.linkCopied"));
-    } catch {
-      // Closing the native share sheet is not an error the page needs to surface.
-    }
-  }
 
   const chips = buildFilterChips(filters, t, isModpack, (key, values) => replaceParams({ [key]: values }));
 
@@ -243,7 +233,6 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
         description={t(isModpack ? "modpacks.description" : "mods.description")}
         kicker={t(isModpack ? "modpacks.kicker" : "mods.kicker")}
         title={t(isModpack ? "modpacks.title" : "mods.title")}
-        total={t(isModpack ? "modpacks.total" : "mods.total", { count: backendTotal })}
       >
           <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={submitSearch}>
             <input
@@ -259,14 +248,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
       </CatalogHero>
 
       <div className="mx-auto max-w-7xl px-4 py-6">
-        <div className="mb-4 flex items-center justify-between gap-3 lg:hidden">
-          <button className="button-secondary focus-ring" type="button" onClick={() => setMobileFiltersOpen(true)}>
-            {t("mods.filterButton", { count: selectedFilterCount })}
-          </button>
-          <span className="text-sm font-semibold text-[var(--muted)]">{t("mods.results", { count: backendTotal })}</span>
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-[272px_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[272px_minmax(0,1fr)]">
           <CatalogFilterSidebar>
             {renderFilters()}
           </CatalogFilterSidebar>
@@ -274,7 +256,10 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
           <section className="min-w-0" ref={resultsTopRef}>
             <div className="border-b border-[var(--line)] pb-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
+                <button className="button-secondary focus-ring lg:hidden" type="button" onClick={() => setMobileFiltersOpen(true)}>
+                  {t("mods.filterButton", { count: selectedFilterCount })}
+                </button>
+                <div className="min-w-0 [overflow-wrap:anywhere]">
                   <h2 className="text-xl font-black">
                     {filters.query
                       ? t("mods.queryResults", { query: filters.query, count: backendTotal })
@@ -296,6 +281,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
                         key={view}
                         className={`focus-ring min-w-16 rounded-md px-3 py-1.5 text-sm font-bold ${filters.view === view ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`}
                         type="button"
+                        aria-pressed={view === filters.view}
                         onClick={() => changeView(view)}
                       >
                         {t(`mods.view.${view}`)}
@@ -305,20 +291,20 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
                 </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {chips.length > 0 ? chips.map((chip) => (
+              {(chips.length > 0 || filters.query) && <div className="mt-3 flex flex-wrap items-center gap-2">
+                {chips.map((chip) => (
                   <button key={chip.id} className="focus-ring rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-xs font-bold hover:border-[var(--accent)]" type="button" onClick={chip.remove}>
                     {chip.label} <span aria-hidden="true">×</span>
                   </button>
-                )) : <span className="text-sm text-[var(--muted)]">{t("mods.noActiveFilters")}</span>}
-                {chips.length > 0 ? <button className="px-2 py-1 text-xs font-bold text-[var(--accent)] hover:underline" type="button" onClick={clearFilters}>{t("mods.clearAll")}</button> : null}
-              </div>
+                ))}
+                <button className="focus-ring min-h-10 px-2 text-sm font-bold text-[var(--accent)] hover:underline" type="button" onClick={clearFilters}>{t("interaction.resetSearch")}</button>
+              </div>}
             </div>
 
             {loading ? <div className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-8 text-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</div> : null}
             {message ? <div className="mt-4 rounded-lg border border-[var(--red)] bg-[var(--panel)] p-4"><p className="font-bold text-[var(--red)]">{message}</p><button className="button-secondary focus-ring mt-3" type="button" onClick={() => setReload((value) => value + 1)}>{t("common.refresh")}</button></div> : null}
             {!loading && !message && visibleMods.length > 0 ? (
-              <div className={filters.view === "grid" ? "mt-4 grid gap-4 md:grid-cols-2" : "mt-4 grid gap-4"}>
+              <div className={filters.view === "grid" ? "mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2" : "mt-4 grid min-w-0 grid-cols-1 gap-4"}>
                 {visibleMods.map((mod) => (
                   <ModCard
                     key={mod.siteId}
@@ -329,7 +315,6 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
                     t={t}
                     view={filters.view}
                     basePath={basePath}
-                    onShare={() => void shareMod(mod)}
                     onToggleExpanded={() => setExpandedCards((current) => toggleSet(current, mod.siteId))}
                     onToggleFavorite={() => toggleFavorite(mod)}
                   />
@@ -337,7 +322,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
               </div>
             ) : !loading && !message ? (
               <CatalogEmptyState
-                clearLabel={t("mods.empty.clear")}
+                clearLabel={t("interaction.resetSearch")}
                 description={filters.versionMode === "all" && filters.versions.length > 1
                   ? t("mods.empty.versionSuggestion", { versions: filters.versions.join("、") })
                   : t("mods.empty.description")}
@@ -355,11 +340,9 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
                 next: t("mods.pagination.next"),
                 pageSize: t("mods.pagination.pageSize"),
                 pageSummary: t("mods.pagination.pageSummary", { page: currentPage, pages: totalPages }),
-                itemSummary: t("mods.pagination.itemSummary", {
-                  start: backendTotal === 0 ? 0 : pageStart + 1,
-                  end: Math.min(pageStart + visibleMods.length, backendTotal),
-                  total: backendTotal,
-                }),
+                itemSummary: visibleMods.length ? t("interaction.itemRange", {
+                  start: pageStart + 1, end: pageStart + visibleMods.length,
+                }) : "",
               }}
               onPageChange={changePage}
               onPageSizeChange={(pageSize) => changePreference({ pageSize })}
@@ -412,11 +395,11 @@ function FilterPanel({
 }) {
   return (
     <CatalogFilterPanel
-      clearLabel={t("mods.clearAll")}
+      clearLabel={t("interaction.resetSearch")}
       closeLabel={t("common.close")}
       showResultsLabel={onClose ? t("mods.showResults", { count: resultCount }) : undefined}
       title={t("mods.filtersTitle")}
-      onClear={onClear}
+      onClear={filters.query || countSelectedFilters(filters) ? onClear : undefined}
       onClose={onClose ?? undefined}
       onShowResults={onClose ?? undefined}
     >
@@ -484,7 +467,7 @@ function FilterPanel({
   );
 }
 
-function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleFavorite, onShare, onToggleExpanded }: {
+function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleFavorite, onToggleExpanded }: {
   mod: ModCatalogEntry;
   view: CatalogView;
   locale: string;
@@ -493,10 +476,10 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
   expanded: boolean;
   basePath: string;
   onToggleFavorite: () => void;
-  onShare: () => void;
   onToggleExpanded: () => void;
 }) {
-  const router = useRouter();
+  const href = `${basePath}/${encodeURIComponent(mod.siteId)}`;
+  const [versionsOpen, setVersionsOpen] = useState(false);
   const displayName = locale.startsWith("zh") ? mod.localizedName : mod.name;
   const secondaryName = locale.startsWith("zh") ? mod.name : mod.localizedName;
   const categoryNamespace = basePath === "/modpacks" ? "modpacks.categories" : "mods.categories";
@@ -508,40 +491,29 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
     ? "grid min-w-0 grid-cols-1 gap-4 p-4 lg:grid-cols-[96px_minmax(0,1fr)_190px]"
     : "flex h-full min-w-0 flex-col p-4";
 
-  function openDetails() {
-    router.push(`${basePath}/${mod.siteId}`);
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
-      event.preventDefault();
-      openDetails();
-    }
-  }
-
   return (
-    <article data-catalog-item={mod.siteId} className={`surface focus-ring group cursor-pointer rounded-lg transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md ${cardClass}`} role="link" tabIndex={0} onClick={openDetails} onKeyDown={handleKeyDown}>
-      <div className={view === "grid" ? "flex items-start gap-3" : "flex items-start gap-3 lg:block"}>
+    <article data-catalog-item={mod.siteId} className={`surface relative isolate group [overflow-wrap:anywhere] [&_button]:relative rounded-lg transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md ${cardClass}`}>
+      <div className={view === "grid" ? "flex min-w-0 items-start gap-3" : "flex min-w-0 items-start gap-3 lg:block"}>
         {mod.icon ? <Image unoptimized className="aspect-square h-20 w-20 shrink-0 rounded-lg object-cover [image-rendering:auto] lg:h-24 lg:w-24" src={mod.icon} alt={t("mods.card.iconAlt", { name: displayName })} width={96} height={96} /> : <div className="grid h-20 w-20 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] text-2xl font-black text-[var(--accent)] lg:h-24 lg:w-24" aria-label={t("mods.card.iconAlt", { name: displayName })}>{displayName.trim().slice(0, 1).toUpperCase() || "M"}</div>}
-        {view === "grid" ? <CardTitle mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /> : null}
-        {view === "list" ? <div className="min-w-0 lg:hidden"><CardTitle mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /></div> : null}
+        {view === "grid" ? <CardTitle href={href} mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /> : null}
+        {view === "list" ? <div className="min-w-0 lg:hidden"><CardTitle href={href} mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /></div> : null}
       </div>
 
       <div className={`min-w-0 ${view === "grid" ? "mt-4 flex-1" : ""}`}>
-        {view === "list" ? <div className="hidden lg:block"><CardTitle mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /></div> : null}
+        {view === "list" ? <div className="hidden lg:block"><CardTitle href={href} mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /></div> : null}
         <p className="mt-3 line-clamp-2 text-sm leading-6 text-[var(--muted)]">{modDescription(mod, t)}</p>
         <div className="mt-3 flex flex-wrap gap-1.5">
           <Tag>{t(`${categoryNamespace}.${mod.primaryCategory}`)}</Tag>
           {visibleTags.map((tag) => <Tag key={tag}>{t(`${tagNamespace}.${tag}`)}</Tag>)}
           {mod.tags.length > visibleTags.length ? <Tag>+{mod.tags.length - visibleTags.length}</Tag> : null}
         </div>
-        {mod.links?.length ? <div className="mt-2 flex flex-wrap gap-1.5">{mod.links.slice(0, 5).map((link, index) => <a className="focus-ring rounded-md border border-[var(--line)] px-2 py-1 text-[11px] font-bold text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]" href={link.url} key={`${link.type}-${index}`} rel="noreferrer" target="_blank" title={link.note || t(`mods.submission.linkTypes.${link.type}`)} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>{t(`mods.submission.linkTypes.${link.type}`)}</a>)}</div> : null}
+        {mod.links?.length ? <div className="mt-2 flex flex-wrap gap-1.5">{mod.links.slice(0, 5).map((link, index) => <a className="relative focus-ring rounded-md border border-[var(--line)] px-2 py-1 text-xs font-bold text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]" href={link.url} key={`${link.type}-${index}`} rel="noreferrer" target="_blank" title={link.note || t(`mods.submission.linkTypes.${link.type}`)}>{t(`mods.submission.linkTypes.${link.type}`)}</a>)}</div> : null}
 
         <div className="mt-4 grid gap-2 text-xs sm:grid-cols-2">
           {visibleVersions.length > 0 ? <div>
             <span className="font-bold text-[var(--muted)]">{t("mods.card.versions")}: </span>
-            {expanded ? mod.versions.join("、") : visibleVersions.join("、")}
-            {mod.versions.length > visibleVersions.length ? <button className="ml-1 font-bold text-[var(--accent)] hover:underline" type="button" onClick={stopAnd(onToggleExpanded)}>{t(expanded ? "mods.card.hideVersions" : "mods.card.allVersions", { count: mod.versions.length - visibleVersions.length })}</button> : null}
+            {versionsOpen ? mod.versions.join("、") : visibleVersions.join("、")}
+            {mod.versions.length > visibleVersions.length ? <button className="focus-ring ml-1 min-h-10 font-bold text-[var(--accent)] hover:underline" type="button" aria-expanded={versionsOpen} onClick={() => setVersionsOpen(open => !open)}>{t(versionsOpen ? "mods.card.hideVersions" : "mods.card.allVersions", { count: mod.versions.length - visibleVersions.length })}</button> : null}
           </div> : null}
           {mod.loaders.length > 0 ? <div className="flex flex-wrap items-center gap-1"><span className="font-bold text-[var(--muted)]">{t("mods.card.loaders")}:</span>{mod.loaders.map((loader) => <Tag key={loader}>{loader}</Tag>)}</div> : null}
           <div><span className="font-bold text-[var(--muted)]">{t("mods.card.environment")}: </span>{t(`mods.environments.${mod.environment}`)}</div>
@@ -552,11 +524,11 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
         <div className={`mt-3 border-t border-[var(--line)] pt-3 text-xs ${expanded ? "block" : "hidden sm:block"}`}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             {mod.team || mod.authors.length ? <span><span className="font-bold text-[var(--muted)]">{mod.team ? t("mods.card.team") : t("mods.card.author")}:</span> {mod.team || mod.authors.join("、")}</span> : null}
-            {mod.members ? <span className="flex items-center -space-x-1">{mod.members.slice(0, 3).map((member) => <span key={member.name} className="grid h-7 w-7 place-items-center rounded-full border-2 border-[var(--panel)] bg-[var(--panel-subtle)] text-[10px] font-black" title={`${member.name} · ${t(`mods.roles.${member.roleKey}`)}`}>{member.initials}</span>)}</span> : null}
+            {mod.members ? <span className="flex items-center -space-x-1">{mod.members.slice(0, 3).map((member) => <span key={member.name} className="grid h-7 w-7 place-items-center rounded-full border-2 border-[var(--panel)] bg-[var(--panel-subtle)] text-xs font-black" title={`${member.name} · ${t(`mods.roles.${member.roleKey}`)}`}>{member.initials}</span>)}</span> : null}
             <span className="font-semibold text-[var(--muted)]">{mod.license}</span>
           </div>
         </div>
-        <button className="mt-3 text-xs font-bold text-[var(--accent)] sm:hidden" type="button" onClick={stopAnd(onToggleExpanded)}>{t(expanded ? "mods.card.lessDetails" : "mods.card.moreDetails")}</button>
+        <button className="focus-ring mt-3 min-h-11 w-full rounded-md border border-[var(--line)] text-sm font-bold text-[var(--accent)] sm:hidden" type="button" aria-expanded={expanded} onClick={onToggleExpanded}>{t(expanded ? "mods.card.lessDetails" : "mods.card.moreDetails")}</button>
       </div>
 
       <div className={`${view === "grid" ? "mt-4 border-t border-[var(--line)] pt-4" : "border-t border-[var(--line)] pt-4 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0"}`}>
@@ -569,26 +541,26 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
           </div>
         </dl> : null}
         <div className="flex flex-wrap gap-2">
-          <button className="button-primary focus-ring w-full px-3 py-2 text-sm" type="button" onClick={stopAnd(openDetails)}>{t("mods.card.details")}</button>
-          <button className="button-secondary focus-ring grow text-center px-2 py-2 text-xs" type="button" aria-pressed={favorite} onClick={stopAnd(onToggleFavorite)}>{t(favorite ? "mods.card.favorited" : "mods.card.favorite")}</button>
-          <Link className="button-secondary focus-ring grow text-center px-2 py-2 text-xs" href={`${basePath}/${encodeURIComponent(mod.siteId)}?tab=downloads`} onClick={(event) => event.stopPropagation()}>{t("mods.card.viewDownloads")}</Link>
-          <button className="button-secondary focus-ring w-full px-2 py-2 text-xs" type="button" onClick={stopAnd(onShare)}>{t("mods.card.share")}</button>
+          <Link className="relative button-primary focus-ring w-full px-3 py-2 text-sm" href={href}>{t("mods.card.details")}</Link>
+          <button className="button-secondary focus-ring grow text-center px-2 py-2 text-xs" type="button" aria-pressed={favorite} onClick={onToggleFavorite}>{t(favorite ? "mods.card.favorited" : "mods.card.favorite")}</button>
+          <Link className="relative button-secondary focus-ring grow text-center px-2 py-2 text-xs" href={`${basePath}/${encodeURIComponent(mod.siteId)}?tab=downloads`}>{t("mods.card.viewDownloads")}</Link>
+          <ProjectShare title={displayName} href={href} label={t("mods.card.share")} />
         </div>
       </div>
     </article>
   );
 }
 
-function CardTitle({ mod, displayName, secondaryName, t }: { mod: ModCatalogEntry; displayName: string; secondaryName: string; t: Translation }) {
-  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 text-lg font-black [overflow-wrap:anywhere] group-hover:text-[var(--accent)]">{mod.abbreviation && ![displayName, secondaryName].some(name => name?.trim().toLowerCase() === mod.abbreviation.toLowerCase()) ? `[${mod.abbreviation}] ` : ""}{displayName}</h3>{mod.certified ? <Tag accent>{t("mods.card.verified")}</Tag> : null}<Tag>{t(`mods.statuses.${mod.status}`)}</Tag>{mod.claimed ? <Tag>{t("mods.card.claimed")}</Tag> : null}</div>{secondaryName !== displayName ? <p className="mt-1 truncate text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}</div>;
+function CardTitle({ href, mod, displayName, secondaryName, t }: { href: string; mod: ModCatalogEntry; displayName: string; secondaryName: string; t: Translation }) {
+  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 text-lg font-black [overflow-wrap:anywhere] group-hover:text-[var(--accent)]"><Link className="focus-ring after:absolute after:inset-0" href={href}>{mod.abbreviation && ![displayName, secondaryName].some(name => name?.trim().toLowerCase() === mod.abbreviation.toLowerCase()) ? `[${mod.abbreviation}] ` : ""}{displayName}</Link></h3>{mod.certified ? <Tag accent>{t("mods.card.verified")}</Tag> : null}<Tag>{t(`mods.statuses.${mod.status}`)}</Tag>{mod.claimed ? <Tag>{t("mods.card.claimed")}</Tag> : null}</div>{secondaryName !== displayName ? <p title={secondaryName} className="mt-1 line-clamp-2 [overflow-wrap:anywhere] text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}</div>;
 }
 
 function Tag({ children, accent = false }: { children: React.ReactNode; accent?: boolean }) {
-  return <span className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${accent ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-subtle)] text-[var(--muted)]"}`}>{children}</span>;
+  return <span className={`rounded-md border px-2 py-0.5 text-xs font-bold ${accent ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-subtle)] text-[var(--muted)]"}`}>{children}</span>;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
-  return <div><dt className="text-[10px] font-bold text-[var(--muted)]">{label}</dt><dd className="font-black tabular-nums">{value}</dd></div>;
+  return <div><dt className="text-xs font-bold text-[var(--muted)]">{label}</dt><dd className="font-black tabular-nums">{value}</dd></div>;
 }
 
 
@@ -651,12 +623,6 @@ function toggleSet(current: Set<string>, value: string) {
   return next;
 }
 
-function stopAnd(action: () => void) {
-  return (event: MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    action();
-  };
-}
 
 function formatCompact(value: number, locale: string) {
   return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value);

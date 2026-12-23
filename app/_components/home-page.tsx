@@ -9,7 +9,7 @@ import { type FormEvent, type ReactNode, useEffect, useId, useState } from "reac
 import { apiRequest } from "../_lib/api";
 import { loadCommunityPosts, communityPostCollection, communityPostCoverURL, type CommunityPostSummary } from "../_lib/community-post-api";
 import { useI18n } from "../_lib/i18n-provider";
-import { backendModToCatalogEntry, type BackendModList, type BackendModRecord } from "../_lib/mod-api";
+import { backendModToCatalogEntry, type BackendModList, type BackendModCard } from "../_lib/mod-api";
 import { backendModpackToCatalogEntry, type BackendModpackCard, type BackendModpackList } from "../_lib/modpack-api";
 import { localizedSimpleProject, simpleProjectIconURL, type SimpleProjectCard, type SimpleProjectList } from "../_lib/simple-project-api";
 
@@ -205,7 +205,7 @@ function EmptySection({ text }: { text: string }) {
   return <div className="mt-4 rounded-xl border border-dashed border-[var(--line)] bg-[var(--panel)] px-4 py-10 text-center text-sm font-bold text-[var(--muted)]">{text}</div>;
 }
 
-function fromMod(record: BackendModRecord): HomeResource {
+function fromMod(record: BackendModCard): HomeResource {
   const item = backendModToCatalogEntry(record);
   return { id: record.siteId, name: record.secondaryName || record.primaryName, summary: record.summary, href: `/mods/${record.siteId}`, icon: item.icon, typeKey: "nav.mods", versions: item.versions, timestamp: record.updatedAt || record.createdAt };
 }

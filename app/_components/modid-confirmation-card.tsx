@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import type { ModExportJob } from "../_lib/mod-export-api";
 import { useI18n } from "../_lib/i18n-provider";
 
@@ -12,14 +13,15 @@ type MODIDConfirmationCardProps = {
 
 export function MODIDConfirmationCard({ job, busy, onCancel, onConfirm }: MODIDConfirmationCardProps) {
   const { t } = useI18n();
+  const title = useId();
   return (
     <section
-      aria-labelledby="modid-confirm-title"
+      aria-labelledby={title}
       className="mt-4 rounded-lg border border-[var(--warning)] bg-[var(--warning-soft)] p-4"
-      role="alertdialog"
+      role="region"
     >
-      <h3 className="font-black" id="modid-confirm-title">{t("mods.exportImport.modidConfirmation.title")}</h3>
-      <p className="mt-2 text-sm leading-6">
+      <h3 className="font-black" id={title}>{t("mods.exportImport.modidConfirmation.title")}</h3>
+      <p role="alert" className="mt-2 text-sm leading-6">
         {t("mods.exportImport.modidConfirmation.description", { mod: job.modSiteId })}
       </p>
       <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
@@ -43,12 +45,12 @@ export function MODIDConfirmationCard({ job, busy, onCancel, onConfirm }: MODIDC
         </ul>
       ) : null}
       <div className="mt-4 flex justify-end gap-2">
-        <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={onCancel}>
+        <button className="button-secondary focus-ring" disabled={busy || !job.actions?.includes("cancel")} type="button" onClick={onCancel}>
           {t("mods.exportImport.modidConfirmation.cancel")}
         </button>
         <button
           className="focus-ring rounded-lg bg-[var(--red)] px-4 py-2 font-black text-white disabled:opacity-50"
-          disabled={busy || !job.modidAnalysisHash}
+          disabled={busy || !job.actions?.includes("confirm") || !job.modidAnalysisHash}
           type="button"
           onClick={onConfirm}
         >

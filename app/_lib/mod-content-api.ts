@@ -160,7 +160,7 @@ export type ModContentLayoutPatchPayload = {
 
 const modPath = (siteId: string) => `/api/v1/mods/${encodeURIComponent(siteId)}`;
 
-export function loadModContentVersions(siteId: string, token = "") { return apiRequest<{ items: ModContentVersion[] }>(`${modPath(siteId)}/content-versions`, {}, token).then((value) => value.items); }
+export function loadModContentVersions(siteId: string, token = "", signal?: AbortSignal) { return apiRequest<{ items: ModContentVersion[] }>(`${modPath(siteId)}/content-versions`, { signal }, token).then((value) => value.items); }
 export function createModContentVersion(siteId: string, payload: Omit<ModContentVersion, "publicId" | "status" | "publishedRevisionId" | "createdAt" | "updatedAt"> & { reason: string }, token: string) { return apiRequest<ModContentMutationResult>(`${modPath(siteId)}/content-versions`, { method: "POST", body: JSON.stringify(payload) }, token); }
 export function updateModContentVersion(siteId: string, versionId: string, payload: { label: string; minecraftVersions: string[]; loaders: string[]; modVersion: string; reason: string; baseRevisionId?: string }, token: string) { return apiRequest<ModContentMutationResult>(`${modPath(siteId)}/content-versions/${encodeURIComponent(versionId)}`, { method: "PUT", body: JSON.stringify(payload) }, token); }
 
@@ -192,7 +192,7 @@ export function updateModContentTemplate(
   return writeContent(`${modPath(siteId)}/content-templates/${encodeURIComponent(templateId)}`, "PUT", payload, token, signal);
 }
 
-export function loadModContentSections(siteId: string, token = "") { return apiRequest<{ items: ModContentSection[] }>(`${modPath(siteId)}/content-sections`, {}, token).then((value) => value.items); }
+export function loadModContentSections(siteId: string, token = "", signal?: AbortSignal) { return apiRequest<{ items: ModContentSection[] }>(`${modPath(siteId)}/content-sections`, { signal }, token).then((value) => value.items); }
 export function loadModContentSectionResources(siteId: string, sectionId: string, options: { locale?: string; query?: string; limit?: number; cursor?: string } = {}, token = "") {
   const parameters = new URLSearchParams();
   if (options.locale) parameters.set("locale", options.locale);

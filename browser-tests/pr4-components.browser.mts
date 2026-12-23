@@ -198,7 +198,7 @@ test("loot table DOM links a valid detail path or encoded canonical identity and
       "../_lib/loot-table-model": "app/_lib/loot-table-model.ts", "../_lib/navigation": "app/_lib/navigation.ts",
     }, { "next/image": "", "next/link": 'module.exports="a";', "../_lib/i18n-provider": translate, "../_lib/auth": "",
       "../_lib/mod-export-api": "exports.minecraftLocale=id=>id;", "../_lib/content-language": 'exports.localizedCatalogResourceName=()=>"";',
-      "./resource-icons": "", "../_lib/recipe-slot-amount.mts": "", "./recipe-resource-slot": "", "./unified-recipe-card": "", "./recipe-edit-link": "", "./rotating-resource": "",
+      "../_lib/global-catalog-api": "", "./resource-icons": "", "../_lib/recipe-slot-amount.mts": "", "./recipe-resource-slot": "", "./unified-recipe-card": "", "./recipe-edit-link": "", "./rotating-resource": "",
     }, `
       const sources={direct:{detailUrl:"/mods/one/resources/x"}, encoded:{detailUrl:"https://example.invalid",sourceModSiteId:"a/b",sourceVersionPublicId:"v 1",publicId:"res?"}};
       ["/%2foutside.test","//outside.test","https://outside.test/x","javascript:void(0)",""].forEach((detailUrl,i)=>sources["plain"+i]={detailUrl});
@@ -279,7 +279,8 @@ test("real locale dictionaries render compressed version groups, manual resource
           h(require("picker").MinecraftVersionPicker,{values:["alpha","beta"],config:{versions,loaders:[]},onChange:()=>{}}),
           h(require("resource").ResourcePickerDialog,{open:true,value:[],selected:[],allowUnresolved:true,onClose:()=>{},onConfirm:()=>{},loadPage:load}));
       }
-      root.render(h(I18nProvider,{initialLocale:"en-US",initialMessages:require("./en-US.ts").default},h(Controls)));
+      root.render(h(require("provider").RouteBundleContext.Provider,{value:{initial:"admin",current:"admin"}},
+        h(I18nProvider,{initialLocale:"en-US",initialMessages:require("./en-US.ts").default},h(Controls))));
     `);
     const version=page.locator('#component-test button[aria-haspopup="dialog"]');
     await version.waitFor({state:"attached"});
@@ -293,6 +294,7 @@ test("real locale dictionaries render compressed version groups, manual resource
     assert.match(await version.innerText(),/远古版本/);
     await page.evaluate('window.selectLocale("ja-JP")');
     await page.waitForFunction(()=>document.documentElement.lang==="ja-JP");
+    await page.locator("#inherited").filter({hasText:/No usable translation was returned/}).waitFor();
     assert.match(await page.locator("#inherited").innerText(),/No usable translation was returned/);
   } finally {await close();}
 });

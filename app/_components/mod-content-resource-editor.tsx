@@ -1031,7 +1031,7 @@ function DefinitionFieldEditor({
         if (event.key === "Enter") event.preventDefault();
       }}
     />
-    {field.kind === "number" && (field.format === "health" || field.format === "armor") && Number.isFinite(Number(draft)) ? <NumericResourceIcons display="preview" kind={field.format} size={16} value={Number(draft)} /> : null}
+    {field.kind === "number" && (field.format === "health" || field.format === "armor") ? <NumericResourceIcons display="preview" kind={field.format} size={16} value={draft} /> : null}
     {numberInvalid ? <small className="font-medium text-[var(--red)]">{t("resourceEditor.invalidNumber")}</small> : null}
   </label>;
 }

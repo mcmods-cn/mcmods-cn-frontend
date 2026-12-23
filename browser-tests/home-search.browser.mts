@@ -106,7 +106,7 @@ for (const collection of ["mods", "modpacks"]) {
     try {
       const { page } = browser;
       await page.goto(`${fixture.origin}/${collection}`);
-      const card = (name: string) => page.locator('article[role="link"]').filter({ hasText: name });
+      const card = (name: string) => page.locator('article[data-catalog-item]').filter({ has: page.locator("h3 a[href]") }).filter({ hasText: name });
       const measured = card(samples[0].name);
       const unrated = card(samples[1].name);
       const unmeasured = card(samples[2].name);

@@ -24,12 +24,19 @@ export function SectionResourceIcon({ compact, sources }: { compact: boolean; so
   />;
 }
 
-export function NumericResourceIcons({ kind, value, size, display }: { kind: "health" | "armor"; value: number; size: 16 | 18; display: "published" | "preview" }) {
-  if (display === "published" && (!Number.isInteger(value) || value <= 0)) return <span>{value}</span>;
-  const normalized = Math.max(0, Math.trunc(value));
-  const fullCount = Math.floor(normalized / 2);
-  const hasHalf = normalized % 2 === 1;
+type NumericIconProps = { kind: "health" | "armor"; size: 16 | 18 } & (
+  | { display: "preview"; value: string | number }
+  | { display: "published"; value: number }
+);
+
+export function NumericResourceIcons({ kind, value: input, size }: NumericIconProps) {
+  if (typeof input === "string" && !input.trim()) return null;
+  const value = Number(input);
+  if (!Number.isFinite(value)) return null;
+  if (!Number.isInteger(value) || value <= 0) return <span>{value}</span>;
+  const fullCount = Math.floor(value / 2);
+  const hasHalf = value % 2 === 1;
   const source = (variant: "full" | "half") => `/mc-icons/icon-${kind}-${variant}.svg`;
-  if (fullCount > 10) return <span className="inline-flex items-center gap-1" title={String(value)}><Image unoptimized alt="" height={size} src={source("full")} width={size} /><span>× {normalized / 2}</span></span>;
+  if (fullCount > 10) return <span className="inline-flex items-center gap-1" title={String(value)}><Image unoptimized alt="" height={size} src={source("full")} width={size} /><span>× {value / 2}</span></span>;
   return <span className="inline-flex flex-wrap gap-0.5" title={String(value)}>{Array.from({ length: fullCount }, (_, index) => <Image unoptimized alt="" height={size} key={index} src={source("full")} width={size} />)}{hasHalf ? <Image unoptimized alt="" height={size} src={source("half")} width={size} /> : null}<span className="sr-only">{value}</span></span>;
 }

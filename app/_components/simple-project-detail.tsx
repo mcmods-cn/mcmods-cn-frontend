@@ -11,7 +11,7 @@ import { CommentSection } from "./comment-section";
 import { RelatedCommunityPosts } from "./community-post-catalog";
 import { CreatorIdentityAvatar, CreatorTeamMemberGroup } from "./creator-identity";
 import { MarkdownRenderer } from "./markdown-renderer";
-import { ProjectGallery } from "./mod-detail";
+import { ProjectGallery } from "./project-gallery";
 import { ProjectDownloads } from "./project-downloads";
 import { ProjectChangelog } from "./project-changelog";
 import { ReviewAwareEditAction } from "./review-edit-lock";
@@ -52,7 +52,7 @@ function SimpleProjectDetail({ record }: { record: SimpleProjectRecord }) {
   const name = localization.name || record.siteId;
   const information = useMemo(() => projectInformation(record), [record]);
 
-  return <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
+  return <main className="min-h-screen [overflow-wrap:anywhere] bg-[var(--background)] text-[var(--foreground)]">
     <header className="border-b border-[var(--line)] bg-[var(--panel)]"><div className="mx-auto max-w-[1440px] px-4 py-7 lg:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3"><Link className="text-sm font-bold text-[var(--accent)] hover:underline" href={config.path}>← {t("largeProjects.detail.back")}</Link><div className="flex flex-wrap gap-2"><Link className="button-secondary focus-ring" href={`${config.path}/${record.siteId}/history`}>{t("mods.detail.history")}</Link><UnifiedReportButton targetAuthor={record.authors.map((item) => item.name).filter(Boolean).join("、")} targetId={record.id} targetSummary={name} targetType={reportTypeForProject(record.projectType)} /><ProjectEditorApplicationButton canEdit={Boolean(record.canEdit)} projectId={record.id} projectName={name} projectType={record.projectType} returnPath={`${config.path}/${record.siteId}`} /><ReviewAwareEditAction canEdit={Boolean(record.canEdit)} editHref={`${config.path}/${record.siteId}/edit`} entityType={record.projectType} publicId={record.id} /></div></div>
       <div className="mt-5 flex flex-col gap-5 sm:flex-row"><ProjectIcon icon={simpleProjectIconURL(record)} name={name} /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h1 className="text-2xl font-black sm:text-3xl">{record.abbreviation ? `[${record.abbreviation}] ` : ""}{name}</h1>{record.reviewStatus === "pending" ? <span className="rounded border border-[var(--warning)] px-2 py-1 text-xs font-black text-[var(--warning)]">{t("mods.detail.pendingReview")}</span> : null}</div><p className="mt-2 font-mono text-xs text-[var(--muted)]">{record.id} · {record.siteId}</p><p className="mt-4 max-w-4xl text-sm leading-7 text-[var(--muted)] sm:text-base">{localization.summary}</p></div></div>
@@ -65,7 +65,7 @@ function SimpleProjectDetail({ record }: { record: SimpleProjectRecord }) {
         {tab === "introduction" ? <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"><MarkdownRenderer emptyText={localization.summary} markdown={localization.bodyMarkdown} /></section> : null}
         {tab === "downloads" ? <ProjectDownloads projectType={record.projectType} projectId={record.id} projectName={name} token={token} suggestedVersions={record.minecraftVersions} suggestedLoaders={record.loaders} /> : null}
         {tab === "changelog" ? <ProjectChangelog targetId={record.id} targetType={record.projectType} /> : null}
-        {tab === "gallery" ? <ProjectGallery images={record.galleryImages} emptyText={t("mods.detail.emptyGallery")} /> : null}
+        {tab === "gallery" ? <ProjectGallery published={record.reviewStatus === "approved"} images={record.galleryImages} emptyText={t("mods.detail.emptyGallery")} /> : null}
         {tab === "discussion" ? <RelatedCommunityPosts kind="discussion" modId={record.id} /> : null}
         {tab === "tutorial" ? <RelatedCommunityPosts kind="tutorial" modId={record.id} /> : null}
         {tab === "issues" ? <RelatedCommunityPosts kind="issue" modId={record.id} /> : null}

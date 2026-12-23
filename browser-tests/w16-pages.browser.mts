@@ -497,7 +497,9 @@ test("draft retention is readable and public article history changes to its owni
   });
   try {
     await page.goto(fixture.origin + "/user?section=drafts");
-    await page.getByText(/30 days, 1 hour/).waitFor();
+    for (const category of ["active", "completed"]) {
+      await page.locator("#drafts-" + category).getByText(/30 days, 1 hour/).waitFor();
+    }
     await page.goto(fixture.origin + "/issues/entry0001/history");
     await page.waitForURL("**/tutorials/entry0001/history");
     await page.locator('main a[href="/tutorials/entry0001"]').waitFor();

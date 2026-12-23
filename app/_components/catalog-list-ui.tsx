@@ -12,7 +12,7 @@ type CatalogFilterPanelProps = {
   closeLabel: string;
   children: React.ReactNode;
   showResultsLabel?: string;
-  onClear: () => void;
+  onClear?: () => void;
   onClose?: () => void;
   onShowResults?: () => void;
 };
@@ -157,7 +157,7 @@ export function CatalogFilterPanel({
       <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--line)] bg-[var(--panel)] px-4 py-4">
         <h2 className="font-black">{title}</h2>
         <div className="flex items-center gap-2">
-          <button className="text-xs font-bold text-[var(--accent)] hover:underline" type="button" onClick={onClear}>{clearLabel}</button>
+          {onClear && <button className="text-xs font-bold text-[var(--accent)] hover:underline" type="button" onClick={onClear}>{clearLabel}</button>}
           {onClose ? <button className="button-secondary focus-ring px-2 py-1 text-xs" type="button" onClick={onClose}>{closeLabel}</button> : null}
         </div>
       </div>
@@ -324,7 +324,7 @@ export function CatalogPagination({
       </div>
       <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs font-semibold text-[var(--muted)]">
         <span>{labels.pageSummary}</span>
-        <span>{labels.itemSummary}</span>
+        {labels.itemSummary && <span>{labels.itemSummary}</span>}
       </div>
     </div>
   );

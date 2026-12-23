@@ -1,4 +1,4 @@
-import { apiRequest } from "./api";
+import { API_BASE_URL, apiRequest } from "./api";
 
 export type ServerCatalogSettings = {
   maxProofFiles: number;
@@ -30,6 +30,7 @@ export type ServerProbeResult = {
   connectPort: number;
   online: boolean;
   latencyMs: number;
+  playersKnown: boolean;
   playersOnline: number;
   playersMax: number;
   motd: string;
@@ -49,7 +50,6 @@ export type ServerCatalogItem = {
   name: string;
   shortDescription: string;
   iconUrl?: string;
-  iconDataUri?: string;
   modded: boolean;
   loader?: string;
   languages: string[];
@@ -99,6 +99,10 @@ export type ServerDetail = ServerCatalogItem & {
   modListComplete: boolean;
   links: ServerLink[];
   mods: ServerMod[];
+  declaredMods: ServerModDeclaration[];
+  detectedMods: ServerMod[];
+  profileVersion: number;
+  lastCompleteAt?: string;
   canEdit: boolean;
   reviewStatus: "pending" | "approved" | "rejected";
   createdAt: string;
@@ -114,6 +118,10 @@ export type ServerCatalogResponse = {
 
 export type ServerHistoryPoint = {
   checkedAt: string;
+  bucketStart: string;
+  onlineRatio: number;
+  sampleCount: number;
+  gapBefore: boolean;
   online: boolean;
   latencyMs: number | null;
   playersOnline: number | null;
@@ -124,6 +132,11 @@ export type ServerHistory = {
   range: "24h" | "7d" | "30d" | "90d";
   points: ServerHistoryPoint[];
   generatedAt: string;
+  start: string;
+  end: string;
+  retentionDays: number;
+  bucketSeconds: number;
+  resolution: number;
 };
 
 export type CreateServerRequest = {
@@ -138,18 +151,24 @@ export type CreateServerRequest = {
   hasWhitelist: boolean;
   onlineMode: boolean;
   links: ServerLink[];
-  mods: ServerModDeclaration[];
+  declaredMods: ServerModDeclaration[];
   proofText: string;
   proofFileIds: string[];
 };
 
 export type CreateServerResponse = {
+  profileVersion: number;
+  attachmentCount: number;
   id: string;
   reviewStatus: "pending" | "approved";
   published: boolean;
 };
 
-export type UpdateServerRequest = Omit<CreateServerRequest, "address" | "proofText" | "proofFileIds">;
+export type UpdateServerRequest = Omit<CreateServerRequest, "address" | "proofText" | "proofFileIds"> & { baseProfileVersion: number };
+
+export function serverIconURL(url?: string) {
+  return url?.startsWith("/api/v1/") ? API_BASE_URL + url : url;
+}
 
 export const serverPrimaryTags: ServerPrimaryTag[] = [
   "survival",
@@ -194,7 +213,7 @@ export function submitServer(request: CreateServerRequest, token: string) {
 }
 
 export function updateServer(serverID: string, request: UpdateServerRequest, token: string) {
-  return apiRequest<{ id: string }>(
+  return apiRequest<{ id: string; profileVersion: number }>(
     `/api/v1/servers/${encodeURIComponent(serverID)}`,
     { method: "PATCH", body: JSON.stringify(request) },
     token,

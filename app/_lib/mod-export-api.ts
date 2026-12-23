@@ -19,6 +19,10 @@ export type ModExportJob = {
   id: string;
   modSiteId: string;
   packageId: string;
+  actions: ("confirm" | "retry" | "cancel")[];
+  source: "mcmods_exporter" | CatalogImportSource;
+  reviewStatus: "none" | "pending" | "published" | "rejected" | "mixed";
+  confirmationExpiresAt?: string;
   targetVersionPublicId: string;
   overwriteExistingImportData: boolean;
   status: "queued" | "validating" | "confirmation_required" | "importing" | "ready" | "partial" | "failed" | "cancelled";
@@ -29,7 +33,7 @@ export type ModExportJob = {
   deduplicated: boolean;
   reviewRequired: boolean;
   configuredModids: string[];
-  detectedModids: Array<{ id: string; count: number; ratio: number }>;
+  detectedModids: Array<{ id: string; count: number; ratio: number; configured: boolean }>;
   primaryDetectedModid: string;
   modidConfirmationRequired: boolean;
   modidAnalysisHash?: string;
@@ -234,7 +238,7 @@ export function getActiveModExportJob(
   signal?: AbortSignal,
 ) {
   return apiRequest<{ job: ModExportJob | null }>(
-    `/api/v1/mods/${encodeURIComponent(siteId)}/export-imports/active?targetVersionId=${encodeURIComponent(targetVersionId)}`,
+    `/api/v1/mods/${encodeURIComponent(siteId)}/export-imports/active?source=mcmods_exporter&targetVersionId=${encodeURIComponent(targetVersionId)}`,
     { signal },
     token,
   ).then((response) => response.job);

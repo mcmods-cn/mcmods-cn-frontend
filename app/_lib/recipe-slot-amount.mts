@@ -14,6 +14,8 @@ export type RecipeMaterial = {
   unit?: string;
   href?: string;
   mergeKey?: string;
+  alternatives?: RecipeMaterial[];
+  tag?: string;
 };
 
 // Display hints may be ranges or other third-party text. Only the source's
@@ -33,7 +35,7 @@ export function mergeRecipeMaterials(materials: RecipeMaterial[]): RecipeMateria
   const totals = new Map<string, RecipeMaterial>();
   for (const item of materials) {
     const identity = item.mergeKey || item.id;
-    if (item.quantity === undefined || !identity || identity === "?") {
+    if (item.alternatives || item.quantity === undefined || !identity || identity === "?") {
       rows.push(item);
       continue;
     }
@@ -53,4 +55,25 @@ export function mergeRecipeMaterials(materials: RecipeMaterial[]): RecipeMateria
     rows.push(row);
   }
   return rows;
+}
+
+export function ingredientGroup(candidates: RecipeMaterial[], tag = ""): RecipeMaterial[] {
+  if (!candidates.length) return [];
+  if (candidates.length === 1 && !tag) return candidates;
+  return [{ id: tag || candidates[0].id, name: "", amount: "", tag, alternatives: candidates }];
+}
+
+export function recipeInputs(
+  slots: Record<string, unknown>[],
+  describe: (slot: Record<string, unknown>, item: Record<string, unknown>) => RecipeMaterial,
+): RecipeMaterial[] {
+  return slots.flatMap(slot => {
+    if (slot.ingredient_present === false || (slot.role ?? slot.semantic_role) !== "input") return [];
+    const candidates: Record<string, unknown>[] = Array.isArray(slot.alternatives)
+      ? slot.alternatives.filter(item => item && typeof item === "object") : [];
+    const tag = slot.tag || slot.item_tag_equivalent || candidates.find(item => item.tag)?.tag;
+    const tagId = typeof tag === "string" && tag ? "#" + tag.replace(/^#/, "") : "";
+    const options = candidates.length ? candidates : [slot];
+    return ingredientGroup(options.map(item => describe(slot, item)), tagId);
+  });
 }

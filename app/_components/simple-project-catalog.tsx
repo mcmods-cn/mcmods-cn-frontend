@@ -1,8 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useRouter } from "next/navigation";
-import { KeyboardEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { ProjectShare } from "./project-share";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { type CatalogSortField, normalizeCatalogSortDirection, normalizeCatalogSortField } from "../_lib/catalog-sort";
@@ -49,7 +50,7 @@ const sortFields: CatalogSortField[] = ["published", "updated", "heat", "views",
 const officialStatusOptions = ["active", "lowFrequency", "development", "discontinued", "archived"] as const;
 const sourceStatusOptions = ["open", "partial", "closed", "unknown"] as const;
 const updatedOptions = ["all", "week", "month", "quarter", "year", "stale"] as const;
-const filterParams = ["version", "versionMode", "loader", "category", "feature", "resolution", "performance", "mapSize", "parent", "status", "source", "license", "updated"];
+const filterParams = ["q", "version", "versionMode", "loader", "category", "feature", "resolution", "performance", "mapSize", "parent", "status", "source", "license", "updated"];
 const defaultExpandedGroups = ["versions", "loaders", "categories", "selector", "features", "parentProjects", "status", "source", "updated"];
 
 export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProjectType }) {
@@ -73,7 +74,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
   const listControllerRef = useRef<AbortController | null>(null);
   const {
     paramsKey, preferences, expandedGroups, mobileFiltersOpen, setMobileFiltersOpen,
-    queryDraft, setQueryDraft, notice, setNotice, replaceParams, toggleListParam, clearFilters,
+    queryDraft, setQueryDraft, notice, replaceParams, toggleListParam, clearFilters,
     submitSearch, changePreference, toggleGroup, changePage,
   } = useCatalogControls<CatalogSortField>({
     preferenceStorageKey,
@@ -171,17 +172,6 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
     };
   }, [load]);
 
-  async function shareProject(item: SimpleProjectCard) {
-    const localization = localizedSimpleProject(item, locale);
-    const url = `${window.location.origin}${config.path}/${item.siteId}`;
-    try {
-      if (navigator.share) await navigator.share({ title: localization.name || item.siteId, url });
-      else await navigator.clipboard.writeText(url);
-      setNotice(t("largeProjects.catalog.linkCopied"));
-    } catch {
-      // Closing the native share sheet is not an actionable error.
-    }
-  }
 
   const chips = buildFilterChips(filters, config, options, t, (key, values) => replaceParams({ [key]: values }));
 
@@ -212,7 +202,6 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
         description={t(`largeProjects.descriptions.${projectType}`)}
         kicker={t("largeProjects.kicker")}
         title={t(`largeProjects.types.${projectType}`)}
-        total={t("largeProjects.catalog.total", { count: backendTotal })}
       >
           <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={submitSearch}>
             <input aria-label={t("largeProjects.catalog.searchPlaceholder")} className="field h-12" type="search" value={queryDraft} placeholder={t("largeProjects.catalog.searchPlaceholder")} onChange={(event) => setQueryDraft(event.target.value)} />
@@ -221,12 +210,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
       </CatalogHero>
 
       <div className="mx-auto max-w-7xl px-4 py-6">
-        <div className="mb-4 flex items-center justify-between gap-3 lg:hidden">
-          <button className="button-secondary focus-ring" type="button" onClick={() => setMobileFiltersOpen(true)}>{t("largeProjects.catalog.filterButton", { count: selectedFilterCount })}</button>
-          <span className="text-sm font-semibold text-[var(--muted)]">{t("largeProjects.catalog.results", { count: backendTotal })}</span>
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-[272px_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[272px_minmax(0,1fr)]">
           <CatalogFilterSidebar>
             {renderFilters()}
           </CatalogFilterSidebar>
@@ -234,34 +218,35 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
           <section className="min-w-0" ref={resultsTopRef}>
             <div className="border-b border-[var(--line)] pb-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-xl font-black">{filters.query ? t("largeProjects.catalog.queryResults", { query: filters.query, count: backendTotal }) : t("largeProjects.catalog.results", { count: backendTotal })}</h2>
+                <button className="button-secondary focus-ring lg:hidden" type="button" onClick={() => setMobileFiltersOpen(true)}>{t("largeProjects.catalog.filterButton", { count: selectedFilterCount })}</button>
+                <h2 className="min-w-0 [overflow-wrap:anywhere] text-xl font-black">{filters.query ? t("largeProjects.catalog.queryResults", { query: filters.query, count: backendTotal }) : t("largeProjects.catalog.results", { count: backendTotal })}</h2>
                 <div className="flex flex-wrap items-center gap-2">
                   <CatalogSortControl
-                    direction={filters.sortDirection}
+                    direction={filters.sortDirection} fixedDirection={!!filters.query && filters.sort === "relevance"}
                     field={filters.sort}
                     fields={sortFields}
                     onDirectionChange={(sortDirection) => changePreference({ sortDirection })}
                     onFieldChange={(sort) => changePreference({ sort })}
                   />
                   <div className="grid grid-cols-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1" aria-label={t("largeProjects.catalog.viewLabel")}>
-                    {(["list", "grid"] as const).map((view) => <button key={view} className={`focus-ring min-w-16 rounded-md px-3 py-1.5 text-sm font-bold ${filters.view === view ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`} type="button" onClick={() => changePreference({ view })}>{t(`largeProjects.catalog.view.${view}`)}</button>)}
+                    {(["list", "grid"] as const).map((view) => <button key={view} className={`focus-ring min-w-16 rounded-md px-3 py-1.5 text-sm font-bold ${filters.view === view ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`} type="button" aria-pressed={view === filters.view} onClick={() => changePreference({ view })}>{t(`largeProjects.catalog.view.${view}`)}</button>)}
                   </div>
                 </div>
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {chips.length > 0 ? chips.map((chip) => <button key={chip.id} className="focus-ring rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-xs font-bold hover:border-[var(--accent)]" type="button" onClick={chip.remove}>{chip.label} <span aria-hidden="true">×</span></button>) : <span className="text-sm text-[var(--muted)]">{t("largeProjects.catalog.noActiveFilters")}</span>}
-                {chips.length > 0 ? <button className="px-2 py-1 text-xs font-bold text-[var(--accent)] hover:underline" type="button" onClick={clearFilters}>{t("largeProjects.catalog.clearAll")}</button> : null}
-              </div>
+              {(chips.length > 0 || filters.query) && <div className="mt-3 flex flex-wrap items-center gap-2">
+                {chips.map((chip) => <button key={chip.id} className="focus-ring rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-xs font-bold hover:border-[var(--accent)]" type="button" onClick={chip.remove}>{chip.label} <span aria-hidden="true">×</span></button>)}
+                <button className="focus-ring min-h-10 px-2 text-sm font-bold text-[var(--accent)] hover:underline" type="button" onClick={clearFilters}>{t("interaction.resetSearch")}</button>
+              </div>}
             </div>
 
             {loading ? <div className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-8 text-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</div> : null}
             {message ? <div className="mt-4 rounded-lg border border-[var(--red)] bg-[var(--panel)] p-4"><p className="font-bold text-[var(--red)]">{message}</p><button className="button-secondary focus-ring mt-3" type="button" onClick={() => void load()}>{t("common.refresh")}</button></div> : null}
             {!loading && !message && visibleItems.length > 0 ? (
-              <div className={filters.view === "grid" ? "mt-4 grid gap-4 md:grid-cols-2" : "mt-4 grid gap-4"}>
-                {visibleItems.map((item) => <ProjectCard key={item.id} config={config} item={item} locale={locale} t={t} view={filters.view} onShare={() => void shareProject(item)} />)}
+              <div className={filters.view === "grid" ? "mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2" : "mt-4 grid min-w-0 grid-cols-1 gap-4"}>
+                {visibleItems.map((item) => <ProjectCard key={item.id} config={config} item={item} locale={locale} t={t} view={filters.view} />)}
               </div>
             ) : null}
-            {!loading && !message && visibleItems.length === 0 ? <CatalogEmptyState clearLabel={t("largeProjects.catalog.clearAll")} description={t("largeProjects.catalog.emptyHint")} title={t("largeProjects.catalog.empty")} onClear={clearFilters} /> : null}
+            {!loading && !message && visibleItems.length === 0 ? <CatalogEmptyState clearLabel={t("interaction.resetSearch")} description={t("largeProjects.catalog.emptyHint")} title={t("largeProjects.catalog.empty")} onClear={clearFilters} /> : null}
 
             {!loading && !message ? <CatalogPagination
               currentPage={currentPage}
@@ -272,7 +257,9 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
                 next: t("largeProjects.catalog.pagination.next"),
                 pageSize: t("largeProjects.catalog.pagination.pageSize"),
                 pageSummary: t("largeProjects.catalog.pagination.pageSummary", { page: currentPage, pages: totalPages }),
-                itemSummary: t("largeProjects.catalog.pagination.itemSummary", { start: backendTotal === 0 ? 0 : pageStart + 1, end: Math.min(pageStart + visibleItems.length, backendTotal), total: backendTotal }),
+                itemSummary: visibleItems.length ? t("interaction.itemRange", {
+                  start: pageStart + 1, end: pageStart + visibleItems.length,
+                }) : "",
               }}
               onPageChange={changePage}
               onPageSizeChange={(pageSize) => changePreference({ pageSize })}
@@ -309,11 +296,11 @@ function ProjectFilterPanel({ config, expandedGroups, filters, options, parentFa
 }) {
   const selectorKey = config.selector;
   return <CatalogFilterPanel
-    clearLabel={t("largeProjects.catalog.clearAll")}
+    clearLabel={t("interaction.resetSearch")}
     closeLabel={t("common.close")}
     showResultsLabel={onClose ? t("largeProjects.catalog.showResults", { count: resultCount }) : undefined}
     title={t("largeProjects.catalog.filtersTitle")}
-    onClear={onClear}
+    onClear={filters.query || countSelectedFilters(filters) ? onClear : undefined}
     onClose={onClose ?? undefined}
     onShowResults={onClose ?? undefined}
   >
@@ -361,31 +348,23 @@ function FilterGroup({ group, label, expandedGroups, onGroupToggle, children }: 
   return <CatalogFilterGroup group={group} label={label} expanded={expandedGroups.has(group)} onToggle={onGroupToggle}>{children}</CatalogFilterGroup>;
 }
 
-function ProjectCard({ item, config, locale, t, view, onShare }: { item: SimpleProjectCard; config: SimpleProjectConfig; locale: string; t: Translation; view: CatalogView; onShare: () => void }) {
-  const router = useRouter();
+function ProjectCard({ item, config, locale, t, view }: { item: SimpleProjectCard; config: SimpleProjectConfig; locale: string; t: Translation; view: CatalogView; }) {
+  const href = `${config.path}/${encodeURIComponent(item.siteId)}`;
   const localization = localizedSimpleProject(item, locale);
   const defaultLocalization = localizedSimpleProject(item, item.defaultLocale);
   const displayName = localization.name || defaultLocalization.name || item.siteId;
   const secondaryName = defaultLocalization.name && defaultLocalization.name !== displayName ? defaultLocalization.name : "";
   const specialValue = config.selector ? selectorValue(item, config.selector) : "";
-  const cardClass = view === "list" ? "grid gap-4 p-4 lg:grid-cols-[96px_minmax(0,1fr)_190px]" : "flex h-full flex-col p-4";
+  const cardClass = view === "list" ? "grid min-w-0 grid-cols-1 gap-4 p-4 lg:grid-cols-[96px_minmax(0,1fr)_190px]" : "flex h-full min-w-0 flex-col p-4";
 
-  function openDetails() { router.push(`${config.path}/${item.siteId}`); }
-  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
-      event.preventDefault();
-      openDetails();
-    }
-  }
-
-  return <article className={`surface focus-ring group cursor-pointer rounded-lg transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md ${cardClass}`} role="link" tabIndex={0} onClick={openDetails} onKeyDown={handleKeyDown}>
-    <div className={view === "grid" ? "flex items-start gap-3" : "flex items-start gap-3 lg:block"}>
+  return <article data-catalog-item={item.siteId} className={`surface relative isolate group [overflow-wrap:anywhere] [&_button]:relative rounded-lg transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md ${cardClass}`}>
+    <div className={view === "grid" ? "flex min-w-0 items-start gap-3" : "flex min-w-0 items-start gap-3 lg:block"}>
       <ProjectIcon icon={simpleProjectIconURL(item)} name={displayName} t={t} />
-      {view === "grid" ? <ProjectTitle item={item} displayName={displayName} secondaryName={secondaryName} t={t} /> : null}
-      {view === "list" ? <div className="min-w-0 lg:hidden"><ProjectTitle item={item} displayName={displayName} secondaryName={secondaryName} t={t} /></div> : null}
+      {view === "grid" ? <ProjectTitle href={href} item={item} displayName={displayName} secondaryName={secondaryName} t={t} /> : null}
+      {view === "list" ? <div className="min-w-0 lg:hidden"><ProjectTitle href={href} item={item} displayName={displayName} secondaryName={secondaryName} t={t} /></div> : null}
     </div>
     <div className={`min-w-0 ${view === "grid" ? "mt-4 flex-1" : ""}`}>
-      {view === "list" ? <div className="hidden lg:block"><ProjectTitle item={item} displayName={displayName} secondaryName={secondaryName} t={t} /></div> : null}
+      {view === "list" ? <div className="hidden lg:block"><ProjectTitle href={href} item={item} displayName={displayName} secondaryName={secondaryName} t={t} /></div> : null}
       <p className="mt-3 line-clamp-2 min-h-10 text-sm leading-6 text-[var(--muted)]">{localization.summary || defaultLocalization.summary || t("largeProjects.catalog.noSummary")}</p>
       <div className="mt-3 flex flex-wrap gap-1.5">
         {specialValue ? <Tag accent>{optionLabel(specialValue, t)}</Tag> : null}
@@ -408,15 +387,15 @@ function ProjectCard({ item, config, locale, t, view, onShare }: { item: SimpleP
         <CardMeta label={t("largeProjects.catalog.groups.license")} value={item.license || "—"} />
       </dl>
       <div className="mt-4 grid grid-cols-2 gap-2">
-        <button className="button-primary focus-ring col-span-2 px-3 py-2 text-sm" type="button" onClick={stopAnd(openDetails)}>{t("largeProjects.catalog.card.details")}</button>
-        <button className="button-secondary focus-ring col-span-2 px-2 py-2 text-xs" type="button" onClick={stopAnd(onShare)}>{t("largeProjects.catalog.card.share")}</button>
+        <Link className="relative button-primary focus-ring col-span-2 px-3 py-2 text-sm" href={href}>{t("largeProjects.catalog.card.details")}</Link>
+        <ProjectShare title={displayName} href={href} label={t("largeProjects.catalog.card.share")} />
       </div>
     </div>
   </article>;
 }
 
-function ProjectTitle({ item, displayName, secondaryName, t }: { item: SimpleProjectCard; displayName: string; secondaryName: string; t: Translation }) {
-  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 text-lg font-black group-hover:text-[var(--accent)]">{item.abbreviation ? `[${item.abbreviation}] ` : ""}{displayName}</h3><Tag>{optionLabel(item.officialStatus, t)}</Tag></div>{secondaryName ? <p className="mt-1 truncate text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}<code className="mt-1 block truncate text-xs text-[var(--muted)]">{item.siteId}</code></div>;
+function ProjectTitle({ href, item, displayName, secondaryName, t }: { href: string; item: SimpleProjectCard; displayName: string; secondaryName: string; t: Translation }) {
+  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 text-lg font-black group-hover:text-[var(--accent)]"><Link className="focus-ring after:absolute after:inset-0" href={href}>{item.abbreviation ? `[${item.abbreviation}] ` : ""}{displayName}</Link></h3><Tag>{optionLabel(item.officialStatus, t)}</Tag></div>{secondaryName ? <p title={secondaryName} className="mt-1 line-clamp-2 [overflow-wrap:anywhere] text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}<code className="mt-1 block truncate text-xs text-[var(--muted)]">{item.siteId}</code></div>;
 }
 
 function ProjectIcon({ icon, name, t }: { icon: string; name: string; t: Translation }) {
@@ -424,11 +403,11 @@ function ProjectIcon({ icon, name, t }: { icon: string; name: string; t: Transla
 }
 
 function Tag({ children, accent = false }: { children: React.ReactNode; accent?: boolean }) {
-  return <span className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${accent ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-subtle)] text-[var(--muted)]"}`}>{children}</span>;
+  return <span className={`rounded-md border px-2 py-0.5 text-xs font-bold ${accent ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-subtle)] text-[var(--muted)]"}`}>{children}</span>;
 }
 
 function CardMeta({ label, value }: { label: string; value: string }) {
-  return <div><dt className="text-[10px] font-bold text-[var(--muted)]">{label}</dt><dd className="font-black">{value}</dd></div>;
+  return <div><dt className="text-xs font-bold text-[var(--muted)]">{label}</dt><dd className="font-black">{value}</dd></div>;
 }
 
 function parseFilters(params: URLSearchParams, preferences: CatalogPreferences<CatalogSortField>, config: SimpleProjectConfig) {
@@ -438,7 +417,7 @@ function parseFilters(params: URLSearchParams, preferences: CatalogPreferences<C
   const rawSort = params.get("sort");
   const normalizedSort = normalizeCatalogSortField(rawSort, preferences.sort);
   const sort = sortFields.includes(normalizedSort) ? normalizedSort : preferences.sort;
-  const sortDirection = normalizeCatalogSortDirection(params.get("order"), preferences.sortDirection, sort);
+  const sortDirection = sort === "relevance" && params.get("q")?.trim() ? "desc" : normalizeCatalogSortDirection(params.get("order"), preferences.sortDirection, sort);
   return {
     query: params.get("q")?.trim() ?? "",
     versions: readList(params, "version"),
@@ -506,11 +485,4 @@ function formatDate(value: string, locale: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
   return new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric" }).format(date);
-}
-
-function stopAnd(action: () => void) {
-  return (event: MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    action();
-  };
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { contentLanguageCandidates, normalizeContentLanguage } from "./content-language";
 import { brandedTitle } from "./site-brand-metadata.mts";
 import type { Metadata } from "next";
@@ -21,7 +22,8 @@ const sections = new Map(Object.entries({
 }));
 const kinds = new Map([["tutorial", "tutorials"], ["issue", "issues"], ["discussion", "discussions"], ["news", "news"]]);
 
-export async function publicRecord(path: string): Promise<{ status: number; data?: Record<string, unknown> }> {
+// De-duplicate anonymous reads only within the current server render.
+export const publicRecord = cache(async function publicRecord(path: string): Promise<{ status: number; data?: Record<string, unknown> }> {
   try {
     const response = await fetch(serverAPIURL(path), {
       cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(1800),
@@ -33,7 +35,7 @@ export async function publicRecord(path: string): Promise<{ status: number; data
     const { data } = await response.json();
     return { status: response.status, data };
   } catch { return { status: 0 }; }
-}
+});
 
 export async function metadataMessages() {
   const locale = normalizeUILocale((await cookies()).get(uiLocaleCookieName)?.value) ?? defaultUILocale;

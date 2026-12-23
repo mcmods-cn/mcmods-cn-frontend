@@ -2,8 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { API_BASE_URL } from "../_lib/api";
+import { useState } from "react";
+import { ProjectSections } from "./project-sections";
+import { ProjectGallery } from "./project-gallery";
 import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { ModCatalogEntry } from "../_lib/mod-catalog-data";
 import { useI18n } from "../_lib/i18n-provider";
@@ -26,26 +27,32 @@ import { useProjectDetailTab } from "./use-project-detail-tab";
 const MOD_DETAIL_TABS = ["introduction", "relationships", "data", "downloads", "changelog", "gallery", "discussion", "tutorial", "issues", "news"] as const;
 type DetailTab = (typeof MOD_DETAIL_TABS)[number];
 
-export function ModDetail({ mod }: { mod: ModCatalogEntry }) {
+export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod: ModCatalogEntry; bodyLanguage?: string; translatedName?: string; fallback?: boolean }) {
   const { locale, t } = useI18n();
   const { token, user } = useAuthSnapshot();
-  const { tab, selectTab } = useProjectDetailTab<DetailTab>(MOD_DETAIL_TABS, "introduction");
+  const { tab: requested, selectTab } = useProjectDetailTab<DetailTab>(MOD_DETAIL_TABS, "introduction");
+  const published = mod.reviewStatus === "approved";
+  const tab = published ? requested : "introduction";
+  const [info, setInfo] = useState(false);
   const isChinese = locale.startsWith("zh");
-  const displayName = isChinese && mod.localizedName ? mod.localizedName : mod.name;
+  const displayName = translatedName || (isChinese && mod.localizedName ? mod.localizedName : mod.name);
   const secondaryName = displayName === mod.name ? mod.localizedName : mod.name;
   const summary = mod.summary || (mod.descriptionKey ? t(mod.descriptionKey) : "");
   const canEdit = Boolean(user && ([`project.edit.${mod.uniqueId}`, "project.edit"].some((required) => hasPermission(user, required))));
 
   return (
-    <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
+    <main className="min-h-screen [overflow-wrap:anywhere] bg-[var(--background)] text-[var(--foreground)]">
       <header className="border-b border-[var(--line)] bg-[var(--panel)]">
         <div className="mx-auto max-w-[1440px] px-4 py-7 lg:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Link className="text-sm font-bold text-[var(--accent)] hover:underline" href="/mods">{t("mods.detail.back")}</Link>
-            <ProjectFollowButton publicId={mod.uniqueId} />
-            <div className="flex w-full flex-wrap gap-2 sm:w-auto"><Link className="button-secondary focus-ring" href={`/mods/${mod.siteId}/history`}>{t("mods.detail.history")}</Link><UnifiedReportButton targetAuthor={mod.authors.join("、")} targetId={mod.uniqueId} targetSummary={displayName} targetType="mod" /><ProjectEditorApplicationButton canEdit={canEdit} projectId={mod.uniqueId} projectName={displayName} projectType="mod" returnPath={`/mods/${mod.siteId}`} /><ReviewAwareEditAction canEdit={canEdit} editHref={`/mods/${mod.siteId}/edit`} entityType="mod" publicId={mod.uniqueId} /></div>
+            {published ? <><ProjectFollowButton publicId={mod.uniqueId} />
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto"><Link className="button-secondary focus-ring" href={`/mods/${mod.siteId}/history`}>{t("mods.detail.history")}</Link><UnifiedReportButton targetAuthor={mod.authors.join("、")} targetId={mod.uniqueId} targetSummary={displayName} targetType="mod" /><ProjectEditorApplicationButton canEdit={canEdit} projectId={mod.uniqueId} projectName={displayName} projectType="mod" returnPath={`/mods/${mod.siteId}`} /><ReviewAwareEditAction canEdit={canEdit} editHref={`/mods/${mod.siteId}/edit`} entityType="mod" publicId={mod.uniqueId} /></div></> : <div className="flex flex-wrap gap-2">
+              <Link prefetch={false} className="button-secondary focus-ring" href={`/mods/${encodeURIComponent(mod.siteId)}/history`}>{t("interaction.reviewProgress")}</Link>
+              {token && <Link prefetch={false} className="button-secondary focus-ring" href="/user?section=drafts">{t("interaction.backDrafts")}</Link>}
+            </div>}
           </div>
-          <div className="mt-5 flex flex-col gap-5 sm:flex-row">
+          <div className="mt-5 flex items-start gap-3 sm:gap-5">
             <ModIcon icon={mod.icon} name={displayName} alt={t("mods.card.iconAlt", { name: displayName })} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -55,6 +62,8 @@ export function ModDetail({ mod }: { mod: ModCatalogEntry }) {
                 {mod.reviewStatus === "pending" ? <StatusBadge warning>{t("mods.detail.pendingReview")}</StatusBadge> : null}
               </div>
               {secondaryName && secondaryName !== displayName ? <p className="mt-1 font-semibold text-[var(--muted)]">{secondaryName}</p> : null}
+              {published && <Link prefetch={false} className="button-primary focus-ring mt-3 min-h-11" href={`/mods/${encodeURIComponent(mod.siteId)}?tab=downloads`}>{t("mods.card.viewDownloads")}</Link>}
+              <p className="mt-2 text-sm font-semibold">{[...mod.loaders.slice(0, 3), ...mod.versions.slice(0, 3)].join(" · ")}{mod.versions.length > 3 || mod.loaders.length > 3 ? " …" : ""}</p>
               {summary ? <p className="mt-4 max-w-4xl text-sm leading-7 text-[var(--muted)] sm:text-base">{summary}</p> : null}
               <div className="mt-4 flex flex-wrap gap-2"><DetailTag>{t(`mods.categories.${mod.primaryCategory}`)}</DetailTag>{mod.tags.slice(0, 6).map((tag) => <DetailTag key={tag}>{t(`mods.tags.${tag}`)}</DetailTag>)}</div>
             </div>
@@ -63,70 +72,42 @@ export function ModDetail({ mod }: { mod: ModCatalogEntry }) {
       </header>
 
       <div className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6">
-        <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
-          <h2 className="text-xl font-black">{t("mods.detail.compatibility")}</h2>
-          <div className="mt-4 grid gap-4 md:grid-cols-3"><DetailLine label={t("mods.card.versions")} value={mod.versions.join("、") || t("mods.detail.notProvided")} /><DetailLine label={t("mods.card.loaders")} value={mod.loaders.join("、") || t("mods.detail.notProvided")} /><DetailLine label={t("mods.card.environment")} value={t(`mods.environments.${mod.environment}`)} /></div>
-        </section>
-
-        <div className="mt-5 lg:hidden"><ModSidebar mod={mod} locale={locale} /></div>
-
-        <nav className="mt-5 flex overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--panel)]" aria-label={t("mods.detail.sections")}>
-          {MOD_DETAIL_TABS.map((item) => <button aria-current={tab === item ? "page" : undefined} key={item} className={`focus-ring min-w-36 border-r border-[var(--line)] px-4 py-4 text-left last:border-r-0 ${tab === item ? "text-[var(--accent)]" : "text-[var(--muted)]"}`} type="button" onClick={() => selectTab(item)}><strong className="block whitespace-nowrap">{t(`mods.detail.tabs.${item}`)}</strong><span className={`mt-2 block h-0.5 ${tab === item ? "bg-[var(--accent)]" : "bg-transparent"}`} /></button>)}
-        </nav>
-
-        <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        {published && <ProjectSections project="mods" current={tab} tabs={MOD_DETAIL_TABS} onSelect={selectTab} />}
+        <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0">
             {tab === "data" ? <ModDataTab mod={mod} canEdit={canEdit} token={token} /> : null}
             {tab === "relationships" ? <ModRelationshipsTab mod={mod} /> : null}
             {tab === "downloads" ? <ProjectDownloads projectType="mod" projectId={mod.uniqueId} projectName={displayName} token={token} suggestedVersions={mod.versions} suggestedLoaders={mod.loaders} /> : null}
             {tab === "changelog" ? <ProjectChangelog targetId={mod.uniqueId} targetType="mod" /> : null}
-            {tab === "introduction" ? <ModIntroductionTab mod={mod} /> : null}
-            {tab === "gallery" ? <ProjectGallery images={mod.galleryImages ?? []} emptyText={t("mods.detail.emptyGallery")} /> : null}
+            {tab === "introduction" && <>
+              {bodyLanguage && <p role="status" className="mb-2 text-sm text-[var(--muted)]">{t(fallback ? "interaction.fallbackLanguage" : "interaction.readLanguage", { language: bodyLanguage })}</p>}
+              <div lang={bodyLanguage}><ModIntroductionTab mod={mod} /></div>
+            </>}
+            {tab === "gallery" ? <ProjectGallery published images={mod.galleryImages ?? []} emptyText={t("mods.detail.emptyGallery")} /> : null}
             {tab === "discussion" ? <RelatedCommunityPosts kind="discussion" modId={mod.uniqueId} /> : null}
             {tab === "tutorial" ? <RelatedCommunityPosts kind="tutorial" modId={mod.uniqueId} /> : null}
             {tab === "issues" ? <RelatedCommunityPosts kind="issue" modId={mod.uniqueId} /> : null}
             {tab === "news" ? <RelatedCommunityPosts kind="news" modId={mod.uniqueId} /> : null}
           </div>
-          <aside className="hidden space-y-4 lg:sticky lg:top-20 lg:block lg:h-fit"><ModSidebar mod={mod} locale={locale} /></aside>
+          <aside className="min-w-0 lg:sticky lg:top-20 lg:h-fit">
+            <button className="button-secondary focus-ring min-h-11 w-full lg:hidden" type="button" aria-expanded={info} onClick={() => setInfo(open => !open)}>{t("mods.detail.compatibility")} · {t("mods.detail.projectInfo")}</button>
+            <div className={`${info ? "block" : "hidden"} space-y-4 lg:block`}>
+              <SidebarSection title={t("mods.detail.compatibility")}>
+                <DetailLine label={t("mods.card.versions")} value={mod.versions.join("、") || t("mods.detail.notProvided")} />
+                <DetailLine label={t("mods.card.loaders")} value={mod.loaders.join("、") || t("mods.detail.notProvided")} />
+                <DetailLine label={t("mods.card.environment")} value={t(`mods.environments.${mod.environment}`)} />
+              </SidebarSection>
+              <ModSidebar mod={mod} locale={locale} />
+            </div>
+          </aside>
         </div>
-        <ContentMetricsPanel publicId={mod.uniqueId} />
+        {published && <><ContentMetricsPanel publicId={mod.uniqueId} />
         <RatingPanel targetId={mod.uniqueId} targetName={displayName} targetType="mod" />
         {token ? <ProjectAutoUpdateSettings projectId={mod.uniqueId} projectType="mod" token={token} /> : null}
-        <CommentSection targetKey={mod.uniqueId} targetType="mod" />
+        <CommentSection targetKey={mod.uniqueId} targetType="mod" /></>}
       </div>
     </main>
   );
-}
-
-export function ProjectGallery({ images, emptyText }: { images: NonNullable<ModCatalogEntry["galleryImages"]>; emptyText: string }) {
-  const { t } = useI18n();
-  const [selected, setSelected] = useState<(typeof images)[number] | null>(null);
-  useEffect(() => {
-    if (!selected) return;
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setSelected(null); };
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", close);
-    return () => {
-      document.body.style.overflow = "";
-      window.removeEventListener("keydown", close);
-    };
-  }, [selected]);
-  if (!images.length) return <EmptyState text={emptyText} />;
-  return <><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{images.map((image, index) => <button className="group overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)] text-left" key={image.publicId ?? index} type="button" onClick={() => setSelected(image)}>
-    <Image unoptimized alt={image.name || `Gallery ${index + 1}`} className="aspect-video w-full object-cover transition group-hover:scale-[1.02]" height={720} src={modGalleryURL(image.url)} width={1280} />
-    {image.name ? <span className="block truncate p-3 text-sm font-bold">{image.name}</span> : null}
-  </button>)}</div>{selected ? <div className="fixed inset-0 z-[90] grid place-items-center bg-black/85 p-4 sm:p-8" role="presentation" onMouseDown={() => setSelected(null)}>
-    <div className="relative flex max-h-full max-w-[96vw] flex-col items-center" role="dialog" aria-modal="true" aria-label={selected.name || t("mods.detail.tabs.gallery")} onMouseDown={(event) => event.stopPropagation()}>
-      <button className="focus-ring absolute right-2 top-2 z-10 rounded-md bg-black/70 px-3 py-2 text-sm font-black text-white" type="button" onClick={() => setSelected(null)}>{t("common.close")}</button>
-      <Image unoptimized alt={selected.name || t("mods.detail.tabs.gallery")} className="h-auto max-h-[86vh] w-auto max-w-full rounded-lg object-contain shadow-2xl" height={1080} src={modGalleryURL(selected.url)} width={1920} />
-      {selected.name ? <p className="mt-3 max-w-3xl text-center text-sm font-bold text-white">{selected.name}</p> : null}
-    </div>
-  </div> : null}</>;
-}
-
-function modGalleryURL(value?: string) {
-  if (!value) return "";
-  return value.startsWith("/") ? `${API_BASE_URL}${value}` : value;
 }
 
 function ModSidebar({ mod, locale }: { mod: ModCatalogEntry; locale: string }) {
@@ -169,7 +150,7 @@ function ModRelationshipsTab({ mod }: { mod: ModCatalogEntry }) {
 
 function ModIcon({ icon, name, alt }: { icon: string; name: string; alt: string }) {
   if (!icon) return <div className="grid h-24 w-24 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] text-3xl font-black text-[var(--accent)] sm:h-28 sm:w-28">{name.slice(0, 1).toUpperCase()}</div>;
-  return <Image unoptimized className="h-24 w-24 shrink-0 rounded-lg border border-[var(--line)] object-contain sm:h-28 sm:w-28" src={icon} alt={alt} width={112} height={112} />;
+  return <Image unoptimized className="h-14 w-14 shrink-0 rounded-lg border border-[var(--line)] object-contain sm:h-28 sm:w-28" src={icon} alt={alt} width={112} height={112} />;
 }
 
 function DetailSection({ title, children }: { title: string; children: React.ReactNode }) { return <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5 sm:p-6"><h2 className="text-xl font-black">{title}</h2><div className="mt-5">{children}</div></section>; }

@@ -60,6 +60,7 @@ test("the mod detail drops pending data before a different account resolves", { 
   const verifyingNextActor = Promise.withResolvers<void>();
   const finishVerification = Promise.withResolvers<void>();
   let submitter = true;
+  const publicRequests: string[] = [];
   const browser = await fixture.page(async request => {
     if (request.path === "/api/v1/auth/me") {
       if (!submitter) { verifyingNextActor.resolve(); await finishVerification.promise; }
@@ -68,6 +69,7 @@ test("the mod detail drops pending data before a different account resolves", { 
     if (request.path === `/api/v1/mods/${pendingSlug}`) {
       return submitter ? { data: syntheticMod(true) } : { status: 404, error: "Synthetic pending project unavailable" };
     }
+    if (/^\/api\/v1\/(?:projects\/|content\/|content-metrics\/|ratings\/|comment-targets\/|users\/me\/content-languages)/.test(request.path)) publicRequests.push(request.path);
     return supportEndpoints(request);
   });
   try {
@@ -76,6 +78,10 @@ test("the mod detail drops pending data before a different account resolves", { 
     await page.getByRole("heading", { name: new RegExp(pendingTitle) }).waitFor();
     await page.getByText(pendingBody, { exact: true }).waitFor();
 
+    await page.getByRole("link", { name: "View review progress" }).waitFor();
+    assert.equal(await page.getByRole("link", { name: "Back to drafts" }).getAttribute("href"), "/user?section=drafts");
+    assert.equal(await page.locator("[data-project-tab]").count(), 0);
+    assert.deepEqual(publicRequests, []);
     submitter = false;
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:actorB" })));
     await verifyingNextActor.promise;
@@ -120,7 +126,7 @@ test("guests keep the published project, tab history and language fallback", { t
 
     await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("fr-FR");
     await localeFailure.promise;
-    assert.equal(await page.getByText(publicBody, { exact: true }).count(), 0);
+    assert.equal(await page.getByText(publicBody, { exact: true }).count(), 1, "base content stays available while optional translation is pending");
     releaseTranslation.resolve();
     await page.getByText(publicBody, { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "fr-FR");

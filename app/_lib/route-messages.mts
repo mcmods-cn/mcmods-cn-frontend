@@ -21,7 +21,7 @@ export const messageBundles = {
   browse: [shared, catalog, pickers, recipeLabels, resourcePicker, "favorites"].join(" "),
   affairs: [shared, reading, recipeLabels, "siteAffairs communityPosts mods.card.details mods.comments mods.detail mods.pagination globalCatalog blueprints"].join(" "),
   recipes: [shared, reading, recipeLabels, pickers, "globalCatalog catalogSort mods.card.details mods.comments mods.pagination mods.detail communityPosts blueprints modContent"].join(" "),
-  article: [shared, reading, recipeLabels, resourcePicker, pickers, "communityPosts creators globalCatalog catalogSort mods.card.details mods.applications mods.submission.relationshipPicker mods.submission.actions mods.comments mods.pagination mods.detail blueprints modContent changelog"].join(" "),
+  article: [shared, reading, recipeLabels, resourcePicker, pickers, "communityPosts creators globalCatalog catalogSort largeProjects.types servers.title mods.card.details mods.applications mods.submission.relationshipPicker mods.submission.actions mods.comments mods.pagination mods.detail blueprints modContent changelog"].join(" "),
   detail: [shared, catalog, reading, pickers, recipeLabels, resourcePicker, "modContent drafts resourceEditor projectAutomation changelog importReceipt modImportHistory admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody"].join(" "),
   editor: [shared, catalog, pickers, editing, "markdown stickers tools preview reviewLock uploadBatch contentTranslation contentHistory user"].join(" "),
   admin: [shared, pickers, "admin permissions commentModeration creators servers mods catalogSort user.pending login.password",

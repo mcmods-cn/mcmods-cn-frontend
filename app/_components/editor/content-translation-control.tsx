@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hasPermission, useAuthSnapshot } from "../../_lib/auth";
-import { loadContentLanguageSettings } from "../../_lib/content-language-api";
+import { contentLanguages } from "../../_lib/content-language-api";
 import {
   loadContentTranslationTask,
   loadResolvedContent,
@@ -44,16 +44,8 @@ function ContentTranslationSession({
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    loadContentLanguageSettings(token).then((settings) => {
-      if (cancelled) return;
-      setLanguageSettings({
-        token,
-        primaryLocale: settings.primaryLocale || locale,
-        secondaryLocale: settings.secondaryLocale || "",
-      });
-    }).catch(() => {
-      // Content remains readable with the current interface locale when settings
-      // cannot be loaded. The content endpoint still applies its server defaults.
+    void contentLanguages(token, locale).then(settings => {
+      if (!cancelled) setLanguageSettings({ token, ...settings });
     });
     return () => { cancelled = true; };
   }, [locale, token]);
@@ -68,6 +60,7 @@ function ContentTranslationSession({
   }, [primaryLocale, publicId, secondaryLocale, token]);
 
   useEffect(() => {
+    if (!ready || (token && languageSettings?.token !== token)) return;
     const controller = new AbortController();
     queueMicrotask(() => {
       if (controller.signal.aborted) return;
@@ -76,7 +69,7 @@ function ContentTranslationSession({
       });
     });
     return () => controller.abort();
-  }, [refresh]);
+  }, [languageSettings?.token, ready, refresh, token]);
 
   useEffect(() => {
     onResolved?.(document?.localization);

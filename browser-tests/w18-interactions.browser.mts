@@ -433,14 +433,15 @@ test("Mod detail stays at device width in all ten tabs with Chinese and long URL
   const { page } = browser;
   try {
     await page.goto(fixture.origin + "/mods/example");
-    const tabs = page.locator("main nav").filter({ has: page.locator('button[aria-current="page"]') }).first().locator("button");
+    const tabs = page.locator("main nav").filter({ has: page.locator('button[aria-current="page"]') }).first().locator("button[data-project-tab]");
     await tabs.first().waitFor();
     assert.equal(await tabs.count(), 10);
+    await page.locator("main nav button[aria-expanded=false]").first().tap();
     await page.getByRole("button", { name: "Expand quote" }).first().tap();
     await page.getByRole("button", { name: "Expand quote" }).last().tap();
     for (let i = 0; i < 10; i++) {
       await tabs.nth(i).tap();
-      await page.waitForFunction(i => document.querySelector('main nav button[aria-current="page"]') === document.querySelectorAll("main nav button")[i], i);
+      await page.waitForFunction(i => document.querySelector('main nav button[aria-current="page"]') === document.querySelectorAll("main nav button[data-project-tab]")[i], i);
       await fits(page);
       assert.equal(await page.getByRole("treeitem").count(), 3);
     }

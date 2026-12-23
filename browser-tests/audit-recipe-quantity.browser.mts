@@ -18,10 +18,13 @@ for (const [kind, amount, unit, expected] of [["item", 3, "", "3"], ["fluid", 25
     await page.goto(`${fixture.origin}/recipe-types?recipePublicId=manualamount`);
     const card = page.locator("#recipe-manualamount");
     await card.getByText(expected, { exact: true }).waitFor();
-    await card.getByText("50%", { exact: true }).waitFor();
+    await card.getByText("50%", { exact: true }).filter({ visible: true }).waitFor();
     const slot = card.locator('span[tabindex="0"]');
     assert.equal(await slot.count(), 1, "The empty input must stay empty");
     assert.equal(await slot.evaluate(node => (node as HTMLElement).style.width), "40px", "Count must not change the interaction rectangle");
+    await slot.focus();
+    await page.getByRole("tooltip").getByText("50%", { exact: true }).waitFor();
+    assert.equal(await slot.getAttribute("aria-describedby"), await page.getByRole("tooltip").getAttribute("id"));
     const visual = slot.locator("span.pointer-events-none.absolute.block");
     assert.equal(await visual.evaluate(node => (node as HTMLElement).style.left), "4px");
     assert.equal(await visual.evaluate(node => (node as HTMLElement).style.width), "32px");

@@ -112,7 +112,7 @@ export function MarkdownRenderer({ markdown, emptyText, referencePath = emptyRef
   if (!markdown.trim()) return <p className="text-[var(--muted)]">{emptyText}</p>;
 
   return (
-    <div className="markdown-preview-grid">
+    <div className="markdown-preview markdown-preview-grid">
       <MarkdownBody markdown={preparedSource} referencePath={referencePath} rehypePlugins={rehypePlugins} remarkPlugins={remarkPlugins} />
     </div>
   );

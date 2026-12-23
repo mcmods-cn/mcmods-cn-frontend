@@ -108,7 +108,8 @@ export type BackendModRecord = {
   galleryImages: BackendModGalleryImage[];
 };
 
-type BackendModCard = BackendModRecord & Pick<ModCatalogEntry, "stats">;
+export type BackendModCard = Omit<BackendModRecord, "localizations" | "bodyMarkdown" | "links" | "relationshipGroups" | "galleryImages" | "submittedBy" | "submissionRevisionId" | "changeRequestId" | "publishedRevisionId">
+  & Pick<ModCatalogEntry, "stats"> & { hasGallery: boolean };
 export type BackendModList = { items: BackendModCard[]; total: number };
 
 export type CreateModPayload = Omit<BackendModRecord, "id" | "uniqueId" | "reviewStatus" | "submittedBy" | "createdAt" | "updatedAt" | "publishedAt" | "publishedRevisionId" | "submissionRevisionId" | "changeRequestId">;
@@ -153,13 +154,13 @@ export type BackendModRevisionList = {
 };
 export type BackendModRevisionComparison = { before: BackendModRevision; after: BackendModRevision; changedFields: string[] };
 
-export function backendModToCatalogEntry(record: BackendModCard): ModCatalogEntry {
+export function backendModToCatalogEntry(record: BackendModCard | BackendModRecord): ModCatalogEntry {
   return {
     ...baseProjectCatalogEntry(record),
     uniqueId: record.uniqueId,
     modId: record.modIds.find((identifier) => identifier.primary)?.identifier ?? record.modIds[0]?.identifier ?? "",
     icon: record.iconUrl ? `${API_BASE_URL}/api/v1/mods/${encodeURIComponent(record.siteId)}/icon` : "",
-    features: { ...emptyModFeatures, reviewed: record.reviewStatus === "approved", downloads: Boolean(record.modrinthProjectId || record.curseforgeProjectId), gallery: record.galleryImages.length > 0 },
-    relationshipGroups: record.relationshipGroups,
+    features: { ...emptyModFeatures, reviewed: record.reviewStatus === "approved", downloads: Boolean(record.modrinthProjectId || record.curseforgeProjectId), gallery: "galleryImages" in record ? Boolean(record.galleryImages?.length) : record.hasGallery },
+    relationshipGroups: "relationshipGroups" in record ? record.relationshipGroups : undefined,
   };
 }

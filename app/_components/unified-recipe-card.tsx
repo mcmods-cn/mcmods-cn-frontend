@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import { mergeRecipeMaterials, type RecipeMaterial } from "../_lib/recipe-slot-amount.mts";
@@ -10,6 +10,7 @@ export function UnifiedRecipeCard({
   badge,
   materials,
   visual,
+  canvas,
   note,
   recipeId,
   recipeType,
@@ -23,6 +24,7 @@ export function UnifiedRecipeCard({
   badge?: string;
   materials: RecipeMaterial[];
   visual: React.ReactNode;
+  canvas?: { width: number; height: number };
   note?: string;
   recipeId: string;
   recipeType?: string;
@@ -49,11 +51,11 @@ export function UnifiedRecipeCard({
       ))}</dl>
     </details>
     <div className="grid @min-[820px]:grid-cols-[minmax(170px,0.8fr)_minmax(400px,1.7fr)_minmax(150px,0.7fr)]">
-      <aside className="min-w-0 border-b border-[var(--line)] p-4 @min-[820px]:border-b-0 @min-[820px]:border-r"><strong className="text-sm">{t("globalCatalog.materials")}</strong>{mergedMaterials.length ? <ul className="mt-3 grid max-h-56 gap-2 overflow-y-auto pr-1">{mergedMaterials.map((material, index) => <li className="min-w-0 text-sm" key={`${material.mergeKey || material.id}:${material.amount}:${index}`} title={material.id}><div className="flex items-start justify-between gap-2">
-        {material.href ? <Link className="min-w-0 font-bold text-[var(--accent)] hover:underline [overflow-wrap:anywhere]" href={material.href}>{material.name}</Link> : <span className="min-w-0 font-bold [overflow-wrap:anywhere]">{material.name}</span>}
-        {material.amount && <span className="shrink-0 font-bold">× {material.amount}</span>}
-      </div><code className="block truncate text-[10px] text-[var(--muted)]">{material.id}</code></li>)}</ul> : <span className="mt-3 block text-sm text-[var(--muted)]">-</span>}</aside>
-      <div className="min-w-0 overflow-auto bg-[#c6c6c6] p-4">{visual}</div>
+      <aside className="min-w-0 border-b border-[var(--line)] p-4 @min-[820px]:border-b-0 @min-[820px]:border-r"><strong className="text-sm">{t("globalCatalog.materials")}</strong>{mergedMaterials.length ? <ul className="mt-3 grid max-h-56 gap-2 overflow-y-auto pr-1">{mergedMaterials.map((material, index) => <li className="min-w-0 text-sm" key={`${material.mergeKey || material.id}:${material.amount}:${index}`} title={material.id}>{material.alternatives ? <>
+        <strong>{material.tag ? t("interaction.tagChoice", { tag: material.tag }) : t("interaction.alternatives")}</strong>
+        <ul className="grid gap-2 border-l-2 border-[var(--accent)] pl-2">{material.alternatives.map((option, i) => <li key={i}><MaterialRow material={option} /></li>)}</ul>
+      </> : <MaterialRow material={material} />}</li>)}</ul> : <span className="mt-3 block text-sm text-[var(--muted)]">-</span>}</aside>
+      <div className="min-w-0 bg-[#c6c6c6] p-4">{canvas ? <RecipeCanvas {...canvas}>{visual}</RecipeCanvas> : visual}</div>
       <aside className="min-w-0 border-t border-[var(--line)] p-4 @min-[820px]:border-l @min-[820px]:border-t-0"><strong className="text-sm">{t("globalCatalog.recipeNote")}</strong><p className="mt-2 max-h-56 overflow-y-auto [overflow-wrap:anywhere] whitespace-pre-wrap text-sm text-[var(--muted)]">{note || t("globalCatalog.noNote")}</p></aside>
     </div>
     <footer className="flex min-w-0 [overflow-wrap:anywhere] [&>span]:min-w-0 flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--line)] px-4 py-3 text-xs">
@@ -65,6 +67,39 @@ export function UnifiedRecipeCard({
 }
 
 export { recipeIngredientMergeKey } from "../_lib/recipe-identity.mts";
+
+function MaterialRow({ material }: { material: RecipeMaterial }) {
+  return <div className="min-w-0 [overflow-wrap:anywhere]">
+    <div className="flex flex-wrap justify-between gap-2">
+      {material.href ? <Link className="focus-ring min-w-0 font-bold text-[var(--accent)] hover:underline" href={material.href}>{material.name}</Link> : <strong>{material.name}</strong>}
+      {material.amount && <span className="font-bold">× {material.amount}</span>}
+    </div>
+    <code className="block text-xs text-[var(--muted)]">{material.id}</code>
+  </div>;
+}
+
+function RecipeCanvas({ width, height, children }: { width: number; height: number; children: React.ReactNode }) {
+  const { t } = useI18n();
+  const host = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState(width);
+  const [zoom, setZoom] = useState(false);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setAvailable(entry.contentRect.width));
+    observer.observe(host.current!);
+    return () => observer.disconnect();
+  }, []);
+  const scale = zoom ? 1 : Math.min(1, available / Math.max(1, width));
+  return <>
+    <div ref={host} className="overflow-auto" data-recipe-canvas="">
+      <div className="mx-auto overflow-clip" style={{ width: width * scale, height: height * scale }}>
+        <div className="origin-top-left" style={{ width, height, transform: `scale(${scale})` }}>{children}</div>
+      </div>
+    </div>
+    {available < width && <button className="focus-ring mt-2 min-h-10 rounded bg-white px-3 text-sm font-bold text-black" type="button" aria-pressed={zoom} onClick={() => setZoom(value => !value)}>
+      {t(zoom ? "interaction.fitRecipe" : "interaction.zoomRecipe")}
+    </button>}
+  </>;
+}
 
 function CopyIdentifier({ value }: { value: string }) {
   const { t } = useI18n();

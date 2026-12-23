@@ -106,7 +106,7 @@ async function checkSlot(sample: Sample, expected: Rect, color: (r: number, g: n
       assert(outsideHit > 0, "Decorated tank must visibly extend beyond its hit area");
       const point = { x: viewport.x + expected.x * scale + 1, y: viewport.y + expected.y * scale + 1 };
       assert.equal(await target.evaluate((node, p) => node.contains(document.elementFromPoint(p.x, p.y)), point), false);
-      await card.getByRole("button").first().focus();
+      await card.locator("summary").focus();
       await page.keyboard.press("Tab");
       assert.equal(await target.evaluate(node => node === document.activeElement), true);
     }

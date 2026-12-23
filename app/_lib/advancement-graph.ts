@@ -46,3 +46,24 @@ export function advancementOrigin(points: readonly { x: number; y: number }[]) {
   }
   return { x, y };
 }
+
+// Rank the distinct coordinates so fractional offsets, sparse imports and
+// duplicate cells cannot shrink the gap or allocate an unbounded canvas.
+export function advancementLayout<T>(coordinates: { entry: T; x: number; y: number }[]) {
+  const nodeWidth = 272, nodeHeight = 52, gap = 48, padding = 18;
+  const rank = (values: number[]) => new Map([...new Set(values)].sort((a, b) => a - b).map((v, i) => [v, i]));
+  const columns = rank(coordinates.map(point => point.x));
+  const rows = rank(coordinates.map(point => point.y));
+  const nextRow = new Map<number, number>();
+  let height = 0;
+  const positions = [...coordinates].sort((a, b) => a.y - b.y || a.x - b.x).map(({ entry, x, y }) => {
+    const column = columns.get(x)!;
+    const row = Math.max(rows.get(y)!, nextRow.get(column) ?? 0);
+    nextRow.set(column, row + 1);
+    const top = padding + row * (nodeHeight + 24);
+    height = Math.max(height, top + nodeHeight + padding);
+    return { entry, x: padding + column * (nodeWidth + gap), y: top };
+  });
+  const width = columns.size ? columns.size * (nodeWidth + gap) - gap + 2 * padding : 0;
+  return { positions, width, height, nodeWidth, nodeHeight, gap };
+}

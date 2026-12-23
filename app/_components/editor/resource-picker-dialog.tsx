@@ -24,7 +24,6 @@ export type ResourcePickerLabels = SelectedResourceListLabels & Partial<{
   manualPrompt: string;
   manualPlaceholder: string;
   addManualInput: string;
-  backToResults: string;
   insert: string;
   invalidIdentifier: string;
 }>;
@@ -43,7 +42,8 @@ type ResourcePickerProps = {
   allowUnresolved?: boolean;
   labels?: ResourcePickerLabels;
   loadPage?: ResourcePageLoader;
-  validateUnresolved?: (identifier: string) => boolean;
+  manualTypes?: readonly (ResourceFilterOption & { registry: string })[];
+  validateUnresolved?: (identifier: string, kind: string) => boolean;
   onClose: () => void;
   onConfirm: (resources: CatalogResourceRef[]) => void;
 };
@@ -61,6 +61,7 @@ function OpenResourcePickerDialog({
   registryOptions = [],
   initialKind = "",
   initialRegistry = "",
+  manualTypes = [],
   unresolvedKind = "",
   unresolvedRegistry = "",
   allowUnresolved = false,
@@ -93,6 +94,7 @@ function OpenResourcePickerDialog({
   const loading = response?.key !== readKey;
   const error = !loading ? response.error : undefined;
   const result = !loading ? response.result : undefined;
+  const [manualType, setManualType] = useState("");
   const [manualMode, setManualMode] = useState(false);
   const [manualInputs, setManualInputs] = useState([""]);
   const [selected, setSelected] = useState<Map<string, CatalogResourceRef>>(
@@ -100,7 +102,6 @@ function OpenResourcePickerDialog({
   );
   const pageSize = 40;
   useEffect(() => {
-    if (manualMode) return;
     let cancelled = false;
     const controller = new AbortController();
     loadPage({
@@ -125,7 +126,7 @@ function OpenResourcePickerDialog({
       cancelled = true;
       controller.abort();
     };
-  }, [cursor, kind, loadPage, locale, manualMode, page, readKey, registry, submittedQuery, token]);
+  }, [cursor, kind, loadPage, locale, page, readKey, registry, submittedQuery, token]);
 
   const [hydrationAttempt, retryHydration] = useState(0);
   const [failure, setFailure] = useState<{ scope: string; batches: number[] }>();
@@ -160,7 +161,15 @@ function OpenResourcePickerDialog({
   const cursorBased = typeof result?.hasMore === "boolean";
   const pages = cursorBased ? page + (result?.hasMore ? 1 : 0) : Math.max(1, Math.ceil((result?.total ?? 0) / pageSize));
   const selectedItems = useMemo(() => [...selected.values()], [selected]);
-  const invalidManual = manualInputs.some((input) => input.trim() && !validateUnresolved(input.trim()));
+  const type = manualTypes.length === 1 ? manualTypes[0] : manualTypes.find(option => option.value === manualType);
+  const manualKind = type?.value || unresolvedKind || kind || initialKind || kindOptions[0]?.value || "resource";
+  const missingType = manualTypes.length > 0 && !type;
+  const invalidManual = manualInputs.some(input => input.trim() && !validateUnresolved(input.trim(), manualKind));
+  function cancelManual() {
+    setManualInputs([""]);
+    setManualType("");
+    setManualMode(false);
+  }
 
   function search(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -186,16 +195,15 @@ function OpenResourcePickerDialog({
   }
 
   function returnFromManualMode() {
-    if (invalidManual) return;
+    if (invalidManual || missingType) return;
     const identifiers = [...new Set(manualInputs.map((item) => item.trim()).filter(Boolean))];
-    const manualKind = unresolvedKind || kind || initialKind || kindOptions[0]?.value || "resource";
-    const manualRegistry = unresolvedRegistry || registry || initialRegistry || registryOptions[0]?.value || catalogRegistryForKind(manualKind) || "";
+    const manualRegistry = type?.registry || unresolvedRegistry || registry || initialRegistry || registryOptions[0]?.value || catalogRegistryForKind(manualKind) || "";
     setSelected((current) => {
       if (!identifiers.length) return current;
       const next = multiple ? new Map(current) : new Map<string, CatalogResourceRef>();
       for (const identifier of identifiers) {
         const publicId = unresolvedPublicID(manualKind, identifier, manualRegistry);
-        next.set(publicId, {
+        const item: CatalogResourceRef = {
           publicId,
           id: identifier,
           registry: manualRegistry,
@@ -203,14 +211,13 @@ function OpenResourcePickerDialog({
           names: {},
           unresolved: true,
           rawIdentifier: identifier,
-        });
+        };
+        if (![...next.values()].some(existing => sameResourceIdentity(existing, item))) next.set(publicId, item);
         if (!multiple) break;
       }
       return next;
     });
-    setAttempt(current => current + 1);
-    setManualInputs([""]);
-    setManualMode(false);
+    cancelManual();
   }
 
   return <dialog ref={dialog} aria-labelledby={titleId} className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-5xl rounded-lg border-0 bg-transparent p-0 text-[var(--foreground)] backdrop:bg-black/55" onCancel={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -225,14 +232,22 @@ function OpenResourcePickerDialog({
 
       {manualMode ? <ManualIdentifierPanel
         inputs={manualInputs}
+        typeControl={manualTypes.length > 1 && <label className="my-3 grid gap-1">{t("interaction.projectType")}
+          <select className="field" autoFocus value={manualType} onChange={event => setManualType(event.target.value)}>
+            <option value="">{t("interaction.chooseType")}</option>
+            {manualTypes.map(option => <option value={option.value} key={option.value}>{option.label}</option>)}
+          </select>
+        </label>}
+        missingType={missingType}
+        onCancel={cancelManual}
         multiple={multiple}
         invalid={invalidManual}
         labels={labels}
         onChange={setManualInputs}
         onReturn={returnFromManualMode}
       /> : <>
-        <form className="grid gap-2 border-b border-[var(--line)] p-4 md:grid-cols-[minmax(0,1fr)_180px_220px_auto]" onSubmit={search}>
-          <input className="field" type="search" aria-label={labels.searchPlaceholder ?? t("common.search")} value={query} placeholder={labels.searchPlaceholder ?? t("common.search")} onChange={(event) => setQuery(event.target.value)} />
+        <form className="flex flex-wrap gap-2 border-b border-[var(--line)] p-4 [&>select]:max-w-full [&>select]:flex-[1_1_10rem]" onSubmit={search}>
+          <input className="field min-w-0 flex-[3_1_14rem]" type="search" aria-label={labels.searchPlaceholder ?? t("common.search")} value={query} placeholder={labels.searchPlaceholder ?? t("common.search")} onChange={(event) => setQuery(event.target.value)} />
           {kindOptions.length ? <select aria-label={labels.kind} className="field" value={kind} onChange={(event) => { setKind(event.target.value); }}><option value="">{labels.kind ?? t("common.all")}</option>{kindOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : null}
           {registryOptions.length ? <select aria-label={labels.registry} className="field" value={registry} onChange={(event) => { setRegistry(event.target.value); }}><option value="">{labels.registry ?? t("common.all")}</option>{registryOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : null}
           <button className="button-primary focus-ring" type="submit">{t("common.search")}</button>
@@ -245,7 +260,12 @@ function OpenResourcePickerDialog({
           </p>}
           {error ? <p className="mb-3 rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]" role="alert">{error} <button className="button-secondary focus-ring ml-2" type="button" onClick={() => setAttempt(current => current + 1)}>{t("common.retry")}</button></p> : null}
           {loading ? <p className="grid min-h-52 place-items-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
-          {result && !result.items.length ? <p className="grid min-h-52 place-items-center rounded-lg border border-dashed border-[var(--line)] text-sm text-[var(--muted)]">{labels.empty ?? t("common.search")}</p> : null}
+          {result && !result.items.length ? <div className="grid min-h-52 place-items-center rounded-lg border border-dashed border-[var(--line)] text-sm text-[var(--muted)]">
+            <p role="status">{labels.empty ?? t("interaction.noResults")}</p>
+            {(submittedQuery || kind || registry) && <button className="button-secondary focus-ring" type="button" onClick={() => {
+              setQuery(""); setSubmittedQuery(""); setKind(""); setRegistry("");
+            }}>{t("interaction.resetSearch")}</button>}
+          </div> : null}
           {result && result.items.length ? <div className="grid gap-2 sm:grid-cols-2">
             {result.items.map((resource) => {
               const active = selected.has(resource.publicId);
@@ -289,6 +309,7 @@ function OpenResourcePickerDialog({
 }
 
 function ManualIdentifierPanel({
+  typeControl, missingType, onCancel,
   inputs,
   multiple,
   invalid,
@@ -296,6 +317,9 @@ function ManualIdentifierPanel({
   onChange,
   onReturn,
 }: {
+  typeControl: React.ReactNode;
+  missingType: boolean;
+  onCancel: () => void;
   inputs: string[];
   multiple: boolean;
   invalid: boolean;
@@ -307,9 +331,11 @@ function ManualIdentifierPanel({
   return <div className="flex min-h-0 flex-1 flex-col">
     <div className="min-h-0 flex-1 overflow-y-auto p-6">
       <h3 className="text-lg font-black">{labels.manualPrompt ?? t("catalogEditor.manualResourcePrompt")}</h3>
+      {typeControl}
       <div className="mt-4 grid gap-3">
         {inputs.map((input, index) => <input
-          autoFocus={index === 0}
+          disabled={missingType}
+          autoFocus={!typeControl && index === 0}
           aria-label={`${labels.manualPrompt ?? t("catalogEditor.manualResourcePrompt")} ${index + 1}`}
           className="field font-mono"
           key={index}
@@ -321,8 +347,9 @@ function ManualIdentifierPanel({
       {invalid ? <p className="mt-3 text-sm font-bold text-[var(--red)]">{labels.invalidIdentifier ?? t("catalogEditor.invalidIdentifier")}</p> : null}
       {multiple ? <button aria-label={labels.addManualInput ?? t("catalogEditor.addManualInput")} className="button-secondary focus-ring mt-4 h-11 w-11 rounded-full p-0 text-xl" type="button" onClick={() => onChange([...inputs, ""])}>+</button> : null}
     </div>
-    <footer className="flex justify-end border-t border-[var(--line)] p-4">
-      <button className="button-primary focus-ring" disabled={invalid} type="button" onClick={onReturn}>{labels.backToResults ?? t("common.back")}</button>
+    <footer className="flex flex-wrap justify-end gap-2 border-t border-[var(--line)] p-4">
+      <button className="button-secondary focus-ring" type="button" onClick={onCancel}>{t("common.cancel")}</button>
+      <button className="button-primary focus-ring" disabled={missingType || invalid || !inputs.some(input => input.trim())} type="button" onClick={onReturn}>{t("interaction.addSelection")}</button>
     </footer>
   </div>;
 }

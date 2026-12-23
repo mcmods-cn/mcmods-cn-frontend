@@ -16,7 +16,7 @@ function record(name = serverName, canEdit = true) {
     shortDescription: "Synthetic public summary", bodyMarkdown: "Synthetic public introduction",
     modded: false, primaryTag: "survival", languages: ["en-US"], minecraftVersions: ["1.20.1"],
     minecraftVersion: "1.20.1", online: true, latencyMs: 10, playersOnline: 2, playersMax: 20,
-    dedicatedClient: false, hasWhitelist: false, onlineMode: true, links: [], mods: [], modListComplete: true,
+    dedicatedClient: false, hasWhitelist: false, onlineMode: true, links: [], mods: [], declaredMods: [], detectedMods: [], profileVersion: 1, modListComplete: true,
   };
 }
 
@@ -260,4 +260,230 @@ test("server directory retries its initial read with the current filters", { tim
     await page.getByRole("heading", { name: serverName, exact: true }).waitFor();
     assert.deepEqual(queries, ["lantern", "lantern"]);
   } finally { await browser.close(); }
+});
+
+const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+
+test("M-161 M-330 M-1335 server history keeps a narrow peak, chart scale and segmented mod browsing", async () => {
+  const mods = Array.from({ length: 4096 }, (_, i) => ({
+    id: "mod_" + i, modSlug: "mod-" + i, modName: "Addon " + i, resolved: true, iconUrl: "/api/v1/mods/mod-" + i + "/icon",
+  }));
+  const at = (index: number) => new Date(1700000000000 + index * 1000).toISOString();
+  const points = Array.from({ length: 1200 }, (_, i) => ({
+    checkedAt: at(i), online: i !== 500, gapBefore: i === 550, playersOnline: i === 197 ? 100 : i === 198 ? 0 : 7, playersMax: 100,
+  }));
+  const icons = new Set<string>();
+  const browser = await fixture.page(request => {
+    const { path, url } = request;
+    if (path === serverPath) return { data: { ...record(), mods, modded: true } };
+    if (path === serverPath + "/history") {
+      assert.equal(url.searchParams.get("resolution"), "900");
+      return { data: { range: "24h", generatedAt: at(1200), start: at(0), end: at(1200), points } };
+    }
+    if (path.endsWith("/icon")) {
+      icons.add(path);
+      return { contentType: "image/png", bytes: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") };
+    }
+    return relatedEndpoints(request);
+  }, phone);
+  try {
+    const { page } = browser;
+    await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async (value: string) => { document.body.dataset.copied = value; } } }));
+    await page.goto(fixture.origin + "/servers/" + serverID + "?from=" + encodeURIComponent("q=hello&pages=2&next=bad"));
+    await page.getByRole("button", { name: "Copy address" }).click();
+    assert.equal(await page.locator("body").getAttribute("data-copied"), record().address);
+    assert.equal(await page.locator('a[href*="focus="]').getAttribute("href"), "/servers?q=hello&pages=2&focus=" + serverID);
+    const chart = page.locator("svg[role=img][tabindex]");
+    await chart.waitFor();
+    await page.waitForFunction(() => {
+      const text = document.querySelector<SVGTextElement>("svg[role=img][tabindex] text");
+      return Math.abs((text?.getScreenCTM()?.a ?? 0) - 1) < 0.005;
+    });
+    assert.equal(await chart.locator("path").count(), 3);
+    assert.match(await chart.locator("path").first().getAttribute("d") ?? "", /,18\.00 L[\d.]+,242\.00/);
+    assert.ok(await chart.locator("text").evaluateAll(ticks => ticks.every(node => parseFloat(getComputedStyle(node).fontSize) >= 12)));
+    const marker = chart.locator("line[stroke-dasharray]");
+    const latest = Number(await marker.getAttribute("x1"));
+    await chart.hover({ position: { x: 1, y: 45 } });
+    await page.waitForFunction(x => Number(document.querySelector("svg[tabindex] line[stroke-dasharray]")?.getAttribute("x1")) < x / 2, latest);
+    const first = Number(await marker.getAttribute("x1"));
+    await chart.focus();
+    await page.keyboard.press("ArrowRight");
+    assert.ok(Number(await marker.getAttribute("x1")) > first);
+    await page.keyboard.press("ArrowLeft");
+    assert.ok(await chart.evaluate(node => node.matches(":focus-visible")));
+    const list = page.locator("[data-mod-list]");
+    await list.getByText("1–24 of 4096").waitFor();
+    assert.equal(await list.getByRole("link").count(), 24);
+    assert.ok(icons.size < 24);
+    await list.getByRole("button", { name: "Browse full list" }).click();
+    await list.getByText("25–48 of 4096").waitFor();
+    assert.equal(await list.getByRole("link").count(), 24);
+    await list.getByRole("searchbox").fill("mod_4095");
+    await list.getByText("Addon 4095").waitFor();
+    assert.equal(await list.getByRole("link").count(), 1);
+    await list.locator('img[loading="lazy"]').waitFor();
+    await list.getByRole("searchbox").fill("Addon 3000");
+    await list.getByText("Addon 3000").waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  } finally { await browser.close(); }
+});
+
+test("M-751 M-1640 M-1673 a guest can submit after login, reveal remaining versions and clear a text-only search", async () => {
+  const browser = await fixture.page(request => {
+    if (request.path === "/api/v1/auth/me") return { status: 401, error: "Guest" };
+    if (request.path === "/api/v1/servers") return { data: { items: [{ ...record(), minecraftVersions: ["1.18", "1.19", "1.20", "1.21", "1.22"] }], hasMore: false, nextCursor: "", limit: 20 } };
+    return relatedEndpoints(request);
+  }, phone);
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/servers?q=hello");
+    const card = page.locator("#server-" + serverID);
+    await card.waitFor();
+    await page.locator('a[href="/login?next=%2Fservers%2Fnew"]').waitFor();
+    await card.getByRole("button", { name: "+2" }).click();
+    assert.match(await card.innerText(), /1\.22/);
+    const href = await card.getByRole("link", { name: serverName }).getAttribute("href");
+    assert.equal(new URL(href!, page.url()).searchParams.get("from"), "q=hello&pages=1");
+    await page.locator("#server-search").fill("unsubmitted draft");
+    await page.getByRole("button", { name: "Reset search and filters" }).first().click();
+    await page.waitForURL(url => !url.searchParams.has("q"));
+    assert.equal(await page.locator("#server-search").inputValue(), "");
+    await page.goto(fixture.origin + "/servers?version=1.22");
+    await card.waitFor();
+    assert.match(await card.innerText(), /1\.22/);
+  } finally { await browser.close(); }
+});
+
+for (const reviewRequired of [false, true]) test("M-162 repeat probe protects manual declarations, separates versions and validates fields, review=" + reviewRequired, async () => {
+  let probes = 0;
+  const writes: Record<string, unknown>[] = [], uploads: string[] = [];
+  const browser = await fixture.page(request => {
+    const { path, method, body } = request;
+    if (path === "/api/v1/minecraft/versions") return { data: { versions: [{ code: "1.21", type: "release" }], loaders: [] } };
+    if (path === "/api/v1/servers/settings") return { data: { maxProofFiles: 5, maxProofTotalBytes: 10485760, nameMaxLength: 80, summaryMaxLength: 240, historyDays: 90, reviewRequired } };
+    if (path === "/api/v1/servers/probe") {
+      const address = JSON.parse(body).address;
+      probes++;
+      return { data: { address, normalizedAddress: address.toLowerCase(), motd: "Detected " + probes, detectedMinecraftVersion: "1.21", minecraftVersion: "1.21", mods: [{ id: "probe" + probes, version: "2" }] } };
+    }
+    if (path === "/api/v1/servers" && method === "POST") { writes.push(JSON.parse(body)); return { status: 503, error: "Write paused" }; }
+    if (path === "/api/v1/users/me/oss/uploads/presign") {
+      uploads.push(JSON.parse(body).originalName);
+      return { status: 400, error: "Controlled file failure" };
+    }
+    if (path === "/api/v1/users/me/drafts" && method === "POST") return { data: { updatedAt: new Date().toISOString() } };
+    return relatedEndpoints(request);
+  }, phone);
+  const { page } = browser;
+  try {
+    await page.goto(fixture.origin + "/servers/new");
+    const address = page.locator("#server-address");
+    const connect = page.getByRole("button", { name: "Connect and check" });
+    const previous = page.getByRole("button", { name: "Previous", exact: true });
+    const name = page.locator('[data-server-field="name"]'), summary = page.locator('[data-server-field="summary"]');
+    const mods = page.locator('[data-server-field="mods"]');
+    await address.fill("play.example.invalid:25565");
+    await connect.click();
+    await name.fill("Manual name");
+    await summary.fill("Old summary");
+    assert.doesNotMatch(await mods.innerText(), /probe1/);
+    await page.getByText(/Detected mods \(read only\)/).click();
+    await page.getByRole("button", { name: "Merge detections into declarations" }).click();
+    assert.match(await mods.innerText(), /probe1/);
+    await previous.click();
+    await connect.click();
+    await page.getByText(/New or changed detections probe2.*probe1/).waitFor();
+    assert.equal(await name.inputValue(), "Manual name");
+    assert.equal(await summary.inputValue(), "Old summary");
+    assert.match(await mods.innerText(), /probe1/);
+    assert.doesNotMatch(await mods.innerText(), /probe2/);
+    await page.getByRole("button", { name: "+ Add", exact: true }).click();
+    const link = page.locator('[data-server-field="url-0"]');
+    await link.fill("javascript:bad");
+    const advance = page.getByRole("button", { name: reviewRequired ? "Next" : "Submit", exact: true });
+    await advance.click();
+    await page.locator('[data-server-field="url-0"][aria-invalid=true]:focus').waitFor();
+    assert.equal(await link.getAttribute("aria-describedby"), "server-field-error");
+    assert.equal(writes.length, 0);
+    await link.fill("https://example.invalid");
+    assert.equal(await link.inputValue(), "https://example.invalid");
+    await advance.click();
+    if (reviewRequired) {
+      const proof = page.locator('[data-server-field="proofText"]');
+      await proof.fill("证".repeat(3334));
+      await page.getByText("10002/10000 UTF-8 B").waitFor();
+      await page.getByRole("button", { name: "Submit for review" }).click();
+      await page.locator('[data-server-field="proofText"][aria-invalid=true]:focus').waitFor();
+      const files = ["one", "two"].map(name => ({ name: name + ".png", mimeType: "image/png", buffer: Buffer.from(name) }));
+      await page.locator("input[multiple][type=file]").setInputFiles(files);
+      const retry = page.getByRole("button", { name: "Retry", exact: true });
+      await retry.nth(1).waitFor();
+      assert.deepEqual(uploads.slice().sort(), ["one.png", "two.png"]);
+      await retry.first().click();
+      await retry.nth(1).waitFor();
+      assert.deepEqual(uploads.slice(2), ["one.png"]);
+      await previous.click();
+    } else {
+      await page.getByText("Write paused").waitFor();
+      assert.equal(writes.length, 1);
+      assert.deepEqual(writes[0].declaredMods, [{ id: "probe1", version: "2" }]);
+      assert.ok(!("mods" in writes[0]));
+    }
+    await previous.click();
+    await address.fill("new.example.invalid:25565");
+    page.once("dialog", dialog => dialog.accept());
+    await connect.click();
+    assert.equal(await name.inputValue(), "Detected 3");
+    assert.equal(await summary.inputValue(), "");
+    assert.doesNotMatch(await mods.innerText(), /probe1/);
+    assert.equal(await link.count(), 0);
+    if (reviewRequired) {
+      await advance.click();
+      assert.equal(await page.locator('[data-server-field="proofText"]').inputValue(), "");
+      assert.equal(await page.getByRole("button", { name: "Retry", exact: true }).count(), 0);
+    }
+  } finally { await browser.close(); }
+});
+
+test("M-330 public HTML includes just one page of a 4096-mod server, with one anonymous read and a retriable full list", async () => {
+  const server = new ProductionBrowserFixture();
+  const path = "/api/v1/servers/public001";
+  const data = {
+    ...record("Public server", false), id: "public001", modded: true,
+    mods: Array.from({ length: 4096 }, (_, i) => ({ id: "library_" + i, modName: "Dependency " + i, resolved: false })),
+    declaredMods: [{ id: "declarationEvidence" }], detectedMods: [{ id: "detectionEvidence" }],
+  };
+  let internalReads = 0, browserReads = 0;
+  await server.start(request => {
+    assert.equal(request.headers.cookie, undefined);
+    assert.equal(request.headers.authorization, undefined);
+    if (request.path === "/api/v1/site/config") return { data: { siteName: "Server fixture" } };
+    if (request.path === path) { internalReads++; return { data }; }
+  });
+  try {
+    const browser = await server.page(request => {
+      if (request.path === "/api/v1/auth/me") return { status: 401, error: "Guest" };
+      if (request.path === path) return ++browserReads === 1 ? { status: 503, error: "Unavailable" } : { data };
+      if (request.path === path + "/history") return { data: { points: [] } };
+      return relatedEndpoints(request);
+    }, phone);
+    try {
+      const { page } = browser;
+      const response = await page.goto(server.origin + "/servers/public001");
+      const list = page.locator("[data-mod-list]");
+      await list.getByText("1–24 of 4096").waitFor();
+      const html = await response!.text();
+      assert.match(html, /library_23/);
+      assert.doesNotMatch(html, /library_24|library_4095|declarationEvidence|detectionEvidence/);
+      assert.equal(internalReads, 1);
+      assert.equal(browserReads, 0);
+      await list.getByRole("button", { name: "Browse full list" }).click();
+      await list.getByRole("button", { name: "Retry" }).click();
+      await list.getByText("25–48 of 4096").waitFor();
+      await list.getByRole("searchbox").fill("Dependency 4095");
+      await list.getByText("Dependency 4095").waitFor();
+      assert.equal(browserReads, 2);
+    } finally { await browser.close(); }
+  } finally { await server.close(); }
 });

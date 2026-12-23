@@ -125,7 +125,8 @@ test("FP077 modpack catalog uses its own category vocabulary", { timeout: 30_000
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/modpacks`);
-    const card = page.getByRole("link").filter({ has: page.getByRole("heading", { name: "[FP077] Vocabulary fixture pack", exact: true }) });
+    const card = page.locator("article[data-catalog-item]").filter({ has: page.getByRole("heading", { name: "[FP077] Vocabulary fixture pack", exact: true }) });
+    assert.equal(await card.locator("h3 a:visible").getAttribute("href"), "/modpacks/fp077-pack");
     await card.getByText("Skyblock", { exact: true }).waitFor();
     await card.getByText("Kitchen sink", { exact: true }).waitFor();
     await card.getByText("Chinese original", { exact: true }).waitFor();

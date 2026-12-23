@@ -433,14 +433,16 @@ test("loot quantity edits preserve additive functions and the following conditio
     await manual.click();
     assert.equal(await dialog.getByRole("textbox").count(), 1);
     assert.equal(await dialog.getByRole("button", { name: "Add another ID" }).count(), 0);
-    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await dialog.getByRole("textbox").fill("fixture:discarded");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await dialog.getByRole("button", { name: "minecraft:stone", exact: true }).waitFor();
     await dialog.getByRole("button", { name: "Insert", exact: true }).click();
     await expect.poll(readEntry).toEqual(remaining);
     await selectResource.click();
     await manual.click();
+    assert.equal(await dialog.getByRole("textbox").inputValue(), "");
     await dialog.getByRole("textbox").fill("fixture:replacement");
-    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await dialog.getByRole("button", { name: "Add to selection", exact: true }).click();
     await dialog.getByRole("button", { name: "Insert", exact: true }).click();
     await expect.poll(readEntry).toEqual({ ...remaining, name: "fixture:replacement" });
     await page.getByRole("button", { name: /fixture:replacement.*Select/ }).click();
