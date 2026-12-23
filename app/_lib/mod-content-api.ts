@@ -112,6 +112,7 @@ export type ModContentSection = {
 
 export type ModContentMutationResult = { publicId: string; revisionId: string; changeRequestId: string; reviewStatus: "pending" | "approved"; activityEventId: string };
 type ModContentResourceVersionDetail = {
+  importGeneration?: string;
   versionPublicId: string;
   sectionPublicId?: string;
   entryTypeCode: string;
@@ -164,8 +165,32 @@ export function createModContentVersion(siteId: string, payload: Omit<ModContent
 export function updateModContentVersion(siteId: string, versionId: string, payload: { label: string; minecraftVersions: string[]; loaders: string[]; modVersion: string; reason: string; baseRevisionId?: string }, token: string) { return apiRequest<ModContentMutationResult>(`${modPath(siteId)}/content-versions/${encodeURIComponent(versionId)}`, { method: "PUT", body: JSON.stringify(payload) }, token); }
 
 export function loadModContentTemplates(siteId: string, token = "", signal?: AbortSignal) { return apiRequest<{ items: ModContentTemplate[] }>(`${modPath(siteId)}/content-templates`, { signal }, token).then((value) => value.items); }
-export function createModContentTemplate(siteId: string, payload: { code: string; defaultLocale: string; defaultDisplayMode: "compact" | "large"; definition: Record<string, unknown>; localizations: ModContentLocalization[]; reason: string }, token: string, signal?: AbortSignal) { return apiRequest<ModContentMutationResult>(`${modPath(siteId)}/content-templates`, { method: "POST", body: JSON.stringify(payload), signal }, token); }
-export function updateModContentTemplate(siteId: string, templateId: string, payload: { code: string; defaultLocale: string; defaultDisplayMode: "compact" | "large"; definition: Record<string, unknown>; localizations: ModContentLocalization[]; reason: string; baseRevisionId?: string }, token: string) { return apiRequest<ModContentMutationResult>(`${modPath(siteId)}/content-templates/${encodeURIComponent(templateId)}`, { method: "PUT", body: JSON.stringify(payload) }, token); }
+function writeContent(path: string, method: "POST" | "PUT", payload: TemplatePayload | ResourcePayload, token: string, signal?: AbortSignal) {
+  return apiRequest<ModContentMutationResult>(path, { method, body: JSON.stringify(payload), signal }, token);
+}
+
+type TemplatePayload = {
+  code: string;
+  defaultLocale: string;
+  defaultDisplayMode: "compact" | "large";
+  definition: Record<string, unknown>;
+  localizations: ModContentLocalization[];
+  reason: string;
+};
+
+export function createModContentTemplate(
+  siteId: string, payload: TemplatePayload, token: string, signal?: AbortSignal,
+) {
+  return writeContent(`${modPath(siteId)}/content-templates`, "POST", payload, token, signal);
+}
+
+export function updateModContentTemplate(
+  siteId: string, templateId: string,
+  payload: TemplatePayload & { baseRevisionId?: string },
+  token: string, signal?: AbortSignal,
+) {
+  return writeContent(`${modPath(siteId)}/content-templates/${encodeURIComponent(templateId)}`, "PUT", payload, token, signal);
+}
 
 export function loadModContentSections(siteId: string, token = "") { return apiRequest<{ items: ModContentSection[] }>(`${modPath(siteId)}/content-sections`, {}, token).then((value) => value.items); }
 export function loadModContentSectionResources(siteId: string, sectionId: string, options: { locale?: string; query?: string; limit?: number; cursor?: string } = {}, token = "") {
@@ -209,8 +234,35 @@ export function loadModContentSimilarResources(siteId: string, resourceId: strin
   const parameters = new URLSearchParams({ version: versionId, locale });
   return apiRequest<{ groupId: string; items: ModContentSimilarResource[] }>(`${modPath(siteId)}/content-resources/${encodeURIComponent(resourceId)}/similar?${parameters}`, { signal }, token);
 }
-export function createModContentResource(siteId: string, payload: { resourcePublicId?: string; kindCode: string; canonicalId: string; versionPublicId: string; sectionPublicId?: string; entryTypeCode: string; defaultLocale: string; definition: Record<string, unknown>; iconSmallFilePublicId?: string; iconFilePublicId?: string; renderFilePublicId?: string; localizations: ModContentLocalization[]; reason: string }, token: string, signal?: AbortSignal) { return apiRequest<ModContentMutationResult>(`${modPath(siteId)}/content-resources`, { method: "POST", body: JSON.stringify(payload), signal }, token); }
-export function updateModContentResource(siteId: string, resourceId: string, payload: { resourcePublicId: string; kindCode: string; canonicalId: string; versionPublicId: string; sectionPublicId?: string; entryTypeCode: string; defaultLocale: string; definition: Record<string, unknown>; iconSmallFilePublicId?: string; iconFilePublicId?: string; renderFilePublicId?: string; localizations: ModContentLocalization[]; reason: string; baseRevisionId?: string }, token: string, signal?: AbortSignal) { return apiRequest<ModContentMutationResult>(`${modPath(siteId)}/content-resources/${encodeURIComponent(resourceId)}`, { method: "PUT", body: JSON.stringify(payload), signal }, token); }
+type ResourcePayload = {
+  resourcePublicId?: string;
+  kindCode: string;
+  canonicalId: string;
+  versionPublicId: string;
+  sectionPublicId?: string;
+  entryTypeCode: string;
+  defaultLocale: string;
+  definition: Record<string, unknown>;
+  iconSmallFilePublicId?: string;
+  iconFilePublicId?: string;
+  renderFilePublicId?: string;
+  localizations: ModContentLocalization[];
+  reason: string;
+};
+
+export function createModContentResource(
+  siteId: string, payload: ResourcePayload, token: string, signal?: AbortSignal,
+) {
+  return writeContent(`${modPath(siteId)}/content-resources`, "POST", payload, token, signal);
+}
+
+export function updateModContentResource(
+  siteId: string, resourceId: string,
+  payload: ResourcePayload & { baseRevisionId?: string } & { resourcePublicId: string; baseImportGeneration?: string },
+  token: string, signal?: AbortSignal,
+) {
+  return writeContent(`${modPath(siteId)}/content-resources/${encodeURIComponent(resourceId)}`, "PUT", payload, token, signal);
+}
 export function archiveModContentResource(siteId: string, resourceId: string, versionId: string, token: string, signal?: AbortSignal) {
   const parameters = new URLSearchParams({ version: versionId });
   return apiRequest<ModContentMutationResult>(`${modPath(siteId)}/content-resources/${encodeURIComponent(resourceId)}?${parameters}`, { method: "DELETE", signal }, token);

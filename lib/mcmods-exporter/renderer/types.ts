@@ -5,6 +5,8 @@ export interface AssetSource {
   json<T>(path: string, signal?: AbortSignal): Promise<T>
   /** Read a UTF-8 text resource such as OBJ or MTL. */
   text(path: string, signal?: AbortSignal): Promise<string>
+  textureBlob?(path: string, signal?: AbortSignal): Promise<Blob>
+  mesh?<T>(digest: string, signal?: AbortSignal): Promise<T>
   /** Return a browser-loadable URL for PNG/texture bytes, or undefined when absent. */
   url(path: string): string | undefined
 }

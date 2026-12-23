@@ -152,6 +152,7 @@ function ClaimCreatorDialog({ creator, token, onClose, onSubmitted }: { creator:
   const ownedFiles = useOwnedFileUpload(token);
   const [proofMarkdown, setProofMarkdown] = useState("");
   const [proofFiles, setProofFiles] = useState<OSSFileRecord[]>([]);
+  const [proofError, setProofError] = useState("");
   const proofFilesRef = useRef(proofFiles);
   const operationInFlight = useRef(false);
   const submitted = useRef(false);
@@ -167,20 +168,22 @@ function ClaimCreatorDialog({ creator, token, onClose, onSubmitted }: { creator:
   }
 
   function removeProofFile(id: string) {
+    setProofError("");
     if (operationInFlight.current || submitted.current) return;
     proofFilesRef.current = proofFilesRef.current.filter((item) => item.id !== id);
     setProofFiles(proofFilesRef.current);
   }
 
   async function uploadProofFiles(files: File[]) {
+    setProofError("");
     if (!files.length || operationInFlight.current || submitted.current) return;
     if (proofFilesRef.current.length + files.length > claimMaximumFiles) {
-      notifySite(t("creators.claimFileCount", { count: claimMaximumFiles }), t("creators.claim"), "danger");
+      setProofError(t("creators.claimFileCount", { count: claimMaximumFiles }));
       return;
     }
     const totalBytes = proofFilesRef.current.reduce((sum, file) => sum + Math.max(file.sizeBytes, file.sourceSizeBytes ?? 0), 0);
     if (totalBytes + files.reduce((sum, file) => sum + file.size, 0) > claimMaximumBytes) {
-      notifySite(t("creators.claimFileSize", { size: formatBytes(claimMaximumBytes) }), t("creators.claim"), "danger");
+      setProofError(t("creators.claimFileSize", { size: formatBytes(claimMaximumBytes) }));
       return;
     }
     const tasks = createOSSUploadBatchTasks<File, OSSFileRecord>(files, {
@@ -239,7 +242,7 @@ function ClaimCreatorDialog({ creator, token, onClose, onSubmitted }: { creator:
     }
   }
 
-  return <div className="fixed inset-0 z-[90] grid place-items-center bg-black/50 p-4" role="presentation" onMouseDown={closeDialog}><form className="surface max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg p-5" role="dialog" aria-modal="true" aria-label={t("creators.claimTitle", { name: creator.name })} onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-black">{t("creators.claimTitle", { name: creator.name })}</h2><button className="button-secondary focus-ring" type="button" disabled={uploading || submitting} onClick={closeDialog}>{t("common.close")}</button></div><fieldset className="min-w-0" disabled={uploading || submitting || submittedSuccessfully}><p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("creators.claimDescription")}</p><label className="mt-4 block font-bold" htmlFor="creator-claim-proof">{t("creators.claimProof")}</label><textarea id="creator-claim-proof" aria-describedby="creator-claim-proof-hint" aria-invalid={Array.from(proof).length > 10000} className="field min-h-44 resize-y" placeholder={t("creators.claimProof")} value={proofMarkdown} onChange={(event) => setProofMarkdown(event.target.value)} /><p id="creator-claim-proof-hint" className="text-sm">{t("creators.proofRequirement")}</p><section className="mt-5 rounded-lg border border-[var(--line)] p-4"><h3 className="font-black">{t("creators.claimAttachments")}</h3><FileDropZone accept="" className="mt-3 min-h-28 p-4" disabled={uploading || submitting || submittedSuccessfully || proofFiles.length >= claimMaximumFiles} hint={t("creators.claimAttachmentsHint", { count: claimMaximumFiles, size: formatBytes(claimMaximumBytes) })} multiple title={uploading ? t("common.loading") : t("creators.uploadClaimAttachments")} onFiles={(files) => void uploadProofFiles(files)} /><OSSUploadBatchStatus busy={uploading || submitting || submittedSuccessfully} tasks={uploadTasks} onRetry={(key) => void processFiles(uploadTasks, key)} /><ul className="mt-3 grid gap-2">{proofFiles.map((file) => <li className="flex items-center justify-between gap-3 rounded-md bg-[var(--panel-subtle)] p-3" key={file.id}><span className="min-w-0 truncate text-sm font-bold">{file.originalName}</span><span className="flex shrink-0 items-center gap-3 text-xs text-[var(--muted)]">{formatBytes(Math.max(file.sizeBytes, file.sourceSizeBytes ?? 0))}<button className="font-bold text-[var(--red)]" type="button" onClick={() => removeProofFile(file.id)}>{t("common.delete")}</button></span></li>)}</ul></section><div className="mt-5 flex justify-end"><button className="button-primary focus-ring" disabled={submitting || uploading || !validProof} type="submit">{submitting ? t("common.loading") : t("creators.submitClaim")}</button></div></fieldset></form></div>;
+  return <div className="fixed inset-0 z-[90] grid place-items-center bg-black/50 p-4" role="presentation" onMouseDown={closeDialog}><form className="surface max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg p-5" role="dialog" aria-modal="true" aria-label={t("creators.claimTitle", { name: creator.name })} onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-black">{t("creators.claimTitle", { name: creator.name })}</h2><button className="button-secondary focus-ring" type="button" disabled={uploading || submitting} onClick={closeDialog}>{t("common.close")}</button></div><fieldset className="min-w-0" disabled={uploading || submitting || submittedSuccessfully}><p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("creators.claimDescription")}</p><label className="mt-4 block font-bold" htmlFor="creator-claim-proof">{t("creators.claimProof")}</label><textarea id="creator-claim-proof" aria-describedby="creator-claim-proof-hint" aria-invalid={Array.from(proof).length > 10000} className="field min-h-44 resize-y" placeholder={t("creators.claimProof")} value={proofMarkdown} onChange={(event) => setProofMarkdown(event.target.value)} /><p id="creator-claim-proof-hint" className="text-sm">{t("creators.proofRequirement")}</p><section className="mt-5 rounded-lg border border-[var(--line)] p-4"><h3 className="font-black">{t("creators.claimAttachments")}</h3>{proofError && <p className="mt-2 text-sm text-[var(--red)]" role="alert">{proofError}</p>}<FileDropZone accept="" className="mt-3 min-h-28 p-4" disabled={uploading || submitting || submittedSuccessfully || proofFiles.length >= claimMaximumFiles} hint={t("creators.claimAttachmentsHint", { count: claimMaximumFiles, size: formatBytes(claimMaximumBytes) })} multiple title={uploading ? t("common.loading") : t("creators.uploadClaimAttachments")} onFiles={(files) => void uploadProofFiles(files)} /><OSSUploadBatchStatus busy={uploading || submitting || submittedSuccessfully} tasks={uploadTasks} onRetry={(key) => void processFiles(uploadTasks, key)} /><ul className="mt-3 grid gap-2">{proofFiles.map((file) => <li className="flex items-center justify-between gap-3 rounded-md bg-[var(--panel-subtle)] p-3" key={file.id}><span className="min-w-0 truncate text-sm font-bold">{file.originalName}</span><span className="flex shrink-0 items-center gap-3 text-xs text-[var(--muted)]">{formatBytes(Math.max(file.sizeBytes, file.sourceSizeBytes ?? 0))}<button className="font-bold text-[var(--red)]" type="button" onClick={() => removeProofFile(file.id)}>{t("common.delete")}</button></span></li>)}</ul></section><div className="mt-5 flex justify-end"><button className="button-primary focus-ring" disabled={submitting || uploading || !validProof} type="submit">{submitting ? t("common.loading") : t("creators.submitClaim")}</button></div></fieldset></form></div>;
 }
 
 function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {

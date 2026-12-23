@@ -17,7 +17,10 @@ export interface BlueprintBlock {
   blockEntity?: Compound
 }
 
+export type StateGroups = Map<string, { state: BlueprintState; blockIndices: number[] }>
+
 export interface StructureBlueprint {
+  groups?: StateGroups
   name: string
   format: 'vanilla_nbt' | 'sponge_schem' | 'litematic' | 'normalized_json'
   dataVersion?: number
@@ -35,7 +38,7 @@ const MAX_VISIBLE_BLOCKS = 600_000
 export function parseBlueprint(input: Uint8Array, name: string, signal?: AbortSignal): StructureBlueprint {
   throwIfAborted(signal)
   if (name.toLocaleLowerCase().endsWith('.json')) {
-    const text = new TextDecoder().decode(input)
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(input)
     throwIfAborted(signal)
     return parseNormalizedJson(text, name, signal)
   }
@@ -249,7 +252,9 @@ function parseLitematic(root: Compound, name: string, signal?: AbortSignal): Str
 }
 
 function parseNormalizedJson(text: string, name: string, signal?: AbortSignal): StructureBlueprint {
-  const root = JSON.parse(text) as Compound
+  const groups: StateGroups = new Map()
+  const root = requireCompound(JSON.parse(text), 'blueprint')
+  if (!Array.isArray(root.blocks)) throw new Error('Missing blocks')
   throwIfAborted(signal)
   const size = readListVec3(root.size, 'size')
   assertVolume(size)
@@ -260,24 +265,35 @@ function parseNormalizedJson(text: string, name: string, signal?: AbortSignal): 
     const raw = rawBlocks[index]
     const block = requireCompound(raw, `blocks[${index}]`)
     const stateRaw = requireCompound(block.state, `blocks[${index}].state`)
-    const id = String(stateRaw.id ?? 'minecraft:air')
+    if (typeof stateRaw.id !== 'string' || !stateRaw.id) throw new Error('Missing block ID')
+    const id = stateRaw.id
+    if (isAir(id)) continue
+    assertBlockCount(blocks.length + 1)
     const properties = isCompound(stateRaw.properties)
       ? Object.fromEntries(Object.entries(stateRaw.properties).map(([key, value]) => [key, String(value)]))
       : {}
-    if (!isAir(id)) {
-      blocks.push({ position: readListVec3(block.position ?? block.pos, `blocks[${index}].position`), state: { id, properties } })
+    const key = stateKey({ id, properties })
+    let group = groups.get(key)
+    if (!group) {
+      group = { state: { id, properties }, blockIndices: [] }
+      groups.set(key, group)
     }
+    const position = readListVec3(block.position ?? block.pos, 'blocks[].position')
+    if (position.some((v, axis) => !Number.isInteger(v) || v < 0 || v >= size[axis])) throw new Error('Invalid block position')
+    group.blockIndices.push(blocks.length)
+    blocks.push({ position, state: group.state })
+    rawBlocks[index] = null
   }
-  assertBlockCount(blocks.length)
   return {
     name,
     format: 'normalized_json',
     size,
     blocks,
-    paletteSize: new Set(blocks.map((block) => stateKey(block.state))).size,
-    blockEntityCount: 0,
-    entityCount: 0,
-    warnings: [],
+    groups,
+    paletteSize: groups.size,
+    blockEntityCount: tagList(root.blockEntities).length,
+    entityCount: tagList(root.entities).length,
+    warnings: tagList(root.warnings).filter((warning): warning is string => typeof warning === 'string'),
   }
 }
 
@@ -386,13 +402,37 @@ function isCompound(raw: unknown): raw is Compound {
 function assertVolume(size: Vec3) {
   if (size.some((value) => !Number.isInteger(value) || value <= 0)) throw new Error(`蓝图尺寸无效：${size.join('×')}`)
   const volume = size[0] * size[1] * size[2]
-  if (volume > MAX_VOLUME) throw new Error(`蓝图体积 ${volume.toLocaleString()} 超过前端安全上限 ${MAX_VOLUME.toLocaleString()}`)
+  if (volume > MAX_VOLUME) throw new BlueprintLimitError('volume', MAX_VOLUME)
+}
+
+export class BlueprintLimitError extends Error {
+  code: string
+  limit: number
+  constructor(code: string, limit: number) {
+    super(`Blueprint ${code} exceeds ${limit}`)
+    this.code = code
+    this.limit = limit
+  }
 }
 
 function assertBlockCount(count: number) {
-  if (count > MAX_VISIBLE_BLOCKS) {
-    throw new Error(`可见方块数超过前端安全上限 ${MAX_VISIBLE_BLOCKS.toLocaleString()}，请先分割蓝图或使用服务端生成预览`)
+  if (count > MAX_VISIBLE_BLOCKS) throw new BlueprintLimitError('blocks', MAX_VISIBLE_BLOCKS)
+}
+
+export function groupBlueprint(blueprint: StructureBlueprint, signal?: AbortSignal) {
+  if (blueprint.groups) return blueprint.groups
+  const groups: StateGroups = new Map()
+  const keys = new Map<BlueprintState, string>()
+  for (let i = 0; i < blueprint.blocks.length; i++) {
+    abortCheckpoint(signal, i)
+    const { state } = blueprint.blocks[i]
+    const key = keys.get(state) ?? stateKey(state)
+    keys.set(state, key)
+    const group = groups.get(key) ?? { state, blockIndices: [] }
+    group.blockIndices.push(i)
+    groups.set(key, group)
   }
+  return groups
 }
 
 function abortCheckpoint(signal: AbortSignal | undefined, position: number) {

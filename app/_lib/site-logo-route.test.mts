@@ -8,6 +8,7 @@ import { loadMetadataSiteName } from "./site-brand-metadata.mts";
 
 let uploadRoute: typeof import("../api/site-logo/route.ts");
 let assetRoute: typeof import("../site-assets/[fileName]/route.ts");
+const oldInternal = process.env.INTERNAL_API_BASE_URL;
 const oldOrigins = process.env.SITE_ASSET_ORIGINS;
 const oldAPIBase = process.env.NEXT_PUBLIC_API_BASE_URL;
 const apiPrefix = "/service";
@@ -49,11 +50,14 @@ const backend = createServer(async (request, response) => {
 before(async () => {
   await new Promise<void>((resolve, reject) => { backend.once("error", reject); backend.listen(0, "127.0.0.1", resolve); });
   process.env.NEXT_PUBLIC_API_BASE_URL = `http://127.0.0.1:${(backend.address() as AddressInfo).port}${apiPrefix}`;
+  delete process.env.INTERNAL_API_BASE_URL;
   process.env.SITE_ASSET_ORIGINS = "https://storage.example.test";
   uploadRoute = await import("../api/site-logo/route.ts");
   assetRoute = await import("../site-assets/[fileName]/route.ts");
 });
 after(async () => {
+  if (oldInternal === undefined) delete process.env.INTERNAL_API_BASE_URL;
+  else process.env.INTERNAL_API_BASE_URL = oldInternal;
   if (oldAPIBase === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
   else process.env.NEXT_PUBLIC_API_BASE_URL = oldAPIBase;
   if (oldOrigins === undefined) delete process.env.SITE_ASSET_ORIGINS;
@@ -214,4 +218,13 @@ test("the logo proxy relays verified version headers from the access probe and t
     storageHeaders = {};
     accessStatus = 204;
   }
+});
+
+if (!process.env.MCMODS_LOGO_CHILD) test("inherited internal API cannot divert logo requests outside the fixture", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const env = { ...process.env, INTERNAL_API_BASE_URL: "http://127.0.0.1:1", MCMODS_LOGO_CHILD: "1" };
+  Reflect.deleteProperty(env, "NODE_TEST_CONTEXT");
+  const child = spawnSync(process.execPath, ["--test", fileURLToPath(import.meta.url)], { env, encoding: "utf8", timeout: 30_000 });
+  assert.equal(child.status, 0, child.stderr + child.stdout);
 });

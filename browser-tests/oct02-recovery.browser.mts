@@ -383,9 +383,10 @@ test("OCT02 server submission freezes its snapshot and retains it after a failed
 
 test("OCT02 release upload freezes file metadata and keeps it available after failure", { timeout: 30_000 }, async () => {
   let uploads = 0;
+  const registrations: string[] = [];
   const started = Promise.withResolvers<void>();
   const pending = Promise.withResolvers<APIReply>();
-  const browser = await controlled(({ path, method, url }) => {
+  const browser = await controlled(({ path, method, url, body }) => {
     if (path === "/api/v1/auth/me") return { data: projectActor("uploader1", "project.download.upload.download1") };
     if (path === "/api/v1/content-projects/plugin/upload-fixture") return { data: {
       id: "download1", siteId: "upload-fixture", projectType: "plugin", defaultLocale: "en-US",
@@ -399,7 +400,14 @@ test("OCT02 release upload freezes file metadata and keeps it available after fa
     if (path === "/api/v1/comment-targets/plugin/download1/comments") return { data: { items: [], total: 0, target: { type: "plugin", key: "download1", title: "Release fixture", url: "/plugins/upload-fixture" }, nextCursor: "", capabilities: { canCreate: false } } };
     if (path === "/api/v1/ratings/plugin/download1") return { data: { targetType: "plugin", targetId: "download1", ratingCount: 0, overallAverage: 0, dimensions: [], heatScore: 0, engagement: { views: 0, downloads: 0, favorites: 0, comments: 0 }, canRate: false, canViewReviews: false } };
     if (path === "/api/v1/projects/plugin/download1/files" && method === "GET") return { data: { items: [], source: url.searchParams.get("source"), limit: 20, hasMore: false, nextCursor: "", versions: ["1.21"], loaders: ["paper"], providers: {}, warnings: {}, canUpload: true, uploadPermission: "project.download.upload.download1" } };
-    if (path === "/api/v1/projects/plugin/download1/files/uploads/presign") { uploads++; started.resolve(); return pending.promise; }
+    if (path === "/api/v1/projects/plugin/download1/files/uploads/presign") {
+      if (++uploads === 1) { started.resolve(); return pending.promise; }
+      return { data: { uploadRequired: false, file: { id: "file001" } } };
+    }
+    if (path === "/api/v1/projects/plugin/download1/files" && method === "POST") {
+      registrations.push(body);
+      return registrations.length === 1 ? { status: 503, error: "Registration interrupted" } : { data: { id: "created" } };
+    }
   });
   try {
     const { page } = browser;
@@ -419,6 +427,16 @@ test("OCT02 release upload freezes file metadata and keeps it available after fa
     assert.equal(await form.getByLabel("Project version", { exact: true }).inputValue(), "1.0.0");
     assert.equal(await form.getByLabel("Display name", { exact: true }).inputValue(), "fixture");
     assert.equal(await form.getByLabel("Display name", { exact: true }).isDisabled(), false);
+    await form.getByRole("button", { name: "Upload file", exact: true }).click();
+    await form.getByText("Registration interrupted", { exact: true }).waitFor();
+    await page.reload();
+    await summary.click();
+    await form.getByRole("button", { name: "Retry", exact: true }).click();
+    await form.getByRole("button", { name: "Upload file", exact: true }).waitFor();
+    assert.equal(uploads, 2, "re-register the completed file without a third upload");
+    assert.equal(registrations.length, 2);
+    assert.equal(registrations[0], registrations[1]);
+    assert.equal(JSON.parse(registrations[1]).ossFileId, "file001");
   } finally { pending.resolve({ status: 503, error: "Controlled release upload failure" }); await browser.close(); }
 });
 

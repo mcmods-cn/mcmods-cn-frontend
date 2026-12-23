@@ -6,11 +6,8 @@ import { useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import { processEvidenceUploadBatch } from "../_lib/report-evidence-batch";
 import {
-  completeOSSUpload,
-  computeFileSHA256,
+  uploadBoundFile,
   formatBytes,
-  OSSDirectUploadTicket,
-  putFileToOSS,
 } from "../_lib/oss-upload";
 import { FileDropZone } from "./file-drop-zone";
 
@@ -130,25 +127,10 @@ function ReportDialogContent({ targetType, targetId, targetSummary, targetAuthor
     setEvidenceFailures([]);
     try {
       await processEvidenceUploadBatch(files, async (file) => {
-        const sha256 = await computeFileSHA256(file, { signal: request.signal });
-        request.signal.throwIfAborted();
-        const ticket = await apiRequest<OSSDirectUploadTicket>("/api/v1/reports/evidence/uploads", {
-          method: "POST",
-          signal: request.signal,
-          body: JSON.stringify({
-            originalName: file.name,
-            contentType: file.type || "application/octet-stream",
-            sizeBytes: file.size,
-            sha256,
-            category: "report_evidence",
-            source: "report_evidence",
-          }),
-        }, token);
-        request.signal.throwIfAborted();
-        if (ticket.uploadRequired !== false) await putFileToOSS(ticket, file, undefined, { signal: request.signal });
-        const completed = ticket.uploadRequired === false && ticket.file?.id
-          ? ticket.file
-          : await completeOSSUpload<{ id: string; originalName?: string; sizeBytes?: number }>("/api/v1/reports/evidence/uploads/complete", ticket, token, request.signal);
+        const completed = await uploadBoundFile(file, token, {
+          root: "/api/v1/reports/evidence/uploads", signal: request.signal,
+          category: "report_evidence", source: "report_evidence",
+        });
         return { id: completed.id, originalName: completed.originalName || file.name, sizeBytes: completed.sizeBytes ?? file.size };
       }, (uploaded) => {
         setEvidence((current) => current.some((item) => item.id === uploaded.id) ? current : [...current, uploaded]);

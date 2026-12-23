@@ -1,9 +1,10 @@
 "use client";
 
 import { aiTranslationTaskTypes, runAITranslationTask } from "../_lib/admin-ai-tasks";
-import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { apiRequest } from "../_lib/api";
-import { captureAuthenticatedSession } from "../_lib/auth";
+import { FormEvent, ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { ApiError, apiRequest } from "../_lib/api";
+import { captureAuthenticatedSession, continueVerifiedLogin } from "../_lib/auth";
+import { withVerifiedSession } from "../_lib/verified-session-write";
 import { appendPermissionEntries, isRoleBinding, saveChangedPermissionNodes } from "../_lib/permission-editor.mts";
 import { withAdminWriteLock } from "../_lib/checked-admin-write.mts";
 import { hasSameI18nPlaceholders } from "../_lib/i18n-message.mts";
@@ -27,6 +28,49 @@ async function ensurePermissionNodes(catalog: PermissionCatalog, codes: string[]
       existing.add(code);
     }
   });
+}
+
+function validVersion(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function writableEntries(entries: RolePermissionEntry[], user = false) {
+  return entries.map(({ code, allow, expiresAt }) => ({
+    code, allow: user && isRoleBinding(code) ? true : allow, expiresAt: expiresAt || undefined,
+  }));
+}
+
+type PermissionConflictData = { version: number; [key: string]: unknown };
+
+function permissionConflict(error: unknown, code: string) {
+  if (!(error instanceof ApiError) || error.status !== 409 || error.code !== code) return;
+  const remote = error.details as PermissionConflictData | undefined;
+  if (validVersion(remote?.version)) return remote;
+}
+
+function PermissionConflict({ local, remote, onCompare }: {
+  local: Record<string, unknown>; remote: PermissionConflictData; onCompare: () => void;
+}) {
+  const { t } = useI18n();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.focus(), [remote]);
+  const fields = Object.keys(local).filter(key => JSON.stringify(local[key]) !== JSON.stringify(remote[key]));
+  return <div ref={ref} role="alert" tabIndex={-1} className="focus-ring grid min-w-0 gap-3 border border-[var(--red)] p-3">
+    <strong>{t("admin.governance.editConflict")}</strong>
+    <div className="grid max-h-72 min-w-0 gap-2 overflow-auto sm:grid-cols-2">
+      {[local, remote].map((value, i) => <div className="min-w-0" key={i}>
+        <h3>{t(i ? "admin.remoteGrant" : "admin.localGrant")}</h3>
+        <pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(Object.fromEntries(fields.map(key => [key, value[key]])), null, 2)}</pre>
+      </div>)}
+    </div>
+    <button className="button-secondary focus-ring" type="button" onClick={onCompare}>{t("admin.compareGrant")}</button>
+  </div>;
+}
+
+function roleFields(draft: Role) {
+  const { name, description, translations, code, weight, parents, permissionEntries, version } = withFallbackLocalizedText(draft);
+  return { code, name, description, translations, weight, parents: splitCodes(parents.join(",")), version,
+    permissionEntries: writableEntries(permissionEntries) };
 }
 
 function PermissionGroupEditor({
@@ -56,6 +100,7 @@ function PermissionGroupEditor({
   const [selectedPermissionIndexes, setSelectedPermissionIndexes] = useState<number[]>([]);
   const [message, setMessage] = useState("");
   const selectionVersion = useRef(0);
+  const [conflict, setConflict] = useState<PermissionConflictData>();
   const savePending = useRef(false);
   const adding = useRef<number | null>(null);
   const [addingNodes, setAddingNodes] = useState(false);
@@ -73,6 +118,7 @@ function PermissionGroupEditor({
     setSelectedCode(role.code);
     setDraft(cloneRole(role));
     setSelectedPermissionIndexes([]);
+    setConflict(undefined);
     setMessage("");
   }
 
@@ -86,6 +132,7 @@ function PermissionGroupEditor({
     setSelectedCode("");
     setDraft({ code: "", name: "", description: "", translations: {}, weight: 0, parents: [], permissions: [], permissionEntries: [] });
     setSelectedPermissionIndexes([]);
+    setConflict(undefined);
     setMessage("");
   }
 
@@ -150,14 +197,15 @@ function PermissionGroupEditor({
       setMessage(t("admin.permissionLoginRequired"));
       return;
     }
-    const payload = {
-      ...withFallbackLocalizedText(currentDraft),
-      parents: splitCodes(currentDraft.parents.join(",")),
-      permissions: currentDraft.permissionEntries.map((permission) => permission.code),
-      permissionEntries: currentDraft.permissionEntries,
-    };
     const creating = selectedCode === "";
-    if (savePending.current || adding.current !== null) return;
+    if (savePending.current || adding.current !== null || conflict) return;
+    if (!creating && !validVersion(currentDraft.version)) {
+      setMessage(t("admin.permissionVersionMissing"));
+      return;
+    }
+    const clear = !creating && currentDraft.permissionEntries.length === 0;
+    if (clear && !window.confirm(t("admin.clearGrants", { name: currentDraft.code }))) return;
+    const payload = { ...roleFields(currentDraft), confirmClear: clear || undefined };
     savePending.current = true;
     const requestedSelectionVersion = selectionVersion.current;
     setSaving(true);
@@ -167,13 +215,18 @@ function PermissionGroupEditor({
         { method: creating ? "POST" : "PUT", body: JSON.stringify(payload) },
         token,
       );
+      if (requestedSelectionVersion === selectionVersion.current) {
+        setSelectedCode(saved.code);
+        setDraft(cloneRole(saved));
+        setSelectedPermissionIndexes([]);
+        setMessage(t("admin.roleSaved"));
+      }
       await refreshCatalog();
-      if (requestedSelectionVersion !== selectionVersion.current) return;
-      setSelectedCode(saved.code);
-      setDraft(cloneRole(saved));
-      setMessage(t("admin.roleSaved"));
     } catch (error) {
-      if (requestedSelectionVersion === selectionVersion.current) setMessage(cleanError(error));
+      if (requestedSelectionVersion !== selectionVersion.current) return;
+      const remote = permissionConflict(error, "ROLE_CONFLICT");
+      if (remote && remote.code === currentDraft.code) setConflict(remote);
+      else setMessage(cleanError(error));
     } finally {
       savePending.current = false;
       setSaving(false);
@@ -186,6 +239,7 @@ function PermissionGroupEditor({
       setMessage(t("admin.selectExistingRole"));
       return;
     }
+    const selection = selectionVersion.current;
     if (!window.confirm(t("admin.confirmDeleteRole", { code: currentDraft.code }))) return;
     try {
       await apiRequest<{ ok: boolean }>(
@@ -194,11 +248,13 @@ function PermissionGroupEditor({
         token,
       );
       await refreshCatalog();
-      setSelectedCode("");
-      setDraft({ code: "", name: "", description: "", translations: {}, weight: 0, parents: [], permissions: [], permissionEntries: [] });
+      if (selection !== selectionVersion.current) return;
+      startCreateRole();
       setMessage(t("admin.roleDeleted"));
     } catch (error) {
-      setMessage(cleanError(error));
+      if (selection !== selectionVersion.current) return;
+      const details = error instanceof ApiError && error.code === "ROLE_IN_USE" ? error.details : undefined;
+      setMessage(cleanError(error) + (details ? " " + JSON.stringify(details) : ""));
     }
   }
 
@@ -352,7 +408,7 @@ function PermissionGroupEditor({
                   {t("admin.deleteRole")}
                 </button>
               ) : null}
-              <button className="button-primary focus-ring" type="submit">
+              <button className="button-primary focus-ring" type="submit" disabled={!!conflict}>
                 {t("admin.saveRole")}
               </button>
             </div>
@@ -378,6 +434,10 @@ function PermissionGroupEditor({
                 onTargetLocaleChange={setTargetLocale}
               />
             </label>
+            {conflict && <PermissionConflict local={roleFields(currentDraft)} remote={conflict} onCompare={() => {
+              setDraft({ ...currentDraft, version: conflict.version });
+              setConflict(undefined);
+            }} />}
             {message ? <InlineMessage text={message} /> : null}
           </div>
         </fieldset>
@@ -968,23 +1028,51 @@ function PermissionCatalogEditor({
     savingNodes.current = true;
     setSaving(true);
     setMessage("");
+    const initial = captureAuthenticatedSession(token);
+    const version = editVersion.current;
+    const current = () => editVersion.current === version;
+    const changes = draft.map(permission => ({ code: permission.code, body: permissionPayload(permission) }))
+      .filter(item => baseline.current.get(item.code) !== item.body);
+    // Each POST advances RBAC. A refresh can interrupt a verification or a
+    // read-back, so restart from the dirty baseline under the same login.
+    const read = async (code: string) => {
+      const session = await continueVerifiedLogin(token, initial);
+      const remote = normalizePermissionCatalog(await apiRequest<PermissionCatalog>("/api/v1/admin/permissions", { signal: session.signal }, token));
+      const permission = remote.permissions.find(item => item.code === code);
+      return permission && permissionPayload(permission);
+    };
     try {
-      const session = captureAuthenticatedSession(token);
-      await withAdminWriteLock("permission-catalog", () => saveChangedPermissionNodes(
-        baseline.current, draft.map((permission) => ({ code: permission.code, body: permissionPayload(permission) })),
-        async (code) => {
-          const remote = normalizePermissionCatalog(await apiRequest<PermissionCatalog>("/api/v1/admin/permissions", {}, token));
-          const permission = remote.permissions.find((item) => item.code === code);
-          return permission && permissionPayload(permission);
-        },
-        (body) => apiRequest("/api/v1/admin/permissions", { method: "POST", body }, token),
-        session.isCurrent, (code) => `${code} · ${t("admin.governance.editConflict")}`,
-      ));
-      if (!session.isCurrent()) return;
+      await withAdminWriteLock("permission-catalog", async () => {
+        for (const item of changes) {
+          for (let attempt = 0; ; attempt++) {
+            try {
+              await saveChangedPermissionNodes(baseline.current, [item], read, async body => {
+                const session = await continueVerifiedLogin(token, initial);
+                await withVerifiedSession(token, session, async () => {
+                  const latest = await read(item.code);
+                  if (latest === body) return;
+                  if (latest !== baseline.current.get(item.code)) throw new Error(item.code + " · " + t("admin.governance.editConflict"));
+                  session.signal.throwIfAborted();
+                  if (!current()) throw new DOMException("Draft changed", "AbortError");
+                  await apiRequest("/api/v1/admin/permissions", { method: "POST", body, signal: session.signal }, token);
+                });
+              }, current, code => code + " · " + t("admin.governance.editConflict"));
+              if (!current()) throw new DOMException("Draft changed", "AbortError");
+              break;
+            } catch (error) {
+              if (!current() || attempt >= 3 || !(error instanceof DOMException && error.name === "AbortError")) throw error;
+              await continueVerifiedLogin(token, initial);
+            }
+          }
+        }
+      });
+      await continueVerifiedLogin(token, initial);
       await refreshCatalog();
       setMessage(t("admin.permissionListSaved"));
     } catch (error) {
-      setMessage(cleanError(error));
+      const list = (saved: boolean) => changes.filter(item => (baseline.current.get(item.code) === item.body) === saved)
+        .map(item => item.code).join(", ") || "—";
+      setMessage(cleanError(error) + " " + t("admin.permissionProgress", { saved: list(true), pending: list(false) }));
     } finally {
       savingNodes.current = false;
       setSaving(false);
@@ -1179,6 +1267,7 @@ function UserRolePanel({
   const adding = useRef<number | null>(null);
   const [addingNodes, setAddingNodes] = useState(false);
   useEffect(() => () => { selectionVersion.current += 1; }, [identity]);
+  const [conflict, setConflict] = useState<PermissionConflictData>();
   const savePending = useRef(false);
   const [details, setDetails] = useState<UserPermissionDetails | null>(null);
   const [draft, setDraft] = useState<UserPermissionEntry[]>([]);
@@ -1191,6 +1280,7 @@ function UserRolePanel({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const hasLoadedPermissions = details !== null && loadedIdentity === identity;
+  const missingVersion = useEffectEvent(() => t("admin.permissionVersionMissing"));
 
   useEffect(() => {
     if (!token || !userId) return;
@@ -1202,6 +1292,7 @@ function UserRolePanel({
           {},
           token,
         );
+        if (!validVersion(data.version)) throw new Error(missingVersion());
         if (!cancelled) {
           setLoadedIdentity(identity);
           setMessage("");
@@ -1234,25 +1325,33 @@ function UserRolePanel({
   }, [identity, loadAttempt, userId, token]);
 
   async function saveUserPermissions() {
-    if (!canWrite || !selectedUser || !hasLoadedPermissions || adding.current !== null || savePending.current) return;
+    if (!canWrite || !selectedUser || !hasLoadedPermissions || adding.current !== null || savePending.current || conflict) return;
     if (!token) {
       setMessage(t("admin.permissionLoginRequired"));
       return;
     }
+    const clear = draft.length === 0;
+    if (clear && !window.confirm(t("admin.clearGrants", { name: selectedUser.username }))) return;
     savePending.current = true;
     const requestedSelectionVersion = selectionVersion.current;
     setSaving(true);
     setMessage("");
     try {
-      await apiRequest<{ ok: boolean }>(
+      const result = await apiRequest<{ ok: boolean; version: number }>(
         `/api/v1/admin/users/${selectedUser.id}/permissions`,
-        { method: "PUT", body: JSON.stringify({ permissions: draft.map((entry) => isRoleBinding(entry.code) ? { ...entry, allow: true } : entry) }) },
-        token,
+        { method: "PUT", body: JSON.stringify({
+          version: details.version, permissions: writableEntries(draft, true), confirmClear: clear || undefined,
+        }) }, token,
       );
+      if (!result.ok || !validVersion(result.version)) throw new Error(t("admin.permissionVersionMissing"));
+      if (requestedSelectionVersion === selectionVersion.current) setDetails({ ...details, version: result.version });
       await refreshUsers();
       if (requestedSelectionVersion === selectionVersion.current) setMessage(t("admin.userPermissionsSaved"));
     } catch (error) {
-      if (requestedSelectionVersion === selectionVersion.current) setMessage(cleanError(error));
+      if (requestedSelectionVersion !== selectionVersion.current) return;
+      const remote = permissionConflict(error, "GRANTS_CONFLICT");
+      if (remote && Array.isArray(remote.permissions)) setConflict(remote);
+      else setMessage(cleanError(error));
     } finally {
       savePending.current = false;
       setSaving(false);
@@ -1335,6 +1434,7 @@ function UserRolePanel({
                 setChosenUser(user);
                 setLoadedIdentity(undefined);
                 setDetails(null);
+                setConflict(undefined);
                 setDraft([]);
                 setBulkPermissionInput("");
                 setBulkPermissionName("");
@@ -1367,10 +1467,14 @@ function UserRolePanel({
               <p className="mt-2 text-sm text-[var(--muted)]">{t("admin.noRoleAssigned")}</p>
             )}
           </div>
-          <button className="button-primary focus-ring" disabled={!canWrite || !selectedUser || !hasLoadedPermissions || saving || addingNodes} type="button" onClick={saveUserPermissions}>
+          <button className="button-primary focus-ring" disabled={!canWrite || !selectedUser || !hasLoadedPermissions || saving || addingNodes || !!conflict} type="button" onClick={saveUserPermissions}>
             {saving ? t("admin.saving") : t("admin.saveUserPermissions")}
           </button>
         </div>
+        {conflict && details && <PermissionConflict local={{ version: details.version, permissions: writableEntries(draft, true) }} remote={conflict} onCompare={() => {
+          setDetails({ ...details, version: conflict.version });
+          setConflict(undefined);
+        }} />}
         {message ? <div className="px-4"><InlineMessage text={message} /></div> : null}
         {!hasLoadedPermissions && selectedUser ? <div className="p-4" role="status"><p>{message || t("common.loading")}</p>{message ? <button className="button-secondary focus-ring mt-2" type="button" onClick={() => { setMessage(""); setLoadAttempt((value) => value + 1); }}>{t("common.retry")}</button> : null}</div> : null}
         <fieldset disabled={!canWrite || !hasLoadedPermissions || saving || addingNodes} className="contents">

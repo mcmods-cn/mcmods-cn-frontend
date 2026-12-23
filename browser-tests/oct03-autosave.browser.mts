@@ -9,6 +9,14 @@ after(async () => { await fixture.close(); });
 
 const editPath = "/news/oct03edit/edit";
 const updatedAt = "2026-10-03T00:00:00Z";
+function draftReceipt(body: string) {
+  const { generation, baseRevision, clientSequence } = JSON.parse(body);
+  assert.equal(generation, 1);
+  assert.ok(Number.isSafeInteger(baseRevision) && baseRevision >= 0);
+  assert.equal(clientSequence, baseRevision + 1);
+  return { data: { updatedAt, generation, revision: baseRevision + 1, clientSequence } };
+}
+
 const payload = (title: string) => ({ kind: "news", category: "site", title, sourceLocale: "en-US", bodyMarkdown: "Synthetic body", minecraftVersions: [], modVersionMin: "", modVersionMax: "", severity: "minor", hasFix: false, issueUrl: "", bountyCurrency: "", bountyAmount: 0, projects: [], resources: [] });
 const providers: APIHandler = ({ path }) => {
   if (path === "/api/v1/community/posts/oct03edit") return { data: { ...payload("A"), id: "oct03edit", publishedRevisionId: "oct03rev", coverFileId: "", coverUrl: "" } };
@@ -41,7 +49,7 @@ test("OCT03 BUG126 A to B to A persists both changes and skips only the latest s
   const browser = await fixture.page(async request => {
     if (request.path === "/api/v1/users/me/drafts" && request.method === "POST") {
       titles.push(JSON.parse(request.body).payload.title);
-      return { data: { updatedAt } };
+      return draftReceipt(request.body);
     }
     return providers(request);
   });
@@ -74,7 +82,7 @@ test("OCT03 BUG126 edits during an in-flight save follow up once and failed foll
       titles.push(JSON.parse(request.body).payload.title);
       if (titles.length === 1) { started(); await blocked; }
       if (titles.length === 2) return { status: 503, code: "DRAFT_TEST_UNAVAILABLE", error: "Synthetic follow-up failure" };
-      return { data: { updatedAt } };
+      return draftReceipt(request.body);
     }
     return providers(request);
   });
@@ -104,7 +112,7 @@ test("OCT03 BUG126 restoring remote B then reverting to editor A is saved", { ti
     if (request.path === "/api/v1/users/me/drafts/oct03draft") return { data: { draftKey: "community:news:oct03edit", payload: payload("remote B"), updatedAt } };
     if (request.path === "/api/v1/users/me/drafts" && request.method === "POST") {
       titles.push(JSON.parse(request.body).payload.title);
-      return { data: { updatedAt } };
+      return draftReceipt(request.body);
     }
     return providers(request);
   });
@@ -133,7 +141,7 @@ for (const sameActor of [false, true]) test(`OCT03 BUG126 a late restore cannot 
   const requestB = new Promise<void>(resolve => { startedB = resolve; });
   const titles: string[] = [];
   const browser = await fixture.page(async request => {
-    if (request.path === "/api/v1/auth/me") return { data: { id: actor, username: actor, email: `${actor}@example.invalid`, roleCodes: [], permissionRules: [{ code: "*", allow: true, priority: 100 }] } };
+    if (request.path === "/api/v1/auth/me") return { data: { id: actor, username: actor, email: `${actor}@example.invalid`, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [{ code: "*", allow: true, priority: 100 }] } };
     if (request.path === "/api/v1/users/me/drafts/oct03draft") {
       restores++;
       if (restores === 1) { startedA(); await delayedA; return { data: { draftKey: "community:news:oct03edit", payload: payload("Private old session draft"), updatedAt } }; }
@@ -142,7 +150,7 @@ for (const sameActor of [false, true]) test(`OCT03 BUG126 a late restore cannot 
         ? { status: 503, code: "DRAFT_TEST_UNAVAILABLE", error: "Synthetic new-session restore failure" }
         : { status: 403, code: "FORBIDDEN", error: "Draft belongs to another actor" };
     }
-    if (request.path === "/api/v1/users/me/drafts" && request.method === "POST") { titles.push(JSON.parse(request.body).payload.title); return { data: { updatedAt } }; }
+    if (request.path === "/api/v1/users/me/drafts" && request.method === "POST") { titles.push(JSON.parse(request.body).payload.title); return draftReceipt(request.body); }
     return providers(request);
   });
   try {
@@ -181,12 +189,14 @@ test("draft completion waits for a pending autosave before closing the active dr
       started.resolve();
       await resume.promise;
       events.push("autosave-saved");
-      return { data: { updatedAt } };
+      return draftReceipt(request.body);
     }
     if (request.path === "/api/v1/community/posts/oct03edit" && request.method === "PUT") {
       return { data: { id: "oct03edit", revisionId: "confirmed-revision", reviewStatus: "pending", changeRequestId: "review" } };
     }
     if (request.path === "/api/v1/users/me/drafts/complete") {
+      const { generation, baseRevision, clientSequence } = JSON.parse(request.body);
+      assert.deepEqual([generation, baseRevision, clientSequence], [1, 1, 2]);
       events.push("complete");
       completion.resolve();
       return { data: { completed: true } };
@@ -238,7 +248,7 @@ test("saved draft content never adopts a newer published revision without compar
       submissions.push(JSON.parse(request.body).baseRevisionId);
       return { status: 409, code: "COMMUNITY_POST_EDIT_CONFLICT", error: "Controlled revision race" };
     }
-    if (request.path === "/api/v1/users/me/drafts") return { data: { updatedAt } };
+    if (request.path === "/api/v1/users/me/drafts") return draftReceipt(request.body);
     return providers(request);
   });
   try {
@@ -264,7 +274,7 @@ test("the editor flushes unsampled input on in-app navigation before the fifteen
   const browser = await fixture.page(request => {
     if (request.path === "/api/v1/users/me/drafts" && request.method === "POST") {
       posted.resolve(JSON.parse(request.body));
-      return { data: { updatedAt } };
+      return draftReceipt(request.body);
     }
     if (request.path === "/api/v1/community/posts") return { data: { items: [], hasMore: false, nextCursor: "" } };
     if (request.path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
@@ -299,5 +309,38 @@ test("a failed exit save can be recovered by its owner after reloading the edito
     await page.getByText("A local copy from an interrupted save is available.").waitFor();
     await page.getByRole("button", { name: "Use saved copy", exact: true }).click();
     assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), "Recover this copy");
+  } finally { await browser.close(); }
+});
+
+test("ignoring a local recovery preserves it until a newer save is acknowledged", { timeout: 30_000 }, async () => {
+  let offline = true;
+  const browser = await fixture.page(request => {
+    if (request.path === "/api/v1/users/me/drafts" && request.method === "POST") {
+      return offline ? { status: 503, error: "Offline during exit" } : draftReceipt(request.body);
+    }
+    return providers(request);
+  });
+  try {
+    const { page } = browser;
+    await startEditing(page);
+    const title = page.getByLabel("Title", { exact: true });
+    await title.fill("Unconfirmed");
+    await autosaveTick(page);
+    await page.getByText("Draft autosave failed", { exact: true }).waitFor();
+    await page.reload();
+    const keep = page.getByRole("button", { name: "Keep current input", exact: true });
+    await keep.waitFor();
+    assert.ok(await page.locator("time[datetime]").count());
+    await keep.click();
+    const localKeys = () => page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("mcmods-draft-recovery:")));
+    assert.ok((await localKeys()).length);
+    offline = false;
+    await title.fill("Newer save");
+    await autosaveTick(page);
+    await page.getByText(/^Draft autosaved at /).waitFor();
+    assert.deepEqual(await localKeys(), []);
+    await page.reload();
+    await title.waitFor();
+    assert.equal(await keep.count(), 0);
   } finally { await browser.close(); }
 });

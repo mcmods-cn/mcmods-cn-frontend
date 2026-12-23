@@ -45,27 +45,56 @@ export async function computeFileSHA256(file: Blob, options: OSSFileHashOptions 
 
 async function computeFileSHA256InWorker(file: Blob, chunkSize: number, options: OSSFileHashOptions) {
   const worker = new Worker(new URL("./oss-sha256-worker.mjs", import.meta.url), { name: "oss-sha256", type: "module" });
+  const failed = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal, failed.signal]) : failed.signal;
+  const crash = (event: Event) => failed.abort(new Error((event as ErrorEvent).message || "File hashing worker failed"));
+  worker.addEventListener("error", crash);
+  worker.addEventListener("messageerror", crash);
+  async function exchange(buffer?: ArrayBuffer) {
+    let receive: ((event: MessageEvent<HashWorkerResponse>) => void) | undefined;
+    try {
+      return await hashStep(signal, () => new Promise<HashWorkerResponse>((resolve, reject) => {
+        receive = ({ data }) => data?.type === "error" ? reject(new Error(data.message)) : resolve(data);
+        worker.addEventListener("message", receive);
+        if (buffer) worker.postMessage({ type: "chunk", buffer }, [buffer]);
+        else worker.postMessage({ type: "finish" });
+      }));
+    } finally {
+      if (receive) worker.removeEventListener("message", receive);
+    }
+  }
   try {
     for (let offset = 0; offset < file.size; offset += chunkSize) {
-      throwIfHashAborted(options.signal);
       const end = Math.min(file.size, offset + chunkSize);
-      const buffer = await file.slice(offset, end).arrayBuffer();
-      throwIfHashAborted(options.signal);
-      const response = waitForHashWorker(worker, options.signal);
-      worker.postMessage({ type: "chunk", buffer }, [buffer]);
-      if ((await response).type !== "ack") throw new Error("file hashing worker returned an invalid chunk response");
+      const buffer = await hashStep(signal, () => file.slice(offset, end).arrayBuffer());
+      if ((await exchange(buffer))?.type !== "ack") throw new Error("Invalid hash worker acknowledgement");
       options.onProgress?.(end, file.size);
-      throwIfHashAborted(options.signal);
     }
-    const response = waitForHashWorker(worker, options.signal);
-    worker.postMessage({ type: "finish" });
-    const finished = await response;
-    if (finished.type !== "done" || !/^[a-f0-9]{64}$/.test(finished.sha256)) {
-      throw new Error("file hashing worker returned an invalid digest");
-    }
+    const finished = await exchange();
+    if (finished?.type !== "done" || !/^[a-f0-9]{64}$/.test(finished.sha256)) throw new Error("Invalid file digest");
     return finished.sha256;
   } finally {
+    worker.removeEventListener("error", crash);
+    worker.removeEventListener("messageerror", crash);
     worker.terminate();
+  }
+}
+
+// Bound each disk read and worker exchange independently, including startup.
+async function hashStep<T>(signal: AbortSignal | undefined, start: () => Promise<T>) {
+  throwIfHashAborted(signal);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancel: (() => void) | undefined;
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      cancel = () => reject(hashAbortReason(signal));
+      signal?.addEventListener("abort", cancel, { once: true });
+      timer = setTimeout(() => reject(new DOMException("File hashing timed out", "TimeoutError")), 60_000);
+      start().then(resolve, reject);
+    });
+  } finally {
+    clearTimeout(timer);
+    if (cancel) signal?.removeEventListener("abort", cancel);
   }
 }
 
@@ -74,7 +103,7 @@ async function computeFileSHA256WithoutWorker(file: Blob, chunkSize: number, opt
   for (let offset = 0; offset < file.size; offset += chunkSize) {
     throwIfHashAborted(options.signal);
     const end = Math.min(file.size, offset + chunkSize);
-    const buffer = await file.slice(offset, end).arrayBuffer();
+    const buffer = await hashStep(options.signal, () => file.slice(offset, end).arrayBuffer());
     throwIfHashAborted(options.signal);
     hasher.update(new Uint8Array(buffer));
     options.onProgress?.(end, file.size);
@@ -83,36 +112,6 @@ async function computeFileSHA256WithoutWorker(file: Blob, chunkSize: number, opt
   }
   throwIfHashAborted(options.signal);
   return hasher.digestHex();
-}
-
-function waitForHashWorker(worker: Worker, signal?: AbortSignal) {
-  return new Promise<HashWorkerResponse>((resolve, reject) => {
-    const cleanup = () => {
-      worker.removeEventListener("message", onMessage);
-      worker.removeEventListener("error", onError);
-      signal?.removeEventListener("abort", onAbort);
-    };
-    const onMessage = (event: MessageEvent<HashWorkerResponse>) => {
-      cleanup();
-      if (event.data?.type === "error") {
-        reject(new Error(event.data.message));
-        return;
-      }
-      resolve(event.data);
-    };
-    const onError = (event: ErrorEvent) => {
-      cleanup();
-      reject(new Error(event.message || "file hashing worker failed"));
-    };
-    const onAbort = () => {
-      cleanup();
-      reject(hashAbortReason(signal));
-    };
-    worker.addEventListener("message", onMessage);
-    worker.addEventListener("error", onError);
-    signal?.addEventListener("abort", onAbort, { once: true });
-    if (signal?.aborted) onAbort();
-  });
 }
 
 function normalizedHashChunkSize(value = OSS_HASH_CHUNK_BYTES) {

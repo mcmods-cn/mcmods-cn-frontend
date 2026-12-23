@@ -121,6 +121,7 @@ function ModContentResourceEditorSession({
   const [rootSection, setRootSection] = useState<ModContentSection>();
   const [categories, setCategories] = useState<ModContentSection[]>([]);
   const [selectedSectionId, setSelectedSectionId] = useState(sectionId);
+  const [importGeneration, setImportGeneration] = useState<string>();
   const [publishedRevisionId, setPublishedRevisionId] = useState<string>();
   const [iconSmallFilePublicId, setIconSmallFilePublicId] = useState("");
   const [iconFilePublicId, setIconFilePublicId] = useState("");
@@ -221,6 +222,7 @@ function ModContentResourceEditorSession({
           setLocalizations(resourceDetail.localizations.length
             ? resourceDetail.localizations.map(editorLocalization)
             : [emptyLocalization(asEditableLocale(resourceDetail.defaultLocale, initialLocale))]);
+          setImportGeneration(resourceDetail.importGeneration);
           setPublishedRevisionId(resourceDetail.publishedRevisionId);
           setIconSmallFilePublicId(resourceDetail.iconSmallFilePublicId || "");
           const manualIconId = resourceDetail.iconFilePublicId || resourceVersion.iconFileId || "";
@@ -518,6 +520,7 @@ function ModContentResourceEditorSession({
           ...payload,
           resourcePublicId: resourceId,
           baseRevisionId: publishedRevisionId,
+          baseImportGeneration: importGeneration,
         }, token, request.signal);
       if (request.signal.aborted) return;
       const nextResourceId = mode === "create" ? result.publicId : resourceId;

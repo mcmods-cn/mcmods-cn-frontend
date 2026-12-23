@@ -37,3 +37,11 @@ test("details directives preserve a formatted label or supply the site default f
   assert.match(html, /<summary[^>]*>Details<\/summary>/);
   assert.equal(html.split("Read").length - 1, 1);
 });
+
+test("definitions preserve source lines and share code boundaries with custom tokens", () => {
+  const source = "*[X]: explanation\n\n## X\n[icon:x] `[icon:x]`\n\n    [icon:x]";
+  const result = prepareMarkdownDefinitions(source, { abbreviations: true, footnotes: true },
+    text => text.replaceAll("[icon:x]", "protected"));
+  assert.equal(result.text, "\n\n## X\nprotected `[icon:x]`\n\n    [icon:x]");
+  assert.equal(result.abbreviations.get("X"), "explanation");
+});

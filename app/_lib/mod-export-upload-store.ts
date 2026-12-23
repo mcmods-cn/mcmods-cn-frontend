@@ -81,10 +81,30 @@ export async function readPersistedModExportUploadTask(key: string, subjectId: s
       requestPromise<PersistedModExportUploadTask | undefined>(transaction.objectStore(taskStore).get(key)),
       requestPromise<PersistedModExportUploadFile | undefined>(transaction.objectStore(fileStore).get(key)),
     ]);
-    if (!task || !fileRecord?.file || !persistedModExportUploadTaskBelongsToSubject(task, subjectId)) return undefined;
-    if (task.key !== key || fileRecord.key !== key) return undefined;
-    return { task: sanitizeTask(task), file: fileRecord.file };
+    if (!task || (!fileRecord?.file && !task.fileId && !task.jobId && !task.completion) || !persistedModExportUploadTaskBelongsToSubject(task, subjectId)) return undefined;
+    if (task.key !== key || (fileRecord && fileRecord.key !== key)) return undefined;
+    return { task: sanitizeTask(task), file: fileRecord?.file };
   });
+}
+
+// The lock protects transport and cancellation. The IDB generation also
+// fences late callbacks queued by a previous owner after its page closed.
+export async function claimUploadTask(task: PersistedModExportUploadTask) {
+  return withUploadTransaction([taskStore], "readwrite", async transaction => {
+    const store = transaction.objectStore(taskStore);
+    const current = await requestPromise<PersistedModExportUploadTask | undefined>(store.get(task.key));
+    if (!current || current.attempt !== task.attempt || !persistedModExportUploadTaskBelongsToSubject(current, task.subjectId)) {
+      throw new DOMException("Superseded upload", "AbortError");
+    }
+    const claimed = sanitizeTask({ ...current, attempt: crypto.randomUUID(), updatedAt: Date.now() });
+    store.put(claimed);
+    return claimed;
+  });
+}
+
+export function withUploadOwnership<T>(key: string, run: () => Promise<T>, observe: () => void) {
+  if (!navigator.locks) throw new Error("This browser cannot safely coordinate concurrent uploads");
+  return navigator.locks.request("mcmods:" + key, { ifAvailable: true }, lock => lock ? run() : observe());
 }
 
 export async function updatePersistedModExportUploadTask(
@@ -98,7 +118,8 @@ export async function updatePersistedModExportUploadTask(
     const current = await requestPromise<PersistedModExportUploadTask | undefined>(store.get(key));
     if (current?.attempt !== attempt) throw new DOMException("Superseded upload", "AbortError");
     if (current && persistedModExportUploadTaskBelongsToSubject(current, subjectId)) {
-      store.put(sanitizeTask({ ...current, ...patch, subjectId: current.subjectId, updatedAt: Date.now() }));
+      const completedPartNumbers = [...new Set([...current.completedPartNumbers, ...(patch.completedPartNumbers ?? [])])].sort((a, b) => a - b);
+      store.put(sanitizeTask({ ...current, ...patch, completedPartNumbers, subjectId: current.subjectId, updatedAt: Date.now() }));
     }
   });
 }
@@ -122,6 +143,8 @@ function sanitizeTask(task: PersistedModExportUploadTask): PersistedModExportUpl
 function openUploadDatabase() {
   return new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(databaseName, 2);
+    let blocked = false;
+    request.onblocked = () => { blocked = true; reject(new DOMException("Upload storage is blocked", "InvalidStateError")); };
     request.onupgradeneeded = () => {
       const database = request.result;
       if (!database.objectStoreNames.contains(taskStore)) {
@@ -140,14 +163,14 @@ function openUploadDatabase() {
       }
     };
     request.onerror = () => reject(request.error || new Error("Failed to open the upload task database."));
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => { if (blocked) request.result.close(); else resolve(request.result); };
   });
 }
 
 function requestPromise<T>(request: IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
     request.onerror = () => reject(request.error || new Error("Upload task storage request failed."));
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => { resolve(request.result); };
   });
 }
 

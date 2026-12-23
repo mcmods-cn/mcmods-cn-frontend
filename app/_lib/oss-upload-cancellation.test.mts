@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
 
 function inlineModule(source: string) {
   return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
@@ -9,6 +11,8 @@ function inlineModule(source: string) {
 
 async function loadUploadModule(apiModule: string, hashModule = 'export function computeFileSHA256(){throw Error("Unexpected hash")}') {
   const source = (await readFile(new URL("./oss-upload.ts", import.meta.url), "utf8"))
+    .replaceAll('"./auth"', JSON.stringify(inlineModule('export const captureAuthenticatedSession=()=>({subjectId:"synthetic",isCurrent:()=>true,signal:new AbortController().signal})')))
+    .replaceAll('"./verified-session-write"', JSON.stringify(inlineModule('export const withVerifiedSession=(_token,_session,write)=>write()')))
     .replaceAll('"./api"', JSON.stringify(inlineModule(apiModule)))
     .replaceAll('"./api-error.mts"', JSON.stringify(new URL("./api-error.mts", import.meta.url).href))
     .replaceAll('"./oss-file-hash"', JSON.stringify(inlineModule(hashModule)));
@@ -155,8 +159,113 @@ test("non-overwriting exporter PUT delegates lost responses and conflicts to rec
       }
     }
     Reflect.set(globalThis, "XMLHttpRequest", FakeXHR);
-    await assert.rejects(putFileToOSS({ url: "https://store.example.test/object" }, new File(["abc"], "a.zip"),
-      undefined, { verifySinglePut: true }), OSSPutUnconfirmed);
+    await assert.rejects(putFileToOSS({ url: "https://store.example.test/object" }, new File(["abc"], "a.zip")), OSSPutUnconfirmed);
   }
   assert.equal(attempts, 3);
+});
+
+test("ordinary uploads verify lost PUTs and retry only the same completion receipt", async t => {
+  const previous = [globalThis.window, globalThis.XMLHttpRequest];
+  const key = "oss-" + crypto.randomUUID();
+  const calls: Array<{ path: string; body: Record<string, unknown>; signal: AbortSignal }> = [];
+  let unavailable = true;
+  let sends = 0;
+  let status = 0;
+  const cancel = new AbortController();
+  let multipart = false;
+  Reflect.set(globalThis, key, async (path: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    calls.push({ path, body, signal: init.signal! });
+    if (path.endsWith("/presign")) return { ...body, objectKey: "original", url: "https://store.invalid/object",
+      multipart: multipart ? { uploadId: "u", partSize: 3, parts: [{ partNumber: 1, sizeBytes: 3, url: "https://store.invalid/part" }] } : undefined };
+    if (unavailable) throw new Error("verification offline");
+    return { id: "verified" };
+  });
+  Reflect.set(globalThis, "window", { setTimeout, clearTimeout });
+  Reflect.set(globalThis, "XMLHttpRequest", class {
+    upload = {};
+    status = status;
+    onerror?: () => void;
+    onabort?: () => void;
+    onload?: () => void;
+    open() {}
+    setRequestHeader() {}
+    abort() { this.onabort?.(); }
+    send() {
+      sends++;
+      if (multipart) cancel.abort();
+      else if (status) this.onload?.();
+      else this.onerror?.();
+    }
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, key);
+    for (const [i, name] of ["window", "XMLHttpRequest"].entries()) {
+      if (!previous[i]) Reflect.deleteProperty(globalThis, name);
+      else Reflect.set(globalThis, name, previous[i]);
+    }
+  });
+  const api = await loadUploadModule(`export const apiRequest=globalThis[${JSON.stringify(key)}]`, 'export const computeFileSHA256=async()=>"a".repeat(64)');
+  const file = new File(["abc"], "a[b].png", { type: "image/png" });
+  await assert.rejects(api.uploadUserFileToOSS(file, "token"), /verification offline/);
+  assert.equal(sends, 1);
+  unavailable = false;
+  assert.equal((await api.uploadUserFileToOSS(file, "token")).id, "verified");
+  assert.equal(sends, 1);
+  assert.deepEqual(calls.map(item => item.path.split("/").at(-1)), ["presign", "complete", "complete"]);
+  assert.deepEqual(calls[1].body, calls[2].body);
+  assert.equal(calls[2].body.objectKey, "original");
+  assert.equal(calls[2].body.url, undefined);
+  assert.equal(api.markdownForUploadedFile(file, "https://img.test/a(b)"), "![a\\[b\\]\\.png](https://img.test/a%28b%29)");
+  status = 403;
+  await assert.rejects(api.uploadUserFileToOSS(file, "token"), /403/);
+  assert.equal(sends, 2);
+  multipart = true;
+  await assert.rejects(api.uploadUserFileToOSS(file, "token", "playground", undefined, cancel.signal), { name: "AbortError" });
+  assert.equal(calls.at(-1)?.body.multipartAction, "abort");
+  assert.equal(calls.at(-1)?.signal.aborted, false);
+  assert.equal(sends, 3);
+});
+
+test("project uploads combine the owner and page lifetimes before signing", async () => {
+  for (const end of ["page", "account"]) {
+    const page = new AbortController();
+    const account = new AbortController();
+    const hash = Promise.withResolvers<string>();
+    const key = crypto.randomUUID();
+    Reflect.set(globalThis, key, hash.promise);
+    try {
+      const upload = await loadUploadModule('export const apiRequest=()=>{throw Error("unexpected sign")}', `export const computeFileSHA256=()=>globalThis[${JSON.stringify(key)}]`);
+      const pending = upload.uploadBoundFile(new File(["abc"], "mod.jar"), "token", {
+        root: "/api/v1/projects/mod/abc/files/uploads", category: "project/download", source: "project_download",
+        session: { signal: account.signal, subjectId: "a", isCurrent: () => !account.signal.aborted }, signal: page.signal,
+      });
+      (end === "page" ? page : account).abort();
+      hash.resolve("0".repeat(64));
+      await assert.rejects(pending, { name: "AbortError" });
+    } finally { Reflect.deleteProperty(globalThis, key); }
+  }
+});
+
+test("uploaded file labels round-trip as one Markdown image or link", async () => {
+  const { markdownForUploadedFile } = await loadUploadModule("export function apiRequest(){}");
+  for (const type of ["image/png", "application/zip"]) {
+    const file = new File(["abc"], "demo[one] (v2) !*_.png", { type });
+    const tree = unified().use(remarkParse).parse(markdownForUploadedFile(file, "https://img.test/a(b)"));
+    assert.equal(tree.children.length, 1);
+    const [paragraph] = tree.children;
+    assert.ok(paragraph.type === "paragraph");
+    assert.equal(paragraph.children.length, 1);
+    const [node] = paragraph.children;
+    assert.ok(node.type === "image" || node.type === "link");
+    assert.equal(node.type, type === "image/png" ? "image" : "link");
+    assert.equal(node.url, "https://img.test/a%28b%29");
+    if (node.type === "image") assert.equal(node.alt, file.name);
+    else {
+      assert.equal(node.children.length, 1);
+      const [label] = node.children;
+      assert.ok(label.type === "text");
+      assert.equal(label.value, file.name);
+    }
+  }
 });

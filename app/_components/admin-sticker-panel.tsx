@@ -4,7 +4,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
-import { abortMultipartUpload, completeOSSUpload, computeFileSHA256, putFileToOSS, type OSSDirectUploadTicket } from "../_lib/oss-upload";
+import { uploadBoundFile } from "../_lib/oss-upload";
 import { invalidateStickerCatalog } from "../_lib/sticker-api";
 import { withStickerUploadLifecycle } from "../_lib/sticker-upload-lifecycle.mts";
 
@@ -89,27 +89,9 @@ export function AdminStickerPanel({ token, canUploadImages }: { token: string; c
   }
 
   async function uploadStickerFile(file: File, pack: string) {
-    const sha256 = await computeFileSHA256(file);
-    const ticket = await apiRequest<OSSDirectUploadTicket>("/api/v1/admin/oss/uploads/presign", {
-      method: "POST",
-      body: JSON.stringify({
-        originalName: file.name,
-        contentType: file.type,
-        sizeBytes: file.size,
-        sha256,
-        category: `stickers-${pack}`,
-        source: `sticker-upload:${crypto.randomUUID()}`,
-      }),
-    }, token);
-    if (ticket.uploadRequired !== false) {
-      try {
-        await putFileToOSS(ticket, file);
-      } catch (error) {
-        await abortMultipartUpload("/api/v1/admin/oss/uploads/complete", ticket, token);
-        throw error;
-      }
-    }
-    const record = ticket.uploadRequired === false && ticket.file ? ticket.file : await completeOSSUpload<{ id: string }>("/api/v1/admin/oss/uploads/complete", ticket, token);
+    const record = await uploadBoundFile(file, token, {
+      root: "/api/v1/admin/oss/uploads", category: "stickers-" + pack, source: `sticker-upload:${crypto.randomUUID()}`,
+    });
     if (!record?.id) throw new Error(t("admin.stickers.uploadFailed"));
     return record.id;
   }

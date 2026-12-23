@@ -777,10 +777,22 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   const pageKeys = filteredKeys.slice(offset, offset + translationPageSize);
 
   const [editingValue, setEditingValue] = useState("");
+  const [unsaved, setUnsaved] = useState<Record<string, string>>({});
   function saveTranslation(key: string, value: string) {
     completionGeneration.current++;
     setEditingValue(value);
-    if (validI18nOverride(readMessage(targetDictionary.default, key), value)) setTranslation(targetLocale, key, value);
+    const id = `${targetLocale}:${key}`;
+    if (validI18nOverride(readMessage(targetDictionary.default, key), value)) {
+      void setTranslation(targetLocale, key, value).then(saved => {
+        setUnsaved(current => {
+          const drafts = { ...current };
+          if (saved) delete drafts[id];
+          else drafts[id] = value;
+          return drafts;
+        });
+        if (!saved) notifyAdminNotice(t("admin.ai.protectedEdits"));
+      });
+    }
   }
 
   const translationRequest = useRef<AbortController | null>(null);
@@ -826,7 +838,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
         notifyAdminNotice(t("admin.ai.noUsableTranslations"), t("admin.noticeTitle"), "danger");
         return;
       }
-      if (setTranslationsIfUnchanged(editVersion, targetLocale, translations)) {
+      if (await setTranslationsIfUnchanged(editVersion, targetLocale, translations)) {
         notifyAdminNotice(t("admin.ai.translationCompleted", { count: Object.keys(translations).length }));
       } else notifyAdminNotice(t("admin.ai.protectedEdits"));
     } catch (error) {
@@ -922,10 +934,10 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
                     <textarea
                       key={`${targetLocale}:${key}`}
                       className="field min-h-24 resize-y leading-6"
-                      onFocus={() => { setEditingKey(key); setEditingValue(target); }}
+                      onFocus={() => { setEditingKey(key); setEditingValue(unsaved[`${targetLocale}:${key}`] ?? target); }}
                       onBlur={() => setEditingKey("")}
                       aria-invalid={editingKey === key && !validI18nOverride(baseTarget, editingValue)}
-                      value={editingKey === key ? editingValue : target}
+                      value={editingKey === key ? editingValue : unsaved[`${targetLocale}:${key}`] ?? target}
                       placeholder={target ? "" : t("admin.missingTranslation")}
                       onChange={(event) => saveTranslation(key, event.currentTarget.value)}
                     />
@@ -933,7 +945,14 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
                     {edited ? <span className="mt-1 block text-xs text-[var(--accent)]">{t("admin.editedLocally")}</span> : null}
                   </td>
                   <td className="border-b border-[var(--line)] px-4 py-4 align-top">
-                    <button className="button-secondary focus-ring whitespace-nowrap" type="button" onClick={() => resetTranslation(targetLocale, key)}>
+                    <button className="button-secondary focus-ring whitespace-nowrap" type="button" onClick={async () => {
+                      if (!await resetTranslation(targetLocale, key)) notifyAdminNotice(t("admin.ai.protectedEdits"));
+                      else setUnsaved(current => {
+                        const drafts = { ...current };
+                        delete drafts[`${targetLocale}:${key}`];
+                        return drafts;
+                      });
+                    }}>
                       {t("admin.resetTranslation")}
                     </button>
                   </td>

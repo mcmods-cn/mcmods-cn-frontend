@@ -1,7 +1,9 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAuthSnapshot } from "../_lib/auth";
+import { withVerifiedSession } from "../_lib/verified-session-write";
+import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage.mts";
+import { captureAuthenticatedSession, useAuthSnapshot } from "../_lib/auth";
 import { apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
 import { formatBytes } from "../_lib/oss-upload";
@@ -33,18 +35,19 @@ const projectFilePageLimit = 20;
 type ProjectFilesData = Omit<ProjectFilesResponse, "source" | "limit" | "hasMore" | "nextCursor">;
 
 export function ProjectDownloads(props: ProjectDownloadsProps) {
-  const { user } = useAuthSnapshot();
-  return <ProjectDownloadsSession key={JSON.stringify([user?.id, props.token, props.projectType, props.projectId, user?.permissionVersion, user?.rbacVersion, user?.projectAclVersion])} {...props} />;
+  const { user, generation } = useAuthSnapshot();
+  return <ProjectDownloadsSession subjectId={user?.id} key={JSON.stringify([generation, user?.id, props.token, props.projectType, props.projectId, user?.permissionVersion, user?.rbacVersion, user?.projectAclVersion])} {...props} />;
 }
 
 function ProjectDownloadsSession({
+  subjectId,
   projectType,
   projectId,
   projectName,
   token,
   suggestedVersions = [],
   suggestedLoaders = [],
-}: ProjectDownloadsProps) {
+}: ProjectDownloadsProps & { subjectId?: string }) {
   const { locale, t } = useI18n();
   const [pages, setPages] = useState<Partial<Record<ProjectFileSource, ProjectFilesResponse>>>({});
   const [pending, setPending] = useState<Partial<Record<ProjectFileSource, boolean>>>({});
@@ -207,7 +210,8 @@ function ProjectDownloadsSession({
 
     {!loading && hasMoreForSelection ? <button className="button-secondary focus-ring w-full" disabled={loadingMore} type="button" onClick={() => void loadMore()}>{loadingMore ? t("mods.detail.downloads.loadingMore") : t("mods.detail.downloads.loadMore")}</button> : null}
 
-    {data?.canUpload ? <ProjectFileUpload
+    {data?.canUpload && subjectId ? <ProjectFileUpload
+      subjectId={subjectId}
       basePath={basePath}
       loaders={loaders}
       projectId={projectId}
@@ -255,7 +259,8 @@ function ProjectFileRow({ file, locale, deletingAllowed, downloading, onDownload
   </div>;
 }
 
-function ProjectFileUpload({ basePath, projectType, projectId, projectName, token, versions, loaders, onCreated }: {
+function ProjectFileUpload({ subjectId, basePath, projectType, projectId, projectName, token, versions, loaders, onCreated }: {
+  subjectId: string;
   basePath: string;
   projectType: string;
   projectId: string;
@@ -281,21 +286,41 @@ function ProjectFileUpload({ basePath, projectType, projectId, projectName, toke
   const [progress, setProgress] = useState(0);
   const uploadInFlight = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const uploadedFile = useRef<{ file: File; id: string } | null>(null);
-  const mounted = useRef(false);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const receiptKey = JSON.stringify(["project-file", subjectId, basePath]);
+  const [receipt, setReceipt] = useState<CreateProjectFileInput | null>(() => {
+    try {
+      const saved = JSON.parse(readBrowserStorage(receiptKey, true) || "null");
+      return saved?.ossFileId && Array.isArray(saved.loaders) && Array.isArray(saved.gameVersions) ? saved : null;
+    } catch { return null; }
+  });
+  const owner = useRef<ReturnType<typeof captureAuthenticatedSession> | null>(null);
+  const transfer = useRef<AbortController | null>(null);
+  useEffect(() => () => transfer.current?.abort(), []);
+
+  function remember(value: CreateProjectFileInput | null) {
+    writeBrowserStorage(receiptKey, value ? JSON.stringify(value) : "", true);
+    setReceipt(value);
+  }
+
+  async function register(input: CreateProjectFileInput, session: ReturnType<typeof captureAuthenticatedSession>, signal: AbortSignal) {
+    await withVerifiedSession(token, session, () =>
+      apiRequest<ProjectFile>(basePath, { method: "POST", body: JSON.stringify(input), signal }, token), signal);
+    remember(null);
+  }
   const [message, setMessage] = useState("");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (uploadInFlight.current) return;
-    if (!file || !acceptedExtensions.some((extension) => file.name.toLowerCase().endsWith(extension))) {
+    if (!receipt && (!file || !acceptedExtensions.some((extension) => file.name.toLowerCase().endsWith(extension)))) {
+      fileInput.current?.focus();
       setMessage(t("mods.detail.downloads.unsupportedFileFormat", { formats: acceptedFormats }));
       return;
     }
     const parsedVersions = splitValues(gameVersions);
     const parsedLoaders = splitValues(loaderValues);
-    if (!versionName.trim() || !parsedVersions.length || fileRule.requiresLoader && !parsedLoaders.length) {
+    if (!receipt && (!versionName.trim() || !parsedVersions.length || fileRule.requiresLoader && !parsedLoaders.length)) {
+      event.currentTarget.querySelector<HTMLInputElement>(!versionName.trim() ? "[name=version]" : !parsedVersions.length ? "[name=versions]" : "[name=loaders]")?.focus();
       setMessage(t("mods.detail.downloads.metadataRequired"));
       return;
     }
@@ -303,23 +328,26 @@ function ProjectFileUpload({ basePath, projectType, projectId, projectName, toke
     setUploading(true);
     setMessage("");
     setProgress(0);
+    const controller = new AbortController();
+    transfer.current = controller;
     try {
-      if (uploadedFile.current?.file !== file) {
-        const uploaded = await uploadProjectFileToOSS(file, token, projectType, projectId, (loaded, total) => setProgress(total > 0 ? Math.round(loaded / total * 85) : 0));
-        if (!mounted.current) return;
-        uploadedFile.current = { file, id: uploaded.id };
+      const session = receipt ? captureAuthenticatedSession(token, subjectId) : owner.current;
+      if (!session?.isCurrent()) throw new DOMException("Session changed", "AbortError");
+      const signal = AbortSignal.any([controller.signal, session.signal]);
+      if (receipt) {
+        await register(receipt, session, signal);
+      } else if (file) {
+        const metadata = {
+          displayName: displayName.trim() || file.name, versionName: versionName.trim(),
+          releaseChannel: channel, gameVersions: parsedVersions, loaders: parsedLoaders,
+        };
+        const uploaded = await uploadProjectFileToOSS(file, token, projectType, projectId, session, signal,
+          record => remember({ ...metadata, ossFileId: record.id }),
+          (loaded, total) => setProgress(total > 0 ? Math.round(loaded / total * 85) : 0));
+        signal.throwIfAborted();
+        await register({ ...metadata, ossFileId: uploaded.id }, session, signal);
       }
-      const input: CreateProjectFileInput = {
-        ossFileId: uploadedFile.current.id,
-        displayName: displayName.trim() || file.name,
-        versionName: versionName.trim(),
-        releaseChannel: channel,
-        gameVersions: parsedVersions,
-        loaders: parsedLoaders,
-      };
-      await apiRequest<ProjectFile>(basePath, { method: "POST", body: JSON.stringify(input) }, token);
-      if (!mounted.current) return;
-      uploadedFile.current = null;
+      signal.throwIfAborted();
       if (fileInput.current) fileInput.current.value = "";
       setProgress(100);
       setMessage(t("mods.detail.downloads.uploaded"));
@@ -328,7 +356,7 @@ function ProjectFileUpload({ basePath, projectType, projectId, projectName, toke
       setVersionName("");
       await onCreated();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("mods.detail.downloads.uploadFailed"));
+      if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : t("mods.detail.downloads.uploadFailed"));
     } finally {
       uploadInFlight.current = false;
       setUploading(false);
@@ -339,17 +367,21 @@ function ProjectFileUpload({ basePath, projectType, projectId, projectName, toke
     <summary className="cursor-pointer px-5 py-4 font-black">{t("mods.detail.downloads.uploadTitle")}</summary>
     <form className="border-t border-[var(--line)] p-5" onSubmit={submit}>
       <p className="text-sm leading-6 text-[var(--muted)]">{t("mods.detail.downloads.uploadDescription", { project: projectName })}</p>
-      <fieldset className="mt-5 grid gap-4 sm:grid-cols-2" disabled={uploading}>
-        <label className="text-sm font-black sm:col-span-2">{t("mods.detail.downloads.projectFile", { formats: acceptedFormats })}<input className="field mt-2" ref={fileInput} type="file" accept={acceptedFileTypes} required onChange={(event) => { const next = event.target.files?.[0]; setFile(next); if (next && !displayName) setDisplayName(next.name.replace(/\.(?:jar|mrpack|zip)$/i, "")); }} /></label>
+      {receipt && <div className="mt-4 break-all" role="status">
+        {receipt.displayName} · {receipt.versionName} · {receipt.ossFileId}
+        <button type="button" className="button-secondary focus-ring" disabled={uploading} onClick={() => remember(null)}>{t("common.cancel")}</button>
+      </div>}
+      <fieldset className="mt-5 grid min-w-0 gap-4 sm:grid-cols-2" disabled={uploading || Boolean(receipt)}>
+        <label className="text-sm font-black sm:col-span-2">{t("mods.detail.downloads.projectFile", { formats: acceptedFormats })}<input className="field mt-2" ref={fileInput} type="file" accept={acceptedFileTypes} required onChange={(event) => { const next = event.target.files?.[0]; owner.current = captureAuthenticatedSession(token, subjectId); setFile(next); if (next && !displayName) setDisplayName(next.name.replace(/\.(?:jar|mrpack|zip)$/i, "")); }} /></label>
         <label className="text-sm font-black">{t("mods.detail.downloads.displayName")}<input className="field mt-2" maxLength={200} value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></label>
-        <label className="text-sm font-black">{t("mods.detail.downloads.versionName")}<input className="field mt-2" maxLength={120} required value={versionName} placeholder="1.0.0" onChange={(event) => setVersionName(event.target.value)} /></label>
-        <label className="text-sm font-black">{t("mods.detail.downloads.gameVersions")}<input className="field mt-2" required value={gameVersions} list={`project-file-versions-${projectId}`} placeholder="1.21.1, 1.20.1" onChange={(event) => setGameVersions(event.target.value)} /><datalist id={`project-file-versions-${projectId}`}>{versions.map((item) => <option key={item} value={item} />)}</datalist></label>
-        <label className="text-sm font-black">{t("mods.detail.downloads.loaders")}<input className="field mt-2" required={fileRule.requiresLoader} value={loaderValues} list={`project-file-loaders-${projectId}`} placeholder={fileRule.requiresLoader ? "NeoForge, Forge" : t("mods.detail.notProvided")} onChange={(event) => setLoaderValues(event.target.value)} /><datalist id={`project-file-loaders-${projectId}`}>{loaders.map((item) => <option key={item} value={item} />)}</datalist></label>
+        <label className="text-sm font-black">{t("mods.detail.downloads.versionName")}<input className="field mt-2" name="version" maxLength={120} required value={versionName} placeholder="1.0.0" onChange={(event) => setVersionName(event.target.value)} /></label>
+        <label className="text-sm font-black">{t("mods.detail.downloads.gameVersions")}<input className="field mt-2" name="versions" required value={gameVersions} list={`project-file-versions-${projectId}`} placeholder="1.21.1, 1.20.1" onChange={(event) => setGameVersions(event.target.value)} /><datalist id={`project-file-versions-${projectId}`}>{versions.map((item) => <option key={item} value={item} />)}</datalist></label>
+        <label className="text-sm font-black">{t("mods.detail.downloads.loaders")}<input className="field mt-2" name="loaders" required={fileRule.requiresLoader} value={loaderValues} list={`project-file-loaders-${projectId}`} placeholder={fileRule.requiresLoader ? "NeoForge, Forge" : t("mods.detail.notProvided")} onChange={(event) => setLoaderValues(event.target.value)} /><datalist id={`project-file-loaders-${projectId}`}>{loaders.map((item) => <option key={item} value={item} />)}</datalist></label>
         <label className="text-sm font-black">{t("mods.detail.downloads.releaseChannel")}<select className="field mt-2" value={channel} onChange={(event) => setChannel(event.target.value as ProjectReleaseChannel)}>{(["release", "beta", "alpha"] as const).map((item) => <option key={item} value={item}>{t(`mods.detail.downloads.channels.${item}`)}</option>)}</select></label>
       </fieldset>
       {uploading ?  <div className="mt-5"><div className="flex justify-between text-sm font-bold"><span>{t("mods.detail.downloads.uploading")}</span><span>{progress}%</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--panel-subtle)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${progress}%` }} /></div></div> : null}
-      {message ? <p className="mt-4 text-sm font-bold">{message}</p> : null}
-      <div className="mt-5 flex justify-end"><button className="button-primary focus-ring" disabled={uploading} type="submit">{uploading ? t("mods.detail.downloads.uploading") : t("mods.detail.downloads.upload")}</button></div>
+      {message ? <p role="alert" className="mt-4 text-sm font-bold">{message}</p> : null}
+      <div className="mt-5 flex justify-end"><button className="button-primary focus-ring" disabled={uploading} type="submit">{uploading ? t("mods.detail.downloads.uploading") : receipt ? t("common.retry") : t("mods.detail.downloads.upload")}</button></div>
     </form>
   </details>;
 }

@@ -48,7 +48,7 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
     }
     if (path === `/api/v1/recipe-types/${typeId}/templates`) return { data: { items: [template] } };
     if (path === `/api/v1/recipe-templates/${templateId}`) return { data: template };
-    if (path === "/api/v1/catalog/resource-presentations") { batches.push(JSON.parse(body)); return { data: { items: [{ ...resource, names: { "en-US": "Hydrated item", "zh-CN": "水合物品" } }] } }; }
+    if (path === "/api/v1/catalog/resource-presentations") { batches.push(JSON.parse(body)); return { data: { items: [{ ...resource, inputIndex: 0, names: { "en-US": "Hydrated item", "zh-CN": "水合物品" } }] } }; }
     if (path === "/api/v1/catalog/resources") {
       const offset=Number(url.searchParams.get("offset")), locale=url.searchParams.get("locale") || "";
       assert.equal(url.searchParams.has("cursor"),false);resourceReads.push({offset,locale});

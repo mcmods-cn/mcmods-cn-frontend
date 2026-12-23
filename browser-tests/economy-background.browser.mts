@@ -54,9 +54,16 @@ test("a confirmed background use updates inventory and retries only the failed p
   });
   try {
     const { page } = browser;
+    await page.addInitScript(() => sessionStorage.setItem("mcmods-economy-confirmation:owner0001", '{"key":"unknown"}'));
     await page.goto(`${fixture.origin}/user?section=economy`);
     const item = page.locator(`#economy-shop_item-${itemPublicId}`);
     await item.getByText("Owned: 1", { exact: true }).waitFor();
+    const alert = page.getByRole("alert").filter({ hasText: "This payment record is incomplete" });
+    page.once("dialog", dialog => void dialog.accept());
+    await alert.getByRole("button", { name: "I checked the transaction" }).click();
+    await alert.waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("mcmods-economy-confirmation:owner0001")), null);
+    assert.deepEqual(writes, []);
     await page.getByText("ID owner0001", { exact: true }).waitFor();
     await item.locator("input[type=file]").setInputFiles({ name: "background.png", mimeType: "image/png", buffer: png });
     await page.getByRole("alertdialog").waitFor();

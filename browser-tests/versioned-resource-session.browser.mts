@@ -52,7 +52,7 @@ test("versioned resource detail drops the previous account's title, actions and 
     if (path === "/api/v1/auth/me") {
       if (!owner) { verifyingNextActor.resolve(); await finishVerification.promise; }
       const id = owner ? "actorA" : "actorB";
-      return { data: { id, username: id, email: `${id}@example.invalid`, roleCodes: [], permissionRules: [] } };
+      return { data: { id, username: id, email: `${id}@example.invalid`, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [] } };
     }
     if (path === detailPath) return { data: resourceDetail(owner) };
     if (path === entryPath) {

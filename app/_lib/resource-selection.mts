@@ -10,19 +10,36 @@ export function needsResourceHydration(resource: CatalogResourceRef) {
 }
 
 export function resolveSelectedResources(current: Map<string, CatalogResourceRef>, candidates: readonly CatalogResourceRef[]) {
-  let next: Map<string, CatalogResourceRef> | undefined;
-  for (const [key, selectedResource] of current) {
-    if (!needsResourceHydration(selectedResource)) continue;
-    const matches = candidates.filter((candidate) => resourceMatches(candidate, selectedResource));
-    if (new Set(matches.map((candidate) => candidate.publicId)).size !== 1) continue;
-    const match = matches[0];
-    next ??= new Map(current);
-    next.delete(key);
-    const canonical = { ...match };
-    delete canonical.requestedPublicId;
-    next.set(canonical.publicId, canonical);
+  const index = new Map<string, CatalogResourceRef | null>();
+  const keys = (item: CatalogResourceRef) => {
+    const id = (item.rawIdentifier || item.id).trim().toLowerCase();
+    const kind = normalizeCatalogResourceKind(item.kind);
+    return [`id:${item.publicId.toLowerCase()}`, id && JSON.stringify([kind, identityRegistry(item), id]),
+      id && JSON.stringify([item.registry.toLowerCase(), id])];
+  };
+  for (const item of candidates) {
+    const aliases = keys(item);
+    if (item.requestedPublicId) aliases.push("id:" + item.requestedPublicId.toLowerCase());
+    for (const key of aliases) {
+      if (!key) continue;
+      const previous = index.get(key);
+      if (previous === undefined) index.set(key, item);
+      else if (previous?.publicId !== item.publicId) index.set(key, null);
+    }
   }
-  return next ?? current;
+  const next = new Map<string, CatalogResourceRef>();
+  let changed = false;
+  for (const [key, item] of current) {
+    const [id, canonical, generic] = keys(item);
+    const match = needsResourceHydration(item) && (index.has(id) ? index.get(id)
+      : index.get(!item.kind || item.kind === "resource" ? generic : canonical));
+    if (!match) { next.set(key, item); continue; }
+    const hydrated = { ...match };
+    delete hydrated.requestedPublicId;
+    if (!next.has(match.publicId)) next.set(match.publicId, hydrated);
+    changed = true;
+  }
+  return changed ? next : current;
 }
 
 export function sameResourceIdentity(a: CatalogResourceRef, b: CatalogResourceRef) {
@@ -43,15 +60,3 @@ function identityRegistry(resource: CatalogResourceRef) {
   // Tags, unknown families and other explicit registries remain distinct.
   return namespace && family && (registry === family || registry === namespace) ? namespace : registry;
 }
-
-function resourceMatches(candidate: CatalogResourceRef, selectedResource: CatalogResourceRef) {
-  if (candidate.requestedPublicId === selectedResource.publicId) return true;
-  if (candidate.publicId.toLowerCase() === selectedResource.publicId.toLowerCase()) return true;
-  const identifier = (selectedResource.rawIdentifier || selectedResource.id).trim().toLowerCase();
-  if (selectedResource.kind === "" || selectedResource.kind === "resource") {
-    return identifier !== "" && candidate.id.trim().toLowerCase() === identifier
-      && candidate.registry.toLowerCase() === selectedResource.registry.toLowerCase();
-  }
-  return identifier !== "" && sameResourceIdentity(candidate, selectedResource);
-}
-

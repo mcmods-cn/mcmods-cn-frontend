@@ -405,9 +405,10 @@ test("PERF069 real production renderer submits 600k instances, slices layers and
       const profiler = process.env.MCMODS_RENDER_ACCEPTANCE_PROFILE ? await browser.page.context().newCDPSession(browser.page) : undefined;
       if (profiler) { await profiler.send("Profiler.enable"); await profiler.send("Profiler.start"); }
       try {
-        // Hydration can start the large synchronous parser before the DOM event
-        // is delivered. Commit the actual document, then use the unchanged real
-        // native draw gate within the case's original overall 120-second budget.
+        // Measure the real document, Worker lifetime and main isolate separately.
+        const metrics = await browser.page.context().newCDPSession(browser.page);
+        let decoders = 0;
+        browser.page.on("worker", () => { decoders++; });
         await browser.page.goto(`${fixture.origin}/blueprints/oct03-render-large`, { waitUntil: "commit" });
         recordStage("production-600k-admission-and-layers", "document navigation committed", started);
         // Texture upload can share the large native frame's scheduling delay.
@@ -420,10 +421,15 @@ test("PERF069 real production renderer submits 600k instances, slices layers and
         const initial = (await snapshot(browser.page)).contexts[0];
         assertFlatFacePassCount(initial, 600000, 1);
         const initialUploadBytes = initial.bufferUploadBytes;
+        const heap = await metrics.send("Runtime.getHeapUsage");
+        assert.ok(decoders > 0, "the production viewer must start its decoder Worker");
+        const interaction = performance.now();
         recordStage("production-600k-admission-and-layers", "begin keyboard layer selection", started);
         await browser.page.getByRole("button", { name: "↓", exact: true }).press("Enter");
         await browser.page.getByRole("button", { name: "↓", exact: true }).press("Enter");
         await waitDraw(browser.page, 0, 6000, initial.instancedDraws);
+        const firstInteractionMs = performance.now() - interaction;
+        console.log("600k render metrics", JSON.stringify({ builtMs, firstInteractionMs, mainHeapBytes: heap.usedSize, decoders }));
         const layered = await snapshot(browser.page);
         recordStage("production-600k-admission-and-layers", "native adjacent and primary layer draws", started);
         assert.ok(layered.contexts[0].draws.some(draw => draw.instances === 3000 && draw.sequence > initial.instancedDraws));
@@ -447,7 +453,7 @@ test("PERF069 real production renderer submits 600k instances, slices layers and
         disposed.contexts.forEach(assertReleased);
         recordStage("production-600k-admission-and-layers", "actual viewer unmounted and application resources released", started);
         assert.equal(disposed.contexts.at(-1)?.instancedDraws, afterUnmount.contexts.at(-1)?.instancedDraws, "Unmount must stop this viewer's animation");
-        return { blocks: 600000, layers: 200, completedBuilds: 1, builtMs, allRestoreMs, selectedLayer: 198, primaryInstances: 3000, adjacentInstances: 6000, layerUploadBytes, contexts: disposed.contexts, longTasks: disposed.longTasks };
+        return { blocks: 600000, layers: 200, completedBuilds: 1, builtMs, firstInteractionMs, mainHeapBytes: heap.usedSize, allRestoreMs, selectedLayer: 198, primaryInstances: 3000, adjacentInstances: 6000, layerUploadBytes, contexts: disposed.contexts, longTasks: disposed.longTasks };
       } finally {
         if (profiler) {
           const { profile }: { profile: CPUProfile } = await profiler.send("Profiler.stop");
@@ -479,9 +485,22 @@ test("FS016 real production renderer releases three consecutive 100k builds", { 
       await browser.page.goto(`${fixture.origin}/blueprints/oct03-render-repeated`, { waitUntil: "domcontentloaded" });
       await waitDraw(browser.page, 0, 100000);
       const buildSamplesMs = [performance.now() - started];
+      const initial = (await snapshot(browser.page)).contexts[0];
+      const reads = () => browser.page.evaluate(() => performance.getEntriesByType("resource").filter(e => e.name.endsWith("/render")).length);
+      const initialReads = await reads();
+      assert.equal(initialReads, 1);
+      await browser.page.getByRole("button", { name: "Cull hidden faces", exact: true }).click();
+      await waitDraw(browser.page, 0, 100000, initial.instancedDraws);
+      assert.equal(await reads(), initialReads, "culling reuses decoded input");
+      assert.equal((await snapshot(browser.page)).contexts.length, 1);
+      // Exercise real mount/dispose cycles independently of the display toggle.
       for (let cycle = 1; cycle <= 2; cycle++) {
         const rebuilt = performance.now();
-        await browser.page.getByRole("button", { name: "Cull hidden faces", exact: true }).click();
+        await browser.page.locator('a[href^="/login"]').first().click();
+        await browser.page.waitForURL("**/login?**");
+        await browser.page.locator("canvas").waitFor({ state: "detached" });
+        assertReleased((await snapshot(browser.page)).contexts[cycle - 1]);
+        await browser.page.goBack();
         await waitDraw(browser.page, cycle, 100000);
         buildSamplesMs.push(performance.now() - rebuilt);
         assertReleased((await snapshot(browser.page)).contexts[cycle - 1]);
@@ -531,6 +550,11 @@ test("PERF069 production parser refuses 600001 blocks while the page remains usa
       await browser.page.getByRole("heading", { name: "OCT03 rendering acceptance", exact: true }).waitFor();
       const observed = await snapshot(browser.page);
       assert.ok(observed.contexts.every(context => context.instancedDraws === 0));
+      for (const record of observed.contexts) assertReleased(record);
+      assert.equal(await browser.page.locator("canvas").count(), 0, "a failed renderer releases its canvas before unmount");
+      await browser.page.setViewportSize({ width: 320, height: 844 });
+      const error = browser.page.getByRole("alert").filter({ hasText: /600,000/ });
+      assert.ok(await error.evaluate(node => node.scrollWidth <= node.clientWidth && node.clientWidth <= 320));
       assert.equal(await browser.page.getByRole("button", { name: "Export CSV", exact: true }).count(), 1);
       return { blocks: 600001, result: "explicit readable rejection before scene GPU instances", contexts: observed.contexts };
     } finally { await saveDiagnostic("production-parser-budget-rejection", browser.page); await browser.close(); }
@@ -558,30 +582,30 @@ test("FS014 FS016 production first-person survives rebuild, blur stops movement 
       await browser.page.getByRole("button", { name: "First person", exact: true }).click();
       assert.equal(await browser.page.locator("canvas").first().evaluate(canvas => canvas.style.cursor), "crosshair");
       await browser.page.getByRole("button", { name: "Cull hidden faces", exact: true }).click();
-      await waitDraw(browser.page, 1, 30);
+      await waitDraw(browser.page, 0, 30);
       await browser.page.waitForFunction(() => window.oct03RenderObservation.pendingCovers === 2);
       assert.equal(await browser.page.locator("canvas").first().evaluate(canvas => canvas.style.cursor), "crosshair");
-      assertReleased((await snapshot(browser.page)).contexts[0]);
+      assert.equal((await snapshot(browser.page)).contexts.length, 1);
       await browser.page.locator("canvas").first().click({ position: { x: 200, y: 200 } });
       await browser.page.waitForFunction(() => document.pointerLockElement instanceof HTMLCanvasElement);
-      const beforeMovement = (await snapshot(browser.page)).contexts[1].viewMatrix;
+      const beforeMovement = (await snapshot(browser.page)).contexts[0].viewMatrix;
       assert.equal(beforeMovement.length, 16);
       await browser.page.keyboard.down("w");
       await frames(browser.page, 5);
-      const moving = (await snapshot(browser.page)).contexts[1].viewMatrix;
+      const moving = (await snapshot(browser.page)).contexts[0].viewMatrix;
       assert.notDeepEqual(moving, beforeMovement, "Actual first-person view must respond to held W");
       await browser.page.evaluate(() => window.dispatchEvent(new Event("blur")));
       await frames(browser.page);
-      const stopped = (await snapshot(browser.page)).contexts[1].viewMatrix;
+      const stopped = (await snapshot(browser.page)).contexts[0].viewMatrix;
       await frames(browser.page, 5);
-      assert.deepEqual((await snapshot(browser.page)).contexts[1].viewMatrix, stopped, "Held W must no longer move the real camera after blur");
+      assert.deepEqual((await snapshot(browser.page)).contexts[0].viewMatrix, stopped, "Held W must no longer move the real camera after blur");
       await browser.page.keyboard.up("w");
       await browser.page.evaluate(() => document.exitPointerLock());
       await browser.page.evaluate(() => window.oct03ReleaseCover(0));
       await frames(browser.page);
-      assert.equal(coverRequests, 0, "A disposed renderer's genuine encoded cover must not upload");
-      await browser.page.waitForFunction(() => window.oct03RenderObservation.contexts[1].liveTextures > 5);
-      assertReleased((await snapshot(browser.page)).contexts[0]);
+      assert.equal(coverRequests, 0, "A superseded scene's genuine encoded cover must not upload");
+      await browser.page.waitForFunction(() => window.oct03RenderObservation.contexts[0].liveTextures > 5);
+      assert.equal((await snapshot(browser.page)).contexts.length, 1);
       await Promise.all([
         browser.page.waitForResponse(response => response.url().includes("/oss/uploads/presign") && response.status() === 200),
         browser.page.evaluate(() => window.oct03ReleaseCover(1)),
@@ -641,6 +665,7 @@ test("PERF070 production unfinished load aborts on unmount and ignores late nati
     let textureRequests = 0;
     let modelRequests = 0;
     let cancelledModelRequests = 0;
+    let cancelledTextureRequests = 0;
     const browser = await scopedPage(provider("oct03-render-cancel", 30, {
       textureGate: textureGate.promise,
       onTexture: () => { textureRequests++; textureStarted.resolve(); },
@@ -648,23 +673,23 @@ test("PERF070 production unfinished load aborts on unmount and ignores late nati
     }), context.signal);
     try {
       await observeNativeRendering(browser.page);
-      // Ordinary block PNG loading is fire-and-forget. Holding a second real
-      // state model keeps buildStructureScene/load genuinely unfinished while
-      // the first state's native ImageLoader owns an outstanding PNG request.
+      // Hold an authenticated texture read and a second model until unmount.
       await browser.page.addInitScript(() => {
         window.oct03MarkerImagesLoaded = 0;
         const add = HTMLImageElement.prototype.addEventListener;
         HTMLImageElement.prototype.addEventListener = function (...args: Parameters<typeof add>) {
           if (args[0] === "load") {
             Reflect.apply(add, this, ["load", () => {
-              if (new URL(this.currentSrc || this.src, location.href).searchParams.get("path") === "assets/audit/textures/block/marker.png") window.oct03MarkerImagesLoaded++;
+              if ((this.currentSrc || this.src).startsWith("blob:")) window.oct03MarkerImagesLoaded++;
             }, { once: true }]);
           }
           return Reflect.apply(add, this, args);
         };
       });
       browser.page.on("requestfailed", request => {
-        if (new URL(request.url()).searchParams.get("path") === "assets/audit/models/block/waiting.json") cancelledModelRequests++;
+        const path = new URL(request.url()).searchParams.get("path");
+        if (path === "assets/audit/models/block/waiting.json") cancelledModelRequests++;
+        if (path === "assets/audit/textures/block/marker.png") cancelledTextureRequests++;
       });
       await browser.page.goto(`${fixture.origin}/blueprints/oct03-render-cancel`, { waitUntil: "domcontentloaded" });
       await Promise.all([textureStarted.promise, modelStarted.promise]);
@@ -686,7 +711,8 @@ test("PERF070 production unfinished load aborts on unmount and ignores late nati
       unmounted.contexts.forEach(assertReleased);
       textureGate.resolve();
       modelGate.resolve();
-      await browser.page.waitForFunction(() => window.oct03MarkerImagesLoaded === 1);
+      assert.equal(cancelledTextureRequests, 1, "The authenticated PNG fetch must abort before blob decoding");
+      assert.equal(await browser.page.evaluate(() => window.oct03MarkerImagesLoaded), 0);
       await frames(browser.page, 8);
       const late = await snapshot(browser.page);
       assert.equal(textureRequests, 1);
@@ -698,7 +724,7 @@ test("PERF070 production unfinished load aborts on unmount and ignores late nati
       assert.deepEqual(late.contexts[0].created, unmounted.contexts[0].created, "Late PNG decoding must not allocate native GPU resources on the disposed renderer");
       assert.equal(await browser.page.evaluate(() => window.oct03OpaqueProbeReads), imageReadsAtUnmount, "A disposed material must not read pixels or allocate an optimization canvas for a late PNG");
       late.contexts.forEach(assertReleased);
-      return { blocks: 30, states: 2, genuinelyUnfinishedLoad: true, textureRequests, modelRequests, cancelledModelRequests, nativeImageLoadsAfterUnmount: 1, beforeCancel: pending, afterUnmount: unmounted, afterLateResponses: late, boundary: "Async model fetch plus native PNG completion; does not claim interruption of synchronous CPU parsing or physical driver memory reclamation" };
+      return { blocks: 30, states: 2, genuinelyUnfinishedLoad: true, textureRequests, modelRequests, cancelledModelRequests, nativeImageLoadsAfterUnmount: 0, beforeCancel: pending, afterUnmount: unmounted, afterLateResponses: late, boundary: "Async model and PNG fetch cancellation; does not claim interruption of synchronous CPU parsing or physical driver memory reclamation" };
     } finally { textureGate.resolve(); modelGate.resolve(); await saveDiagnostic("production-unfinished-load-cancellation", browser.page); await browser.close(); }
   });
 });

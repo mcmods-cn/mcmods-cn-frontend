@@ -60,7 +60,7 @@ export type BlueprintMaterial = {
   publicId?: string;
 };
 
-type BlueprintAssetRevision = { id: string; siteId: string; paths: string[] };
+type BlueprintAssetRevision = { manifestVersion?: string; namespace?: string; id: string; siteId: string; paths: string[] };
 
 export type BlueprintDetailRecord = BlueprintSummary & {
   entityCount: number;
@@ -90,7 +90,7 @@ export function retainBlueprintAssetIndex(previous: BlueprintDetailRecord | null
   if (!before || !after || before.length !== after.length) return next;
   const equal = before.every((entry, i) => {
     const other = after[i];
-    return entry.id === other.id && entry.siteId === other.siteId &&
+    return entry.id === other.id && entry.manifestVersion === other.manifestVersion && entry.siteId === other.siteId &&
       entry.paths.length === other.paths.length && entry.paths.every((path, j) => path === other.paths[j]);
   });
   return equal ? { ...next, assetRevisions: before } : next;

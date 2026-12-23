@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import { ApiError } from "../_lib/api";
-import { isBackendUnavailable } from "../_lib/backend-status";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
 import type { OAuthConfig } from "../_lib/oauth-settings.mts";
 import { type MarkdownRendererConfig } from "../_lib/markdown-config";
@@ -169,6 +168,7 @@ type LocalizedText = {
 type LocalizedTexts = Partial<Record<Locale, LocalizedText>> & Record<string, LocalizedText | undefined>;
 
 type Role = {
+  version?: number;
   code: string;
   name: string;
   description: string;
@@ -208,6 +208,7 @@ type UserPermissionEntry = {
 };
 
 type UserPermissionDetails = {
+  version: number;
   roles: string[];
   groupPermissions: string[];
   roleBindings: UserPermissionEntry[];
@@ -690,7 +691,7 @@ function notifyPermissionDenied(message: string) {
 }
 
 function notifyAdminNotice(message: string, title?: string, tone: "info" | "danger" = "info") {
-  if (typeof window === "undefined" || !message.trim() || (tone === "danger" && isBackendUnavailable())) return;
+  if (typeof window === "undefined" || !message.trim()) return;
   window.dispatchEvent(new CustomEvent("mcmods-admin-notice", { detail: { message, title, tone } }));
 }
 

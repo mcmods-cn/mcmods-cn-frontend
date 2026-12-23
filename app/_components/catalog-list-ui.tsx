@@ -35,6 +35,7 @@ export function CatalogSortControl({
   fields,
   onFieldChange,
   onDirectionChange,
+  fixedDirection = false,
   className = "",
 }: {
   field: CatalogSortField;
@@ -42,6 +43,7 @@ export function CatalogSortControl({
   fields: readonly CatalogSortField[];
   onFieldChange: (field: CatalogSortField) => void;
   onDirectionChange: (direction: CatalogSortDirection) => void;
+  fixedDirection?: boolean;
   className?: string;
 }) {
   const { t } = useI18n();
@@ -62,6 +64,7 @@ export function CatalogSortControl({
         <span className="sr-only">{t("catalogSort.directionLabel")}</span>
         <select
           aria-label={t("catalogSort.directionLabel")}
+          disabled={fixedDirection}
           className="field h-10 py-0"
           value={direction}
           onChange={(event) => onDirectionChange(event.target.value as CatalogSortDirection)}

@@ -31,6 +31,7 @@ export function AdminConsole() {
   const access = panelAccess(auth.user, visiblePanel);
   // Writing a permission node advances RBAC even when this editor's capabilities stay the same.
   const permissionEditor = visiblePanel === "roles" || visiblePanel === "user-roles" || visiblePanel === "permission-list";
+  const panelGeneration = permissionEditor ? auth.loginRevision : auth.generation;
   const panelScope = permissionEditor ? "" : [auth.user?.permissionVersion, auth.user?.rbacVersion, auth.user?.projectAclVersion].join(":");
 
   useEffect(() => {
@@ -182,7 +183,7 @@ export function AdminConsole() {
           </div>
         </aside>
 
-        <section key={`${auth.generation}:${auth.user?.id}:${panelScope}:${visiblePanel}:${access.write}:${access.execute}`} className="min-w-0 px-4 py-5 md:px-8">
+        <section key={`${panelGeneration}:${auth.user?.id}:${panelScope}:${visiblePanel}:${access.write}:${access.execute}`} className="min-w-0 px-4 py-5 md:px-8">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-2xl font-bold">{t(selected.title)}</h1>

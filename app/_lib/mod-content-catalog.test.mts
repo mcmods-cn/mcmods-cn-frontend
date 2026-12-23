@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advancementBoardLinkPath, createAdvancementDragPreview, draggedCoordinates } from "./advancement-drag.mts";
+import { advancementBoardLinkPath, createAdvancementDragPreview, dragSelection, draggedCoordinates } from "./advancement-drag.mts";
 import { advancementOrigin } from "./advancement-graph.ts";
 import type { ModContentSection } from "./mod-content-api.ts";
 import { buildCatalogCategories } from "./mod-content-catalog.mts";
@@ -67,4 +67,15 @@ test("advancement drag batches pointer moves, updating only the selected nodes a
   assert.equal(nodes[0].style.transform, "");
   assert.equal(edges[0].writes.at(-1), advancementBoardLinkPath({ x: 0, y: 0 }, { x: 280, y: 0 }));
   assert.deepEqual(draggedCoordinates({ x: -1, y: 101 }, -140, 0), { x: -1.5, y: 101 });
+});
+
+test("advancement dragging preserves large coordinates and constrains the entire selection", () => {
+  for (const y of [99, 100, 150, 1000]) {
+    assert.deepEqual(draggedCoordinates({ x: 1, y }, 0, 0), { x: 1, y });
+    assert.equal(draggedCoordinates({ x: 1, y }, 0, 14).y, Math.min(1000, y + .1));
+  }
+  const a = { x: -999, y: 999 }, b = { x: 100, y: 150 };
+  const move = dragSelection({ a, b }, -900, 900);
+  assert.deepEqual(move(a), { x: -1000, y: 1000 });
+  assert.deepEqual(move(b), { x: 99, y: 151 });
 });

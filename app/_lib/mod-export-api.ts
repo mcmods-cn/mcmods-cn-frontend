@@ -1,7 +1,9 @@
 import { readExporterManifest, isAllNamespacesExport } from "./exporter-manifest-preflight.mts";
+import { withVerifiedSession } from "./verified-session-write";
+import type { captureAuthenticatedSession } from "./auth";
 import { API_BASE_URL, ApiError, apiRequest } from "./api";
 import {
-  abortMultipartUpload,
+  uploadBoundFile,
   completeOSSUpload,
   computeFileSHA256,
   OSSDirectUploadTicket,
@@ -79,7 +81,10 @@ export type ModExportEntryDetail = {
       uvOrigin: string;
       uvComplete: boolean;
       textures: Array<{ appearance?: string; path: string; uv_transform_required?: boolean }>;
-      mesh: {
+      meshUrl?: string;
+      meshSha256?: string;
+      meshByteLength?: number;
+      mesh?: {
         schema_version?: string;
         coordinate_space?: string;
         uv_space?: string;
@@ -133,26 +138,16 @@ export type ModExportUploadControl = {
 };
 
 export async function uploadModExportPackage(
-  file: File,
+  file: File | undefined,
   siteId: string,
   token: string,
   options: ModExportImportOptions,
   onProgress: ((progress: ModExportUploadProgress) => void) | undefined,
   control: ModExportUploadControl,
 ) {
-  const manifest = await readExporterManifest(file);
-  if (control.signal?.aborted) throw new DOMException("Upload cancelled", "AbortError");
-  if (isAllNamespacesExport(manifest)) throw new Error(control.allNamespacesMessage || "This import targets one project. Export explicit namespace(s) with /mcmods_export <MODID> all; offline all-namespace exports cannot be assigned to one project.");
   const root = `/api/v1/mods/${encodeURIComponent(siteId)}/export-imports`;
   const resume = control.resumeTicket;
   const { authorize } = control;
-  onProgress?.({ phase: "hashing", percent: 0 });
-  const sha256 = control.initialDigest ?? await computeFileSHA256(file, {
-    signal: control.signal,
-    onProgress: (hashed, total) => onProgress?.({ phase: "hashing", percent: total > 0 ? Math.round(hashed / total * 100) : 100 }),
-  });
-  control.signal?.throwIfAborted();
-  assertUploadBinding(resume, file, sha256, control.expectedDigest);
   const submit = async (ossFileId: string) => {
     control.signal?.throwIfAborted();
     const job = await authorize(() => submitImportJob(root, { ossFileId, ...options }, token, control.signal));
@@ -160,6 +155,21 @@ export async function uploadModExportPackage(
     return job;
   };
   if (control.fileId) return submit(control.fileId);
+  if (!file && !(resume && control.registration)) throw new Error("Select the original ZIP to resume");
+  let sha256 = resume?.sha256 ?? "";
+  if (file && !control.registration) {
+    const manifest = await readExporterManifest(file);
+    if (control.signal?.aborted) throw new DOMException("Upload cancelled", "AbortError");
+    if (isAllNamespacesExport(manifest)) throw new Error(control.allNamespacesMessage || "This import targets one project. Export explicit namespace(s) with /mcmods_export <MODID> all; offline all-namespace exports cannot be assigned to one project.");
+    onProgress?.({ phase: "hashing", percent: 0 });
+    sha256 = control.initialDigest ?? await computeFileSHA256(file, {
+      signal: control.signal,
+      onProgress: (hashed, total) => onProgress?.({ phase: "hashing", percent: total > 0 ? Math.round(hashed / total * 100) : 100 }),
+    });
+    control.signal?.throwIfAborted();
+    assertUploadBinding(resume, file, sha256, control.expectedDigest);
+  }
+  if (resume && control.expectedDigest !== resume.sha256) throw new Error("Upload receipt changed");
   let ticket: OSSDirectUploadTicket;
   if (control.registration && resume) {
     // A lost completion receipt must be resolved with the original ticket.
@@ -168,6 +178,7 @@ export async function uploadModExportPackage(
   } else if (resume) {
     ticket = await authorize(() => resumeModExportUploadTicket(siteId, resume, token, control.signal));
   } else {
+    if (!file) throw new Error("Missing upload file");
     onProgress?.({ phase: "preparing", percent: 0 });
     ticket = await authorize(() => apiRequest<OSSDirectUploadTicket>(`${root}/uploads/presign`, {
       method: "POST",
@@ -185,6 +196,7 @@ export async function uploadModExportPackage(
   }
   let record = ticket.file;
   if (ticket.uploadRequired !== false && !control.registration) {
+    if (!file) throw new Error("Missing upload file");
     assertUploadBinding(resume, file, sha256, control.expectedDigest, ticket);
     await control.onTicket?.(ticket);
     control.signal?.throwIfAborted();
@@ -195,7 +207,6 @@ export async function uploadModExportPackage(
       ...metrics,
     }), {
       signal: control.signal,
-      verifySinglePut: true,
       completedPartNumbers: control.completedPartNumbers,
       onPartComplete: control.onPartComplete,
     }).catch((error: unknown) => {
@@ -208,7 +219,7 @@ export async function uploadModExportPackage(
   }
   if (ticket.uploadRequired !== false) {
     onProgress?.({ phase: "confirming", percent: 100 });
-    record = await authorize(() => completeOSSUpload<OSSFileRecord>(`${root}/uploads/complete`, ticket, token, control.signal));
+    record = await completeOSSUpload<OSSFileRecord>(`${root}/uploads/complete`, ticket, token, control.signal, authorize);
   }
   if (!record?.id) throw new Error("mod export upload did not return a file record");
   control.signal?.throwIfAborted();
@@ -262,44 +273,24 @@ function resumeModExportUploadTicket(
   );
 }
 
-export async function uploadEmbeddedIconCatalog(file: File, siteId: string, token: string, source: CatalogImportSource, options: ModExportImportOptions, onProgress?: (progress: ModExportUploadProgress) => void, signal?: AbortSignal) {
-  onProgress?.({ phase: "hashing", percent: 0 });
-  const sha256 = await computeFileSHA256(file, { signal });
-  signal?.throwIfAborted();
-  onProgress?.({ phase: "preparing", percent: 0 });
+export async function uploadEmbeddedIconCatalog(
+  file: File, siteId: string, token: string, source: CatalogImportSource,
+  options: ModExportImportOptions, onProgress: (progress: ModExportUploadProgress) => void,
+  session: ReturnType<typeof captureAuthenticatedSession>, signal: AbortSignal,
+) {
+  onProgress({ phase: "hashing", percent: 0 });
   const root = `/api/v1/mods/${encodeURIComponent(siteId)}/catalog-imports`;
-  const ticket = await apiRequest<OSSDirectUploadTicket>(`${root}/uploads/presign`, {
-    method: "POST",
-    signal,
-    body: JSON.stringify({
-      originalName: file.name,
-      contentType: file.type || "application/json",
-      sizeBytes: file.size,
-      sha256,
-      category: "catalog-import-staging",
-      source,
+  const record = await uploadBoundFile(file, token, {
+    root: root + "/uploads", session, signal, source, category: "catalog-import-staging", contentType: "application/json",
+    onProgress: (loaded, total, metrics) => onProgress({
+      phase: "uploading", percent: total > 0 ? Math.round(loaded / total * 100) : 0, ...metrics,
     }),
-  }, token);
-  let record = ticket.file;
-  if (ticket.uploadRequired !== false) {
-    onProgress?.({ phase: "uploading", percent: 0 });
-    try {
-      await putFileToOSS(ticket, file, (loaded, total, metrics) => onProgress?.({
-        phase: "uploading",
-        percent: total > 0 ? Math.round(loaded / total * 100) : 0,
-        ...metrics,
-      }), { signal });
-    } catch (error) {
-      await abortMultipartUpload(`${root}/uploads/complete`, ticket, token);
-      throw error;
-    }
-    onProgress?.({ phase: "confirming", percent: 100 });
-    record = await completeOSSUpload<OSSFileRecord>(`${root}/uploads/complete`, ticket, token, signal);
-  }
-  signal?.throwIfAborted();
-  if (!record?.id) throw new Error("catalog import upload did not return a file record");
-  const job = await submitImportJob(root, { ossFileId: record.id, source, ...options }, token, signal);
-  onProgress?.({ phase: "importing", percent: 100 });
+    onConfirming: () => onProgress({ phase: "confirming", percent: 100 }),
+  });
+  signal.throwIfAborted();
+  const job = await withVerifiedSession(token, session, () =>
+    submitImportJob(root, { ossFileId: record.id, source, ...options }, token, signal), signal);
+  onProgress({ phase: "importing", percent: 100 });
   return job;
 }
 
@@ -366,5 +357,6 @@ export function minecraftLocale(locale: string) {
 export function getModExportEntryDetail(revisionId: string, registry: string, publicId: string, objectId: string, locale: string, token: string, signal?: AbortSignal) {
   const search = new URLSearchParams({ registry, objectId, locale });
   if (publicId) search.set("publicId", publicId);
+  search.set("includeLayouts", "1");
   return apiRequest<ModExportEntryDetail>(`/api/v1/export-revisions/${encodeURIComponent(revisionId)}/entry-detail?${search}`, { signal }, token);
 }

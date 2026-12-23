@@ -1,8 +1,10 @@
 import { disposeMeshResources as disposeStructureGroup } from './meshResources.mts'
 import * as THREE from 'three'
 import { buildMinecraftBlockModel } from './minecraftBlockModel'
-import { stateKey, type BlueprintBlock, type BlueprintState, type StructureBlueprint } from './blueprint'
+import { groupBlueprint, type BlueprintBlock, type BlueprintState, type StructureBlueprint } from './blueprint'
 import {
+  structureSceneBudget,
+  StructureSceneBudgetError,
   assertStructureSceneUsage,
   packInstanceLayers,
   packedMeshUsage,
@@ -11,6 +13,8 @@ import {
   type PackedInstanceLayers,
   type StructureSceneUsage,
 } from './structureSceneBudget.mts'
+import { modelTexturesReady } from './modelTextures.mts'
+import { meshTextures } from './meshResources.mts'
 import type { AssetSource } from './types'
 import { abortReason, isAbortError, throwIfAborted } from './structureLoadControl.mts'
 
@@ -44,17 +48,12 @@ export async function buildStructureScene(
 ): Promise<StructureSceneResult> {
   const signal = options.signal
   throwIfAborted(signal)
-  const stateGroups = new Map<string, { state: BlueprintState; blockIndices: number[] }>()
-  const blockLayers = new Int32Array(blueprint.blocks.length)
-  for (let blockIndex = 0; blockIndex < blueprint.blocks.length; blockIndex++) {
-    abortCheckpoint(signal, blockIndex)
-    const block = blueprint.blocks[blockIndex]!
-    blockLayers[blockIndex] = block.position[1]
-    const key = stateKey(block.state)
-    const group = stateGroups.get(key) ?? { state: block.state, blockIndices: [] }
-    group.blockIndices.push(blockIndex)
-    stateGroups.set(key, group)
+  const stateGroups = groupBlueprint(blueprint, signal)
+  if (stateGroups.size > structureSceneBudget.maxDrawCalls) {
+    throw new StructureSceneBudgetError('Palette exceeds draw budget', structureSceneBudget.maxDrawCalls)
   }
+  const blockLayers = new Int32Array(blueprint.blocks.length)
+  for (let i = 0; i < blueprint.blocks.length; i++) blockLayers[i] = blueprint.blocks[i].position[1]
 
   const result = new THREE.Group()
   result.name = blueprint.name
@@ -65,7 +64,6 @@ export async function buildStructureScene(
   let cullableFaceInstances = 0
   let renderedCullableFaceInstances = 0
   let culledFaceInstances = 0
-  let drawCallCount = 0
   let usage: StructureSceneUsage = {
     blockCount: blueprint.blocks.length,
     instanceCount: 0,
@@ -77,13 +75,9 @@ export async function buildStructureScene(
   let finished = 0
 
   const entries = Array.from(stateGroups.entries())
-  const occupied = new Set<number>()
-  for (let blockIndex = 0; blockIndex < blueprint.blocks.length; blockIndex++) {
-    abortCheckpoint(signal, blockIndex)
-    const block = blueprint.blocks[blockIndex]!
-    const key = packedPositionKey(block.position[0], block.position[1], block.position[2], blueprint.size)
-    if (key !== undefined) occupied.add(key)
-  }
+  const occupied = new Map<number, number>()
+  const prototypes = new Map<string, THREE.Group>()
+  const failures = new Map<string, string>()
   let cursor = 0
   const loadNext = async () => {
     while (cursor < entries.length) {
@@ -96,34 +90,12 @@ export async function buildStructureScene(
       try {
         prototype = await buildMinecraftBlockModel(bundle, stateGroup.state.id, stateGroup.state.properties, undefined, signal)
         throwIfAborted(signal)
-        const stats = addPrototypeInstances(
-          result,
-          prototype,
-          blueprint,
-          stateGroup.blockIndices,
-          blockLayers,
-          key,
-          occupied,
-          usage,
-          options.cullInvisibleFaces !== false,
-          signal,
-        )
-        cullableFaceInstances += stats.cullableFaceInstances
-        renderedCullableFaceInstances += stats.renderedCullableFaceInstances
-        culledFaceInstances += stats.culledFaceInstances
-        drawCallCount += stats.drawCallCount
-        usage = addInstanceUsage(usage, stats)
-        modeledStateCount++
+        prototypes.set(key, prototype)
       } catch (error) {
+        prototypes.delete(key)
         if (prototype) disposeStructureGroup(prototype)
         if (isAbortError(error)) throw error
-        const reason = error instanceof Error ? error.message : String(error)
-        const stats = addFallbackInstances(result, stateGroup.state, blueprint, stateGroup.blockIndices, blockLayers, key, usage, signal)
-        usage = addInstanceUsage(usage, stats)
-        missingStates.push({ state: key, reason, blocks: stateGroup.blockIndices.length })
-        fallbackStateCount++
-        fallbackBlockCount += stateGroup.blockIndices.length
-        drawCallCount++
+        failures.set(key, error instanceof Error ? error.message : String(error))
       }
       finished++
       onProgress?.(finished, entries.length, key)
@@ -137,8 +109,57 @@ export async function buildStructureScene(
     ))
     const rejected = outcomes.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected')
     if (rejected) throw rejected.reason
+    // A model without a cullface never samples an adjoining mask. Such scenes
+    // can start drawing immediately while their images are still downloading.
+    let samplesNeighbors = false
+    for (const model of prototypes.values()) model.traverse(object => {
+      if (object.userData.cullFace) samplesNeighbors = true
+    })
+    if (samplesNeighbors && options.cullInvisibleFaces !== false) {
+      await Promise.all([...prototypes].map(async ([key, model]) => {
+        await modelTexturesReady(meshTextures(model))
+        throwIfAborted(signal)
+        const mask = occlusionMask(model)
+        if (mask) for (const index of stateGroups.get(key)!.blockIndices) {
+          const pos = packedPositionKey(...blueprint.blocks[index].position, blueprint.size)
+          if (pos !== undefined) occupied.set(pos, mask)
+        }
+      }))
+    }
+    for (const [key, group] of entries) {
+      throwIfAborted(signal)
+      const prototype = prototypes.get(key)
+      let modeled = false
+      if (prototype) {
+        try {
+          const stats = addPrototypeInstances(result, prototype, blueprint, group.blockIndices, blockLayers,
+            key, occupied, usage, options.cullInvisibleFaces !== false, signal)
+          cullableFaceInstances += stats.cullableFaceInstances
+          renderedCullableFaceInstances += stats.renderedCullableFaceInstances
+          culledFaceInstances += stats.culledFaceInstances
+          usage = addInstanceUsage(usage, stats)
+          modeledStateCount++
+          modeled = true
+        } catch (error) {
+          // Admission runs before allocating any WebGL mesh for this state.
+          if (!(error instanceof StructureSceneBudgetError)) throw error
+          disposeStructureGroup(prototype)
+          failures.set(key, error.code)
+        }
+        prototypes.delete(key)
+      }
+      if (!modeled) {
+        const stats = addFallbackInstances(result, group.state, blueprint, group.blockIndices, blockLayers, key, usage, signal)
+        usage = addInstanceUsage(usage, stats)
+        missingStates.push({ state: key, reason: failures.get(key) ?? 'Unavailable', blocks: group.blockIndices.length })
+        fallbackStateCount++
+        fallbackBlockCount += group.blockIndices.length
+      }
+      if ((modeledStateCount + fallbackStateCount) % 12 === 0) await nextFrame(signal)
+    }
     throwIfAborted(signal)
   } catch (error) {
+    for (const prototype of prototypes.values()) disposeStructureGroup(prototype)
     disposeStructureGroup(result)
     throw error
   }
@@ -151,7 +172,7 @@ export async function buildStructureScene(
     cullableFaceInstances,
     renderedCullableFaceInstances,
     culledFaceInstances,
-    drawCallCount,
+    drawCallCount: usage.drawCallCount,
     instanceCount: usage.instanceCount,
     contextCapacity: usage.contextCapacity,
     trackedInstanceBytes: structureSceneTrackedBytes(usage),
@@ -172,7 +193,7 @@ function addPrototypeInstances(
   blockIndices: number[],
   blockLayers: Int32Array,
   key: string,
-  occupied: Set<number>,
+  occupied: Map<number, number>,
   usage: StructureSceneUsage,
   cullInvisibleFaces: boolean,
   signal?: AbortSignal,
@@ -196,7 +217,13 @@ function addPrototypeInstances(
       drawCallCount: pending.drawCallCount + 1,
     })
     const packed = packInstanceLayers(indices, blockLayers, signal)
-    stats = addInstanceUsage(stats, packedMeshUsage(packed, Boolean(boundaryDirection)))
+    const sourceMaterial = object.material
+    const materials: THREE.Material[] = Array.isArray(sourceMaterial)
+      ? object.geometry.groups.map((group: { materialIndex?: number }) => sourceMaterial[group.materialIndex ?? 0]).filter(Boolean)
+      : [sourceMaterial]
+    const calls = (context: boolean) => materials.reduce((count, mat) =>
+      count + (mat.side === THREE.DoubleSide && (context || mat.transparent && !mat.forceSinglePass) ? 2 : 1), 0)
+    stats = addInstanceUsage(stats, packedMeshUsage(packed, Boolean(boundaryDirection), calls(false), calls(true)))
     assertStructureSceneUsage(addInstanceUsage(usage, stats))
     parts.push({ object, packed, boundaryDirection })
   }
@@ -253,7 +280,7 @@ function addPrototypeInstances(
 function hasCullingNeighbor(
   block: BlueprintBlock,
   offset: [number, number, number],
-  occupied: Set<number>,
+  occupied: Map<number, number>,
   size: [number, number, number],
 ) {
   const neighbor = packedPositionKey(
@@ -262,7 +289,27 @@ function hasCullingNeighbor(
     block.position[2] + offset[2],
     size,
   )
-  return neighbor !== undefined && occupied.has(neighbor)
+  return neighbor !== undefined && Boolean((occupied.get(neighbor) ?? 0) & faceBit(-offset[0], -offset[1], -offset[2]))
+}
+
+function faceBit(x: number, y: number, z: number) {
+  return x ? (x > 0 ? 1 : 2) : y ? (y > 0 ? 4 : 8) : (z > 0 ? 16 : 32)
+}
+
+// A full plane can occlude only when its own decoded pixels are known opaque.
+// Missing textures, slabs, rotated elements and approximations remain visible.
+function occlusionMask(prototype: THREE.Group) {
+  let mask = 0
+  prototype.updateMatrixWorld(true)
+  prototype.traverseVisible(object => {
+    if (!(object instanceof THREE.Mesh) || !object.userData.fullFace || !object.material.forceSinglePass) return
+    const normal = directionVector(object.userData.fullFace)
+    if (!normal) return
+    normal.applyQuaternion(object.getWorldQuaternion(tempQuaternion))
+    if (Math.max(Math.abs(normal.x), Math.abs(normal.y), Math.abs(normal.z)) < .999999) return
+    mask |= faceBit(Math.round(normal.x), Math.round(normal.y), Math.round(normal.z))
+  })
+  return mask
 }
 
 function cullingNeighborOffset(object: THREE.Object3D): [number, number, number] | undefined {
@@ -483,6 +530,7 @@ function addInstanceUsage<T extends Omit<StructureSceneUsage, 'blockCount'>>(usa
     contextCapacity: usage.contextCapacity + stats.contextCapacity,
     layerEntryCount: usage.layerEntryCount + stats.layerEntryCount,
     drawCallCount: usage.drawCallCount + stats.drawCallCount,
+    meshCount: (usage.meshCount ?? 0) + (stats.meshCount ?? 0),
   }
 }
 

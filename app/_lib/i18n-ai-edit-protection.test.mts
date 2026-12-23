@@ -5,7 +5,7 @@ import ts from "typescript";
 import { hasSameI18nPlaceholders } from "./i18n-message.mts";
 
 const moduleURL = (source: string) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-type Controls = { getTranslationEditVersion(): string; setTranslation(locale: string, key: string, text: string): void; resetTranslation(locale: string, key: string): void; setTranslationsIfUnchanged(version: string, locale: string, texts: Record<string, string>): boolean };
+type Controls = { getTranslationEditVersion(): string; setTranslation(locale: string, key: string, text: string): Promise<boolean>; resetTranslation(locale: string, key: string): Promise<boolean>; setTranslationsIfUnchanged(version: string, locale: string, texts: Record<string, string>): Promise<boolean> };
 
 // Run the actual provider mutation callbacks. React rendering and browser
 // storage are controlled boundaries, not a provider or browser integration.
@@ -21,7 +21,11 @@ async function controls() {
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText.replace('from "react/jsx-runtime"', `from ${JSON.stringify(import.meta.resolve("react/jsx-runtime"))}`);
   const originalWindow = Reflect.get(globalThis, "window");
   const originalDocument = Reflect.get(globalThis, "document");
-  Reflect.set(globalThis, "window", new EventTarget());
+  Reflect.set(globalThis, "window", Object.assign(new EventTarget(), { localStorage: {
+    get length() { return values.size; }, key: (i: number) => [...values.keys()][i],
+    setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k),
+    getItem: (k: string) => values.get(k) ?? null,
+  } }));
   Reflect.set(globalThis, "document", { cookie: "mcmods-ui-locale=en-US" });
   const provider = await import(moduleURL(compiled));
   const element = provider.I18nProvider({ children: null, initialLocale: "en-US", initialMessages: {} }) as { props: { value: Controls } };
@@ -32,31 +36,45 @@ test("a late AI completion cannot overwrite a manual edit or edit followed by re
   const fixture = await controls();
   try {
     const version = fixture.controls.getTranslationEditVersion();
-    fixture.controls.setTranslation("fr-FR", "common.greeting", "Bonjour humain {name}");
-    assert.equal(fixture.controls.setTranslationsIfUnchanged(version, "fr-FR", { "common.greeting": "AI {name}" }), false);
-    assert.ok(fixture.values.get("mcmods-i18n-overrides")?.includes("Bonjour humain"));
-    fixture.controls.resetTranslation("fr-FR", "common.greeting");
+    await fixture.controls.setTranslation("fr-FR", "common.greeting", "Bonjour humain {name}");
+    assert.equal(await fixture.controls.setTranslationsIfUnchanged(version, "fr-FR", { "common.greeting": "AI {name}" }), false);
+    assert.ok(fixture.values.get("mcmods-i18n-overrides:fr-FR:common.greeting")?.includes("Bonjour humain"));
+    await fixture.controls.resetTranslation("fr-FR", "common.greeting");
     const resetVersion = fixture.controls.getTranslationEditVersion();
-    fixture.controls.setTranslation("fr-FR", "common.greeting", "temporary");
-    fixture.controls.resetTranslation("fr-FR", "common.greeting");
-    assert.equal(fixture.controls.setTranslationsIfUnchanged(resetVersion, "fr-FR", { "common.greeting": "AI {name}" }), false, "same final text still has a newer edit version");
+    await fixture.controls.setTranslation("fr-FR", "common.greeting", "temporary");
+    await fixture.controls.resetTranslation("fr-FR", "common.greeting");
+    assert.equal(await fixture.controls.setTranslationsIfUnchanged(resetVersion, "fr-FR", { "common.greeting": "AI {name}" }), false, "same final text still has a newer edit version");
   } finally { fixture.close(); }
 });
 test("AI completion accepts unchanged text and detects another tab's pending storage event", async () => {
   const fixture = await controls();
   try {
     const version = fixture.controls.getTranslationEditVersion();
-    assert.equal(fixture.controls.setTranslationsIfUnchanged(version, "fr-FR", { "common.greeting": "Bonjour {name}" }), true);
+    assert.equal(await fixture.controls.setTranslationsIfUnchanged(version, "fr-FR", { "common.greeting": "Bonjour {name}" }), true);
     const second = fixture.controls.getTranslationEditVersion();
-    fixture.values.set("mcmods-i18n-overrides", JSON.stringify({ "fr-FR": { "common.greeting": "Another tab {name}" } }));
-    assert.equal(fixture.controls.setTranslationsIfUnchanged(second, "fr-FR", { "common.greeting": "AI {name}" }), false);
+    fixture.values.set("mcmods-i18n-overrides:fr-FR:common.greeting", "Another tab {name}");
+    fixture.values.set("mcmods-i18n-edit-version", "tab-two");
+    assert.equal(await fixture.controls.setTranslationsIfUnchanged(second, "fr-FR", { "common.greeting": "AI {name}" }), false);
     const restoredTextVersion = fixture.controls.getTranslationEditVersion();
     fixture.values.set("mcmods-i18n-edit-version", "another-tab-edited-and-restored-text");
-    assert.equal(fixture.controls.setTranslationsIfUnchanged(restoredTextVersion, "fr-FR", { "common.greeting": "AI {name}" }), false, "another tab's edit stamp protects restored text before storage events arrive");
+    assert.equal(await fixture.controls.setTranslationsIfUnchanged(restoredTextVersion, "fr-FR", { "common.greeting": "AI {name}" }), false, "another tab's edit stamp protects restored text before storage events arrive");
   } finally { fixture.close(); }
 });
 test("local AI suggestions must preserve the runtime's real interpolation placeholders", () => {
   assert.equal(hasSameI18nPlaceholders("Hello {name} {count}", "{count}: {name}"), true);
   assert.equal(hasSameI18nPlaceholders("Hello {name}", "Bonjour"), false);
   assert.equal(hasSameI18nPlaceholders("Hello {name}", "{name} {extra}"), false);
+});
+
+test("parallel edits preserve independent keys and only one compare-and-write wins", async () => {
+  const fixture = await controls();
+  try {
+    const editor = fixture.controls;
+    await Promise.all([editor.setTranslation("fr-FR", "a", "un"), editor.setTranslation("fr-FR", "b", "deux")]);
+    const version = editor.getTranslationEditVersion();
+    const results = await Promise.all(["one", "two"].map(value => editor.setTranslationsIfUnchanged(version, "en-US", { a: value })));
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.equal(fixture.values.get("mcmods-i18n-overrides:fr-FR:a"), "un");
+    assert.equal(fixture.values.get("mcmods-i18n-overrides:fr-FR:b"), "deux");
+  } finally { fixture.close(); }
 });

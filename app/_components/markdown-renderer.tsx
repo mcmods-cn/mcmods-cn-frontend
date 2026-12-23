@@ -1,7 +1,6 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import GithubSlugger from "github-slugger";
 import Link from "next/link";
 import plantumlEncoder from "plantuml-encoder";
 import { createContext, isValidElement, memo, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -26,8 +25,7 @@ import { loadResolvedContent } from "../_lib/editor-api";
 import { loadGlobalRecipe } from "../_lib/global-catalog-api";
 import { useI18n } from "../_lib/i18n-provider";
 import type { MarkdownRendererConfig } from "../_lib/markdown-config";
-import { transformMarkdownOutsideCode } from "../_lib/markdown-code-boundaries.mts";
-import { extractMarkdownToc } from "../_lib/markdown-toc.mts";
+import { remarkHeadingIndex, type MarkdownTocItem } from "../_lib/markdown-toc.mts";
 import { decodeMarkdownMarker, escapeMarkdownMarkerLiterals, restoreMarkdownMarkerLiterals } from "../_lib/markdown-markers.mts";
 import { minecraftLocale } from "../_lib/mod-export-api";
 import { loadRecipe, loadRecipeTemplate } from "../_lib/recipe-editor-api";
@@ -73,8 +71,8 @@ export function MarkdownRenderer({ markdown, emptyText, referencePath = emptyRef
   const normalized = useSiteMarkdownConfig();
   const { preparedSource, abbreviations } = useMemo(() => {
     const source = normalized.expandTabs ? markdown.replaceAll("\t", " ".repeat(normalized.tabSize)) : markdown;
-    const { text, abbreviations } = prepareMarkdownDefinitions(source, normalized);
-    return { preparedSource: protectCustomSyntax(text), abbreviations };
+    const { text, abbreviations } = prepareMarkdownDefinitions(escapeMarkdownMarkerLiterals(source), normalized, protectCustomSyntax);
+    return { preparedSource: text, abbreviations };
   }, [markdown, normalized]);
   const detailsTitle = t("tools.playground.detailsTitle");
   const remarkPlugins = useMemo(() => {
@@ -84,11 +82,9 @@ export function MarkdownRenderer({ markdown, emptyText, referencePath = emptyRef
     if (normalized.collapsibleBlocks) plugins.push(remarkDirective, [remarkDetailsDirective, detailsTitle]);
     if (normalized.emoji) plugins.push(remarkEmoji);
     if (normalized.katex) plugins.push(remarkMath);
+    plugins.push([remarkHeadingIndex, normalized]);
     return plugins;
   }, [stickers, commentFloorLinks, normalized, detailsTitle]);
-  const tocItems = useMemo(() => normalized.toc
-    ? extractMarkdownToc(preparedSource, remarkPlugins, normalized.tocMinDepth, normalized.tocMaxDepth)
-    : [], [preparedSource, remarkPlugins, normalized]);
   const rehypePlugins = useMemo(() => {
     const plugins: PluggableList = [];
     if (normalized.katex) plugins.push([rehypeKatex, { output: "mathml", trust: false }]);
@@ -134,20 +130,6 @@ export function MarkdownRenderer({ markdown, emptyText, referencePath = emptyRef
 
   return (
     <div className="markdown-preview-grid">
-      {tocItems.length > 0 ? (
-        <nav className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm">
-          <p className="mb-2 font-bold">{t("tools.playground.tableOfContents")}</p>
-          <ol className="space-y-1">
-            {tocItems.map((item) => (
-              <li key={item.id} style={{ paddingLeft: `${Math.max(0, item.depth - normalized.tocMinDepth) * 16}px` }}>
-                <a className="text-[var(--accent)] underline-offset-4 hover:underline" href={`#${item.id}`}>
-                  {item.text}
-                </a>
-              </li>
-            ))}
-          </ol>
-        </nav>
-      ) : null}
       <MarkdownBody markdown={preparedSource} referencePath={referencePath} rehypePlugins={rehypePlugins} remarkPlugins={remarkPlugins} />
     </div>
   );
@@ -205,7 +187,28 @@ function MarkdownBody({
   </ReferenceContext.Provider>;
 }
 
+function MarkdownTableOfContents({ headings }: { headings: string }) {
+  const { t } = useI18n();
+  const normalized = useSiteMarkdownConfig();
+  const tocItems = JSON.parse(headings) as MarkdownTocItem[];
+  return (
+        <nav className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm">
+          <p className="mb-2 font-bold">{t("tools.playground.tableOfContents")}</p>
+          <ol className="space-y-1">
+            {tocItems.map((item) => (
+              <li key={item.id} style={{ paddingLeft: `${Math.max(0, item.depth - normalized.tocMinDepth) * 16}px` }}>
+                <a className="text-[var(--accent)] underline-offset-4 hover:underline" href={`#${item.id}`}>
+                  {item.text}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+  );
+}
+
 const markdownComponents: Components = {
+  nav: ({ node }) => <MarkdownTableOfContents headings={String(node?.properties.dataHeadings ?? "[]")} />,
   h1: ({ node, ...props }) => <h1 {...props} {...sourceLineAttributes(node)} />,
   h2: ({ node, ...props }) => <h2 {...props} {...sourceLineAttributes(node)} />,
   h3: ({ node, ...props }) => <h3 {...props} {...sourceLineAttributes(node)} />,
@@ -633,16 +636,12 @@ function reactNodeToText(node: ReactNode): string {
 
 function rehypeMcmodsExtensions(config: MarkdownRendererConfig, abbreviations: Map<string, string>, isMainlandChina: boolean) {
   return (tree: HastRoot) => {
-    const slugger = new GithubSlugger();
     const protectedText = new WeakSet<Text>();
     const matcher = markdownTokenMatcher(config, abbreviations);
 
     visit(tree, "element", (node) => {
       if (["a", "code", "pre", "annotation", "script", "style"].includes(node.tagName)) {
         visit(node, "text", child => { protectedText.add(child); });
-      }
-      if (/^h[1-6]$/.test(node.tagName)) {
-        node.properties = { ...node.properties, id: slugger.slug(restoreMarkdownMarkerLiterals(textContent(node))) };
       }
       if (config.imageSize && node.tagName === "img") {
         applyImageSize(node);
@@ -753,14 +752,14 @@ function splitTextNode(value: string, matcher: RegExp, abbreviations: Map<string
 }
 
 function protectCustomSyntax(markdown: string) {
-  return transformMarkdownOutsideCode(escapeMarkdownMarkerLiterals(markdown), (text) => text
+  return markdown
     .replace(iconSyntaxPattern, (token) => `${iconMarkerStart}${encodeURIComponent(token)}${customMarkerEnd}`)
     .replace(videoSyntaxPattern, (token) => `${videoMarkerStart}${encodeURIComponent(token)}${customMarkerEnd}`)
     .replace(geogebraSyntaxPattern, (token) => `${geogebraMarkerStart}${encodeURIComponent(token)}${customMarkerEnd}`)
     .replace(timeSyntaxPattern, (token) => `${timeMarkerStart}${encodeURIComponent(token)}${customMarkerEnd}`)
     .replace(blueprintSyntaxPattern, (_token, publicId: string) => `${blueprintMarkerStart}${encodeURIComponent(publicId.toLowerCase())}${customMarkerEnd}`)
     .replace(introSyntaxPattern, (_token, publicId: string) => `${introMarkerStart}${encodeURIComponent(publicId.toLowerCase())}${customMarkerEnd}`)
-    .replace(recipeSyntaxPattern, (_token, publicId: string) => `${recipeMarkerStart}${encodeURIComponent(publicId.toLowerCase())}${customMarkerEnd}`));
+    .replace(recipeSyntaxPattern, (_token, publicId: string) => `${recipeMarkerStart}${encodeURIComponent(publicId.toLowerCase())}${customMarkerEnd}`);
 }
 
 function createMarkdownReferenceNode(kind: "blueprint" | "intro" | "recipe", publicId: string): Element {

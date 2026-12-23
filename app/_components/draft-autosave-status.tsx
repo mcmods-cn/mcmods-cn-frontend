@@ -9,9 +9,11 @@ export function DraftAutosaveStatus({ error, savedAt, status, restoreChoice }: {
   const { locale, t } = useI18n();
   if (restoreChoice) return <div className="grid gap-2 text-sm" role="status">
     <p>{t(restoreChoice.local ? "drafts.localRecovery" : "drafts.restoreAfterEdit")}</p>
-    <div className="flex gap-2">
+    <time dateTime={restoreChoice.at}>{new Date(restoreChoice.at).toLocaleString(locale)}</time>
+    <div className="flex flex-wrap gap-2">
       <button className="button-secondary focus-ring" type="button" onClick={restoreChoice.apply}>{t("drafts.restoreCopy")}</button>
       <button className="button-secondary focus-ring" type="button" onClick={restoreChoice.dismiss}>{t("drafts.keepInput")}</button>
+      {restoreChoice.discard && <button className="button-secondary focus-ring" type="button" onClick={restoreChoice.discard}>{t("drafts.discardLocal")}</button>}
     </div>
   </div>;
   if (status === "idle") return null;

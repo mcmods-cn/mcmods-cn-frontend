@@ -11,14 +11,20 @@ export class IndexedHttpAssetSource implements AssetSource, BinarySource {
   private readonly paths: Set<string>
   private readonly jsonCache = new AbortableSharedCache<unknown>()
   private readonly textCache = new AbortableSharedCache<string>()
+  private readonly pngCache = new AbortableSharedCache<Blob>()
   private readonly bytesCache = new AbortableSharedCache<Uint8Array>()
 
   constructor(
     paths: Iterable<string>,
     private readonly resolveUrl: AssetUrlResolver,
     private readonly fetcher: typeof fetch = fetch,
+    private readonly meshUrl?: (digest: string) => string,
   ) {
     this.paths = new Set(Array.from(paths, normalizePath))
+  }
+
+  index(paths: Iterable<string>) {
+    for (const path of paths) this.paths.add(normalizePath(path))
   }
 
   has(path: string): boolean {
@@ -52,6 +58,18 @@ export class IndexedHttpAssetSource implements AssetSource, BinarySource {
     )
   }
 
+  async textureBlob(path: string, signal?: AbortSignal) {
+    return this.pngCache.get(path, signal, async current => (await this.get(path, current)).blob())
+  }
+
+  async mesh<T>(digest: string, signal?: AbortSignal): Promise<T> {
+    if (!this.meshUrl || !/^[a-f0-9]{64}$/.test(digest)) throw new Error('Invalid model digest')
+    const fetcher = this.fetcher
+    const response = await fetcher(this.meshUrl(digest), { credentials: 'include', redirect: 'error', signal })
+    if (!response.ok) throw new Error('Model mesh unavailable')
+    return response.json()
+  }
+
   url(path: string): string | undefined {
     const normalized = normalizePath(path)
     return this.paths.has(normalized) ? this.resolveUrl(normalized) : undefined
@@ -63,7 +81,7 @@ export class IndexedHttpAssetSource implements AssetSource, BinarySource {
     // Avoid binding the native Window.fetch receiver to this AssetSource.
     const fetcher = this.fetcher
     const response = await fetcher(this.resolveUrl(normalized), {
-      credentials: 'include',
+      credentials: 'include', redirect: 'error',
       headers: { Accept: contentType(normalized) },
       signal,
     })

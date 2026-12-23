@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import "./globals.css";
@@ -8,7 +9,7 @@ import { I18nProvider } from "./_lib/i18n-provider";
 import { IconfontLoader } from "./_components/iconfont";
 import { SiteBrandProvider } from "./_components/site-brand-provider";
 import { resolveIconfontConfig } from "./_lib/iconfont-url.mts";
-import { loadMetadataSiteName } from "./_lib/site-brand-metadata.mts";
+import { loadPublicBrand, normalizeMetadataSiteName } from "./_lib/site-brand-metadata.mts";
 import { defaultUILocale, normalizeUILocale, uiLocaleCookieName } from "./_lib/ui-locale.mts";
 
 import { serverAPIURL } from "./_lib/server-api-url";
@@ -16,8 +17,10 @@ import { serverAPIURL } from "./_lib/server-api-url";
 // Nonces and the initial dictionary belong to the current request only.
 export const dynamic = "force-dynamic";
 
+const requestBrand = cache(() => loadPublicBrand(serverAPIURL));
+
 export async function generateMetadata(): Promise<Metadata> {
-  const siteName = await loadMetadataSiteName(serverAPIURL);
+  const siteName = normalizeMetadataSiteName((await requestBrand())?.siteName);
   return {
     title: { default: siteName, template: `%s | ${siteName}` },
     description: siteName,
@@ -34,7 +37,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const cookieStore = await cookies();
+  const [cookieStore, brand] = await Promise.all([cookies(), requestBrand()]);
   const initialLocale = normalizeUILocale(cookieStore.get(uiLocaleCookieName)?.value) ?? defaultUILocale;
   const { default: initialMessages } = await loadLocaleDictionary(initialLocale);
   return (
@@ -43,7 +46,7 @@ export default async function RootLayout({
         <IconfontLoader symbolUrl={iconfontConfig?.symbolUrl} integrity={iconfontConfig?.integrity} />
         <ThemeProvider>
           <I18nProvider initialLocale={initialLocale} initialMessages={initialMessages}>
-            <SiteBrandProvider><SiteShell>{children}</SiteShell></SiteBrandProvider>
+            <SiteBrandProvider initial={brand}><SiteShell>{children}</SiteShell></SiteBrandProvider>
           </I18nProvider>
         </ThemeProvider>
       </body>

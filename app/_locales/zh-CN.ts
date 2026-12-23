@@ -1,5 +1,14 @@
 const zhCN = {
-  importReceipt: { statusUnavailable: "导入任务 {id} 已受理，暂时无法读取状态。", refresh: "查看导入状态" },
+  preview: {
+    texture: "部分贴图无法加载，请重试或查看二维预览。",
+    model: "无法加载模型，请检查资源后重试。",
+    volume: "蓝图体积超出 {limit}，请分割蓝图。",
+    blocks: "可见方块超过 {limit}，请先分割蓝图。",
+    format: "无法识别蓝图，请检查格式和内容。",
+    budget: "场景超出浏览器的绘制或内存限制（{limit}），请缩小预览范围。",
+    unavailable: "请检查网络与浏览器的 WebGL 支持后重试。",
+  },
+  importReceipt: { pageOnly: "浏览器存储不可用，本次上传仅在本页保留，请勿关闭页面。", quota: "本地空间不足，请清理站点存储。本次上传仅在本页保留。", watching: "其他标签页正在处理此任务。",  statusUnavailable: "导入任务 {id} 已受理，暂时无法读取状态。", refresh: "查看导入状态" },
   "apiErrors": {
     "HTTP_400": "请求无效，请检查填写内容。",
     "HTTP_401": "请重新登录。",
@@ -164,6 +173,9 @@ const zhCN = {
       "remove": "移除",
       "storageHint": "原始文件占用你的存储额度；脱敏副本不会重复计费。",
       "pasteRequired": "保存前请先粘贴日志。",
+      overLimit: "本批已满，未加入",
+      duplicate: "与已选文件信息相同，未加入",
+      replaceBatch: "用跳过的文件替换当前批次",
       "filesRequired": "请选择 1 至 {count} 个支持的日志文件。",
       "saved": "脱敏日志已保存。分享前请检查预览。",
       "batchSaved": "所有文件均已就绪。公开分享仅包含脱敏副本。",
@@ -245,6 +257,7 @@ const zhCN = {
     "floorLabel": "{floor}楼"
   },
   common: {
+    hydrationFailed: "第 {batches} 批名称加载失败。",
     loadFailed: "加载失败，请重试。",
     copyFailed: "复制失败，请手动复制文本。",
     discardChangesConfirm: "放弃尚未保存的更改？",
@@ -2648,6 +2661,7 @@ const zhCN = {
     purchase: "购买",
     purchaseSuccess: "已购买 {name}。",
     paymentUnconfirmed: "交易回执待核对（{operation}）。重试会使用原交易编号。",
+    paymentDamaged: "交易记录不完整，请先核对交易流水和背包，再确认清除本地记录。",
     paymentReconciled: "已核对流水",
     paymentReconciledConfirm: "确认已核对流水或库存？结束本次核对后，再次提交将创建新交易。",
     paymentStorageFailed: "无法保存交易编号，请启用本标签页的会话存储后再提交。",
@@ -3867,8 +3881,7 @@ const zhCN = {
       total: "共 {count} 条",
       types: {
         mod: "模组",
-        "minecraft.item": "物品",
-        "minecraft.enchantment": "附魔",
+        minecraft: { item: "物品", enchantment: "附魔" },
         tag: "标签",
         plugin: "插件",
         server: "服务器",
@@ -3887,7 +3900,12 @@ const zhCN = {
     roleSaved: "权限组已保存",
     roleDeleted: "权限组已删除",
     selectExistingRole: "请先选择一个已有权限组。",
-    confirmDeleteRole: "确认删除权限组 {code}？用户与该组的绑定也会被移除。",
+    permissionVersionMissing: "缺少有效权限版本，请重新加载后再保存。",
+    clearGrants: "确定清空 {name} 的所有手动授权？",
+    localGrant: "本地草稿",
+    remoteGrant: "服务器当前版本",
+    compareGrant: "已核对差异，保留草稿并采用当前版本",
+    confirmDeleteRole: "确定删除权限组 {code}？仍有有效绑定时无法删除。",
     noRoles: "暂无权限组。可以先启动后端，或新增一个权限组。",
     roleGroup: "权限组",
     roleCount: "{count} 个权限组",
@@ -3917,6 +3935,7 @@ const zhCN = {
     permissionList: "权限列表",
     permissionListDesc: "维护权限名称与说明",
     permissionListI18nDesc: "权限说明和显示名可按语言单独维护。",
+    permissionProgress: "已核验 {saved}，待确认 {pending}",
     permissionListSaved: "权限列表已保存。",
     savePermissionList: "保存权限列表",
     permissionSettings: {
@@ -4754,6 +4773,7 @@ const zhCN = {
     },
   },
   drafts: {
+    discardLocal: "丢弃本地副本",
     localRecovery: "上次保存中断，本标签页保留了草稿副本。",
     restoreAfterEdit: "读取草稿时，你已在此表单中输入内容。",
     restoreCopy: "恢复草稿副本",
@@ -4779,7 +4799,7 @@ const zhCN = {
     expiresAt: "到期时间",
     savedAt: "草稿已于 {time} 自动保存",
     status: { restoring: "正在恢复草稿…", restored: "已恢复草稿", saving: "正在自动保存草稿…", saved: "草稿已自动保存", error: "草稿自动保存失败" },
-    states: { draft: "尚未提交", reviewing: "审核中", approved: "已通过", rejected: "审核已结束" },
+    states: { withdrawn: "已撤回", conflicted: "存在冲突", draft: "尚未提交", reviewing: "审核中", approved: "已通过", rejected: "审核已结束" },
     kinds: { community_post: "文章", mod_resource: "模组资料", mod: "模组", modpack: "整合包", simple_project: "大型资源", creator: "作者 / 团队", server: "服务器", changelog: "更新日志" },
   },
   reviewLock: {

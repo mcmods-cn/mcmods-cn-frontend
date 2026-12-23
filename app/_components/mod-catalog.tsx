@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { KeyboardEvent, MouseEvent, useEffect, useMemo, useRef, useState } from "react";
+import { KeyboardEvent, MouseEvent, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { writeBrowserStorage } from "../_lib/browser-storage.mts";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -128,25 +128,45 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
     return () => { cancelled = true; };
   }, [backendMods, projectType, token]);
 
+  const requestQuery = new URLSearchParams(paramsKey);
+  requestQuery.delete("view");
+  const dataKey = requestQuery.toString();
+  const correctPage = useEffectEvent((page: number) => replaceParams({ page }, false));
+  const anchor = useRef<{ item: HTMLElement; top: number } | null>(null);
+  function changeView(view: CatalogView) {
+    if (view === filters.view) return;
+    const item = [...document.querySelectorAll<HTMLElement>("[data-catalog-item]")].find(node => {
+      const bounds = node.getBoundingClientRect();
+      return bounds.bottom > 0 && bounds.top < window.innerHeight;
+    });
+    if (item) anchor.current = { item, top: item.getBoundingClientRect().top };
+    changePreference({ view });
+  }
+  useLayoutEffect(() => {
+    const saved = anchor.current;
+    if (saved?.item.isConnected) window.scrollBy(0, saved.item.getBoundingClientRect().top - saved.top);
+    anchor.current = null;
+  }, [filters.view]);
+
   useEffect(() => {
-	let cancelled = false;
-	let correctedPage = false;
-	queueMicrotask(() => { if (!cancelled) setLoading(true); });
-	const requestParams = new URLSearchParams(paramsKey);
-	requestParams.delete("page");
-	requestParams.delete("size");
-	requestParams.delete("view");
-	requestParams.set("sort", filters.sort);
-	requestParams.set("order", filters.sortDirection);
-	requestParams.set("limit", String(filters.pageSize));
-	requestParams.set("offset", String((filters.page - 1) * filters.pageSize));
-	apiRequest<BackendModList | BackendModpackList>(`${isModpack ? "/api/v1/modpacks" : "/api/v1/mods"}?${requestParams}`, {}, token)
+    const controller = new AbortController();
+    let cancelled = false;
+    let correctedPage = false;
+    queueMicrotask(() => { if (!cancelled) setLoading(true); });
+    const requestParams = new URLSearchParams(dataKey);
+    requestParams.delete("page");
+    requestParams.delete("size");
+    requestParams.set("sort", filters.sort);
+    requestParams.set("order", filters.sortDirection);
+    requestParams.set("limit", String(filters.pageSize));
+    requestParams.set("offset", String((filters.page - 1) * filters.pageSize));
+    apiRequest<BackendModList | BackendModpackList>(`${isModpack ? "/api/v1/modpacks" : "/api/v1/mods"}?${requestParams}`, { signal: controller.signal }, token)
       .then((result) => {
         if (!cancelled) {
           const lastPage = Math.max(1, Math.ceil(result.total / filters.pageSize));
           if (filters.page > lastPage) {
             correctedPage = true;
-            replaceParams({ page: lastPage }, false);
+            correctPage(lastPage);
             return;
           }
           setBackendMods(isModpack
@@ -166,8 +186,9 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
       .finally(() => { if (!cancelled && !correctedPage) setLoading(false); });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-	}, [filters.page, filters.pageSize, filters.sort, filters.sortDirection, isModpack, paramsKey, reload, replaceParams, t, token]);
+  }, [filters.page, filters.pageSize, filters.sort, filters.sortDirection, isModpack, dataKey, reload, t, token]);
 
   function toggleFavorite(mod: ModCatalogEntry) {
     if (token) {
@@ -263,6 +284,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
                 <div className="flex flex-wrap items-center gap-2">
                   <CatalogSortControl
                     direction={filters.sortDirection}
+                    fixedDirection={!!filters.query && filters.sort === "relevance"}
                     field={filters.sort}
                     fields={modSortFields}
                     onDirectionChange={(sortDirection) => changePreference({ sortDirection })}
@@ -274,7 +296,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
                         key={view}
                         className={`focus-ring min-w-16 rounded-md px-3 py-1.5 text-sm font-bold ${filters.view === view ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`}
                         type="button"
-                        onClick={() => changePreference({ view })}
+                        onClick={() => changeView(view)}
                       >
                         {t(`mods.view.${view}`)}
                       </button>
@@ -498,7 +520,7 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
   }
 
   return (
-    <article className={`surface focus-ring group cursor-pointer rounded-lg transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md ${cardClass}`} role="link" tabIndex={0} onClick={openDetails} onKeyDown={handleKeyDown}>
+    <article data-catalog-item={mod.siteId} className={`surface focus-ring group cursor-pointer rounded-lg transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md ${cardClass}`} role="link" tabIndex={0} onClick={openDetails} onKeyDown={handleKeyDown}>
       <div className={view === "grid" ? "flex items-start gap-3" : "flex items-start gap-3 lg:block"}>
         {mod.icon ? <Image unoptimized className="aspect-square h-20 w-20 shrink-0 rounded-lg object-cover [image-rendering:auto] lg:h-24 lg:w-24" src={mod.icon} alt={t("mods.card.iconAlt", { name: displayName })} width={96} height={96} /> : <div className="grid h-20 w-20 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] text-2xl font-black text-[var(--accent)] lg:h-24 lg:w-24" aria-label={t("mods.card.iconAlt", { name: displayName })}>{displayName.trim().slice(0, 1).toUpperCase() || "M"}</div>}
         {view === "grid" ? <CardTitle mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /> : null}
@@ -558,7 +580,7 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
 }
 
 function CardTitle({ mod, displayName, secondaryName, t }: { mod: ModCatalogEntry; displayName: string; secondaryName: string; t: Translation }) {
-  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 text-lg font-black group-hover:text-[var(--accent)]">[{mod.abbreviation}] {displayName}</h3>{mod.certified ? <Tag accent>{t("mods.card.verified")}</Tag> : null}<Tag>{t(`mods.statuses.${mod.status}`)}</Tag>{mod.claimed ? <Tag>{t("mods.card.claimed")}</Tag> : null}</div>{secondaryName !== displayName ? <p className="mt-1 truncate text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}</div>;
+  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 text-lg font-black group-hover:text-[var(--accent)]">{mod.abbreviation && ![displayName, secondaryName].some(name => name?.trim().toLowerCase() === mod.abbreviation.toLowerCase()) ? `[${mod.abbreviation}] ` : ""}{displayName}</h3>{mod.certified ? <Tag accent>{t("mods.card.verified")}</Tag> : null}<Tag>{t(`mods.statuses.${mod.status}`)}</Tag>{mod.claimed ? <Tag>{t("mods.card.claimed")}</Tag> : null}</div>{secondaryName !== displayName ? <p className="mt-1 truncate text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}</div>;
 }
 
 function Tag({ children, accent = false }: { children: React.ReactNode; accent?: boolean }) {
@@ -577,7 +599,7 @@ function parseFilters(params: URLSearchParams, preferences: CatalogPreferences<C
   const rawSort = params.get("sort");
   const normalizedSort = normalizeCatalogSortField(rawSort, preferences.sort);
   const sort = modSortFields.includes(normalizedSort) ? normalizedSort : preferences.sort;
-  const sortDirection = normalizeCatalogSortDirection(params.get("order"), preferences.sortDirection, sort);
+  const sortDirection = sort === "relevance" && params.get("q")?.trim() ? "desc" : normalizeCatalogSortDirection(params.get("order"), preferences.sortDirection, sort);
   return {
     query: params.get("q")?.trim() ?? "",
     versions: readList(params, "version"),

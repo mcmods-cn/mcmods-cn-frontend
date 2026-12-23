@@ -127,6 +127,8 @@ function OpenResourcePickerDialog({
     };
   }, [cursor, kind, loadPage, locale, manualMode, page, readKey, registry, submittedQuery, token]);
 
+  const [hydrationAttempt, retryHydration] = useState(0);
+  const [failure, setFailure] = useState<{ scope: string; batches: number[] }>();
   const hydrationScope = JSON.stringify(value.filter(needsResourceHydration).map((resource) => ({
     publicId: resource.publicId,
     id: resource.rawIdentifier || resource.id,
@@ -141,17 +143,19 @@ function OpenResourcePickerDialog({
     if (hydrationScope === "[]") return;
     let cancelled = false;
     const controller = new AbortController();
-    void hydrateSelection(controller).then((resolved) => {
-      if (cancelled || !resolved.length) return;
+    void hydrateSelection(controller).then(({ items: resolved, failed }) => {
+      if (cancelled) return;
+      setFailure({ scope: hydrationScope, batches: failed });
+      if (!resolved.length) return;
       setSelected((current) => resolveSelectedResources(current, resolved));
     }).catch((reason: unknown) => {
-      if (!(reason instanceof DOMException && reason.name === "AbortError")) return;
+      if (!cancelled && !(reason instanceof DOMException && reason.name === "AbortError")) setFailure({ scope: hydrationScope, batches: [1] });
     });
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [hydrationScope, locale, token]);
+  }, [hydrationAttempt, hydrationScope, locale, token]);
 
   const cursorBased = typeof result?.hasMore === "boolean";
   const pages = cursorBased ? page + (result?.hasMore ? 1 : 0) : Math.max(1, Math.ceil((result?.total ?? 0) / pageSize));
@@ -235,6 +239,10 @@ function OpenResourcePickerDialog({
         </form>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {failure?.scope === hydrationScope && failure.batches.length > 0 && <p role="alert">
+            {t("common.hydrationFailed", { batches: failure.batches.join(", ") })}
+            <button type="button" className="button-secondary focus-ring" onClick={() => retryHydration(n => n + 1)}>{t("common.retry")}</button>
+          </p>}
           {error ? <p className="mb-3 rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]" role="alert">{error} <button className="button-secondary focus-ring ml-2" type="button" onClick={() => setAttempt(current => current + 1)}>{t("common.retry")}</button></p> : null}
           {loading ? <p className="grid min-h-52 place-items-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
           {result && !result.items.length ? <p className="grid min-h-52 place-items-center rounded-lg border border-dashed border-[var(--line)] text-sm text-[var(--muted)]">{labels.empty ?? t("common.search")}</p> : null}

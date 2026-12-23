@@ -9,15 +9,21 @@ export function normalizeMetadataSiteName(value: unknown) {
 }
 
 export async function loadMetadataSiteName(resolve = publicAPIURL) {
+  return normalizeMetadataSiteName((await loadPublicBrand(resolve))?.siteName);
+}
+
+export async function loadPublicBrand(resolve = publicAPIURL) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2_000);
   try {
     const response = await fetch(resolve("/api/v1/site/config"), { redirect: "error", cache: "no-store", signal: controller.signal });
-    if (!response.ok) return defaultMetadataSiteName;
-    const envelope = await response.json() as { data?: { siteName?: unknown } };
-    return normalizeMetadataSiteName(envelope.data?.siteName);
+    if (!response.ok) return;
+    const { data } = await response.json();
+    if (typeof data?.siteName !== "string" || !data.siteName.trim()) return;
+    return { siteName: data.siteName.trim() as string, logoUrl: typeof data.logoUrl === "string" ? data.logoUrl as string : "",
+      revision: Number.isSafeInteger(data.revision) ? data.revision as number : 0 };
   } catch {
-    return defaultMetadataSiteName;
+    return;
   } finally {
     clearTimeout(timer);
   }

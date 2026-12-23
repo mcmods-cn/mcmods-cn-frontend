@@ -1,13 +1,5 @@
-import { apiRequest } from "./api";
-import {
-  abortMultipartUpload,
-  completeOSSUpload,
-  computeFileSHA256,
-  putFileToOSS,
-  type OSSDirectUploadTicket,
-  type OSSFileRecord,
-  type OSSUploadMetrics,
-} from "./oss-upload";
+import { uploadBoundFile, type OSSFileRecord, type OSSUploadMetrics } from "./oss-upload";
+import type { captureAuthenticatedSession } from "./auth";
 
 export type ProjectFileSource = "internal" | "modrinth" | "curseforge";
 export type ProjectReleaseChannel = "release" | "beta" | "alpha";
@@ -70,9 +62,11 @@ export async function uploadProjectFileToOSS(
   token: string,
   projectType: string,
   projectId: string,
+  session: ReturnType<typeof captureAuthenticatedSession>,
+  signal: AbortSignal,
+  onRegistered: (record: OSSFileRecord) => void,
   onProgress?: (loaded: number, total: number, metrics: OSSUploadMetrics) => void,
 ) {
-  const sha256 = await computeFileSHA256(file);
   const basePath = projectFilesPath(projectType, projectId);
   const extension = file.name.toLowerCase().match(/\.[^.]+$/)?.[0] ?? "";
   const fallbackContentType = extension === ".jar"
@@ -80,25 +74,9 @@ export async function uploadProjectFileToOSS(
     : extension === ".mrpack" || extension === ".zip"
       ? "application/zip"
       : "application/octet-stream";
-  const ticket = await apiRequest<OSSDirectUploadTicket>(`${basePath}/uploads/presign`, {
-    method: "POST",
-    body: JSON.stringify({
-      originalName: file.name,
-      contentType: file.type || fallbackContentType,
-      sizeBytes: file.size,
-      sha256,
-      category: "project/download",
-      source: "project_download",
-      projectUniqueId: projectId,
-      projectType,
-    }),
-  }, token);
-  if (ticket.uploadRequired === false && ticket.file) return ticket.file;
-  try {
-    await putFileToOSS(ticket, file, onProgress);
-  } catch (error) {
-    await abortMultipartUpload(`${basePath}/uploads/complete`, ticket, token);
-    throw error;
-  }
-  return completeOSSUpload<OSSFileRecord>(`${basePath}/uploads/complete`, ticket, token);
+  return uploadBoundFile(file, token, {
+    root: `${basePath}/uploads`, session, signal, onRegistered, onProgress,
+    contentType: fallbackContentType, category: "project/download", source: "project_download",
+    fields: { projectUniqueId: projectId, projectType },
+  });
 }

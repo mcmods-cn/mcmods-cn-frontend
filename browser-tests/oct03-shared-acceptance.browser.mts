@@ -493,11 +493,11 @@ test("OCT03 FS029 target switches discard late permissions and failed targets ca
   const secondRelease = Promise.withResolvers<void>();
   let secondReads = 0;
   const writes: Array<{ path: string; body: unknown }> = [];
-  const permissionData = (code: string) => ({ roles: [], groupPermissions: [], roleBindings: [], directPermissions: [{ code, allow: true, source: "manual", editable: true }], effectivePermissionRules: [] });
+  const permissionData = (code: string) => ({ version: 3, roles: [], groupPermissions: [], roleBindings: [], directPermissions: [{ code, allow: true, source: "manual", editable: true }], effectivePermissionRules: [] });
   const browser = await fixture.page(async ({ path, method, body }) => {
     if (path === "/api/v1/admin/users") return { data: ["target001", "target002"].map(id => ({ id, username: `Target ${id}`, email: `${id}@example.invalid`, status: "active", roleCodes: [] })) };
     if (path.endsWith("/permissions") && path.startsWith("/api/v1/admin/users/")) {
-      if (method === "PUT") { writes.push({ path, body: JSON.parse(body) }); return { data: { ok: true } }; }
+      if (method === "PUT") { writes.push({ path, body: JSON.parse(body) }); return { data: { ok: true, version: 4 } }; }
       if (path.includes("target001")) { firstStarted.resolve(); await firstRelease.promise; firstFinished.resolve(); return { data: permissionData("only.first.target") }; }
       if (++secondReads === 1) { secondStarted.resolve(); await secondRelease.promise; return { status: 503, error: "Synthetic target permission read failed" }; }
       return { data: permissionData("only.second.target") };
@@ -523,7 +523,7 @@ test("OCT03 FS029 target switches discard late permissions and failed targets ca
     assert.equal(await save.isEnabled(), true);
     await save.evaluate(button => { if (!(button instanceof HTMLButtonElement)) throw new Error("Expected button"); button.click(); button.click(); });
     await page.getByText("User permissions saved.", { exact: true }).waitFor();
-    assert.deepEqual(writes, [{ path: "/api/v1/admin/users/target002/permissions", body: { permissions: [{ code: "only.second.target", allow: true, source: "manual", editable: true }] } }]);
+    assert.deepEqual(writes, [{ path: "/api/v1/admin/users/target002/permissions", body: { version: 3, permissions: [{ code: "only.second.target", allow: true }] } }]);
   } finally { firstRelease.resolve(); secondRelease.resolve(); await browser.close(); }
 });
 

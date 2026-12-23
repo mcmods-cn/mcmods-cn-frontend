@@ -38,7 +38,7 @@ function syntheticMod(pending: boolean) {
 }
 
 function syntheticActor(id: string) {
-  return { id, username: id, email: `${id}@example.invalid`, roleCodes: [], permissionRules: [] };
+  return { id, username: id, email: `${id}@example.invalid`, roleCodes: [], permissionRules: [], permissionVersion: 1, rbacVersion: 1 };
 }
 
 const supportEndpoints: APIHandler = ({ path }) => {
@@ -237,5 +237,96 @@ test("view receipts survive reload only after success and apply to the current v
     viewer = "memberB";
     await visit();
     assert.deepEqual(writes, ["guest", "guest", "memberA", "memberB"]);
+  } finally { await browser.close(); }
+});
+
+test("mobile catalog keeps the visible page and search draft when changing view", { timeout: 25_000 }, async () => {
+  const offsets: string[] = [];
+  const browser = await fixture.page(request => {
+    if (request.path === "/api/v1/users/me/favorites/summary") return { data: { items: [] } };
+    if (request.path === "/api/v1/mods") {
+      offsets.push(request.url.searchParams.get("offset") || "");
+      return { data: { items: [{ ...syntheticMod(false), abbreviation: "", stats: {} }], total: 40 } };
+    }
+    return supportEndpoints(request);
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 2 });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/mods?sort=name&page=2`);
+    const card = page.locator("[data-catalog-item]").first();
+    await card.waitFor();
+    assert.equal(await card.locator("h3:visible").innerText(), publicTitle);
+    const input = page.locator('input[type="search"]:visible').last();
+    await input.fill("unfinished");
+    const before = offsets.length;
+    await page.getByRole("button", { name: "Grid", exact: true }).click();
+    await page.waitForURL(/view=grid/);
+    assert.equal(new URL(page.url()).searchParams.get("page"), "2");
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await input.inputValue(), "unfinished");
+    assert.equal(offsets.length, before);
+    assert.equal(offsets.at(-1), "20");
+    await assertMobileWidth(page);
+  } finally { await browser.close(); }
+});
+
+async function assertMobileWidth(page: import("playwright").Page) {
+  const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth, visualViewport?.width ?? innerWidth]);
+  assert.ok(widths[0] <= widths[1] && widths[1] <= widths[2] + 1 && widths[2] <= 391, widths.join("/"));
+}
+
+test("mobile thread appends nested replies in order and focuses the first new reply", { timeout: 25_000 }, async () => {
+  const cursors: string[] = [];
+  const item = (id: string, parentId?: string) => ({
+    id, parentId, depth: parentId ? 1 : 0, body: "Reply " + id, childCount: parentId ? 0 : 2, descendantCount: parentId ? 0 : 2,
+    reactions: {}, userReactions: [], attachments: [], createdAt: "2026-10-01T10:00:0" + id + "Z",
+    author: { id: "user" + id, username: "Reader", avatarUrl: "" },
+  });
+  const browser = await fixture.page(request => {
+    if (request.path === "/api/v1/comments/1/thread") {
+      const cursor = request.url.searchParams.get("cursor") || "";
+      cursors.push(cursor);
+      return { data: {
+        target: { type: "mod", key: publicSlug, title: publicTitle, url: "/mods/" + publicSlug },
+        items: cursor ? [item("2", "1"), item("3", "1")] : [item("1"), item("2", "1")],
+        focusId: "1", nextCursor: cursor ? "" : "second",
+      } };
+    }
+    return supportEndpoints(request);
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 2 });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/comments/1`);
+    await page.locator("#thread-more").click();
+    await page.locator("#comment-3").waitFor();
+    await page.waitForFunction(() => document.activeElement?.id === "comment-3");
+    assert.deepEqual(await page.getByRole("treeitem").evaluateAll(nodes => nodes.map(node => node.id)), ["comment-1", "comment-2", "comment-3"]);
+    assert.deepEqual(cursors, ["", "second"]);
+    assert.equal(await page.locator("#thread-more").count(), 0);
+    await assertMobileWidth(page);
+  } finally { await browser.close(); }
+});
+
+test("mobile log batch explains skipped files and lets users select them without reopening the picker", { timeout: 25_000 }, async () => {
+  const browser = await fixture.page(request => {
+    if (request.path === "/api/v1/log-shares/me") return { data: { items: [], hasMore: false, limit: 30 } };
+    return supportEndpoints(request);
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 2 });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/tools/logs`);
+    await page.getByRole("button", { name: "Upload files", exact: true }).click();
+    const input = page.locator("input[type=file][multiple]");
+    await input.setInputFiles(Array.from({ length: 11 }, (_, i) => ({
+      name: `part-${i}.log`, mimeType: "text/plain", buffer: Buffer.from("synthetic log " + i),
+    })));
+    const skipped = page.getByRole("status").filter({ hasText: "Skipped because this batch is full" });
+    await skipped.waitFor();
+    assert.match(await skipped.innerText(), /part-10\.log/);
+    await assertMobileWidth(page);
+    await skipped.getByRole("button", { name: "Replace current batch with skipped files" }).click();
+    await skipped.waitFor({ state: "hidden" });
+    await page.getByRole("listitem").filter({ hasText: "part-10.log" }).waitFor();
+    assert.equal(await page.getByRole("listitem").filter({ hasText: /part-\d+\.log/ }).count(), 1);
   } finally { await browser.close(); }
 });

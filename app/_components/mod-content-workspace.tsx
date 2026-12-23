@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useId, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
+import { withVerifiedSession } from "../_lib/verified-session-write";
 import { combineCatalogFiles } from "../_lib/combine-catalog-files.mts";
 import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage.mts";
 import { normalizeContentLanguage } from "../_lib/content-language";
@@ -27,6 +28,7 @@ import {
   updateModContentVersion,
 } from "../_lib/mod-content-api";
 import { ImportProgress } from "./import-progress";
+import { captureAuthenticatedSession } from "../_lib/auth";
 import { uploadUserFileToOSS } from "../_lib/oss-upload";
 import { ModExportImportModal } from "./mod-catalog-data";
 import {
@@ -603,6 +605,11 @@ function EmbeddedIconImportPanel({ siteId, subjectId, token, version, source, bl
     setAcceptedId(saved && saved !== id ? saved : "");
   }
 
+  function verifyWrite<T>(write: () => Promise<T>) {
+    const session = captureAuthenticatedSession(token, subjectId);
+    return withVerifiedSession(token, session, write, session.signal);
+  }
+
   async function monitor(initialJob: SubmittedImportJob) {
     if (!active.current) return;
     writeBrowserStorage(receiptKey, initialJob.id, true);
@@ -649,20 +656,25 @@ function EmbeddedIconImportPanel({ siteId, subjectId, token, version, source, bl
       return;
     }
     const controller = new AbortController();
+    const session = captureAuthenticatedSession(token, subjectId);
+    const signal = AbortSignal.any([controller.signal, session.signal]);
     transfer.current = controller;
     inFlight.current = true;
     onBusyChange(source, true);
     setBusy(true); setMessage(""); setJob(null); setUpload(null);
     try {
       const file = supportsMultipleFiles
-        ? await combineCatalogFiles(selectedFiles, source, importerName, t, controller.signal)
+        ? await combineCatalogFiles(selectedFiles, source, importerName, t, signal)
         : selectedFiles[0];
       const initial = await uploadEmbeddedIconCatalog(file, siteId, token, source, {
         targetVersionPublicId: version.publicId,
         overwriteExistingImportData: overwrite,
-      }, setUpload, controller.signal);
+      }, setUpload, session, signal);
+      signal.throwIfAborted();
       await monitor(initial);
     } catch (reason) {
+      if (!active.current) return;
+      setUpload(null);
       if (!(reason instanceof DOMException && reason.name === "AbortError")) setMessage(errorText(reason));
     } finally {
       transfer.current = null;
@@ -678,7 +690,7 @@ function EmbeddedIconImportPanel({ siteId, subjectId, token, version, source, bl
     setBusy(true); setMessage("");
     try {
       if (acceptedId) await monitor({ id: acceptedId });
-      else if (job?.status === "failed") await monitor(await retryCatalogImportJob(siteId, job.id, token));
+      else if (job?.status === "failed") await monitor(await verifyWrite(() => retryCatalogImportJob(siteId, job.id, token)));
     } catch (reason) {
       if (!(reason instanceof DOMException && reason.name === "AbortError")) setMessage(errorText(reason));
     } finally {
@@ -693,7 +705,7 @@ function EmbeddedIconImportPanel({ siteId, subjectId, token, version, source, bl
     onBusyChange(source, true);
     setBusy(true); setMessage("");
     try {
-      await monitor(await confirmModExportMODIDMismatch(siteId, job, token));
+      await monitor(await verifyWrite(() => confirmModExportMODIDMismatch(siteId, job, token)));
     } catch (reason) {
       if (!(reason instanceof DOMException && reason.name === "AbortError")) setMessage(errorText(reason));
     } finally {
@@ -708,7 +720,7 @@ function EmbeddedIconImportPanel({ siteId, subjectId, token, version, source, bl
     onBusyChange(source, true);
     setBusy(true); setMessage("");
     try {
-      await cancelModExportJob(siteId, job.id, token);
+      await verifyWrite(() => cancelModExportJob(siteId, job.id, token));
       clearReceipt(job.id);
       setJob(null);
       setMessage(t("modContent.catalogImport.cancelled"));

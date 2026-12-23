@@ -9,8 +9,6 @@ export async function createAITask(token: string, payload: object, signal?: Abor
   const lifetime = signal ? AbortSignal.any([signal, session.signal]) : session.signal;
   const intent = await pendingWrite(sessionStorage, session.subjectId, path, payload);
   const result = await withVerifiedSession(token, session, async () => {
-    // The list has no lookup by key. Only a same-key response can recover the receipt.
-    if (intent.replay) await apiRequest(path + "?limit=1", { signal: lifetime }, token);
     if (!session.isCurrent() || !intent.current()) throw new DOMException("Expired intent", "AbortError");
     return apiRequest<{ id: string; taskUid: string; status: string }>(path, {
       method: "POST", headers: { "Idempotency-Key": intent.key }, body: JSON.stringify(payload), signal: lifetime,

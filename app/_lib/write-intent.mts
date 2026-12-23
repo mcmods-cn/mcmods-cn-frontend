@@ -1,3 +1,5 @@
+import { trimCommentBody } from "./comment-text-limit.mts";
+
 // Keep only a digest and the random receipt key in this tab. Never persist
 // comment text, attachment URLs, session markers or a bearer credential.
 export async function pendingWrite(storage: Storage, user: string, path: string, payload: unknown) {
@@ -17,6 +19,6 @@ export async function pendingWrite(storage: Storage, user: string, path: string,
 }
 
 export function commentIntent(body: string, parent: string | undefined, attachments: string[]) {
-  return [body.trim(), parent?.trim().toLowerCase() || "",
-    [...new Set(attachments.map(id => id.trim().toLowerCase()))]];
+  return [trimCommentBody(body), trimCommentBody(parent ?? "").toLowerCase() || "",
+    [...new Set(attachments.map(id => trimCommentBody(id).toLowerCase()))]];
 }

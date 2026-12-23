@@ -691,7 +691,8 @@ test("autosaving edits to separate versions of a resource keeps two recoverable 
     if (path === "/api/v1/users/me/drafts" && method === "POST") {
       const draft = JSON.parse(body);
       active.set(draft.draftKey, draft);
-      return { data: { id: "draft00" + active.size, updatedAt: stamp } };
+      assert.deepEqual([draft.generation, draft.baseRevision, draft.clientSequence], [1, 0, 1]);
+      return { data: { id: "draft00" + active.size, updatedAt: stamp, generation: 1, revision: 1, clientSequence: 1 } };
     }
   });
   try {

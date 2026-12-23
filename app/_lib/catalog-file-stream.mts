@@ -21,13 +21,14 @@ function catalogParser(file: string, append: (row: string) => void) {
   let nonJSONIndentation = false;
 
   function writeRow(text: string) {
-    let value: unknown;
     try {
-      value = JSON.parse(text);
+      JSON.parse(text);
     } catch {
       throw new InvalidCatalogLine(file, line);
     }
-    append(JSON.stringify(value));
+    // A JSON string cannot contain raw LF/CR. Preserve numeric lexemes,
+    // escapes and whitespace inside strings, even beyond IEEE-754 range.
+    append(text.replace(/"(?:[^"\\]|\\.)*"|[ \r\n\t]+/g, part => part.startsWith('"') ? part : ""));
   }
 
   function consume(text: string) {
@@ -114,7 +115,29 @@ export async function streamCatalogFiles(files: readonly File[], signal: AbortSi
     const reader = file.stream().getReader();
     const cancel = () => { void reader.cancel().catch(() => {}); };
     signal.addEventListener("abort", cancel, { once: true });
-    const decoder = new TextDecoder();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let bytes = 0;
+    let tail = new Uint8Array();
+    const decode = (chunk?: Uint8Array) => {
+      try {
+        const text = decoder.decode(chunk, { stream: Boolean(chunk) });
+        if (chunk) {
+          bytes += chunk.length;
+          tail = chunk.length >= 3 ? chunk.slice(-3) : Uint8Array.from([...tail, ...chunk]).slice(-3);
+        }
+        return text;
+      } catch {
+        // Re-scan just this chunk, including a split lead byte, for an exact byte offset.
+        const probe = new TextDecoder("utf-8", { fatal: true });
+        const data = [...tail, ...(chunk ?? [])];
+        let i = 0;
+        while (i < tail.length && (data[i] & 0xc0) === 0x80) i++;
+        try {
+          for (; i < data.length; i++) probe.decode(Uint8Array.of(data[i]), { stream: true });
+        } catch { /* i is the first invalid byte. */ }
+        throw new Error(`${file.name} · byte ${bytes - tail.length + i + 1} · Invalid UTF-8. Convert the file to UTF-8.`);
+      }
+    };
     let processed = 0;
     try {
       signal.throwIfAborted();
@@ -124,7 +147,7 @@ export async function streamCatalogFiles(files: readonly File[], signal: AbortSi
         if (done) break;
         for (let offset = 0; offset < value.length; offset += 64 * 1024) {
           const chunk = value.subarray(offset, offset + 64 * 1024);
-          parser.consume(decoder.decode(chunk, { stream: true }));
+          parser.consume(decode(chunk));
           processed += chunk.length;
           if (processed >= 512 * 1024) {
             processed = 0;
@@ -133,7 +156,7 @@ export async function streamCatalogFiles(files: readonly File[], signal: AbortSi
           }
         }
       }
-      parser.consume(decoder.decode());
+      parser.consume(decode());
       parser.finish();
     } finally {
       signal.removeEventListener("abort", cancel);

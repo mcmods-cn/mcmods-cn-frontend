@@ -93,12 +93,10 @@ MCMODS_TEST_VANILLA_GEOMETRY_ZIP=/path/to/minecraft.zip npm run test:browser
 
 ### 发布与回滚
 
-本地查看生产产物时，使用发布容器采用的 standalone 服务器。静态文件需一同提供。
+本地查看生产产物时，先执行生产构建，再启动与发布容器相同的 standalone 服务器。启动脚本会自动同步 public 和 .next/static，可通过环境变量 HOSTNAME 和 PORT 修改监听地址与端口。
 
-```bash
-cp -r public .next/standalone/
-cp -r .next/static .next/standalone/.next/
-HOSTNAME=127.0.0.1 PORT=3000 node .next/standalone/server.js
+```sh
+npm start
 ```
 
 生产发布与回滚均按**完整镜像与对应构建配置**切换。先用对应后端版本的 `cmd/db-initialize` 安装或核验 PostgreSQL 结构，再启动 API 与 Worker。确认 API 支持后台面板独立读取、OAuth 按字段 PATCH、AI 配置修订号和显式密钥清除、条件退出和当前导入状态。设置目标域名和代理路径后重新构建前端，检查 `/authentication-write-config` 指向目标 API。回滚时同时核对对应后端与数据库配置。旧 API 的条件退出路由返回 404/405 时，页面允许检查当前账号。OAuth 设置保留未保存的草稿，支持 PATCH 的实例恢复后可重试。[后端安装与恢复](https://github.com/mcmods-cn/mcmods-cn-backend/blob/main/README.md#数据库安装发布和恢复)

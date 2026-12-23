@@ -9,7 +9,7 @@ import { API_BASE_URL } from "../../_lib/api";
 import { catalogResourceIconURL } from "../../_lib/editor-api";
 import type { CatalogResourceRef, LocalizationVersion } from "../../_lib/editor-types";
 import { preserveRecipeDefinition } from "../../_lib/recipe-definition-roundtrip.mts";
-import { deleteRecipe, loadRecipeSourceVersions, loadRecipeTemplate, loadRecipeTemplates, loadRecipeTypeOptions, saveRecipe } from "../../_lib/recipe-editor-api";
+import { deleteRecipe, loadRecipeSourceVersions, loadRecipeTemplate, loadRecipeTemplates, loadRecipeTypeOptions, loadSelectedRecipeType, recipeTypeName, saveRecipe } from "../../_lib/recipe-editor-api";
 import type {
   CatalogEditResult,
   RecipeBinding,
@@ -133,7 +133,14 @@ export function RecipeEditor({
   const [pendingReview, setPendingReview] = useState(initialValue?.reviewStatus === "pending");
   const [failure, setFailure] = useState("");
   const [message, setMessage] = useState("");
-  const recipeTypes = providedRecipeTypes ?? loadedRecipeTypes;
+  const [typeQuery, setTypeQuery] = useState("");
+  const [typeOffset, setTypeOffset] = useState(0);
+  const [typeNext, setTypeNext] = useState(0);
+  const [selectedType, setSelectedType] = useState<RecipeTypeOption>();
+  const selectedId = draft.recipeTypePublicId;
+  const needsSelected = !!selectedId && !providedRecipeTypes && !loadingTypes && !loadedRecipeTypes.some(item => item.publicId === selectedId);
+  const recipeTypes = providedRecipeTypes ?? (needsSelected && selectedType?.publicId === selectedId
+    ? [selectedType, ...loadedRecipeTypes] : loadedRecipeTypes);
   const recipeTypesLoading = providedRecipeTypes ? false : loadingTypes;
   const matchingInitialTemplates = initialTemplates.filter((item) => item.recipeTypePublicId === draft.recipeTypePublicId);
   const templates = matchingInitialTemplates.length ? matchingInitialTemplates : loadedTemplates;
@@ -148,15 +155,31 @@ export function RecipeEditor({
   useEffect(() => {
     if (providedRecipeTypes) return;
     const controller = new AbortController();
-    loadRecipeTypeOptions(token, controller.signal)
-      .then((items) => { if (!controller.signal.aborted) { setLoadedRecipeTypes(items); setFailure(""); } })
-      .catch((reason: unknown) => {
-        if (controller.signal.aborted || (reason instanceof DOMException && reason.name === "AbortError")) return;
-        setFailure(reason instanceof Error ? reason.message : labels.loadFailed);
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoadingTypes(false); });
+    const timer = window.setTimeout(() => {
+      setLoadingTypes(true);
+      loadRecipeTypeOptions(uiLocale, typeQuery, typeOffset, token, controller.signal)
+        .then(({ items, next }) => {
+          if (controller.signal.aborted) return;
+          setLoadedRecipeTypes(current => [...new Map([...(typeOffset ? current : []), ...items].map(item => [item.publicId, item])).values()]);
+          setTypeNext(next);
+          setFailure("");
+        })
+        .catch((reason: unknown) => {
+          if (!controller.signal.aborted) setFailure(reason instanceof Error ? reason.message : labels.loadFailed);
+        })
+        .finally(() => { if (!controller.signal.aborted) setLoadingTypes(false); });
+    }, typeQuery && !typeOffset ? 250 : 0);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [labels.loadFailed, providedRecipeTypes, token, typeQuery, typeOffset, uiLocale]);
+
+  useEffect(() => {
+    if (!needsSelected) return;
+    const controller = new AbortController();
+    void loadSelectedRecipeType(selectedId, uiLocale, token, controller.signal).then(item => {
+      if (!controller.signal.aborted) setSelectedType(item);
+    }).catch(() => { if (!controller.signal.aborted) setFailure(labels.loadFailed); });
     return () => controller.abort();
-  }, [labels.loadFailed, providedRecipeTypes, token]);
+  }, [labels.loadFailed, needsSelected, selectedId, token, uiLocale]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -333,7 +356,18 @@ export function RecipeEditor({
     <section className="surface grid gap-4 rounded-lg border border-[var(--line)] p-4">
       <h2 className="text-lg font-black">{labels.invariantSettings}</h2>
       <div className="grid gap-3 md:grid-cols-2">
-        <label className="grid gap-2 text-sm font-bold">{labels.recipeType}<select className="field" disabled={recipeTypesLoading || Boolean(draft.publicId)} value={draft.recipeTypePublicId} onChange={(event) => changeRecipeType(event.target.value)}><option value="">{recipeTypesLoading ? labels.loadingRecipeTypes : labels.selectRecipeType}</option>{recipeTypes.map((item) => <option key={item.publicId} value={item.publicId}>{item.name} ({item.canonicalId})</option>)}</select>{!recipeTypesLoading && !recipeTypes.length ? <small className="text-[var(--muted)]">{labels.noRecipeTypes}</small> : null}</label>
+        {!providedRecipeTypes && !draft.publicId && <div className="grid gap-2">
+          <label>{t("common.search")} · {labels.recipeType}
+            <input className="field" type="search" value={typeQuery} onChange={event => {
+              setTypeQuery(event.target.value);
+              setTypeOffset(0);
+              setTypeNext(0);
+              setLoadingTypes(true);
+            }} />
+          </label>
+          {typeNext > 0 && <button type="button" className="button-secondary focus-ring" disabled={loadingTypes} onClick={() => setTypeOffset(typeNext)}>{t("common.next")}</button>}
+        </div>}
+        <label className="grid gap-2 text-sm font-bold">{labels.recipeType}<select className="field" disabled={recipeTypesLoading || Boolean(draft.publicId)} value={draft.recipeTypePublicId} onChange={(event) => changeRecipeType(event.target.value)}><option value="">{recipeTypesLoading ? labels.loadingRecipeTypes : labels.selectRecipeType}</option>{recipeTypes.map((item) => <option key={item.publicId} value={item.publicId}>{recipeTypeName(item, uiLocale)} ({item.canonicalId})</option>)}</select>{!recipeTypesLoading && !recipeTypes.length ? <small className="text-[var(--muted)]">{labels.noRecipeTypes}</small> : null}</label>
         <label className="grid gap-2 text-sm font-bold">{labels.template}<select className="field" disabled={!draft.recipeTypePublicId || loadingTemplates} value={draft.templatePublicId} onChange={(event) => changeTemplate(event.target.value)}><option value="">{loadingTemplates ? labels.loadingTemplates : labels.selectTemplate}</option>{templates.map((item) => <option key={item.publicId || item.templateKey} value={item.publicId}>{item.templateKey}</option>)}</select>{draft.recipeTypePublicId && !loadingTemplates && !templates.length ? <small className="text-[var(--muted)]">{labels.noTemplates}</small> : null}</label>
       </div>
       <label className="grid gap-2 text-sm font-bold">{t("catalogEditor.searchSourceVersions")}

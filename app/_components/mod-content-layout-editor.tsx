@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { advancementBoardLinkPath, advancementColumnWidth, advancementNodeHeight, advancementNodeWidth, advancementRowHeight, createAdvancementDragPreview, draggedCoordinates, roundGraphCoordinate } from "../_lib/advancement-drag.mts";
+import { advancementBoardLinkPath, advancementColumnWidth, advancementNodeHeight, advancementNodeWidth, advancementRowHeight, createAdvancementDragPreview, dragSelection, roundGraphCoordinate } from "../_lib/advancement-drag.mts";
 import { advancementOrigin } from "../_lib/advancement-graph";
 import { LoginRequiredState } from "./page-feedback";
 import { useEditorWrite } from "./editor/use-editor-write";
@@ -910,8 +910,9 @@ function AdvancementLayoutBoard({
   function finishDrag(event: ReactPointerEvent<HTMLDivElement>) {
     if (!dragged || dragged.pointerId !== event.pointerId) return;
     let next = { ...layouts };
+    const translate = dragSelection(dragged.startPositions, event.clientX - dragged.startClientX, event.clientY - dragged.startClientY);
     for (const [id, start] of Object.entries(dragged.startPositions)) {
-      const point = draggedCoordinates(start, event.clientX - dragged.startClientX, event.clientY - dragged.startClientY);
+      const point = translate(start);
       next[id] = { ...layouts[id], ...point };
     }
     const targetGroupID = document.elementsFromPoint(event.clientX, event.clientY)

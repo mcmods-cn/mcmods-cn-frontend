@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { useCatalogSearchDraft } from "../_lib/catalog-state";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -40,7 +41,7 @@ export function ServerCatalog() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const paramsKey = searchParams.toString();
-  const [queryDraft, setQueryDraft] = useState(searchParams.get("q") ?? "");
+  const [queryDraft, setQueryDraft] = useCatalogSearchDraft(searchParams.get("q") ?? "");
   const [result, setResult] = useState<ServerCatalogResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -105,15 +106,8 @@ export function ServerCatalog() {
     };
   }, [attempt, pageSize, paramsKey, ready, scope, sort, sortDirection, t, token]);
 
-  useEffect(() => {
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) setQueryDraft(searchParams.get("q") ?? "");
-    });
-    return () => { cancelled = true; };
-  }, [searchParams]);
-
   function replaceParams(updates: Record<string, string | number | null>) {
+    if ("q" in updates) setQueryDraft(String(updates.q ?? ""));
     const next = new URLSearchParams(searchParams.toString());
     for (const [key, value] of Object.entries(updates)) {
       if (value === null || value === "") next.delete(key);

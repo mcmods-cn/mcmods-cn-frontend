@@ -1,5 +1,7 @@
 import { apiRequest } from "./api";
-import { ApiError } from "./api-error.mts";
+import { captureAuthenticatedSession } from "./auth";
+import { withVerifiedSession } from "./verified-session-write";
+import { ApiError, retryAfterSeconds } from "./api-error.mts";
 import { computeFileSHA256 } from "./oss-file-hash";
 
 export { computeFileSHA256 } from "./oss-file-hash";
@@ -17,6 +19,8 @@ export type OSSFileRecord = {
   contentType: string;
   sizeBytes: number;
   sourceSizeBytes?: number;
+  sourceSha256?: string;
+  storedSha256?: string;
   converted?: boolean;
   sha256: string;
   status: string;
@@ -27,7 +31,7 @@ export type OSSFileRecord = {
   accessUrl?: string;
   storageUrl?: string;
   blueprintId?: string;
-  blueprint?: { id: string; status: string; jobId?: string };
+  blueprint?: { id: string; status: string; jobId?: string; disposition?: "new" | "owned" | "public"; canEdit?: boolean; nextAction?: "edit" | "resume" | "view" };
   locked?: boolean;
   lockReason?: "creator_claim_review" | "server_review";
 };
@@ -50,7 +54,7 @@ export type OSSDirectUploadTicket = {
   uploadRequired?: boolean;
   file?: OSSFileRecord;
   blueprintId?: string;
-  blueprint?: { id: string; status: string; jobId?: string };
+  blueprint?: { id: string; status: string; jobId?: string; disposition?: "new" | "owned" | "public"; canEdit?: boolean; nextAction?: "edit" | "resume" | "view" };
   multipart?: {
     uploadId: string;
     partSize: number;
@@ -76,11 +80,19 @@ export type OSSUploadMetrics = {
 
 // A conflict from a non-overwriting PUT can mean a prior send succeeded.
 // Only the API's byte and ownership verification can establish that.
-export class OSSPutUnconfirmed extends Error {}
+export class OSSPutError extends Error {
+  status: number;
+  retryAfter: number;
+  constructor(message: string, status = 0, retryAfter = 0) {
+    super(message);
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+export class OSSPutUnconfirmed extends OSSPutError {}
 
 export type OSSPutOptions = {
   signal?: AbortSignal;
-  verifySinglePut?: boolean;
   completedPartNumbers?: Iterable<number>;
   onPartComplete?: (partNumber: number) => void;
 };
@@ -93,47 +105,120 @@ export async function uploadUserFileToOSS(
   signal?: AbortSignal,
   authorizeTicket?: (presign: () => Promise<OSSDirectUploadTicket>) => Promise<OSSDirectUploadTicket>,
 ) {
-  const sha256 = await computeFileSHA256(file, { signal });
-  signal?.throwIfAborted();
-  const presign = () => apiRequest<OSSDirectUploadTicket>(
-    "/api/v1/users/me/oss/uploads/presign",
-    {
-      method: "POST",
-      signal,
-      body: JSON.stringify({
-        originalName: file.name,
-        contentType: file.type || "application/octet-stream",
-        sizeBytes: file.size,
-        sha256,
-        category: source,
-        source,
-      }),
-    },
-    token,
-  );
+  return uploadBoundFile(file, token, {
+    root: "/api/v1/users/me/oss/uploads", source, category: source, signal, onProgress, authorizeTicket,
+  });
+}
 
-  const ticket = await (authorizeTicket ? authorizeTicket(presign) : presign());
-  signal?.throwIfAborted();
-  if (ticket.uploadRequired === false) {
-    return normalizeUploadResult(ticket.file, ticket);
-  }
+type BoundUpload = {
+  root: string;
+  category: string;
+  source: string;
+  contentType?: string;
+  fields?: Record<string, string>;
+  session?: ReturnType<typeof captureAuthenticatedSession>;
+  signal?: AbortSignal;
+  onProgress?: Parameters<typeof putFileToOSS>[2];
+  authorizeTicket?: Parameters<typeof uploadUserFileToOSS>[5];
+  onRegistered?: (record: OSSFileRecord) => void;
+  onConfirming?: () => void;
+  onReused?: (record: OSSFileRecord) => void;
+};
 
+// Persist completion fields only, never signed URLs, tokens or headers.
+const pendingReceipts = new Map<string, string>();
+function saveReceipt(key: string, value?: string) {
+  if (value) pendingReceipts.set(key, value);
+  else pendingReceipts.delete(key);
   try {
-    await putFileToOSS(ticket, file, onProgress, { signal });
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
+  } catch { /* The current page still owns the receipt. */ }
+}
+
+function pendingReceipt(key: string, sha256: string, file: File): OSSDirectUploadTicket | undefined {
+  let raw = pendingReceipts.get(key);
+  try { raw ??= sessionStorage.getItem(key) ?? undefined; } catch { /* Storage disabled. */ }
+  if (!raw) return;
+  try {
+    const saved = JSON.parse(raw);
+    if (saved.sha256 === sha256 && saved.sizeBytes === file.size && saved.objectKey && saved.originalName) {
+      return { ...saved, multipart: saved.multipartUploadId ? { uploadId: saved.multipartUploadId, parts: [], partSize: 0 } : undefined };
+    }
+  } catch { /* Ignore a corrupt tab-local receipt. */ }
+  saveReceipt(key);
+}
+
+export async function uploadBoundFile(file: File, token: string, options: BoundUpload) {
+  const { root, category, source, onProgress, fields } = options;
+  const session = options.session ?? captureAuthenticatedSession(token);
+  const signal = options.signal ? AbortSignal.any([options.signal, session.signal]) : session.signal;
+  const sha256 = await computeFileSHA256(file, { signal });
+  signal.throwIfAborted();
+  const scope = source.startsWith("sticker-upload:") ? "sticker-upload" : source;
+  const key = "mcmods:upload:" + JSON.stringify([session.subjectId, root, category, scope, file.name, sha256]);
+  const endpoint = root + "/complete";
+  const sign = () => apiRequest<OSSDirectUploadTicket>(
+    root.endsWith("/evidence/uploads") ? root : root + "/presign", {
+      method: "POST", signal,
+      body: JSON.stringify({
+        originalName: file.name, contentType: file.type || options.contentType || "application/octet-stream",
+        sizeBytes: file.size, sha256, category, source, ...fields,
+      }),
+    }, token);
+  const presign = () => options.authorizeTicket ? options.authorizeTicket(sign)
+    : withVerifiedSession(token, session, sign, signal);
+  const abandon = async (ticket: OSSDirectUploadTicket) => {
+    if (!ticket.multipart || !session.isCurrent()) return;
+    const cleanup = AbortSignal.any([session.signal, AbortSignal.timeout(5000)]);
+    await withVerifiedSession(token, session, () => abortMultipartUpload(endpoint, ticket, token, cleanup), cleanup)
+      .catch(() => undefined); // The server independently reaps inactive multipart sessions.
+  };
+  let ticket = pendingReceipt(key, sha256, file);
+  if (!ticket) {
+    for (let renewal = 0; ; renewal++) {
+      ticket = await presign();
+      if (ticket.uploadRequired === false) {
+        if (!ticket.file?.id) throw new Error("Missing reusable upload record");
+        options.onRegistered?.(ticket.file);
+        options.onReused?.(ticket.file);
+        return normalizeUploadResult(ticket.file, ticket);
+      }
+      try {
+        signal.throwIfAborted();
+        await putFileToOSS(ticket, file, onProgress, { signal });
+        break;
+      } catch (error) {
+        if (!ticket.multipart && error instanceof OSSPutUnconfirmed) break;
+        await abandon(ticket);
+        if (!renewal && error instanceof OSSPutError && error.status === 403 && ticket.expiresAt
+            && Date.parse(ticket.expiresAt) <= Date.now()) continue;
+        throw error;
+      }
+    }
+    saveReceipt(key, JSON.stringify(ossUploadCompletionPayload(ticket)));
+  }
+  options.onConfirming?.();
+  try {
+    const record = await completeOSSUpload<OSSFileRecord>(endpoint, ticket, token, signal,
+      write => withVerifiedSession(token, session, async () => {
+        const result = await write();
+        if (!result?.id) throw new Error("Missing upload receipt");
+        options.onRegistered?.(result);
+        return result;
+      }, signal));
+    saveReceipt(key);
+    return normalizeUploadResult(record, ticket);
   } catch (error) {
-    if (!signal?.aborted) await abortMultipartUpload("/api/v1/users/me/oss/uploads/complete", ticket, token);
+    if (error instanceof ApiError && [400, 404, 409, 410, 422].includes(error.status)) saveReceipt(key);
     throw error;
   }
-  const record = await completeOSSUpload("/api/v1/users/me/oss/uploads/complete", ticket, token, signal);
-  return normalizeUploadResult(record, ticket);
 }
 
 export function markdownForUploadedFile(file: File, url: string) {
-  const escapedName = file.name.replaceAll("]", "\\]");
-  if (file.type.startsWith("image/")) {
-    return `![${escapedName}](${url})`;
-  }
-  return `[${escapedName}](${url})`;
+  const escapedName = file.name.replace(/[\r\n]+/g, " ").replace(/[!-/:-@[-\x60{-~]/g, "\\$&");
+  const destination = url.replace(/[<>\s\\()]/g, char => encodeURIComponent(char).replace("(", "%28").replace(")", "%29"));
+  return `${file.type.startsWith("image/") ? "!" : ""}[${escapedName}](${destination})`;
 }
 
 export function formatBytes(value: number) {
@@ -155,6 +240,7 @@ export async function putFileToOSS(
   options: OSSPutOptions = {},
 ) {
   if (options.signal?.aborted) throw new DOMException("OSS upload aborted", "AbortError");
+  if (ticket.sizeBytes !== undefined && ticket.sizeBytes !== file.size) throw new Error("Upload size mismatch");
   if (ticket.multipart) {
     await putMultipartFileToOSS(ticket, file, onProgress, options);
     return;
@@ -168,7 +254,7 @@ export async function putFileToOSS(
     file,
     (loaded, retryCount, stalled) => report(loaded, retryCount, stalled),
     options.signal,
-    options.verifySinglePut ? 0 : 3,
+    true,
   );
   report(file.size, 0, false, true);
 }
@@ -192,28 +278,30 @@ export async function completeOSSUpload<T = OSSFileRecord>(
   ticket: OSSDirectUploadTicket,
   token: string,
   signal?: AbortSignal,
+  authorize?: (write: () => Promise<T>) => Promise<T>,
 ) {
   const body = JSON.stringify(ossUploadCompletionPayload(ticket));
   for (let attempt = 0; ; attempt += 1) {
     signal?.throwIfAborted();
     try {
-      return await apiRequest<T>(endpoint, { method: "POST", body, signal }, token);
+      const write = () => apiRequest<T>(endpoint, { method: "POST", body, signal }, token);
+      return await (authorize ? authorize(write) : write());
     } catch (error) {
       signal?.throwIfAborted();
       const temporary = error instanceof TypeError || error instanceof ApiError
-        && !error.retryAfter && [408, 500, 502, 503, 504].includes(error.status);
+        && error.retryAfter <= 60 && [408, 429, 500, 502, 503, 504].includes(error.status);
       if (attempt >= 2 || !temporary) throw error;
-      await uploadRetryDelay(500 * 2 ** attempt, signal);
+      await uploadRetryDelay((error instanceof ApiError && error.retryAfter * 1000) || 500 * 2 ** attempt, signal);
     }
   }
 }
 
-export async function abortMultipartUpload(endpoint: string, ticket: OSSDirectUploadTicket, token: string) {
+export async function abortMultipartUpload(endpoint: string, ticket: OSSDirectUploadTicket, token: string, signal = AbortSignal.timeout(5000)) {
   if (!ticket.multipart?.uploadId) return;
   try {
     await apiRequest(endpoint, {
       method: "POST",
-      body: JSON.stringify(ossUploadCompletionPayload(ticket, "abort")),
+      signal, body: JSON.stringify(ossUploadCompletionPayload(ticket, "abort")),
     }, token);
   } catch {
     // An OSS lifecycle rule remains the final cleanup safety net when the
@@ -230,6 +318,10 @@ async function putMultipartFileToOSS(
   const multipart = ticket.multipart;
   if (!multipart || multipart.parts.length === 0 || multipart.partSize <= 0) {
     throw new Error("OSS multipart upload ticket is incomplete");
+  }
+  if (multipart.parts.length !== Math.ceil(file.size / multipart.partSize) || multipart.parts.some((part, index) =>
+    part.partNumber !== index + 1 || part.sizeBytes !== Math.min(multipart.partSize, file.size - index * multipart.partSize))) {
+    throw new Error("Invalid multipart byte ranges");
   }
   const report = createUploadReporter(file.size, true, onProgress);
   const completed = new Set(options.completedPartNumbers || []);
@@ -293,8 +385,9 @@ async function uploadWithRetry(
   body: Blob,
   onProgress: (loaded: number, retryCount: number, stalled: boolean) => void,
   signal?: AbortSignal,
-  maximumRetries = 3,
+  single = false,
 ) {
+  const maximumRetries = 3;
   for (let retryCount = 0; retryCount <= maximumRetries; retryCount += 1) {
     if (signal?.aborted) throw new DOMException("OSS upload aborted", "AbortError");
     try {
@@ -302,9 +395,11 @@ async function uploadWithRetry(
       return;
     } catch (error) {
       if (signal?.aborted || error instanceof DOMException && error.name === "AbortError") throw error;
-      if (retryCount >= maximumRetries) throw error;
+      if (!(error instanceof OSSPutError) || retryCount >= maximumRetries || error.retryAfter > 60
+        || (single && error instanceof OSSPutUnconfirmed)
+        || !(error.status === 429 || (!single && (error.status === 0 || error.status === 408 || error.status >= 500)))) throw error;
       onProgress(0, retryCount + 1, false);
-      await uploadRetryDelay(500 * 2 ** retryCount, signal);
+      await uploadRetryDelay(error.retryAfter * 1000 || 500 * 2 ** retryCount, signal);
     }
   }
 }
@@ -325,7 +420,6 @@ async function uploadBlobWithXHR(
   await new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest();
     let stalled = false;
-    let sent = false;
     let settled = false;
     let stallTimer = 0;
     const clear = () => {
@@ -351,10 +445,9 @@ async function uploadBlobWithXHR(
     headers.forEach((value, key) => request.setRequestHeader(key, value));
     request.upload.onprogress = (event) => {
       armStallTimer();
-      sent = event.loaded === body.size;
       onProgress(event.loaded, false);
     };
-    const lostResponse = (message: string) => sent ? new OSSPutUnconfirmed(message) : new Error(message);
+    const lostResponse = (message: string) => new OSSPutUnconfirmed(message);
     request.onerror = () => finish(() => reject(lostResponse("OSS upload network error")));
     request.onabort = () => finish(() => reject(stalled ? lostResponse("OSS upload stalled for 30 seconds") : new DOMException("OSS upload aborted", "AbortError")));
     request.onload = () => {
@@ -364,8 +457,8 @@ async function uploadBlobWithXHR(
         return;
       }
       const message = "OSS upload failed: HTTP " + request.status;
-      finish(() => reject([409, 412].includes(request.status) || (request.status >= 500 && sent)
-        ? new OSSPutUnconfirmed(message) : new Error(message)));
+      const Failure = [0, 408, 409, 412].includes(request.status) || request.status >= 500 ? OSSPutUnconfirmed : OSSPutError;
+      finish(() => reject(new Failure(message, request.status, retryAfterSeconds(request.getResponseHeader?.("Retry-After") ?? null))));
     };
     signal?.addEventListener("abort", abort, { once: true });
     armStallTimer();
@@ -414,35 +507,12 @@ function uploadRetryDelay(milliseconds: number, signal?: AbortSignal) {
   });
 }
 
-function normalizeUploadResult(record: OSSFileRecord | undefined, ticket: OSSDirectUploadTicket) {
-  const file = record ?? ({
-    id: "",
-    bucket: ticket.bucket,
-    endpoint: "",
-    region: "",
-    objectKey: ticket.objectKey,
-    category: ticket.category,
-    source: ticket.source,
-    originalName: ticket.originalName,
-    sourceOriginalName: ticket.originalName,
-    contentType: ticket.contentType,
-    sizeBytes: ticket.sizeBytes,
-    sourceSizeBytes: ticket.sizeBytes,
-    converted: false,
-    sha256: ticket.sha256,
-    status: "active",
-    scanStatus: "pending",
-    createdAt: "",
-    updatedAt: "",
-  } satisfies OSSFileRecord);
+function normalizeUploadResult(record: OSSFileRecord, ticket: OSSDirectUploadTicket) {
   return {
-    ...file,
-    // The completion endpoint may replace a source PNG/JPEG with a WebP
-    // object. Prefer its final URL; the presign ticket still points at the
-    // consumed source object in that case.
-    accessUrl: record?.accessUrl || record?.url || ticket.accessUrl,
-    storageUrl: record?.storageUrl || ticket.storageUrl,
-    blueprintId: record?.blueprintId || ticket.blueprintId || record?.blueprint?.id || ticket.blueprint?.id,
-    blueprint: record?.blueprint || ticket.blueprint,
+    ...record,
+    // Conversion may have consumed the presigned source object already.
+    accessUrl: record.accessUrl || record.url,
+    blueprintId: record.blueprintId || ticket.blueprintId || record.blueprint?.id || ticket.blueprint?.id,
+    blueprint: record.blueprint || ticket.blueprint,
   };
 }

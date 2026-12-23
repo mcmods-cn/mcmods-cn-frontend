@@ -1100,7 +1100,7 @@ for (const collection of ["mods", "modpacks", "plugins"]) test(`the ${collection
   const uploads: string[] = [];
   let actorId = "editor001";
   const browser = await controlled(({ path, body }) => {
-    if (path === "/api/v1/auth/me") return { data: { id: actorId, username: actorId, roleCodes: [], permissionRules: [] } };
+    if (path === "/api/v1/auth/me") return { data: { id: actorId, username: actorId, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [] } };
     if (path === "/api/v1/creator-roles") return { data: { items: [] } };
     if (path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
     if (path === ticketPath) { uploads.push(JSON.parse(body).originalName); return held.promise; }
@@ -1139,10 +1139,10 @@ test("community edits remove one unresolved resource and retire a pending save w
   const requests: { baseRevisionId: string; resources: { identifier: string }[] }[] = [];
   let actorId = "editor001";
   const browser = await controlled(request => {
-    if (request.path === "/api/v1/auth/me") return { data: { id: actorId, username: actorId, roleCodes: [], permissionRules: [] } };
+    if (request.path === "/api/v1/auth/me") return { data: { id: actorId, username: actorId, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [] } };
     if (request.path === path && request.method === "PUT") { requests.push(JSON.parse(request.body));
       return requests.length === 1 ? { status: 409, code: "COMMUNITY_POST_EDIT_CONFLICT", error: "Synthetic edit conflict" } : held.promise; }
-    if (request.path === path) return { data: { ...post, publishedRevisionId: "published-before-edit", category: "help", projects: [],
+    if (request.path === path) return { data: { ...post, publishedRevisionId: "published-before-edit", category: "help", projects: null, minecraftVersions: null,
       resources: ["fixture:first", "fixture:second"].map(identifier => ({ identifier, kind: "minecraft.item", unresolved: true })) } };
     if (request.path === "/api/v1/community/post-categories") return { data: { items: ["help"] } };
     if (request.path === "/api/v1/economy/currencies") return { data: { items: [] } };
@@ -1184,7 +1184,7 @@ test("changing a community catalog query starts at its own first page", { timeou
     if (path !== "/api/v1/community/posts") return;
     const q = url.searchParams.get("q") || "", cursor = url.searchParams.get("cursor") || "";
     if (q) queries.push(cursor);
-    return { data: { items: [{ ...post, title: q || (cursor ? "Second ordinary page" : "First ordinary page") }],
+    return { data: { items: [{ ...post, minecraftVersions: null, projects: null, resources: null, title: q || (cursor ? "Second ordinary page" : "First ordinary page") }],
       categories: ["help"], nextCursor: cursor || q ? "" : "page-two", hasMore: !q && !cursor } };
   });
   try {

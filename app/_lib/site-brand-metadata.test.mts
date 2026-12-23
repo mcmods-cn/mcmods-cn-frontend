@@ -10,7 +10,9 @@ test("root metadata composes page titles with the current site brand", () => {
   assert.match(layout, /export async function generateMetadata/);
   assert.match(layout, /default: siteName/);
   assert.match(layout, /template: `\%s \| \$\{siteName\}`/);
-  assert.match(layout, /loadMetadataSiteName/);
+  assert.match(layout, /cache\(\(\) => loadPublicBrand/);
+  assert.equal(layout.match(/requestBrand\(\)/g)?.length, 2);
+  assert.match(layout, /SiteBrandProvider initial=\{brand\}/);
   assert.equal(normalizeMetadataSiteName("  Example %s Site  "), "Example % s Site");
   assert.equal(normalizeMetadataSiteName(null), defaultMetadataSiteName);
 });

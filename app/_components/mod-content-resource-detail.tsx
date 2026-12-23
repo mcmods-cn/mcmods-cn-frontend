@@ -5,7 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { backendFetch, isBearerAccessToken } from "../_lib/api";
+import { API_BASE_URL, backendFetch, isBearerAccessToken } from "../_lib/api";
 import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { contentLanguageCandidates, normalizeContentLanguage } from "../_lib/content-language";
 import { catalogRegistryForKind } from "../_lib/catalog-resource-identifiers";
@@ -201,6 +201,7 @@ function ResourcePresentation({
         if (isBearerAccessToken(token)) headers.set("Authorization", `Bearer ${token}`);
         return backendFetch(input, { ...init, credentials: init.credentials ?? "include", headers });
       },
+      digest => `${API_BASE_URL}/api/v1/export-revisions/${encodeURIComponent(revisionId)}/meshes/${digest}`,
     );
   }, [modelAssetPaths, revisionId, token]);
   const schemaEntryType = schemaDefinition?.entryTypes?.find((entryType) => entryType.code === entryTypeCode);
@@ -219,7 +220,7 @@ function ResourcePresentation({
       {imageURL || canShow3D ? <div className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]">
         <div className="grid aspect-square place-items-center p-5">
           {display3D && modelSource
-            ? <BlockModelCanvas assetSource={modelSource} blockEntityModel={entryDetail?.blockEntityModel} blockId={canonicalId} blockState={defaultBlockState} className="h-full w-full" />
+            ? <BlockModelCanvas onFallback={imageURL ? () => setDisplay3D(false) : undefined} assetSource={modelSource} blockEntityModel={entryDetail?.blockEntityModel} blockId={canonicalId} blockState={defaultBlockState} className="h-full w-full" />
             : imageURL
               ? <Image unoptimized alt={name} className="h-full w-full object-contain [image-rendering:pixelated]" height={256} src={imageURL} width={256} />
               : <strong className="text-[var(--muted)]">{registry}</strong>}

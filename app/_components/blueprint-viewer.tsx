@@ -6,7 +6,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BlueprintBlock, StructureRendererLoadResult } from "@/lib/mcmods-exporter/renderer";
 import { IndexedHttpAssetSource } from "@/lib/mcmods-exporter/renderer";
-import { API_BASE_URL, backendFetch, isBearerAccessToken } from "../_lib/api";
+import { useAuthSnapshot } from "../_lib/auth";
+import { API_BASE_URL, apiRequest, backendFetch, isBearerAccessToken } from "../_lib/api";
 import type { BlueprintDetailRecord, BlueprintMaterial } from "../_lib/blueprint-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { modExportAssetURL } from "../_lib/mod-export-api";
@@ -32,6 +33,7 @@ export function BlueprintViewer({
   onRenderedCover?: (cover: Blob, signal: AbortSignal) => void | Promise<void>;
 }) {
   const { t } = useI18n();
+  const { generation } = useAuthSnapshot();
   const viewerRef = useRef<HTMLDivElement>(null);
   const [topLayer, setTopLayer] = useState(Math.max(0, record.size[1] - 1));
   const [activeLayer, setActiveLayer] = useState<number | null>(null);
@@ -53,21 +55,43 @@ export function BlueprintViewer({
     return () => document.removeEventListener("fullscreenchange", update);
   }, []);
 
-  const revisionByPath = useMemo(() => {
+  const assets = useMemo(() => {
     const index = new Map<string, string>();
-    for (const revision of record.assetRevisions ?? []) {
-      for (const path of revision.paths) if (!index.has(path)) index.set(path, revision.id);
+    const source = new IndexedHttpAssetSource([], path => modExportAssetURL(index.get(path) || "", path, true),
+      (input, init) => {
+        const headers = new Headers(init?.headers);
+        if (isBearerAccessToken(token)) headers.set("Authorization", `Bearer ${token}`);
+        return backendFetch(input, { ...init, headers });
+      });
+    async function prepare(signal?: AbortSignal) {
+      for (const revision of record.assetRevisions ?? []) {
+        const add = (paths: string[]) => {
+          for (const path of paths) if (!index.has(path)) index.set(path, revision.id);
+          source.index(paths);
+        };
+        if (revision.paths.length) { add(revision.paths); continue; }
+        let cursor = "";
+        const seen = new Set<string>();
+        do {
+          const params = new URLSearchParams({ pathsOnly: "1", limit: "200" });
+          if (cursor) params.set("cursor", cursor);
+          const page = await apiRequest<{ items: string[]; hasMore: boolean; nextCursor: string }>(
+            `/api/v1/export-revisions/${encodeURIComponent(revision.id)}/assets?${params}`, { signal }, token);
+          add(page.items);
+          cursor = page.nextCursor;
+          if (!page.hasMore) break;
+          if (!cursor || seen.has(cursor)) throw new Error("Invalid asset cursor");
+          seen.add(cursor);
+        } while (cursor);
+      }
     }
-    return index;
-  }, [record.assetRevisions]);
-  const assetSource = useMemo(
-    () => new IndexedHttpAssetSource(revisionByPath.keys(), (path) => modExportAssetURL(revisionByPath.get(path) || "", path, true)),
-    [revisionByPath],
-  );
+    return { source, prepare, generation };
+  }, [record.assetRevisions, token, generation]);
   const structureSource = useMemo(() => ({
     key: `${publicId}:${record.updatedAt}`,
     name: `${publicId}.json`,
     load: async (signal?: AbortSignal) => {
+      await assets.prepare(signal);
       const headers = isBearerAccessToken(token) ? { Authorization: `Bearer ${token}` } : undefined;
       const response = await backendFetch(`${API_BASE_URL}/api/v1/blueprints/${encodeURIComponent(publicId)}/render`, {
         credentials: "include",
@@ -77,7 +101,7 @@ export function BlueprintViewer({
       if (!response.ok) throw new Error(await readResponseError(response));
       return new Uint8Array(await response.arrayBuffer());
     },
-  }), [publicId, record.updatedAt, token]);
+  }), [publicId, record.updatedAt, token, assets]);
   const selectedMaterial = useMemo(
     () => selectedBlock ? record.materials.find((item) => item.blockId === selectedBlock.state.id) : undefined,
     [record.materials, selectedBlock],
@@ -97,7 +121,7 @@ export function BlueprintViewer({
   return (
     <section ref={viewerRef} className="relative overflow-hidden rounded-lg bg-[#0d1310] text-white">
       <StructureCanvas
-        assetSource={assetSource}
+        assetSource={assets.source}
         className={fullscreen ? "h-screen w-full" : compact ? "h-[min(62vh,36rem)] min-h-80 w-full" : "h-[72vh] min-h-[560px] w-full"}
         cullInvisibleFaces={cullFaces}
         firstPerson={firstPerson}

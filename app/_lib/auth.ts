@@ -36,6 +36,7 @@ export type AuthResult = {
 };
 
 export type AuthSnapshot = {
+  loginRevision: number;
   generation: number;
   ready: boolean;
   token: string;
@@ -50,15 +51,16 @@ export const cookieSessionToken = "cookie-session";
 const authSyncKey = "mcmods-auth-sync";
 const profileSyncKey = "mcmods-profile-update";
 
-let activeToken = "";
-let activeSessionMarker = "";
-let activeLoginBroadcast: string | null = null;
-let activeUser: AuthUser | null = null;
+const identity = {
+  token: "", sessionMarker: "", broadcast: null as string | null, user: null as AuthUser | null,
+  ready: false, error: "", retryAt: 0,
+};
 let bootstrapRequest: Promise<AuthUser | null> | null = null;
 let queuedPermissionRefresh: Promise<AuthUser | null> | null = null;
 let authGeneration = 0;
 let authorization = new AbortController();
 let sessionRevision = 0;
+let loginRevision = 0;
 function invalidateAuthorizedWork() {
   sessionRevision++;
   const previous = authorization;
@@ -66,21 +68,21 @@ function invalidateAuthorizedWork() {
   previous.abort();
 }
 let profileRevision = 0;
-let authReady = false;
-let authError = "";
-let authRetryAt = 0;
 type SavedLogout = { id: string; sessionMarker: string; state: "retry" | "revoked" | "check" };
-type LogoutIntent = SavedLogout & { token: string; offerCurrent?: boolean; checking?: boolean; request?: Promise<boolean> };
+type LogoutPhase = { kind: "idle" | "choose" } | { kind: "pending" | "checking"; request: Promise<boolean> };
+type LogoutIntent = SavedLogout & { token: string; phase: LogoutPhase };
 let logoutIntent: LogoutIntent | undefined;
 const authSubscribers = new Set<(snapshot: AuthSnapshot) => void>();
 let authEventsInstalled = false;
 
+function logoutView(intent?: LogoutIntent): AuthSnapshot["logoutStatus"] {
+  if (!intent) return;
+  if (intent.phase.kind !== "idle") return intent.phase.kind;
+  return intent.id.startsWith("bearer:") && !intent.token ? "source" : intent.state;
+}
+
 function currentSnapshot(): AuthSnapshot {
-  let logoutStatus: AuthSnapshot["logoutStatus"] = logoutIntent?.state;
-  if (logoutIntent?.id.startsWith("bearer:") && !logoutIntent.token) logoutStatus = "source";
-  if (logoutIntent?.offerCurrent) logoutStatus = "choose";
-  if (logoutIntent?.request) logoutStatus = logoutIntent.checking ? "checking" : "pending";
-  return { generation: sessionRevision, ready: authReady, token: activeToken, user: activeUser, error: authError, retryAt: authRetryAt, logoutStatus };
+  return { loginRevision, generation: sessionRevision, ready: identity.ready, token: identity.token, user: identity.user, error: identity.error, retryAt: identity.retryAt, logoutStatus: logoutView(logoutIntent) };
 }
 
 function publishAuthSnapshot() {
@@ -88,19 +90,24 @@ function publishAuthSnapshot() {
   for (const subscriber of authSubscribers) subscriber(snapshot);
 }
 
-function expireAuthSnapshot() {
-  if (activeUser) realtimeQueryCoordinator.forgetUser(activeUser.id);
+function clearIdentity() {
+  loginRevision++;
+  if (identity.user) realtimeQueryCoordinator.forgetUser(identity.user.id);
   invalidateAuthorizedWork();
-  authGeneration += 1;
-  advanceAuthenticationGeneration();
-  authError = "";
-  authRetryAt = 0;
-  activeToken = "";
-  activeSessionMarker = "";
-  activeUser = null;
-  bootstrapRequest = null;
-  authReady = true;
+  identity.token = "";
+  identity.sessionMarker = "";
+  identity.user = null;
+  identity.error = "";
+  identity.retryAt = 0;
   rememberAuthorizationVersion();
+}
+
+function expireAuthSnapshot() {
+  clearIdentity();
+  authGeneration++;
+  advanceAuthenticationGeneration();
+  bootstrapRequest = null;
+  identity.ready = true;
   publishAuthSnapshot();
 }
 
@@ -134,17 +141,18 @@ export function hasUnconfirmedLogout() {
 // Read the shared login marker synchronously, even before a storage event arrives.
 export function captureAuthenticatedSession(token: string | undefined, expectedSubjectId?: string) {
   const generation = authGeneration;
-  const subjectId = activeUser?.id || "";
-  const sessionMarker = activeSessionMarker;
-  const marker = activeLoginBroadcast;
+  const subjectId = identity.user?.id || "";
+  const sessionMarker = identity.sessionMarker;
+  const marker = identity.broadcast;
   const signal = authorization.signal;
   return {
     signal,
+    loginGeneration: generation,
     subjectId,
     sessionMarker,
-    isCurrent: () => Boolean(!signal.aborted && token && token === activeToken && subjectId && subjectId === activeUser?.id
+    isCurrent: () => Boolean(!signal.aborted && token && token === identity.token && subjectId && subjectId === identity.user?.id
       && (expectedSubjectId === undefined || expectedSubjectId === subjectId)
-      && generation === authGeneration && sessionMarker === activeSessionMarker
+      && generation === authGeneration && sessionMarker === identity.sessionMarker
       && readAuthSync() === marker && !logoutIntent && !pendingLogoutMarker(marker)),
   };
 }
@@ -153,13 +161,13 @@ function syncLogoutIntent(marker: string | null) {
   const saved = pendingLogoutMarker(marker);
   if (!saved) return false;
   if (logoutIntent?.id === saved.id) Object.assign(logoutIntent, saved);
-  else logoutIntent = { ...saved, token: "" };
+  else logoutIntent = { ...saved, token: "", phase: { kind: "idle" } };
   expireAuthSnapshot();
   return true;
 }
 
 function synchronizeAuthTabs(event: StorageEvent) {
-  if (event.key === profileSyncKey && activeUser && event.newValue?.startsWith(`${activeUser.id}:`)) {
+  if (event.key === profileSyncKey && identity.user && event.newValue?.startsWith(`${identity.user.id}:`)) {
     void bootstrapAuth(true);
     return;
   }
@@ -172,16 +180,17 @@ function synchronizeAuthTabs(event: StorageEvent) {
     logoutIntent = undefined;
     // Invalidate once for the whole module, rather than once for every hook.
     expireAuthSnapshot();
-    authReady = false;
+    identity.ready = false;
     publishAuthSnapshot();
     void bootstrapAuth();
   }
 }
 
 function refreshAuthPermissions() {
-  invalidateAuthorizedWork();
-  if (activeUser) realtimeQueryCoordinator.forgetUser(activeUser.id);
   const pending = bootstrapRequest;
+  if (pending && queuedPermissionRefresh === pending) return;
+  invalidateAuthorizedWork();
+  if (identity.user) realtimeQueryCoordinator.forgetUser(identity.user.id);
   if (!pending) {
     void bootstrapAuth(true);
     return;
@@ -192,8 +201,16 @@ function refreshAuthPermissions() {
   const generation = authGeneration;
   void pending.then(() => {
     if (queuedPermissionRefresh === pending) queuedPermissionRefresh = null;
-    if (generation === authGeneration && activeUser && !logoutIntent) void bootstrapAuth(true);
+    if (generation === authGeneration && identity.user && !logoutIntent) void bootstrapAuth(true);
   });
+}
+
+export async function continueVerifiedLogin(token: string, initial: ReturnType<typeof captureAuthenticatedSession>) {
+  while (bootstrapRequest) await bootstrapRequest;
+  const next = captureAuthenticatedSession(token, initial.subjectId);
+  if (!next.isCurrent() || identity.error || next.loginGeneration !== initial.loginGeneration
+    || next.sessionMarker !== initial.sessionMarker) throw new DOMException("Session changed", "AbortError");
+  return next;
 }
 
 function subscribeAuthSnapshot(subscriber: (snapshot: AuthSnapshot) => void) {
@@ -208,7 +225,7 @@ function subscribeAuthSnapshot(subscriber: (snapshot: AuthSnapshot) => void) {
     window.addEventListener("mcmods-permissions-changed", refreshAuthPermissions);
   }
   subscriber(currentSnapshot());
-  if (!authReady && !authError) void bootstrapAuth();
+  if (!identity.ready && !identity.error) void bootstrapAuth();
   return () => { authSubscribers.delete(subscriber); };
 }
 
@@ -217,21 +234,22 @@ function syncID() {
 }
 
 export function saveAuth(result: AuthResult) {
-  if (activeUser) realtimeQueryCoordinator.forgetUser(activeUser.id);
+  loginRevision++;
+  if (identity.user) realtimeQueryCoordinator.forgetUser(identity.user.id);
   logoutIntent = undefined;
   invalidateAuthorizedWork();
   authGeneration += 1;
   advanceAuthenticationGeneration();
   bootstrapRequest = null;
-  authError = "";
-  authRetryAt = 0;
-  activeToken = result.token || cookieSessionToken;
-  activeSessionMarker = validSessionMarker(result.sessionMarker);
-  activeUser = normalizeAuthUser(result.user);
-  authReady = true;
-  rememberAuthorizationVersion(activeUser.permissionVersion, activeUser.rbacVersion, activeUser.projectAclVersion);
-  activeLoginBroadcast = `login:${syncID()}`;
-  writeAuthSync(activeLoginBroadcast);
+  identity.error = "";
+  identity.retryAt = 0;
+  identity.token = result.token || cookieSessionToken;
+  identity.sessionMarker = validSessionMarker(result.sessionMarker);
+  identity.user = normalizeAuthUser(result.user);
+  identity.ready = true;
+  rememberAuthorizationVersion(identity.user.permissionVersion, identity.user.rbacVersion, identity.user.projectAclVersion);
+  identity.broadcast = `login:${syncID()}`;
+  writeAuthSync(identity.broadcast);
   publishAuthSnapshot();
 }
 
@@ -252,10 +270,10 @@ function profileFields(user: Pick<AuthUser, "username" | "avatarUrl" | "signatur
 }
 
 export function updateAuthProfile(session: ReturnType<typeof captureAuthenticatedSession>, fields: Pick<AuthUser, "username" | "avatarUrl" | "signature">) {
-  if (!activeUser || !session.isCurrent()) return;
-  activeUser = { ...activeUser, ...profileFields(fields) };
+  if (!identity.user || !session.isCurrent()) return;
+  identity.user = { ...identity.user, ...profileFields(fields) };
   profileRevision++;
-  writeBrowserStorage(profileSyncKey, `${activeUser.id}:${syncID()}`);
+  writeBrowserStorage(profileSyncKey, `${identity.user.id}:${syncID()}`);
   publishAuthSnapshot();
 }
 
@@ -287,13 +305,11 @@ async function inspectCurrentSession(intent: LogoutIntent, assertCurrent: () => 
 }
 
 function submitLogout(intent: LogoutIntent, explicitCurrent = false): Promise<boolean> {
-  if (intent.request) return intent.request;
+  if ("request" in intent.phase) return intent.phase.request;
   const bearer = isBearerAccessToken(intent.token);
   // A legacy bearer never survives a reload. Its original tab owns the retry.
   if (intent.id.startsWith("bearer:") && !bearer) return Promise.resolve(false);
   const checkOnly = !explicitCurrent && (intent.state === "check" || (!intent.sessionMarker && !bearer));
-  intent.checking = checkOnly;
-  intent.offerCurrent = false;
   const request = runAuthenticationMutation(API_BASE_URL, async ({ fetch: fetcher, assertCurrent }) => {
     if (!ownsLogout(intent)) return false;
     if (checkOnly) return inspectCurrentSession(intent, assertCurrent);
@@ -315,7 +331,7 @@ function submitLogout(intent: LogoutIntent, explicitCurrent = false): Promise<bo
       } else if (intent.sessionMarker && error.status === 409 && error.code === "AUTH_SESSION_CHANGED") {
         intent.state = "check";
         storeLogout(intent);
-        intent.checking = true;
+        if ("request" in intent.phase) intent.phase = { ...intent.phase, kind: "checking" };
         publishAuthSnapshot();
         return inspectCurrentSession(intent, assertCurrent);
       } else if (intent.sessionMarker && (error.status === 404 || error.status === 405)) {
@@ -329,17 +345,16 @@ function submitLogout(intent: LogoutIntent, explicitCurrent = false): Promise<bo
     return confirmLogout(intent);
   }).catch(() => false).finally(() => {
     if (logoutIntent !== intent) return;
-    intent.request = undefined;
-    intent.checking = false;
+    intent.phase = { kind: "idle" };
     publishAuthSnapshot();
   });
-  intent.request = request;
+  intent.phase = { kind: checkOnly ? "checking" : "pending", request };
   return request;
 }
 
 export function signOutCurrentBrowserSession(): Promise<boolean> {
   const intent = logoutIntent;
-  if (!intent?.offerCurrent || !ownsLogout(intent)) return Promise.resolve(false);
+  if (intent?.phase.kind !== "choose" || !ownsLogout(intent)) return Promise.resolve(false);
   const request = submitLogout(intent, true);
   publishAuthSnapshot();
   return request;
@@ -352,15 +367,15 @@ export function clearAuth(): Promise<boolean> {
     publishAuthSnapshot();
     return request;
   }
-  if (authReady && !activeToken && !activeUser) return Promise.resolve(true);
-  const bearer = isBearerAccessToken(activeToken);
-  const bound = Boolean(activeSessionMarker || bearer);
+  if (identity.ready && !identity.token && !identity.user) return Promise.resolve(true);
+  const bearer = isBearerAccessToken(identity.token);
+  const bound = Boolean(identity.sessionMarker || bearer);
   const intent: LogoutIntent = {
     id: `${bearer ? "bearer" : "cookie"}:${syncID()}`,
-    sessionMarker: activeSessionMarker,
-    token: activeToken,
+    sessionMarker: identity.sessionMarker,
+    token: identity.token,
     state: bound ? "retry" : "check",
-    offerCurrent: !bound && Boolean(activeUser),
+    phase: { kind: !bound && identity.user ? "choose" : "idle" },
   };
   logoutIntent = intent;
   storeLogout(intent);
@@ -371,7 +386,7 @@ export function clearAuth(): Promise<boolean> {
 }
 
 export function useAuthSnapshot(): AuthSnapshot {
-  const [snapshot, setSnapshot] = useState<AuthSnapshot>({ generation: 0, ready: false, token: "", user: null });
+  const [snapshot, setSnapshot] = useState<AuthSnapshot>({ loginRevision: 0, generation: 0, ready: false, token: "", user: null });
 
   useEffect(() => subscribeAuthSnapshot(setSnapshot), []);
 
@@ -382,7 +397,7 @@ export function useAuthSnapshot(): AuthSnapshot {
     const checkExpiration = () => {
       const remaining = expiresAt - Date.now();
       if (remaining <= 0) {
-        if (activeToken === snapshot.token) expireAuthSnapshot();
+        if (identity.token === snapshot.token) expireAuthSnapshot();
         return;
       }
       timer = window.setTimeout(checkExpiration, Math.min(remaining, 2_147_000_000));
@@ -433,13 +448,13 @@ function permissionSpecificity(rule: string, required: string) {
 }
 
 export function retryAuthentication() {
-  if (Date.now() < authRetryAt) return Promise.resolve(null);
+  if (Date.now() < identity.retryAt) return Promise.resolve(null);
   return bootstrapAuth(true);
 }
 
 async function bootstrapAuth(force = false) {
   if (logoutIntent) return null;
-  if (activeUser && !force) return activeUser;
+  if (identity.user && !force) return identity.user;
   if (bootstrapRequest) return bootstrapRequest;
   const generation = authGeneration;
   const loginBroadcast = readAuthSync();
@@ -452,57 +467,67 @@ async function bootstrapAuth(force = false) {
       if (!response.ok) {
         if (generation !== authGeneration) return null;
         if (response.status === 401) {
-          invalidateAuthorizedWork();
-          if (activeUser) realtimeQueryCoordinator.forgetUser(activeUser.id);
-          authError = "";
-          authRetryAt = 0;
-          activeToken = "";
-          activeSessionMarker = "";
-          activeUser = null;
-          rememberAuthorizationVersion();
+          clearIdentity();
         } else {
           const envelope = await response.json().catch(() => null);
           if (generation !== authGeneration) return null;
-          authError = String(response.status);
+          identity.error = String(response.status);
           const now = Date.now();
           const delay = retryDelay(response.headers.get("retry-after"), envelope?.retryAfter, now) * 1000;
-          authRetryAt = now + Math.min(delay, Number.MAX_SAFE_INTEGER - now);
+          identity.retryAt = now + Math.min(delay, Number.MAX_SAFE_INTEGER - now);
         }
         return null;
       }
-      const envelope = (await response.json()) as { data?: SessionIdentity };
-      if (!envelope.data || generation !== authGeneration || loginBroadcast !== readAuthSync()) return null;
-      authError = "";
-      authRetryAt = 0;
-      activeToken = cookieSessionToken;
-      activeLoginBroadcast = loginBroadcast;
+      const envelope = await response.json().catch(() => null) as { data?: SessionIdentity } | null;
+      if (generation !== authGeneration || loginBroadcast !== readAuthSync()) return null;
+      if (!validIdentity(envelope?.data)) {
+        clearIdentity();
+        advanceAuthenticationGeneration();
+        identity.error = "protocol";
+        return null;
+      }
+      identity.error = "";
+      identity.retryAt = 0;
+      identity.token = cookieSessionToken;
+      identity.broadcast = loginBroadcast;
       const { sessionMarker, ...user } = envelope.data;
       const nextMarker = validSessionMarker(sessionMarker);
-      const sameSession = activeUser?.id === user.id && (!nextMarker || !activeSessionMarker || activeSessionMarker === nextMarker);
-      if (activeUser && (!sameSession || JSON.stringify(activeUser.permissionRules) !== JSON.stringify(user.permissionRules)
-          || JSON.stringify(activeUser.roleCodes) !== JSON.stringify(user.roleCodes) || (user.projectAclVersion !== undefined && activeUser.projectAclVersion !== user.projectAclVersion))) {
+      const sameSession = identity.user?.id === user.id && (!nextMarker || !identity.sessionMarker || identity.sessionMarker === nextMarker);
+      if (!sameSession) loginRevision++;
+      if (identity.user && (!sameSession || JSON.stringify(identity.user.permissionRules) !== JSON.stringify(user.permissionRules)
+          || JSON.stringify(identity.user.roleCodes) !== JSON.stringify(user.roleCodes) || (user.projectAclVersion !== undefined && identity.user.projectAclVersion !== user.projectAclVersion))) {
         invalidateAuthorizedWork();
-        realtimeQueryCoordinator.forgetUser(activeUser.id);
-        advanceAuthenticationGeneration();
+        realtimeQueryCoordinator.forgetUser(identity.user.id);
+        if (!sameSession) advanceAuthenticationGeneration();
       }
-      activeSessionMarker = nextMarker || (sameSession ? activeSessionMarker : "");
+      identity.sessionMarker = nextMarker || (sameSession ? identity.sessionMarker : "");
       const headerAcl = currentProjectAclVersion(response.headers.get("x-mcmods-project-acl-version"));
-      const refreshed = sameSession && activeUser && requestedProfileRevision !== profileRevision
-        ? { ...user, ...profileFields(activeUser) } : user;
-      activeUser = normalizeAuthUser(refreshed, headerAcl ?? (sameSession ? currentProjectAclVersion() ?? activeUser?.projectAclVersion : undefined));
-      rememberAuthorizationVersion(activeUser.permissionVersion, activeUser.rbacVersion, activeUser.projectAclVersion);
-      return activeUser;
+      const refreshed = sameSession && identity.user && requestedProfileRevision !== profileRevision
+        ? { ...user, ...profileFields(identity.user) } : user;
+      identity.user = normalizeAuthUser(refreshed, headerAcl ?? (sameSession ? currentProjectAclVersion() ?? identity.user?.projectAclVersion : undefined));
+      rememberAuthorizationVersion(identity.user.permissionVersion, identity.user.rbacVersion, identity.user.projectAclVersion);
+      return identity.user;
     })
-    .catch(() => { if (generation === authGeneration) authError = "network"; return null; })
+    .catch(() => { if (generation === authGeneration) identity.error = "network"; return null; })
     .finally(() => {
       if (bootstrapRequest === request) bootstrapRequest = null;
       if (generation === authGeneration) {
-        authReady = !authError || Boolean(activeUser);
+        identity.ready = !identity.error || Boolean(identity.user);
         publishAuthSnapshot();
       }
     });
   bootstrapRequest = request;
   return request;
+}
+
+function validIdentity(user?: SessionIdentity): user is SessionIdentity {
+  return Boolean(user && typeof user.id === "string" && user.id.trim()
+    && typeof user.username === "string" && user.username.trim()
+    && Array.isArray(user.roleCodes) && user.roleCodes.every(code => typeof code === "string")
+    && Array.isArray(user.permissionRules) && user.permissionRules.every(rule => rule && typeof rule.code === "string"
+      && typeof rule.allow === "boolean" && Number.isSafeInteger(rule.priority))
+    && Number.isSafeInteger(user.permissionVersion) && user.permissionVersion > 0
+    && Number.isSafeInteger(user.rbacVersion) && user.rbacVersion > 0);
 }
 
 function normalizeAuthUser(user: AuthUser, previousAcl?: number): AuthUser {

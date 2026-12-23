@@ -1,3 +1,4 @@
+import { resolveResourceBatches } from "./resource-batches.mts";
 import { apiRequest } from "./api";
 import { apiRecord as record, apiText as text } from "./api-normalizers";
 import type {
@@ -173,24 +174,12 @@ export function loadCatalogResourcePresentations(
   token = "",
   signal?: AbortSignal,
 ) {
-  if (!resources.length) return Promise.resolve<CatalogResourceRef[]>([]);
-  return apiRequest<{ items: Array<CatalogResourceRef & { inputIndex?: number }> }>("/api/v1/catalog/resource-presentations", {
-    method: "POST",
-    signal,
-    body: JSON.stringify({
-      locale,
-      items: resources.map((resource) => ({
-        publicId: resource.publicId,
-        id: resource.rawIdentifier || resource.id,
-        kind: resource.kind,
-        registry: resource.registry,
-      })),
-    }),
-  }, token || undefined).then((response) => response.items.map(({ inputIndex, ...resource }) => ({
-    ...resource,
-    names: resource.names ?? {},
-    requestedPublicId: Number.isInteger(inputIndex) ? resources[inputIndex!]?.publicId : undefined,
-  })));
+  return resolveResourceBatches(resources, locale, async body => {
+    const response = await apiRequest<{ items: Array<CatalogResourceRef & { inputIndex: number }> }>("/api/v1/catalog/resource-presentations", {
+      method: "POST", signal, body,
+    }, token || undefined);
+    return response.items;
+  }, signal);
 }
 
 export function loadCatalogResourcePresentation(reference: string, locale = "", kind?: string, signal?: AbortSignal) {

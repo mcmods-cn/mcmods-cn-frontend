@@ -1,7 +1,7 @@
 "use client";
 
 import { PickerDialog } from "./picker-dialog";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { supportedTimezones, timezoneLabel, timezoneOption } from "../_lib/timezones";
 import { useI18n } from "../_lib/i18n-provider";
@@ -69,13 +69,19 @@ function OpenTimezonePickerDialog({
   const [search, setSearch] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
   const [selected, setSelected] = useState(value || "Asia/Shanghai");
-  const now = useMemo(() => new Date(), []);
-  const options = useMemo(() => supportedTimezones(value ? [value] : [])
-    .map((timezone) => timezoneOption(timezone, locale, now)), [locale, now, value]);
-  const filteredOptions = useMemo(() => {
+  const [now, setNow] = useState(() => new Date());
+  const [limit, setLimit] = useState(36);
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(tick);
+  }, []);
+  const zones = useMemo(() => supportedTimezones(value ? [value] : []), [value]);
+  const filtered = useMemo(() => {
     const query = submittedSearch.trim().toLocaleLowerCase();
-    return query ? options.filter((option) => option.searchText.includes(query)) : options;
-  }, [options, submittedSearch]);
+    return query ? zones.filter(zone => timezoneOption(zone, locale, now).searchText.includes(query)) : zones;
+  }, [locale, now, zones, submittedSearch]);
+  const filteredOptions = useMemo(() => filtered.slice(0, limit)
+    .map(zone => timezoneOption(zone, locale, now)), [filtered, limit, locale, now]);
 
   function detectTimezone() {
     const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -95,6 +101,7 @@ function OpenTimezonePickerDialog({
         <form className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]" onSubmit={(event) => {
           event.preventDefault();
           event.stopPropagation();
+          setLimit(36);
           setSubmittedSearch(search.trim());
         }}>
           <input autoFocus className="field" placeholder={t("timezonePicker.search")} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -103,7 +110,9 @@ function OpenTimezonePickerDialog({
         </form>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+      <div key={submittedSearch} className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5" onScroll={({ currentTarget }) => {
+        if (currentTarget.scrollTop + currentTarget.clientHeight >= currentTarget.scrollHeight - 160 && limit < filtered.length) setLimit(limit + 36);
+      }}>
         {filteredOptions.length ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {filteredOptions.map((option) => {
             const active = option.timezone === selected;
@@ -116,6 +125,7 @@ function OpenTimezonePickerDialog({
             </button>;
           })}
         </div> : <p className="grid min-h-52 place-items-center rounded-lg border border-dashed border-[var(--line)] text-sm font-bold text-[var(--muted)]">{t("timezonePicker.empty")}</p>}
+        {limit < filtered.length && <button className="button-secondary focus-ring mt-2" type="button" onClick={() => setLimit(limit + 36)}>{t("common.next")}</button>}
       </div>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] p-4">

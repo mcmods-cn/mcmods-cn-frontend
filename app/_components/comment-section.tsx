@@ -1,5 +1,6 @@
 "use client";
 
+import { mergeComments, advanceThreadCursor } from "../_lib/comment-pages.mts";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CSSProperties, Dispatch, FormEvent, SetStateAction, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -570,6 +571,7 @@ function CommentTree(props: CommentTreeProps) {
           id={`comment-${item.id}`}
           key={item.id}
           role="treeitem"
+          tabIndex={-1}
           aria-level={item.depth + 1}
           aria-selected={highlighted === item.id}
           aria-expanded={hasChildren ? !collapsed.has(item.id) : undefined}
@@ -731,6 +733,7 @@ export function CommentThread({ commentId }: { commentId: string }) {
       if (!cancelled && threadVersion.current === version) {
         setItems(result.items);
         setTarget(result.target);
+        usedCursors.current.clear();
         setNextCursor(result.nextCursor);
         setPathTruncated(result.pathTruncated);
         setLoadingMore(false);
@@ -751,6 +754,7 @@ export function CommentThread({ commentId }: { commentId: string }) {
     return () => { cancelled = true; };
   }, [commentId, ready, t, threadKey, token]);
 
+  const usedCursors = useRef(new Set<string>());
   async function loadMoreThread() {
     if (!threadLoaded || !nextCursor || loadingMoreRequest.current) return;
     const version = threadVersion.current;
@@ -761,7 +765,14 @@ export function CommentThread({ commentId }: { commentId: string }) {
       const result = await loadCommentThread(commentId, cursor, token || undefined);
       if (threadVersion.current !== version) return;
       setItems((current) => mergeComments(current, result.items));
-      setNextCursor(result.nextCursor);
+      const next = advanceThreadCursor(usedCursors.current, cursor, result.nextCursor);
+      setNextCursor(next);
+      const newItem = result.items.find(item => !items.some(existing => existing.id === item.id));
+      window.requestAnimationFrame(() => {
+        if (version !== threadVersion.current) return;
+        const focus = newItem && document.getElementById(`comment-${newItem.id}`);
+        (focus || document.getElementById(next ? "thread-more" : "thread-title"))?.focus();
+      });
     } catch (reason) {
       if (threadVersion.current === version) {
         setError(apiErrorMessage(reason, t, t("mods.comments.loadFailed")));
@@ -779,11 +790,11 @@ export function CommentThread({ commentId }: { commentId: string }) {
   const visibleError = threadLoaded ? error : "";
   const visibleNextCursor = threadLoaded ? nextCursor : "";
   return <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]"><section className="mx-auto max-w-5xl">
-    {visibleTarget ? <><Link className="font-bold text-[var(--accent)] hover:underline" href={visibleTarget.url}>← {visibleTarget.title}</Link><h1 className="mt-4 text-3xl font-black">{t("mods.comments.branchTitle")}</h1></> : null}
+    {visibleTarget ? <><Link className="font-bold text-[var(--accent)] hover:underline" href={visibleTarget.url}>← {visibleTarget.title}</Link><h1 id="thread-title" tabIndex={-1} className="mt-4 text-3xl font-black">{t("mods.comments.branchTitle")}</h1></> : null}
     {threadLoaded && pathTruncated ? <p className="mt-4 text-sm text-[var(--muted)]">{t("mods.comments.pathTruncated")}</p> : null}
     {visibleError ? <p className="surface mt-5 p-5">{visibleError}</p> : null}
     {visibleItems.length ? <CommentTree items={visibleItems} loading={false} auth={auth} sort="oldest" replyDraft={null} submitting={false} acceptedCommentId="" canAcceptAnswer={false} onItemsChange={setItems} onMessage={setError} onReply={() => setError(t("mods.comments.replyOnOriginal"))} onReplyDraftChange={() => undefined} onReplyCancel={() => undefined} onReplySubmit={() => undefined} /> : !visibleError ? <p className="mt-5 text-[var(--muted)]">{t("common.loading")}</p> : null}
-    {visibleNextCursor ? <button className="button-secondary focus-ring mt-5" disabled={loadingMore} type="button" onClick={() => void loadMoreThread()}>{loadingMore ? t("common.loading") : t("mods.comments.loadMore")}</button> : null}
+    {visibleNextCursor ? <button id="thread-more" className="button-secondary focus-ring mt-5" disabled={loadingMore} type="button" onClick={() => void loadMoreThread()}>{loadingMore ? t("common.loading") : t("mods.comments.loadMore")}</button> : null}
   </section></main>;
 }
 
@@ -824,12 +835,6 @@ function flattenTree(nodes: TreeNode[], collapsed: Set<string>, depth = 0): Arra
     if (!collapsed.has(node.item.id)) result.push(...flattenTree(node.children, collapsed, depth + 1));
   }
   return result;
-}
-
-function mergeComments(current: CommentItem[], incoming: CommentItem[]) {
-  const merged = new Map(current.map((item) => [item.id, item]));
-  for (const item of incoming) merged.set(item.id, item);
-  return [...merged.values()];
 }
 
 function applyCommentDeletion(items: CommentItem[], id: string, updatedAt?: string): CommentItem[] {

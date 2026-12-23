@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import { captureAuthenticatedSession, useAuthSnapshot } from "./auth";
 import { createDraftSaveQueue, draftEditorKey, newDraftStorageKey, type DraftSnapshot } from "./auto-draft-save-state";
-import { draftRecoveryPrefix, forgetDraftRecovery, readDraftRecovery, rememberDraftRecovery } from "./auto-draft-recovery";
+import { supersedeDraftRecovery, draftRecoveryPrefix, forgetDraftRecovery, readDraftRecovery, rememberDraftRecovery } from "./auto-draft-recovery";
 import { completeUserDraft, loadUserDraft, saveUserDraft } from "./draft-api";
 
 const autosaveIntervalMilliseconds = 15_000;
@@ -15,7 +15,7 @@ type DraftWriter<T> = {
   markEdited: () => void;
   complete: (completion: DraftCompletion) => Promise<void>;
 };
-export type DraftRestoreChoice = { apply: () => void; dismiss: () => void; local: boolean };
+export type DraftRestoreChoice = { apply: () => void; dismiss: () => void; discard?: () => void; at: string; local: boolean };
 
 export function useAutoDraft<T extends object>({
   draftKey, projectKey, editUrl, enabled, kind, title, token, value, onRestore, matchesStoredDraft,
@@ -48,10 +48,13 @@ export function useAutoDraft<T extends object>({
     const scope = new AbortController();
     const visible = () => !scope.signal.aborted && session.isCurrent();
     const storageKey = newDraftStorageKey(draftKey);
+    // A fresh writer owns a new draft key. Only acknowledged writes advance
+    // the revision, so a lost completion response retries the identical tuple.
+    let writeVersion = { generation: 1, baseRevision: 0, clientSequence: 1 };
     const prefix = draftRecoveryPrefix(owner, draftKey);
     const backupKey = prefix + storageKey;
     const interrupted = readDraftRecovery<T>(prefix);
-    let adoptedBackup = "";
+    let supersededThrough = 0;
     let current = latest.current.snapshot;
     let initialized = false;
     let available = latest.current.enabled;
@@ -63,14 +66,18 @@ export function useAutoDraft<T extends object>({
     let completed = false;
     function clearBackup() {
       forgetDraftRecovery(backupKey);
-      if (adoptedBackup) forgetDraftRecovery(adoptedBackup);
-      adoptedBackup = "";
+      if (supersededThrough) supersedeDraftRecovery(prefix, supersededThrough);
     }
     const queue = createDraftSaveQueue(current, {
       isCurrent: session.isCurrent,
       save: async (snapshot, keepalive) => {
         if (visible()) setStatus("saving");
-        const result = await saveUserDraft({ ...snapshot, draftKey: storageKey }, sessionToken, keepalive);
+        const result = await saveUserDraft({ ...snapshot, ...writeVersion, draftKey: storageKey }, sessionToken, keepalive);
+        if (!Number.isSafeInteger(result.revision) || result.revision <= writeVersion.baseRevision ||
+            result.generation !== writeVersion.generation || result.clientSequence !== writeVersion.clientSequence) {
+          throw new Error("Invalid draft save receipt");
+        }
+        writeVersion = { generation: result.generation, baseRevision: result.revision, clientSequence: result.clientSequence + 1 };
         return result.updatedAt;
       },
       saved: (at, snapshot) => {
@@ -78,14 +85,14 @@ export function useAutoDraft<T extends object>({
         if (visible()) { setSavedAt(at); setError(""); setStatus("saved"); }
       },
       failed: (cause, latestSnapshot) => {
-        rememberDraftRecovery(backupKey, latestSnapshot.payload);
+        rememberDraftRecovery(prefix, backupKey, latestSnapshot.payload);
         if (visible()) { setError(cause instanceof Error ? cause.message : String(cause)); setStatus("error"); }
       },
     });
     function restore(payload: T, at: string, localKey = "") {
       if (!visible()) return;
       if (localKey) {
-        adoptedBackup = localKey;
+        supersededThrough = interrupted?.at ?? 0;
         queue.requireSave();
       } else {
         queue.acceptBaseline(payload);
@@ -98,8 +105,13 @@ export function useAutoDraft<T extends object>({
       setRestoreChoice(undefined);
     }
     function offer(payload: T, at: string, localKey = "") {
-      setRestoreChoice({ local: Boolean(localKey), apply: () => restore(payload, at, localKey), dismiss: () => {
+      setRestoreChoice({ local: Boolean(localKey), at, discard: localKey ? () => {
         if (!visible()) return;
+        forgetDraftRecovery(localKey);
+        setRestoreChoice(undefined);
+      } : undefined, apply: () => restore(payload, at, localKey), dismiss: () => {
+        if (!visible()) return;
+        if (localKey) supersededThrough = interrupted?.at ?? 0;
         setRestoreChoice(undefined);
       } });
     }
@@ -126,7 +138,7 @@ export function useAutoDraft<T extends object>({
         if (completion) return completion;
         completion = queue.complete(async snapshot => {
           scope.signal.throwIfAborted();
-          await completeUserDraft({ ...snapshot, ...input, draftKey: storageKey }, sessionToken, scope.signal);
+          await completeUserDraft({ ...snapshot, ...input, ...writeVersion, draftKey: storageKey }, sessionToken, scope.signal);
           completed = true;
           clearBackup();
           if (visible()) { setStatus("idle"); setSavedAt(""); setError(""); }
@@ -148,7 +160,7 @@ export function useAutoDraft<T extends object>({
       if (!visible()) return;
       setStatus("idle"); setError(""); setSavedAt(""); setRestoreChoice(undefined);
       if (!resumeId) {
-        if (interrupted) offer(interrupted.payload, "", interrupted.key);
+        if (interrupted) offer(interrupted.payload, new Date(interrupted.at).toISOString(), interrupted.key);
         return;
       }
       setStatus("restoring");
@@ -163,12 +175,12 @@ export function useAutoDraft<T extends object>({
           offer(draft.payload, draft.updatedAt);
         } else {
           restore(draft.payload, draft.updatedAt);
-          if (interrupted) offer(interrupted.payload, "", interrupted.key);
+          if (interrupted) offer(interrupted.payload, new Date(interrupted.at).toISOString(), interrupted.key);
         }
       } catch (cause) {
         if (visible()) {
           setError(cause instanceof Error ? cause.message : String(cause)); setStatus("error");
-          if (interrupted) offer(interrupted.payload, "", interrupted.key);
+          if (interrupted) offer(interrupted.payload, new Date(interrupted.at).toISOString(), interrupted.key);
         }
       } finally { restoring = false; }
     }
@@ -177,7 +189,7 @@ export function useAutoDraft<T extends object>({
     const tick = () => { if (available && initialized && !restoring) void queue.flush(); };
     const flushOnExit = () => {
       if (!initialized || completed || (!queue.dirty() && !queue.hasPending())) return;
-      rememberDraftRecovery(backupKey, current.payload);
+      rememberDraftRecovery(prefix, backupKey, current.payload);
       if (!session.isCurrent() || completion) return;
       void queue.flush(true);
     };

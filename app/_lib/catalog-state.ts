@@ -41,8 +41,20 @@ export function updatedCatalogQuery(params: string, updates: Record<string, Cata
     if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) next.delete(key);
     else next.set(key, Array.isArray(value) ? value.join(",") : String(value));
   }
-  if (resetPage && !("page" in updates)) next.delete("page");
+  if (resetPage && !("page" in updates) && Object.keys(updates).some(key => key !== "view")) next.delete("page");
   return next.toString();
+}
+
+export function useCatalogSearchDraft(q: string) {
+  const [draft, setDraft] = useState(q);
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => { if (active) setDraft(q); });
+    const restore = () => setDraft(new URLSearchParams(window.location.search).get("q") ?? "");
+    window.addEventListener("popstate", restore);
+    return () => { active = false; window.removeEventListener("popstate", restore); };
+  }, [q]);
+  return [draft, setDraft] as const;
 }
 
 export function useCatalogControls<TSort extends string>(options: CatalogControlOptions<TSort>) {
@@ -57,7 +69,7 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
   });
   const [expandedGroups, setExpandedGroups] = useState(() => new Set(options.defaultExpandedGroups));
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-  const [queryDraft, setQueryDraft] = useState(searchParams.get("q") ?? "");
+  const [queryDraft, setQueryDraft] = useCatalogSearchDraft(searchParams.get("q") ?? "");
   const [notice, setNotice] = useState("");
   const paramsKey = searchParams.toString();
   const defaultExpandedGroupsKey = JSON.stringify(options.defaultExpandedGroups);
@@ -83,24 +95,17 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
   }, [defaultExpandedGroupsKey, options.defaultSort, options.defaultSortDirection, options.expandedStorageKey, options.preferenceStorageKey, sortOptionsKey]);
 
   useEffect(() => {
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) setQueryDraft(new URLSearchParams(paramsKey).get("q") ?? "");
-    });
-    return () => { cancelled = true; };
-  }, [paramsKey]);
-
-  useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 2600);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
   const replaceParams = useCallback((updates: Record<string, CatalogParamValue>, resetPage = true) => {
+    if ("q" in updates) setQueryDraft(String(updates.q ?? ""));
     const query = updatedCatalogQuery(paramsKey, updates, resetPage);
     if (query === paramsKey) return;
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  }, [paramsKey, pathname, router]);
+  }, [paramsKey, pathname, router, setQueryDraft]);
 
   const toggleListParam = useCallback((key: string, value: string) => {
     const current = readCatalogList(new URLSearchParams(paramsKey), key);

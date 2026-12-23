@@ -1,6 +1,15 @@
 import { apiRequest } from "./api";
 
+export type DraftWriteVersion = {
+  generation: number;
+  baseRevision: number;
+  clientSequence: number;
+};
+
 export type UserDraftSummary = {
+  generation: number;
+  revision: number;
+  clientSequence: number;
   id: string;
   draftKey: string;
   projectKey: string;
@@ -9,7 +18,7 @@ export type UserDraftSummary = {
   title: string;
   editUrl: string;
   targetUrl: string;
-  status: "draft" | "reviewing" | "approved" | "rejected";
+  status: "draft" | "reviewing" | "approved" | "rejected" | "withdrawn" | "conflicted";
   statusAt: string;
   submittedAt?: string;
   expiresAt: string;
@@ -40,7 +49,7 @@ export function loadUserDraft<T extends object>(id: string, token: string, signa
   return apiRequest<UserDraftDetail<T>>(`/api/v1/users/me/drafts/${encodeURIComponent(id)}`, { cache: "no-store", signal }, token);
 }
 
-export function saveUserDraft<T extends object>(request: {
+export function saveUserDraft<T extends object>(request: DraftWriteVersion & {
   draftKey: string;
   projectKey: string;
   kind: string;
@@ -56,7 +65,7 @@ export function saveUserDraft<T extends object>(request: {
   }, token);
 }
 
-export function completeUserDraft<T extends object>(request: {
+export function completeUserDraft<T extends object>(request: DraftWriteVersion & {
   draftKey: string;
   projectKey: string;
   projectTitle: string;

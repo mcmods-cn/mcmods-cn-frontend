@@ -1,5 +1,14 @@
 const en = {
-  importReceipt: { statusUnavailable: "Import {id} was accepted. Its status is temporarily unavailable.", refresh: "Check import status" },
+  preview: {
+    texture: "Some textures failed to load. Retry or use the 2D preview.",
+    model: "Check the model assets and retry.",
+    volume: "Volume exceeds {limit}. Split the blueprint.",
+    blocks: "Over {limit} visible blocks. Split the blueprint.",
+    format: "Check the blueprint format and contents.",
+    budget: "Drawing or memory limit exceeded ({limit}). Preview a smaller region.",
+    unavailable: "Check your connection and WebGL support, then retry.",
+  },
+  importReceipt: { pageOnly: "Storage unavailable. Keep this page open during the upload.", quota: "Storage full. Free site storage. Keep this page open during the upload.", watching: "Another tab is handling this import.",  statusUnavailable: "Import {id} was accepted. Its status is temporarily unavailable.", refresh: "Check import status" },
   "apiErrors": {
     "HTTP_400": "The request is invalid. Check the entered values.",
     "HTTP_401": "Please sign in again.",
@@ -164,6 +173,9 @@ const en = {
       "remove": "Remove",
       "storageHint": "Original files use your storage quota; redacted copies are not charged twice.",
       "pasteRequired": "Paste a log before saving.",
+      overLimit: "Skipped because this batch is full",
+      duplicate: "Skipped because a matching file is already selected",
+      replaceBatch: "Replace current batch with skipped files",
       "filesRequired": "Choose between 1 and {count} supported log files.",
       "saved": "The redacted log was saved. Check its preview before sharing.",
       "batchSaved": "All files are ready. Public shares contain only redacted copies.",
@@ -245,6 +257,7 @@ const en = {
     "floorLabel": "Floor {floor}"
   },
   common: {
+    hydrationFailed: "Names could not be loaded for batches {batches}.",
     loadFailed: "Unable to load. Please try again.",
     copyFailed: "Copy failed. Please copy the text manually.",
     discardChangesConfirm: "Discard unsaved changes?",
@@ -2648,6 +2661,7 @@ const en = {
     purchase: "Purchase",
     purchaseSuccess: "Purchased {name}.",
     paymentUnconfirmed: "The receipt for {operation} is unconfirmed. Retry to request the original receipt.",
+    paymentDamaged: "This payment record is incomplete. Check your transaction history and inventory before clearing it.",
     paymentReconciled: "I checked the transaction",
     paymentReconciledConfirm: "Have you checked your balance history or inventory? Closing this transaction allows a new payment.",
     paymentStorageFailed: "The transaction ID could not be saved. Enable session storage in this tab before submitting.",
@@ -3868,8 +3882,7 @@ const en = {
       total: "{count} references",
       types: {
         mod: "Mod",
-        "minecraft.item": "Item",
-        "minecraft.enchantment": "Enchantment",
+        minecraft: { item: "Item", enchantment: "Enchantment" },
         tag: "Tag",
         plugin: "Plugin",
         server: "Server",
@@ -3888,7 +3901,12 @@ const en = {
     roleSaved: "Permission group saved",
     roleDeleted: "Permission group deleted",
     selectExistingRole: "Please select an existing permission group.",
-    confirmDeleteRole: "Delete permission group {code}? User bindings for this group will also be removed.",
+    permissionVersionMissing: "Reload to obtain a valid permission version before saving.",
+    clearGrants: "Clear all manual permissions for {name}?",
+    localGrant: "Local draft",
+    remoteGrant: "Current server version",
+    compareGrant: "Keep my draft and use the reviewed version",
+    confirmDeleteRole: "Delete permission group {code}? Active bindings prevent deletion.",
     noRoles: "No permission groups yet. Start the backend or create one.",
     roleGroup: "Permission groups",
     roleCount: "{count} permission groups",
@@ -3918,6 +3936,7 @@ const en = {
     permissionList: "Permission list",
     permissionListDesc: "Maintain permission names and descriptions",
     permissionListI18nDesc: "Permission names and descriptions can be maintained separately per language.",
+    permissionProgress: "Verified {saved}. Pending {pending}.",
     permissionListSaved: "Permission list saved.",
     savePermissionList: "Save permission list",
     permissionSettings: {
@@ -4755,6 +4774,7 @@ const en = {
     },
   },
   drafts: {
+    discardLocal: "Discard local copy",
     localRecovery: "A local copy from an interrupted save is available.",
     restoreAfterEdit: "You edited this form while its saved copy was loading.",
     restoreCopy: "Use saved copy",
@@ -4780,7 +4800,7 @@ const en = {
     expiresAt: "Expires",
     savedAt: "Draft autosaved at {time}",
     status: { restoring: "Restoring draft…", restored: "Draft restored", saving: "Autosaving draft…", saved: "Draft autosaved", error: "Draft autosave failed" },
-    states: { draft: "Not submitted", reviewing: "Under review", approved: "Approved", rejected: "Review closed" },
+    states: { withdrawn: "Withdrawn", conflicted: "Conflicted", draft: "Not submitted", reviewing: "Under review", approved: "Approved", rejected: "Review closed" },
     kinds: { community_post: "Post", mod_resource: "Mod resource", mod: "Mod", modpack: "Modpack", simple_project: "Large project", creator: "Author / team", server: "Server", changelog: "Changelog" },
   },
   reviewLock: {

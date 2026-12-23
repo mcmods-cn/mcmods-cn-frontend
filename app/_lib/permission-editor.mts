@@ -27,15 +27,20 @@ export async function saveChangedPermissionNodes(
   isCurrent: () => boolean,
   conflictMessage: (code: string) => string,
 ) {
+  const confirmed: string[] = [];
   for (const { code, body } of draft) {
-    if (!isCurrent()) return;
+    if (!isCurrent()) return confirmed;
     if (body === baseline.get(code)) continue;
     const actual = await read(code);
-    if (!isCurrent()) return;
+    if (!isCurrent()) return confirmed;
     if (actual !== body) {
       if (actual !== baseline.get(code)) throw new Error(conflictMessage(code));
       await write(body);
+      if (!isCurrent()) return confirmed;
+      if (await read(code) !== body) throw new Error(conflictMessage(code));
     }
     baseline.set(code, body);
+    confirmed.push(code);
   }
+  return confirmed;
 }

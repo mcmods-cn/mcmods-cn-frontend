@@ -68,13 +68,16 @@ export type CommunityPostSummary = Omit<CommunityPost, "bodyMarkdown"> & {
   summary: string;
 };
 
-type CommunityPostResponse = Omit<CommunityPost, "minecraftVersions" | "projects" | "resources"> & {
+type NullableCollections = {
   minecraftVersions: string[] | null;
   projects: CommunityPostReference[] | null;
   resources: CommunityPostReference[] | null;
 };
 
-function normalizeCommunityPost(post: CommunityPostResponse): CommunityPost {
+type CommunityPostResponse = Omit<CommunityPost, keyof NullableCollections> & NullableCollections;
+type CommunityPostSummaryResponse = Omit<CommunityPostSummary, keyof NullableCollections> & NullableCollections;
+
+export function normalizeCommunityPost<T extends NullableCollections>(post: T) {
   return {
     ...post,
     minecraftVersions: post.minecraftVersions ?? [],
@@ -111,22 +114,7 @@ export async function loadCommunityPosts(kind: CommunityPostKind, options: { que
   if (options.resourceId) parameters.set("resourceId", options.resourceId);
   if (options.cursor) parameters.set("cursor", options.cursor);
   const result = await apiRequest<{ items: CommunityPostSummaryResponse[] | null; limit: number; hasMore: boolean; nextCursor: string; categories?: string[] }>(`/api/v1/community/posts?${parameters}`, { cache: "no-store", signal }, token || undefined);
-  return { ...result, items: (result.items ?? []).map(normalizeCommunityPostSummary) };
-}
-
-type CommunityPostSummaryResponse = Omit<CommunityPostSummary, "minecraftVersions" | "projects" | "resources"> & {
-  minecraftVersions: string[] | null;
-  projects: CommunityPostReference[] | null;
-  resources: CommunityPostReference[] | null;
-};
-
-function normalizeCommunityPostSummary(post: CommunityPostSummaryResponse): CommunityPostSummary {
-  return {
-    ...post,
-    minecraftVersions: post.minecraftVersions ?? [],
-    projects: post.projects ?? [],
-    resources: post.resources ?? [],
-  };
+  return { ...result, items: (result.items ?? []).map(normalizeCommunityPost) };
 }
 
 export function loadCommunityPostCategories(kind: CommunityPostKind, signal?: AbortSignal) {

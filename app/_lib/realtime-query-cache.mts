@@ -140,7 +140,13 @@ export function createRealtimeQueryCoordinator(options: RealtimeQueryCoordinator
       else invalidatePrefix(realtimeQueryKeys.notificationPrefix(userID));
       return;
     }
-    if (event.type === "unread.changed") invalidate(unreadKey);
+    if (event.type === "sync.required") refreshAfterReconnect(userID);
+    if (event.type === "unread.changed") {
+      invalidate(unreadKey);
+      const kind = dataString(event.data, "kind");
+      if (kind === "messages") invalidate(realtimeQueryKeys.conversations(userID));
+      if (kind === "notifications") invalidatePrefix(realtimeQueryKeys.notificationPrefix(userID));
+    }
   }
 
   async function readQuery<T>(key: string, loader: QueryLoader<T>, readOptions: ReadQueryOptions = {}): Promise<T> {
@@ -161,7 +167,7 @@ export function createRealtimeQueryCoordinator(options: RealtimeQueryCoordinator
       const promise = entry.promise ??= loader();
       const value = await promise as T;
       if (entry.forgotten) throw new DOMException("Session ended", "AbortError");
-      if (generation !== entry.generation) return readQuery(key, loader, readOptions);
+      if (generation !== entry.generation) return entry.hasValue ? entry.value as T : readQuery(key, loader, readOptions);
       if (entry.promise === promise) {
         entry.promise = undefined;
         entry.value = value;
@@ -172,7 +178,7 @@ export function createRealtimeQueryCoordinator(options: RealtimeQueryCoordinator
       return value;
     } catch (error) {
       if (entry.forgotten) throw new DOMException("Session ended", "AbortError");
-      if (generation !== entry.generation) return readQuery(key, loader, readOptions);
+      if (generation !== entry.generation) return entry.hasValue ? entry.value as T : readQuery(key, loader, readOptions);
       entry.promise = undefined;
       entry.value = undefined;
       entry.hasValue = false;
@@ -231,10 +237,12 @@ export async function readRealtimeStream(body: ReadableStream<Uint8Array>, recei
       const chunk = await reader.read();
       if (chunk.done) return;
       pending += decoder.decode(chunk.value, { stream: true });
-      if (pending.length > 1024 * 1024) throw new Error("Realtime frame too large");
-      const frames = pending.split(/\r?\n\r?\n/);
-      pending = frames.pop()!;
-      for (const frame of frames) {
+      const delimiter = /\r?\n\r?\n/g;
+      let start = 0;
+      for (let match; (match = delimiter.exec(pending)); ) {
+        if (match.index - start > 1024 * 1024) throw new Error("Realtime frame too large");
+        const frame = pending.slice(start, match.index);
+        start = delimiter.lastIndex;
         heartbeat();
         let type = "", id = "";
         const values: string[] = [];
@@ -245,12 +253,14 @@ export async function readRealtimeStream(body: ReadableStream<Uint8Array>, recei
           if (field[1] === "event") type = field[2];
           if (field[1] === "data") values.push(field[2]);
         }
-        if (!["message.created", "notification.created", "notification.changed", "unread.changed"].includes(type) || !values.length) continue;
+        if (!["message.created", "notification.created", "notification.changed", "unread.changed", "sync.required"].includes(type) || !values.length) continue;
         const raw = values.join("\n");
         let data: unknown;
         try { data = JSON.parse(raw); } catch { data = raw; }
         receive({ id, type, data });
       }
+      pending = pending.slice(start);
+      if (pending.length > 1024 * 1024) throw new Error("Realtime frame too large");
     }
   } finally {
     await reader.cancel().catch(() => undefined);

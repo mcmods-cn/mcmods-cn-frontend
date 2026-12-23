@@ -246,8 +246,8 @@ function LootEntryEditor({
     </div>
     {(family === "item" || family === "tag") ? <div className="border-t border-[var(--line)] p-3">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-64 flex-1"><LootNumberProviderEditor editorID={`${editorID}:quantity`} label={t("resourceEditor.lootEditor.quantity")} value={quantityFunction?.count ?? 1} onChange={(count) => onUpdate(withLootEntryQuantity(entry, count))} onValidityChange={onValidityChange} /></div>
-        {quantityFunction ? <button className="button-secondary focus-ring" type="button" onClick={() => onUpdate(withLootEntryQuantity(entry, undefined))}>{t("resourceEditor.lootEditor.clearQuantity")}</button> : null}
+        <div className="min-w-64 flex-1"><LootNumberProviderEditor editorID={`${editorID}:quantity`} label={t("resourceEditor.lootEditor.quantity")} value={quantityFunction?.count ?? entry.count ?? 1} onChange={(count) => onUpdate(withLootEntryQuantity(entry, count))} onValidityChange={onValidityChange} /></div>
+        {quantityFunction || entry.count !== undefined ? <button className="button-secondary focus-ring" type="button" onClick={() => onUpdate(withLootEntryQuantity(entry, undefined))}>{t("resourceEditor.lootEditor.clearQuantity")}</button> : null}
       </div>
     </div> : null}
     {isCompositeFamily(family) ? <div className="space-y-3 border-t border-[var(--line)] p-3">

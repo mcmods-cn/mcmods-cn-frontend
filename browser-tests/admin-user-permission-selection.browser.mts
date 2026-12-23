@@ -17,10 +17,10 @@ test("reselecting a loaded user preserves their permissions and the replacement 
     if (path === "/api/v1/admin/users/r3testuser/permissions") {
       if (method === "PUT") {
         writes.push(JSON.parse(body));
-        return { data: { ok: true } };
+        return { data: { ok: true, version: 8 } };
       }
       reads++;
-      return { data: { roles: [], groupPermissions: [], roleBindings: [], directPermissions: [currentGrant], effectivePermissionRules: [] } };
+      return { data: { version: 7, roles: [], groupPermissions: [], roleBindings: [], directPermissions: [currentGrant], effectivePermissionRules: [] } };
     }
   }, { viewport: { width: 1440, height: 900 } });
 
@@ -41,7 +41,7 @@ test("reselecting a loaded user preserves their permissions and the replacement 
     await save.click();
     await page.getByText("User permissions saved.", { exact: true }).waitFor();
 
-    assert.deepEqual(writes, [{ permissions: [currentGrant] }]);
+    assert.deepEqual(writes, [{ version: 7, permissions: [{ code: currentGrant.code, allow: true }] }]);
     assert.equal(await page.locator('input[value="fixture.permission.keep"]').count(), 1);
     assert.equal(reads, 1);
   } finally {
@@ -62,8 +62,8 @@ test("search finds an older account and a previous account's slow node creation 
       return { data: { roles: [], permissions: [] } };
     }
     if (path.endsWith("/permissions") && path.startsWith("/api/v1/admin/users/")) {
-      if (method === "PUT") { writes.push(JSON.parse(body)); return { data: { ok: true } }; }
-      return { data: { roles: [], groupPermissions: [], roleBindings: [], directPermissions: [
+      if (method === "PUT") { writes.push(JSON.parse(body)); return { data: { ok: true, version: 8 } }; }
+      return { data: { version: 7, roles: [], groupPermissions: [], roleBindings: [], directPermissions: [
         { code: "fixture.keep", allow: true, source: "manual", editable: true },
       ], effectivePermissionRules: [] } };
     }
@@ -95,14 +95,19 @@ test("search finds an older account and a previous account's slow node creation 
 test("permission catalog retries only failed dirty nodes and preserves a colleague's untouched node", { timeout: 30_000 }, async () => {
   const permissions = ["alpha", "bravo", "charlie"].map(name => ({ code: "fixture." + name, module: "fixture", name, description: "Original", translations: {} }));
   const writes: string[] = [];
+  let version = 1;
   const browser = await fixture.page(({ path, method, body }) => {
+    if (path === "/api/v1/auth/me") return { data: {
+      id: "test048u1", username: "Test reviewer", roleCodes: [], permissionVersion: 1, rbacVersion: version,
+      sessionMarker: "x".repeat(43), permissionRules: [{ code: "*", allow: true, priority: 100 }],
+    } };
     if (path !== "/api/v1/admin/permissions") return;
     if (method === "GET") return { data: { roles: [], permissions } };
     const update = JSON.parse(body);
     writes.push(update.code);
     if (update.code === "fixture.bravo" && writes.length === 2) return { status: 503, error: "Fixture retry required" };
     Object.assign(permissions.find(node => node.code === update.code)!, update);
-    return { data: { ok: true } };
+    return { data: { ok: true, version: 8 }, headers: { "Access-Control-Expose-Headers": "X-MCMods-RBAC-Version", "X-MCMods-RBAC-Version": String(++version) } };
   });
   try {
     const { page } = browser;
@@ -116,7 +121,10 @@ test("permission catalog retries only failed dirty nodes and preserves a colleag
     }
     permissions[2].description = "Colleague's edit";
     const save = page.getByRole("button", { name: "Save permission list", exact: true });
-    await save.click(); await page.getByText("Fixture retry required", { exact: true }).waitFor();
+    await save.click();
+    const progress = page.getByText(/Fixture retry required.*fixture\.alpha.*fixture\.bravo/);
+    await progress.waitFor();
+    assert.deepEqual(writes, ["fixture.alpha", "fixture.bravo"]);
     const notice = page.getByRole("alertdialog");
     if (await notice.count()) await notice.getByRole("button", { name: "Close", exact: true }).click();
     await save.click();
@@ -126,5 +134,41 @@ test("permission catalog retries only failed dirty nodes and preserves a colleag
     assert.equal(permissions[2].description, "Colleague's edit");
     assert.equal(permissions[0].module, "updated-alpha");
     assert.equal(permissions[1].module, "updated-bravo");
+  } finally { await browser.close(); }
+});
+
+test("grant conflicts show both versions, keep the manual draft and require explicit review", { timeout: 25_000 }, async () => {
+  const writes: unknown[] = [];
+  const browser = await fixture.page(({ path, method, body }) => {
+    if (path === "/api/v1/admin/users") return { data: [{ id: "target001", username: "Target", roleCodes: [] }] };
+    if (path !== "/api/v1/admin/users/target001/permissions") return;
+    if (method === "PUT") {
+      writes.push(JSON.parse(body));
+      if (writes.length === 1) return { status: 409, code: "GRANTS_CONFLICT", error: "Grants changed",
+        details: { version: 9, permissions: [{ code: "remote.permission", allow: false }] } };
+      return { data: { ok: true, version: 10 } };
+    }
+    return { data: { version: 8, roles: [], groupPermissions: [], roleBindings: [], directPermissions: [
+      { code: "local.permission", allow: true, source: "manual", editable: true },
+      { code: "system.permission", allow: true, source: "system", editable: false },
+    ], effectivePermissionRules: [] } };
+  });
+  try {
+    const { page } = browser;
+    await page.goto(`${fixture.origin}/admin`);
+    await page.locator('[data-admin-group="permission"]').click();
+    await page.locator('[data-admin-panel="user-roles"]').click();
+    const save = page.getByRole("button", { name: "Save user permissions", exact: true });
+    await save.click();
+    const diff = page.getByRole("alert").filter({ hasText: "remote.permission" });
+    await diff.waitFor();
+    assert.match(await diff.innerText(), /local\.permission/);
+    assert.equal(await diff.evaluate(node => document.activeElement === node), true);
+    assert.equal(await save.isDisabled(), true);
+    await diff.getByRole("button", { name: "Keep my draft and use the reviewed version" }).click();
+    assert.equal(writes.length, 1);
+    await save.click();
+    await page.getByText("User permissions saved.", { exact: true }).waitFor();
+    assert.deepEqual(writes, [8, 9].map(version => ({ version, permissions: [{ code: "local.permission", allow: true }] })));
   } finally { await browser.close(); }
 });

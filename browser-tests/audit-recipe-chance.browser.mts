@@ -12,7 +12,7 @@ for (const known of [true, false]) test(`NEW-FRONTEND-RECIPE-CHANCE-001 ${known 
   const publicId = known ? "knownchance" : "unknownchance";
   const chance = { chance_available: known, chance: known ? .25 : null, chance_percent: known ? 25 : null, chance_text: known ? "Chance: 25%" : "Chance: unknown" };
   const browser = await fixture.page(({ path }) => {
-    if (path === "/api/v1/auth/me") return { data: { id: "ordinary1", username: "Ordinary reader", roleCodes: [], permissionRules: [] } };
+    if (path === "/api/v1/auth/me") return { data: { id: "ordinary1", username: "Ordinary reader", roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [] } };
     if (path === `/api/v1/catalog/recipes/${publicId}/render`) return { data: {
       publicId, recipeTypePublicId: "chancefixture", recipeId: `sample:${publicId}`, recipeIdSource: "registered",
       revisionId: "", modSiteId: "", note: "", layout: { canvas: { width: 128, height: 64 }, slots: [

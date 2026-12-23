@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
-import { abortMultipartUpload, completeOSSUpload, computeFileSHA256, formatBytes, putFileToOSS, type OSSDirectUploadTicket } from "../_lib/oss-upload";
+import { formatBytes, uploadBoundFile } from "../_lib/oss-upload";
 import { EmptyState, InlineMessage, LogPage, LogRetentionConfig, LogRow, OSSConfig, OSSFile, RuntimeLogEntry, RuntimeLogResponse, cleanError, cleanOSSError, displayCell, defaultOSSConfig, formatDateTime, logCategoryTitle } from "./admin-console-shared";
 
 function normalizeDownloadTTL(minutes: number) {
@@ -378,34 +378,11 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
     setUploading(true);
     setMessage("");
     try {
-      const sha256 = await computeFileSHA256(file);
-      const ticket = await apiRequest<OSSDirectUploadTicket>(
-        "/api/v1/admin/oss/uploads/presign",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            originalName: file.name,
-            contentType: file.type || "application/octet-stream",
-            sizeBytes: file.size,
-            sha256,
-            category,
-            source,
-          }),
-        },
-        token,
-      );
-      if (ticket.uploadRequired === false) {
-        setMessage(t("admin.oss.fileReused", { id: ticket.file?.id ?? ticket.objectKey }));
-      } else {
-        try {
-          await putFileToOSS(ticket, file);
-        } catch (error) {
-          await abortMultipartUpload("/api/v1/admin/oss/uploads/complete", ticket, token);
-          throw error;
-        }
-        await completeOSSUpload("/api/v1/admin/oss/uploads/complete", ticket, token);
-        setMessage(t("admin.oss.uploadSuccess"));
-      }
+      let reused = "";
+      await uploadBoundFile(file, token, {
+        root: "/api/v1/admin/oss/uploads", category, source, onReused: record => { reused = record.id; },
+      });
+      setMessage(reused ? t("admin.oss.fileReused", { id: reused }) : t("admin.oss.uploadSuccess"));
       form.reset();
       await load();
     } catch (error) {

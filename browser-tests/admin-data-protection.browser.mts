@@ -84,7 +84,7 @@ test("OCT02 user permission reads must succeed before an empty draft can be save
     if (path === "/api/v1/admin/users/oct02usr1/permissions") {
       if (method === "PUT") { writes++; return { data: { ok: true } }; }
       if (++reads === 1) return { status: 503, error: "Synthetic permission read failure" };
-      return { data: { roles: [], groupPermissions: [], roleBindings: [], directPermissions: [{ code: "fixture.keep", allow: true, source: "manual", editable: true }], effectivePermissionRules: [] } };
+      return { data: { version: 2, roles: [], groupPermissions: [], roleBindings: [], directPermissions: [{ code: "fixture.keep", allow: true, source: "manual", editable: true }], effectivePermissionRules: [] } };
     }
   });
   try {
@@ -629,5 +629,36 @@ test("audit log page size reuses the applied filters and restarts its opaque cur
     await page.getByRole("button", { name: "Load older logs" }).click();
     await page.getByText("recovery/25/older:/+", { exact: true }).waitFor();
     assert.deepEqual(Object.fromEntries(requests.at(-1)!), { ...expected, cursor: "older:/+" });
+  } finally { await browser.close(); }
+});
+
+test("an uncertain AI creation reuses its key without reading the task list", { timeout: 30_000 }, async () => {
+  const keys: string[] = [];
+  let lists = 0;
+  const browser = await fixture.page(({ path, method, headers }) => {
+    if (path === "/api/v1/admin/ai/tasks") {
+      if (method === "GET") { lists++; return { data: [] }; }
+      keys.push(headers["idempotency-key"]);
+      if (keys.length === 1) return { status: 502, error: "Unknown AI receipt" };
+      return { data: { id: "task002", taskUid: "fixture-task", status: "queued" } };
+    }
+    if (path === "/api/v1/admin/ai/tasks/task002") return {
+      data: { id: "task002", status: "completed", result: { items: [{ key: "common.copyFailed", text: "Copie impossible" }] } },
+    };
+  });
+  try {
+    const { page } = browser;
+    await panel(page, "i18n", "system");
+    await page.getByRole("combobox", { name: /^Target language/ }).selectOption("fr-FR");
+    await page.locator('input[placeholder*="key / text"]').fill("common.copyFailed");
+    const create = page.getByRole("button", { name: "Complete with AI", exact: true });
+    await create.click();
+    await page.getByText("Unknown AI receipt", { exact: true }).waitFor();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Close", exact: true }).click();
+    await create.click();
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("tbody textarea")?.value === "Copie impossible");
+    assert.equal(keys.length, 2);
+    assert.ok(keys[0] && keys[0] === keys[1]);
+    assert.equal(lists, 0);
   } finally { await browser.close(); }
 });

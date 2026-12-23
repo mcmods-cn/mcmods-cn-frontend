@@ -114,7 +114,10 @@ test("viewer and renderer source contracts propagate and dispose abort signals",
   assert.match(model, /signal\?: AbortSignal/);
   assert.match(model, /bundle\.json[^\n]+signal/);
   assert.match(model, /if \(isAbortError\(error\)\) throw error/);
-  assert.match(model, /if \(finished\) \{\s+texture\.dispose\(\)/);
+  const textures = await readFile(new URL("../../lib/mcmods-exporter/renderer/modelTextures.mts", import.meta.url), "utf8");
+  assert.match(textures, /addEventListener\('dispose', \(\) => controller\.abort/);
+  assert.match(textures, /URL\.revokeObjectURL/);
+  assert.match(textures, /if \(signal\.aborted\) return/);
   assert.match(source, /new AbortableSharedCache/);
   assert.match(source, /headers: \{ Accept: contentType\(normalized\) \},\s+signal,/);
 });

@@ -3,7 +3,7 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { captureAuthenticatedSession, hasPermission, type AuthUser } from "../_lib/auth";
-import { beginEconomyIntent, economyIntentRequest, pendingEconomyIntent, settleEconomyIntent, type EconomyIntent, type PendingEconomyIntent } from "../_lib/economy-intent.mts";
+import { discardDamagedPayment, inspectEconomyIntent, beginEconomyIntent, economyIntentRequest, pendingEconomyIntent, settleEconomyIntent, type EconomyIntent, type PendingEconomyIntent } from "../_lib/economy-intent.mts";
 import { ApiError, apiRequest } from "../_lib/api";
 import { withVerifiedSession } from "../_lib/verified-session-write";
 import {
@@ -63,9 +63,12 @@ export function UserEconomyPanel({
   const targetType = query.get("objectType") || "";
   const targetId = query.get("publicId") || "";
   const targetDOMId = targetId && ["currency", "task", "shop_item"].includes(targetType) ? `economy-${targetType}-${targetId}` : "";
-  const [pendingPayment, setPendingPayment] = useState<PendingEconomyIntent | null>(() => {
-    try { return pendingEconomyIntent(window.sessionStorage, user.id); } catch { return null; }
-  });
+  const [record, setRecord] = useState(() => inspectEconomyIntent(user.id));
+  const pendingPayment = record.state === "pending" ? record.payment : null;
+  function refreshRecord() {
+    setRecord(inspectEconomyIntent(user.id));
+  }
+  const paymentBlocked = record.state !== "empty";
   const canTransfer = hasPermission(user, "economy.transfer");
   const canPurchase = hasPermission(user, "shop.purchase");
   const [overview, setOverview] = useState<EconomyOverview | null>(null);
@@ -254,9 +257,9 @@ export function UserEconomyPanel({
     const title = t(intent.kind === "transfer" ? "user.transfer" : "user.shop");
     try {
       const previous = pendingEconomyIntent(window.sessionStorage, user.id);
-      if (previous?.key !== retryKey) { setPendingPayment(previous); return; }
+      if (previous?.key !== retryKey) { refreshRecord(); return; }
       payment = previous || beginEconomyIntent(window.sessionStorage, user.id, intent);
-      setPendingPayment(payment);
+      refreshRecord();
       const request = economyIntentRequest(payment);
       const receipt = await withVerifiedSession(token, session, async () => {
         if (retryKey) await apiRequest("/api/v1/users/me/economy", { signal: session.signal }, token);
@@ -265,7 +268,7 @@ export function UserEconomyPanel({
       });
       settleEconomyIntent(window.sessionStorage, user.id, payment.key);
       if (!mounted.current || !session.isCurrent()) return;
-      setPendingPayment(null);
+      refreshRecord();
       if (payment.kind === "transfer") {
         notifySite(t("user.transferSuccess", { received: receipt.received ?? 0, tax: receipt.tax ?? 0 }), title, "success");
         setRecipient(""); setTransferAmount(1);
@@ -281,8 +284,9 @@ export function UserEconomyPanel({
       if (payment && !retryKey && error instanceof ApiError && error.status >= 400 && error.status < 500
         && ![408, 429].includes(error.status) && error.code !== "IDEMPOTENCY_KEY_CONFLICT") {
         settleEconomyIntent(window.sessionStorage, user.id, payment.key);
-        if (mounted.current) setPendingPayment(null);
+        if (mounted.current) refreshRecord();
       }
+      if (mounted.current && session.isCurrent()) refreshRecord();
       if (mounted.current && session.isCurrent()) notifySite(error instanceof ApiError && error.code === "TRANSFER_RECIPIENT_AMBIGUOUS"
         ? t("user.transferRecipientAmbiguous") : payment ? errorMessage(error, t(intent.kind === "transfer" ? "user.transferFailed" : "user.purchaseFailed")) : t("user.paymentStorageFailed"), title, "danger");
     } finally {
@@ -381,6 +385,17 @@ export function UserEconomyPanel({
 
   return (
     <section className="grid gap-4">
+      {record.state === "disabled" && <div role="alert">{t("user.paymentStorageFailed")} <button type="button" className="button-secondary focus-ring" onClick={refreshRecord}>{t("common.retry")}</button></div>}
+      {record.state === "damaged" && <div className="surface grid gap-2 break-all rounded p-4" role="alert">
+        <p>{t("user.paymentDamaged")} <code>{record.receipt}</code></p>
+        <a className="focus-ring underline" href="#payment-history">{t("user.transactionHistory")}</a>
+        <button className="button-secondary focus-ring" disabled={actionsBusy} type="button" onClick={() => {
+          if (!window.confirm(t("user.paymentReconciledConfirm"))) return;
+          try { discardDamagedPayment(window.sessionStorage, user.id, record.raw); }
+          catch { notifySite(t("user.paymentStorageFailed"), t("user.transactionHistory"), "danger"); }
+          refreshRecord();
+        }}>{t("user.paymentReconciled")}</button>
+      </div>}
       {pendingPayment && !busy && <div role="status" className="surface rounded p-4">
         <p>{t("user.paymentUnconfirmed", { operation: pendingPayment.kind === "purchase"
           ? pendingPayment.payload.itemCode : `${pendingPayment.payload.amount} ${pendingPayment.payload.currency} → ${pendingPayment.payload.recipient ?? pendingPayment.payload.recipientPublicId}` })}</p>
@@ -389,7 +404,7 @@ export function UserEconomyPanel({
           <button className="button-secondary" disabled={actionsBusy} type="button" onClick={() => {
             if (window.confirm(t("user.paymentReconciledConfirm"))) {
               settleEconomyIntent(window.sessionStorage, user.id, pendingPayment.key);
-              setPendingPayment(null);
+              refreshRecord();
             }
           }}>{t("user.paymentReconciled")}</button>
         </div>
@@ -428,6 +443,7 @@ export function UserEconomyPanel({
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
+        <span id="payment-history" tabIndex={-1} />
         <TransactionHistory
           title={t("user.transactionHistory")}
           empty={loading || failedSections.includes("currencyHistory") ? "" : t("user.noTransactions")}
@@ -553,7 +569,7 @@ export function UserEconomyPanel({
             </p>
             <button
               className="button-primary focus-ring justify-self-start"
-              disabled={Boolean(pendingPayment) || !canTransfer || !validRecipient || !currencyByCode.has(transferCurrency) || !Number.isSafeInteger(transferAmount) || transferAmount <= 0 || actionsBusy || failedSections.includes("overview") || failedSections.includes("currencies")}
+              disabled={paymentBlocked || !canTransfer || !validRecipient || !currencyByCode.has(transferCurrency) || !Number.isSafeInteger(transferAmount) || transferAmount <= 0 || actionsBusy || failedSections.includes("overview") || failedSections.includes("currencies")}
               type="submit"
             >
               {t("user.confirmTransfer")}
@@ -628,7 +644,7 @@ export function UserEconomyPanel({
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       className="button-primary focus-ring"
-                      disabled={Boolean(pendingPayment) || !canPurchase || !item.canPurchase || actionsBusy || failedSections.includes("shop")}
+                      disabled={paymentBlocked || !canPurchase || !item.canPurchase || actionsBusy || failedSections.includes("shop")}
                       type="button"
                       onClick={() => void purchase(item)}
                     >

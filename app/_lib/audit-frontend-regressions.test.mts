@@ -34,7 +34,7 @@ test("RPH-005 input mapping resolves aliases despite response order and deduplic
   const resolved = resolveSelectedResources(new Map([a, b, unknown].map((item) => [item.publicId, item])), [
     { ...resource(), requestedPublicId: "input-b" }, { ...resource(), requestedPublicId: "input-a" },
   ]);
-  assert.deepEqual([...resolved.keys()], ["input-unknown", "canonical"]);
+  assert.deepEqual([...resolved.keys()], ["canonical", "input-unknown"]);
 });
 
 for (const kind of ["item", "fluid", "gas"]) for (const scale of [1, 2, 0.75]) {

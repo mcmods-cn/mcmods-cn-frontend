@@ -14,6 +14,7 @@ export type StructureSceneUsage = {
   contextCapacity: number;
   layerEntryCount: number;
   drawCallCount: number;
+  meshCount?: number;
 };
 
 export type PackedInstanceLayers = {
@@ -34,8 +35,11 @@ export type PackedLayerSelection = {
 };
 
 export class StructureSceneBudgetError extends Error {
-  constructor(message: string) {
+  readonly code = "budget";
+  limit: number;
+  constructor(message: string, limit: number) {
     super(message);
+    this.limit = limit;
     this.name = "StructureSceneBudgetError";
   }
 }
@@ -46,17 +50,18 @@ export function structureSceneTrackedBytes(usage: StructureSceneUsage) {
     + (usage.instanceCount + usage.contextCapacity) * matrixBufferBytesPerInstance
     + (usage.packedIndexCount + usage.contextCapacity) * blockIndexBytesPerInstance
     + usage.layerEntryCount * (Int32Array.BYTES_PER_ELEMENT + Uint32Array.BYTES_PER_ELEMENT)
-    + usage.drawCallCount * Uint32Array.BYTES_PER_ELEMENT; // Final offset in each mesh's packed index.
+    + (usage.meshCount ?? usage.drawCallCount) * Uint32Array.BYTES_PER_ELEMENT; // Final offset in each mesh's packed index.
 }
 
-export function packedMeshUsage(packed: PackedInstanceLayers, boundary: boolean): Omit<StructureSceneUsage, "blockCount"> {
+export function packedMeshUsage(packed: PackedInstanceLayers, boundary: boolean, primaryCalls = 1, contextCalls = 1): Omit<StructureSceneUsage, "blockCount"> {
   // A vertical cut uses one primary layer and at most one translucent layer in its direction.
   return {
     instanceCount: boundary ? packed.maxLayerInstances : packed.blockIndices.length,
     contextCapacity: boundary ? packed.maxLayerInstances : packed.maxContextInstances,
     packedIndexCount: packed.blockIndices.length,
     layerEntryCount: packed.layers.length,
-    drawCallCount: 1,
+    meshCount: 1,
+    drawCallCount: primaryCalls + (packed.maxContextInstances ? contextCalls : 0),
   };
 }
 
@@ -64,18 +69,18 @@ export function assertStructureSceneUsage(usage: StructureSceneUsage) {
   validateUsage(usage);
   if (usage.instanceCount > structureSceneBudget.maxInstances) {
     throw new StructureSceneBudgetError(
-      `Structure instance count ${usage.instanceCount.toLocaleString()} exceeds browser budget ${structureSceneBudget.maxInstances.toLocaleString()}`,
+      `Structure instance count ${usage.instanceCount.toLocaleString()} exceeds browser budget ${structureSceneBudget.maxInstances.toLocaleString()}`, structureSceneBudget.maxInstances,
     );
   }
   if (usage.drawCallCount > structureSceneBudget.maxDrawCalls) {
     throw new StructureSceneBudgetError(
-      `Structure draw call count ${usage.drawCallCount.toLocaleString()} exceeds browser budget ${structureSceneBudget.maxDrawCalls.toLocaleString()}`,
+      `Structure draw call count ${usage.drawCallCount.toLocaleString()} exceeds browser budget ${structureSceneBudget.maxDrawCalls.toLocaleString()}`, structureSceneBudget.maxDrawCalls,
     );
   }
   const trackedBytes = structureSceneTrackedBytes(usage);
   if (trackedBytes > structureSceneBudget.maxTrackedBytes) {
     throw new StructureSceneBudgetError(
-      `Structure instance buffers ${trackedBytes.toLocaleString()} bytes exceed browser budget ${structureSceneBudget.maxTrackedBytes.toLocaleString()} bytes`,
+      `Structure instance buffers ${trackedBytes.toLocaleString()} bytes exceed browser budget ${structureSceneBudget.maxTrackedBytes.toLocaleString()} bytes`, structureSceneBudget.maxTrackedBytes,
     );
   }
 }

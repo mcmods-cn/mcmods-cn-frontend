@@ -1,3 +1,5 @@
+import { localizedCatalogResourceName } from "./content-language";
+import { catalogQueryLocales, loadGlobalRecipeTypes, loadGlobalRecipeTypeCatalog } from "./global-catalog-api";
 import { apiRecord as objectValue, apiText as stringValue } from "./api-normalizers.ts";
 import { apiRequest } from "./api";
 import { unresolvedPublicID } from "./resource-selection.mts";
@@ -17,30 +19,18 @@ type RawMutationResult = Partial<CatalogEditResult> & {
   publicId?: string;
 };
 
-export async function loadRecipeTypeOptions(token = "", signal?: AbortSignal) {
-  const items: RecipeTypeOption[] = [];
-  const seen = new Set<string>();
-  let offset = 0;
-  let total = Number.POSITIVE_INFINITY;
-  while (offset < total) {
-    const value = await apiRequest<unknown>(
-      `/api/v1/recipe-types?limit=60&offset=${offset}`,
-      { signal },
-      token || undefined,
-    );
-    const rows = arrayFromEnvelope(value, "items");
-    const envelope = objectValue(value);
-    total = optionalNumber(envelope.total) ?? rows.length;
-    for (const row of rows) {
-      const item = normalizeRecipeTypeOption(row);
-      if (!item || seen.has(item.publicId)) continue;
-      seen.add(item.publicId);
-      items.push(item);
-    }
-    if (!rows.length) break;
-    offset += rows.length;
-  }
-  return items;
+export async function loadRecipeTypeOptions(locale: string, search: string, offset: number, token = "", signal?: AbortSignal) {
+  const query = new URLSearchParams({ ...catalogQueryLocales(locale), limit: "24", offset: String(offset) });
+  if (search.trim()) query.set("q", search.trim());
+  const result = await loadGlobalRecipeTypes(query, token, signal);
+  const items = result.items.map(row => normalizeRecipeTypeOption(row, locale)).filter((item): item is RecipeTypeOption => !!item);
+  const next = offset + result.items.length;
+  return { items, next: next > offset && next < result.total ? next : 0 };
+}
+
+export async function loadSelectedRecipeType(id: string, locale: string, token: string, signal: AbortSignal) {
+  const query = new URLSearchParams({ ...catalogQueryLocales(locale), limit: "1" });
+  return normalizeRecipeTypeOption(await loadGlobalRecipeTypeCatalog(id, query, token, signal), locale);
 }
 
 export async function loadRecipeSourceVersions(token = "", signal?: AbortSignal, query = ""): Promise<RecipeSourceVersionOption[]> {
@@ -216,15 +206,23 @@ function normalizeMutationResult(value: RawMutationResult, fallbackPublicId = ""
   };
 }
 
-function normalizeRecipeTypeOption(value: unknown): RecipeTypeOption | undefined {
+export function recipeTypeName(item: Pick<RecipeTypeOption, "names" | "name">, locale: string) {
+  const languages = catalogQueryLocales(locale);
+  return localizedCatalogResourceName({ id: item.name, names: item.names ?? {} }, languages.locale, languages.secondaryLocale) || item.name;
+}
+
+function normalizeRecipeTypeOption(value: unknown, locale: string): RecipeTypeOption | undefined {
   const row = objectValue(value);
   const publicId = stringValue(row.publicId) || stringValue(row.entityPublicId);
   const canonicalId = stringValue(row.canonicalId);
   if (!publicId || !canonicalId) return undefined;
+  const names = Object.fromEntries(Object.entries(objectValue(row.names))
+    .filter((entry): entry is [string, string] => typeof entry[1] === "string"));
   return {
     publicId,
     canonicalId,
-    name: stringValue(row.name) || localizedName(row.names) || canonicalId,
+    names,
+    name: recipeTypeName({ names, name: stringValue(row.name) || canonicalId }, locale),
     templateCount: optionalNumber(row.templateCount),
   };
 }
@@ -300,12 +298,4 @@ function optionalNumber(value: unknown) {
   if (typeof value !== "number" && !(typeof value === "string" && value.trim())) return undefined;
   const number = numberValue(value, Number.NaN);
   return Number.isFinite(number) ? number : undefined;
-}
-
-function localizedName(value: unknown) {
-  const names = objectValue(value);
-  for (const candidate of [names["zh-CN"], names["zh-TW"], names["en-US"], names.en, ...Object.values(names)]) {
-    if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
-  }
-  return "";
 }

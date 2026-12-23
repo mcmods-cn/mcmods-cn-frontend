@@ -29,10 +29,23 @@ export function useMinecraftVersionConfig(provided?: MinecraftVersionConfig) {
   useEffect(() => {
     if (provided) return;
     let active = true;
-    loadMinecraftVersionConfig({ refresh: attempt > 0 })
+    const load = (refresh = false) => loadMinecraftVersionConfig({ refresh })
       .then(result => { if (active) { setConfig(result); setError(""); } })
       .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : String(reason)); });
-    return () => { active = false; };
+    const focus = () => { if (!document.hidden) void load(); };
+    const changed = (event: StorageEvent) => { if (event.key === "mcmods-versions") void load(true); };
+    void load(attempt > 0);
+    window.addEventListener("storage", changed);
+    window.addEventListener("focus", focus);
+    window.addEventListener("mcmods-versions", focus);
+    const timer = window.setInterval(focus, 60_000);
+    return () => {
+      active = false;
+      window.removeEventListener("storage", changed);
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("mcmods-versions", focus);
+      window.clearInterval(timer);
+    };
   }, [attempt, provided]);
   return {
     config: provided ?? config,

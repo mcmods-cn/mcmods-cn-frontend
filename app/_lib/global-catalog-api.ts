@@ -136,8 +136,8 @@ export function loadGlobalRecipeTypes(query: URLSearchParams, token = "", signal
   return apiRequest<PageResult<GlobalRecipeType>>(`/api/v1/recipe-types?${query}`, { signal }, token);
 }
 
-export function loadGlobalRecipeTypeCatalog(publicId: string, query: URLSearchParams, token = "") {
-  return apiRequest<GlobalRecipeTypeCatalog>(`/api/v1/recipe-types/${encodeURIComponent(publicId)}/catalog?${query}`, {}, token);
+export function loadGlobalRecipeTypeCatalog(publicId: string, query: URLSearchParams, token = "", signal?: AbortSignal) {
+  return apiRequest<GlobalRecipeTypeCatalog>(`/api/v1/recipe-types/${encodeURIComponent(publicId)}/catalog?${query}`, { signal }, token);
 }
 
 export function loadGlobalRecipe(publicId: string, locale: string, token = "", signal?: AbortSignal) {

@@ -192,6 +192,10 @@ test("the public header keeps the newest brand when a previous config read finis
       };
     });
     await actual.goto(`${fixture.origin}/messages`);
+    await actual.getByRole("link", { name: "Home", exact: true }).waitFor();
+    await actual.locator('a[title="Test reviewer"]').first().waitFor();
+    assert.equal(reads, 0, "a successful server read supplies the first render");
+    await actual.evaluate(() => window.dispatchEvent(new Event("mcmods-site-brand-change")));
     await started.promise;
     await actual.evaluate(() => window.dispatchEvent(new Event("mcmods-site-brand-change")));
     const header = actual.getByRole("link", { name: "Home", exact: true });

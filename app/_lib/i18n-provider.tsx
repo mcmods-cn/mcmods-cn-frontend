@@ -22,7 +22,7 @@ export const supportedLocales = supportedUILocales;
 const localeSyncStorageKey = "mcmods-ui-locale-sync";
 let localeSyncChangedAt = 0;
 let temporaryLocale: Locale | undefined;
-const overrideStorageKey = "mcmods-i18n-overrides";
+const overrideStorageKey = "mcmods-i18n-overrides:";
 const overrideEditStorageKey = "mcmods-i18n-edit-version";
 // In-flight local suggestions must also notice edits that restore the same text.
 // The storage fingerprint detects writes in other tabs before an event is delivered.
@@ -32,11 +32,11 @@ const I18nContext = createContext<{
   locale: Locale;
   setLocale: (locale: Locale) => void;
   t: (key: string, params?: Record<string, string | number>) => string;
-  setTranslation: (locale: Locale, key: string, value: string) => void;
+  setTranslation: (locale: Locale, key: string, value: string) => Promise<boolean>;
   setTranslations: (locale: Locale, values: Record<string, string>) => void;
   getTranslationEditVersion: () => string;
-  setTranslationsIfUnchanged: (version: string, locale: Locale, values: Record<string, string>) => boolean;
-  resetTranslation: (locale: Locale, key: string) => void;
+  setTranslationsIfUnchanged: (version: string, locale: Locale, values: Record<string, string>) => Promise<boolean>;
+  resetTranslation: (locale: Locale, key: string) => Promise<boolean>;
   overrides: I18nOverrides;
 } | null>(null);
 
@@ -48,7 +48,7 @@ export function I18nProvider({ children, initialLocale, initialMessages }: {
   const requestedLocale = useSyncExternalStore(subscribeLocale, getLocaleSnapshot, () => initialLocale);
   const locale = useDeferredValue(requestedLocale);
   const messages = locale === initialLocale ? initialMessages : use(loadLocaleDictionary(locale)).default;
-  const overrideSnapshot = useSyncExternalStore(subscribeLocale, getOverrideSnapshot, () => "{}");
+  const overrideSnapshot = useSyncExternalStore(subscribeOverrides, getOverrideSnapshot, () => "{}");
   const overrides = useMemo(() => parseI18nOverrides(overrideSnapshot), [overrideSnapshot]);
 
   const setLocale = useCallback((nextLocale: Locale) => {
@@ -63,39 +63,15 @@ export function I18nProvider({ children, initialLocale, initialMessages }: {
     document.documentElement.dir = "ltr";
   }, [locale]);
 
-  const setTranslation = useCallback((nextLocale: Locale, key: string, value: string) => {
-    overrideEditVersion += 1;
-    writeBrowserStorage(overrideEditStorageKey, crypto.randomUUID());
-    const nextOverrides = parseI18nOverrides(readBrowserStorage(overrideStorageKey) ?? "{}");
-    nextOverrides[nextLocale] = { ...(nextOverrides[nextLocale] ?? {}), [key]: value };
-    writeBrowserStorage(overrideStorageKey, JSON.stringify(nextOverrides));
-    window.dispatchEvent(new Event("mcmods-locale-change"));
-  }, []);
-
-  const setTranslations = useCallback((nextLocale: Locale, values: Record<string, string>) => {
-    overrideEditVersion += 1;
-    writeBrowserStorage(overrideEditStorageKey, crypto.randomUUID());
-    const nextOverrides = parseI18nOverrides(readBrowserStorage(overrideStorageKey) ?? "{}");
-    nextOverrides[nextLocale] = { ...(nextOverrides[nextLocale] ?? {}), ...values };
-    writeBrowserStorage(overrideStorageKey, JSON.stringify(nextOverrides));
-    window.dispatchEvent(new Event("mcmods-locale-change"));
-  }, []);
-
-  const getTranslationEditVersion = useCallback(() => `${overrideEditVersion}:${readBrowserStorage(overrideEditStorageKey) ?? ""}:${readBrowserStorage(overrideStorageKey) ?? "{}"}`, []);
-  const setTranslationsIfUnchanged = useCallback((version: string, nextLocale: Locale, values: Record<string, string>) => {
-    if (version !== getTranslationEditVersion()) return false;
-    setTranslations(nextLocale, values);
-    return true;
-  }, [getTranslationEditVersion, setTranslations]);
-
-  const resetTranslation = useCallback((nextLocale: Locale, key: string) => {
-    overrideEditVersion += 1;
-    writeBrowserStorage(overrideEditStorageKey, crypto.randomUUID());
-    const nextOverrides = parseI18nOverrides(readBrowserStorage(overrideStorageKey) ?? "{}");
-    if (nextOverrides[nextLocale]) delete nextOverrides[nextLocale]?.[key];
-    writeBrowserStorage(overrideStorageKey, JSON.stringify(nextOverrides));
-    window.dispatchEvent(new Event("mcmods-locale-change"));
-  }, []);
+  const setTranslation = useCallback((locale: Locale, key: string, value: string) =>
+    commitOverrides(locale, { [key]: value }), []);
+  const setTranslations = useCallback((locale: Locale, values: Record<string, string>) =>
+    commitOverrides(locale, values), []);
+  const getTranslationEditVersion = useCallback(() => editVersion(), []);
+  const setTranslationsIfUnchanged = useCallback((version: string, locale: Locale, values: Record<string, string>) =>
+    commitOverrides(locale, values, version), []);
+  const resetTranslation = useCallback((locale: Locale, key: string) =>
+    commitOverrides(locale, { [key]: null }), []);
 
   const t = useCallback(
     (key: string, params?: Record<string, string | number>) => {
@@ -128,8 +104,7 @@ function subscribeLocale(onStoreChange: () => void) {
         persistLocale(hint.locale);
       }
     }
-    if (event.key === overrideStorageKey || event.key === overrideEditStorageKey || event.key === null) overrideEditVersion += 1;
-    onStoreChange();
+    if (event.key === localeSyncStorageKey || event.key === null) onStoreChange();
   };
   window.addEventListener("storage", onStorageChange);
   window.addEventListener("mcmods-locale-change", onStoreChange);
@@ -155,6 +130,64 @@ function getLocaleSnapshot(): Locale {
   return temporaryLocale ?? cookieLocale() ?? defaultLocale;
 }
 
+function editVersion() {
+  return `${overrideEditVersion}:${readBrowserStorage(overrideEditStorageKey) ?? ""}`;
+}
+
+let cachedOverrides: string | undefined;
 function getOverrideSnapshot() {
-  return readBrowserStorage(overrideStorageKey) ?? "{}";
+  if (cachedOverrides !== undefined) return cachedOverrides;
+  const overrides: I18nOverrides = {};
+  try {
+    const storage = window.localStorage;
+    for (let index = 0; index < storage.length; index++) {
+      const name = storage.key(index);
+      if (!name?.startsWith(overrideStorageKey)) continue;
+      const [locale, ...rest] = name.slice(overrideStorageKey.length).split(":");
+      const key = rest.join(":");
+      if (!supportedUILocales.some(item => item.code === locale) || !key) continue;
+      const value = storage.getItem(name);
+      if (value !== null) (overrides[locale as Locale] ??= Object.create(null))[key] = value;
+    }
+  } catch { return "{}"; }
+  cachedOverrides = JSON.stringify(overrides);
+  return cachedOverrides;
+}
+
+async function commitOverrides(locale: Locale, values: Record<string, string | null>, expected?: string) {
+  if (!navigator.locks) return false;
+  try {
+    return await navigator.locks.request(overrideEditStorageKey, () => {
+      if (expected !== undefined && expected !== editVersion()) return false;
+      // Advance the fence before any per-key write, even if storage fills during a batch.
+      const storage = window.localStorage;
+      storage.setItem(overrideEditStorageKey, crypto.randomUUID());
+      overrideEditVersion++;
+      try {
+        for (const [key, value] of Object.entries(values)) {
+          const name = `${overrideStorageKey}${locale}:${key}`;
+          if (value === null) storage.removeItem(name);
+          else storage.setItem(name, value);
+        }
+        return true;
+      } finally {
+        cachedOverrides = undefined;
+        window.dispatchEvent(new Event("mcmods-overrides-change"));
+      }
+    });
+  } catch { return false; }
+}
+
+function subscribeOverrides(onStoreChange: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== null && event.key !== overrideEditStorageKey && !event.key.startsWith(overrideStorageKey)) return;
+    cachedOverrides = undefined;
+    onStoreChange();
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener("mcmods-overrides-change", onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener("mcmods-overrides-change", onStoreChange);
+  };
 }
