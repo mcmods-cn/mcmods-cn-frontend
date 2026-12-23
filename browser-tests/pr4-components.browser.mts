@@ -333,3 +333,41 @@ test("an old profile cannot dispatch a signature or avatar link in the interval 
     assert.deepEqual(await page.evaluate("window.writes"),[{avatarFileId:"verified-file"}]);
   } finally {await close();}
 });
+
+test("iconfont retries CDN failures, keeps SRI and stops after the third failure", async () => {
+  const { page, close } = await surface();
+  try {
+    let requests = 0;
+    const url = "https://at.alicdn.com/t/c/font_123abc.js";
+    await page.route(url, async route => {
+      requests++;
+      assert.equal(await page.locator("script[data-mcmods-iconfont]").getAttribute("integrity"), "sha384-" + "A".repeat(64));
+      assert.equal(await page.locator("script[data-mcmods-iconfont]").getAttribute("crossorigin"), "anonymous");
+      await route.abort();
+    });
+    await mountComponents(page, { icons: "app/_components/iconfont.tsx", "../_lib/iconfont-url.mts": "app/_lib/iconfont-url.mts" }, {}, `
+      const {IconfontLoader}=require("icons");
+      root.render(h(IconfontLoader,{symbolUrl:"https://at.alicdn.com/t/c/font_123abc.js", integrity:"sha384-" + "A".repeat(64)}));
+    `);
+    await page.waitForTimeout(3800);
+    assert.equal(requests, 3);
+    assert.equal(await page.locator("script[data-mcmods-iconfont]").count(), 0);
+  } finally { await close(); }
+});
+
+test("page feedback exposes the stage and bounded progress to assistive technology", async () => {
+  const { page, close } = await surface();
+  try {
+    await mountComponents(page, { feedback: "app/_components/page-feedback.tsx" }, {
+      "../_lib/i18n-provider": translate, "next/link": "module.exports='a';",
+      "next/navigation": "module.exports={};", "../_lib/navigation": "module.exports={};",
+    }, `
+      const {PageFeedback}=require("feedback");
+      root.render(h(PageFeedback,{title:"Preparing files",progress:75}));
+    `);
+    const bar = page.getByRole("progressbar", { name: "Preparing files" });
+    assert.equal(await bar.getAttribute("value"), "75");
+    assert.equal(await bar.getAttribute("max"), "100");
+    assert.equal(await page.getByRole("heading", { name: "Preparing files" }).getAttribute("aria-live"), "polite");
+  } finally { await close(); }
+});

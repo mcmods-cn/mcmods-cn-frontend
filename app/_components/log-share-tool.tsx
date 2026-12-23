@@ -1,5 +1,6 @@
 "use client";
 
+import { retentionLabel, selectedFileKey } from "../_lib/localized-units.mts";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useAuthSnapshot, type AuthSnapshot } from "../_lib/auth";
@@ -170,7 +171,7 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
       </div>
       <section className="surface mt-4 grid gap-4 rounded-lg border border-[var(--line)] p-5">
         <label className="grid gap-2 text-sm font-bold">{t("logShare.tool.optionalTitle")}<input className="field" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-        <label className="grid gap-2 text-sm font-bold">{t("logShare.tool.retention")}<select className="field" value={retentionDays} onChange={(event) => setRetentionDays(Number(event.target.value))}>{retentionOptions.map((days) => <option key={days} value={days}>{days >= 365 ? t("logShare.tool.years", { years: days / 365 }) : t("logShare.tool.days", { days })}</option>)}</select></label>
+        <label className="grid gap-2 text-sm font-bold">{t("logShare.tool.retention")}<select className="field" value={retentionDays} onChange={(event) => setRetentionDays(Number(event.target.value))}>{retentionOptions.map((days) => <option key={days} value={days}>{retentionLabel(locale, days)}</option>)}</select></label>
         {mode === "paste" ? (
           <label className="grid gap-2 text-sm font-bold">{t("logShare.tool.content")}
             <textarea className="field min-h-80 font-mono text-xs leading-5" maxLength={1_000_000} placeholder={t("logShare.tool.contentHint")} value={content} onChange={(event) => setContent(event.target.value)} />
@@ -180,7 +181,7 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
             <span>{t("logShare.tool.files")}</span>
             <FileDropZone accept={logFileAccept} className="min-h-44 p-6" disabled={!token || busy}
               hint={token ? t("logShare.tool.filesLimit", { count: maximumLogFiles }) : t("logShare.tool.loginFiles")} multiple
-              title={fileTasks.length ? t("logShare.tool.selectedFiles", { count: fileTasks.length }) : t("logShare.tool.chooseFiles")} onFiles={addFiles} />
+              title={fileTasks.length ? t(selectedFileKey(locale, fileTasks.length), { count: fileTasks.length }) : t("logShare.tool.chooseFiles")} onFiles={addFiles} />
             {skipped.length > 0 && <div role="status" className="grid gap-2 break-all">
               {skipped.map(({ file, reason }, index) => <p key={index}>{file.name} · {t(reason === "limit" ? "logShare.tool.overLimit" : "logShare.tool.duplicate")}</p>)}
               <button type="button" disabled={busy} className="button-secondary focus-ring" onClick={() => {
@@ -206,6 +207,7 @@ function LogShareForm({ auth: { token, user } }: { auth: AuthSnapshot }) {
         <strong>{result.error ? t("logShare.tool.failed") : result.status === "ready" ? t("logShare.tool.ready") : t("logShare.tool.processing")}</strong>
         {result.error ? <p className="mt-2 text-sm text-[var(--red)]">{result.error}</p> : result.status === "ready" && result.publicCode ? <div className="mt-2 flex flex-wrap items-center gap-3">
           <Link className="text-[var(--accent)] hover:underline" href={logShareURL(result.publicCode)}>{t("logShare.tool.preview")}</Link>
+          <p className="text-sm text-[var(--muted)]">{t("logShare.privacyHint")}</p>
           <button className="button-secondary" type="button" onClick={() => void copyLink(result.publicCode)}>{t("logShare.tool.copyLink")}</button>
         </div> : <p className="mt-2 text-sm text-[var(--muted)]">{t("logShare.tool.pending")}</p>}
       </article>)}</div></section> : null}

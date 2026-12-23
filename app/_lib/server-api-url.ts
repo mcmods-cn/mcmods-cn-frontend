@@ -5,7 +5,9 @@ const endpoint = /^\/api\/v1\/(?:site\/(?:config|logo\/[a-z0-9]{9})|admin\/confi
 
 // Read on every server request. A single standalone image can run in different zones.
 export function serverAPIURL(path: string) {
-  if (!endpoint.test(path)) throw new Error("Invalid server API path");
+  const publicPage = /^\/api\/v1\/(?:(?:public-links|community\/posts|creators|skins|blueprints|servers|changelogs)\/[a-z0-9]{9}|(?:mods|modpacks|content-projects\/(?:plugin|map|resource_pack|shader_pack|datapack|addon))\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127})$/;
+  const announcement = /^\/api\/v1\/site-affairs\/changelogs\/[a-z0-9]{9}\?locale=[a-z]{2}-[A-Z]{2}$/;
+  if (!endpoint.test(path) && !publicPage.test(path) && !announcement.test(path)) throw new Error("Invalid server API path");
   const raw = process.env.INTERNAL_API_BASE_URL?.trim();
   if (!raw) return publicAPIURL(path);
   if (!/^https?:\/\/[^/]/i.test(raw) || /[\\?#%\s@]/.test(raw) || /\/\.{1,2}(?:\/|$)/.test(raw)) {

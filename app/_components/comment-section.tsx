@@ -755,6 +755,17 @@ export function CommentThread({ commentId }: { commentId: string }) {
   }, [commentId, ready, t, threadKey, token]);
 
   const usedCursors = useRef(new Set<string>());
+  const focusAfterAppend = useRef<{ version: number; itemId?: string } | null>(null);
+  useLayoutEffect(() => {
+    const pending = focusAfterAppend.current;
+    if (!pending || loadingMore) return;
+    focusAfterAppend.current = null;
+    if (!threadLoaded || pending.version !== threadVersion.current) return;
+    // The new tree and enabled pagination button now belong to this commit.
+    const reply = pending.itemId && document.getElementById(`comment-${pending.itemId}`);
+    (reply || document.getElementById(nextCursor ? "thread-more" : "thread-title"))?.focus();
+  }, [items, loadingMore, nextCursor, threadLoaded]);
+
   async function loadMoreThread() {
     if (!threadLoaded || !nextCursor || loadingMoreRequest.current) return;
     const version = threadVersion.current;
@@ -768,11 +779,7 @@ export function CommentThread({ commentId }: { commentId: string }) {
       const next = advanceThreadCursor(usedCursors.current, cursor, result.nextCursor);
       setNextCursor(next);
       const newItem = result.items.find(item => !items.some(existing => existing.id === item.id));
-      window.requestAnimationFrame(() => {
-        if (version !== threadVersion.current) return;
-        const focus = newItem && document.getElementById(`comment-${newItem.id}`);
-        (focus || document.getElementById(next ? "thread-more" : "thread-title"))?.focus();
-      });
+      focusAfterAppend.current = { version, itemId: newItem?.id };
     } catch (reason) {
       if (threadVersion.current === version) {
         setError(apiErrorMessage(reason, t, t("mods.comments.loadFailed")));
@@ -790,7 +797,7 @@ export function CommentThread({ commentId }: { commentId: string }) {
   const visibleError = threadLoaded ? error : "";
   const visibleNextCursor = threadLoaded ? nextCursor : "";
   return <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]"><section className="mx-auto max-w-5xl">
-    {visibleTarget ? <><Link className="font-bold text-[var(--accent)] hover:underline" href={visibleTarget.url}>← {visibleTarget.title}</Link><h1 id="thread-title" tabIndex={-1} className="mt-4 text-3xl font-black">{t("mods.comments.branchTitle")}</h1></> : null}
+    {visibleTarget ? <><Link className="font-bold text-[var(--accent)] hover:underline" href={visibleTarget.url}>← {visibleTarget.title}</Link><h1 id="thread-title" tabIndex={-1} className="focus-ring mt-4 text-3xl font-black">{t("mods.comments.branchTitle")}</h1></> : null}
     {threadLoaded && pathTruncated ? <p className="mt-4 text-sm text-[var(--muted)]">{t("mods.comments.pathTruncated")}</p> : null}
     {visibleError ? <p className="surface mt-5 p-5">{visibleError}</p> : null}
     {visibleItems.length ? <CommentTree items={visibleItems} loading={false} auth={auth} sort="oldest" replyDraft={null} submitting={false} acceptedCommentId="" canAcceptAnswer={false} onItemsChange={setItems} onMessage={setError} onReply={() => setError(t("mods.comments.replyOnOriginal"))} onReplyDraftChange={() => undefined} onReplyCancel={() => undefined} onReplySubmit={() => undefined} /> : !visibleError ? <p className="mt-5 text-[var(--muted)]">{t("common.loading")}</p> : null}

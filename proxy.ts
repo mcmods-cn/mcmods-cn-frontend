@@ -9,6 +9,9 @@ export function proxy(request: NextRequest) {
   const policy = contentSecurityPolicy(nonce);
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("x-site-path", request.nextUrl.pathname);
+  requestHeaders.set("x-site-editor", request.nextUrl.searchParams.has("editor") ? "1" : "0");
+  requestHeaders.set("x-site-filtered", ["q", "sort", "cursor", "page", "search"].some(key => request.nextUrl.searchParams.has(key)) ? "1" : "0");
   requestHeaders.set("Content-Security-Policy", policy);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });

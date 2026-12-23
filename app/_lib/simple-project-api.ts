@@ -107,6 +107,7 @@ export type SimpleProjectImportJob = {
 export type SimpleProjectConfig = {
   type: SimpleProjectType;
   path: string;
+  providers: readonly SimpleProjectImportProvider[];
   loaders: readonly string[];
   categories: readonly string[];
   features: readonly string[];
@@ -119,34 +120,34 @@ const resourcePackFeatures = ["audio", "blocks", "core_shaders", "entities", "en
 
 const simpleProjectConfigs: Record<SimpleProjectType, SimpleProjectConfig> = {
   plugin: {
-    type: "plugin", path: "/plugins",
+    type: "plugin", path: "/plugins", providers: ["modrinth", "curseforge"],
     loaders: ["bukkit", "spigot", "paper", "purpur", "folia", "sponge", "bungeecord", "waterfall", "velocity"],
     categories: ["administration", "chat", "economy", "gameplay", "minigame", "permissions", "protection", "roleplay", "utility", "world_management"],
     features: [],
   },
   map: {
-    type: "map", path: "/maps", loaders: [],
+    type: "map", path: "/maps", providers: ["curseforge"], loaders: [],
     categories: ["puzzle", "parkour", "survival", "redstone", "city", "rpg", "adventure", "pvp", "minigame", "horror", "creation", "story", "education"],
     features: [], selector: "mapSize", selectorOptions: ["tiny", "small", "medium", "large", "huge"],
   },
   resource_pack: {
-    type: "resource_pack", path: "/resource-packs", loaders: [], categories: resourcePackCategories,
+    type: "resource_pack", path: "/resource-packs", providers: ["modrinth", "curseforge"], loaders: [], categories: resourcePackCategories,
     features: resourcePackFeatures, selector: "resolution",
     selectorOptions: ["8x_or_lower", "16x", "32x", "48x", "64x", "128x", "256x", "512x_or_higher"],
   },
   shader_pack: {
-    type: "shader_pack", path: "/shaders", loaders: ["optifine", "iris", "oculus", "canvas"],
+    type: "shader_pack", path: "/shaders", providers: ["modrinth", "curseforge"], loaders: ["optifine", "iris", "oculus", "canvas"],
     categories: ["cartoon", "semi_realistic", "realistic", "vanilla", "functional"],
     features: ["ambient_light", "bloom", "colored_lighting", "pbr", "reflection", "shadows"],
     selector: "performance", selectorOptions: ["potato", "low", "medium", "high", "cinematic", "supercomputer"],
   },
   datapack: {
-    type: "datapack", path: "/datapacks", loaders: ["vanilla", "fabric", "forge", "neoforge", "quilt"],
+    type: "datapack", path: "/datapacks", providers: ["modrinth", "curseforge"], loaders: ["vanilla", "fabric", "forge", "neoforge", "quilt"],
     categories: ["adventure", "building", "decoration", "game_mechanics", "magic", "technology", "utility", "world_generation", "challenge", "optimization"],
     features: [],
   },
   addon: {
-    type: "addon", path: "/addons", loaders: ["vanilla", "fabric", "forge", "neoforge", "quilt", "bukkit", "spigot", "paper"],
+    type: "addon", path: "/addons", providers: ["modrinth", "curseforge"], loaders: ["vanilla", "fabric", "forge", "neoforge", "quilt", "bukkit", "spigot", "paper"],
     categories: [], features: [],
   },
 };
@@ -156,7 +157,7 @@ export function simpleProjectConfig(type: SimpleProjectType) {
 }
 
 export function simpleProjectImportProviders(type: SimpleProjectType): readonly SimpleProjectImportProvider[] {
-  return type === "map" ? ["curseforge"] : ["modrinth", "curseforge"];
+  return simpleProjectConfig(type).providers;
 }
 
 export function largeProjectPath(type: string, siteId: string) {

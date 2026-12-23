@@ -95,6 +95,8 @@ export function catalogQueryLocales(locale: string) {
 }
 
 export function loadGlobalTags(query: URLSearchParams, token = "", signal?: AbortSignal) {
+  query = new URLSearchParams(query);
+  query.set("includeTotal", "1");
   return apiRequest<{
     items: Array<{ publicId: string; registry: string; canonicalId: string; memberCount: number; name?: string; locale?: string; previews?: Array<Record<string, unknown>> }>;
     total?: number;

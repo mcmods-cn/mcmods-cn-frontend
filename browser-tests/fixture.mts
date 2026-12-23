@@ -3,7 +3,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { access, cp } from "node:fs/promises";
 import { join } from "node:path";
-import { createServer } from "node:net";
+import { createServer, type Server } from "node:net";
+import { randomInt } from "node:crypto";
 import { createServer as createHTTPServer, type Server as HTTPServer } from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -12,6 +13,22 @@ import { chromium, type Browser, type BrowserContextOptions, type Page, type Rou
 const repository = fileURLToPath(new URL("../", import.meta.url));
 export type APIReply = { data?: unknown; error?: string; code?: string; retryAfter?: number; details?: unknown; status?: number; headers?: Record<string, string>; contentType?: string; bytes?: Uint8Array };
 export type APIHandler = (request: { path: string; method: string; body: string; url: URL; headers: Record<string, string> }) => Promise<APIReply | undefined> | APIReply | undefined;
+
+// Windows may allocate a port blocked by Chromium and fetch (e.g. 1720)
+// when listening on port zero. Bind before returning, retrying only collisions.
+export async function listenLoopback(server: Server) {
+  for (let attempt = 0; ; attempt++) {
+    const port = randomInt(20000, 49152);
+    try {
+      server.listen(port, "127.0.0.1");
+      await once(server, "listening");
+      return port;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= 15 || (code !== "EADDRINUSE" && code !== "EACCES")) throw error;
+    }
+  }
+}
 
 // Node:test remains the only test runner; Playwright is the browser driver.
 // This starts the real production build. No test-only production routes or
@@ -52,18 +69,10 @@ export class ProductionBrowserFixture {
           response.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: error instanceof Error ? error.message : "Owned test provider failed" }));
         }
       });
-      this.transportServer.listen(0, "127.0.0.1");
-      await once(this.transportServer, "listening");
-      const address = this.transportServer.address();
-      assert(address && typeof address !== "string");
-      this.transportOrigin = `http://127.0.0.1:${address.port}`;
+      this.transportOrigin = `http://127.0.0.1:${await listenLoopback(this.transportServer)}`;
     }
     const reservation = createServer();
-    reservation.listen(0, "127.0.0.1");
-    await once(reservation, "listening");
-    const address = reservation.address();
-    assert(address && typeof address !== "string");
-    const port = address.port;
+    const port = await listenLoopback(reservation);
     await new Promise<void>((resolve, reject) => reservation.close(error => error ? reject(error) : resolve()));
     this.origin = `http://127.0.0.1:${port}`;
     // Exercise the same standalone artifact shipped by Docker. Next's local
@@ -210,7 +219,8 @@ function baselineAPI(path: string): unknown {
     case "/api/v1/me/unread-summary": return { total: 0 };
     case "/api/v1/admin/config": return { general: { siteName: "Test", logoUrl: "" }, features: {} };
     case "/api/v1/admin/permissions": return { roles: [], permissions: [] };
-    case "/api/v1/admin/users": return [];
+    case "/api/v1/admin/users": return { items: [], hasMore: false, nextCursor: "" };
+    case "/api/v1/auth/oauth/providers": return { providers: [] };
     case "/api/v1/admin/dashboard": return { cards: [], overview: { onlineUsers: 0, monthlyActiveUsers: 0, totalUsers: 0, totalProjects: 0, approvedProjects: 0, pendingReviews: 0, viewsToday: 0, actionsToday: 0, oss: { activeFiles: 0, storedBytes: 0, sourceBytes: 0, pendingScans: 0, quarantinedFiles: 0, uploadsToday: 0 }, trend: [], updatedAt: "" } };
     case "/api/v1/admin/ban-reasons": return { locale: "en-US", items: [{ code: "harassment", label: "Harassment", sortOrder: 1 }] };
     default: return undefined;

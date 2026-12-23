@@ -51,20 +51,20 @@ function normalizeBlackroomRecord(record: BlackroomWireRecord): BlackroomRecord 
   return { ...record, status: normalizeBlackroomStatus(record.status) };
 }
 
-export function loadAboutPage(locale: string) {
-  return apiRequest<SiteAffairsPage>(`/api/v1/site-affairs/about?locale=${encodeURIComponent(locale)}`, { cache: "no-store" });
+export function loadAboutPage(locale: string, signal?: AbortSignal) {
+  return apiRequest<SiteAffairsPage>(`/api/v1/site-affairs/about?locale=${encodeURIComponent(locale)}`, { cache: "no-store", signal });
 }
 
 export function loadSiteChangelogs(locale: string, cursor = "", signal?: AbortSignal) {
   const pageCursor = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
-  return apiRequest<SiteChangelogPage>(
+  return apiRequest<SiteChangelogPage<Omit<SiteChangelog, "bodyMarkdown"> & { summary: string; revision: number }>>(
     `/api/v1/site-affairs/changelogs?locale=${encodeURIComponent(locale)}&limit=30${pageCursor}`,
     { cache: "no-store", signal },
   );
 }
 
-export function loadSiteChangelog(id: string, locale: string) {
-  return apiRequest<SiteChangelog>(`/api/v1/site-affairs/changelogs/${encodeURIComponent(id)}?locale=${encodeURIComponent(locale)}`, { cache: "no-store" });
+export function loadSiteChangelog(id: string, locale: string, signal?: AbortSignal) {
+  return apiRequest<SiteChangelog>(`/api/v1/site-affairs/changelogs/${encodeURIComponent(id)}?locale=${encodeURIComponent(locale)}`, { cache: "no-store", signal });
 }
 
 export function loadBlackroom(cursor = "", signal?: AbortSignal) {
@@ -75,7 +75,7 @@ export function loadBlackroom(cursor = "", signal?: AbortSignal) {
   ).then((page) => ({ ...page, items: page.items.map(normalizeBlackroomRecord) }));
 }
 
-export function loadBlackroomRecord(id: string) {
-  return apiRequest<BlackroomWireRecord>(`/api/v1/site-affairs/blackroom/${encodeURIComponent(id)}`, { cache: "no-store" })
+export function loadBlackroomRecord(id: string, signal?: AbortSignal) {
+  return apiRequest<BlackroomWireRecord>(`/api/v1/site-affairs/blackroom/${encodeURIComponent(id)}`, { cache: "no-store", signal })
     .then(normalizeBlackroomRecord);
 }

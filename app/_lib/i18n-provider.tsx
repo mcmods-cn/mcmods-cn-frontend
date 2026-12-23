@@ -2,7 +2,7 @@
 
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
 import { createContext, use, useDeferredValue, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
-import { loadLocaleDictionary, readMessage, type Messages } from "./locale-dictionaries.mts";
+import { readMessage, type Messages } from "./locale-dictionaries.mts";
 import { formatI18nMessage, parseI18nOverrides, readI18nOverride, type I18nOverrides } from "./i18n-message.mts";
 import {
   defaultUILocale,
@@ -28,6 +28,26 @@ const overrideEditStorageKey = "mcmods-i18n-edit-version";
 // The storage fingerprint detects writes in other tabs before an event is delivered.
 let overrideEditVersion = 0;
 
+export const RouteBundleContext = createContext<{ initial: string; current: string } | null>(null);
+const loaded = new Map<string, Promise<Messages>>();
+
+function requestMessages(locale: Locale, bundle: string) {
+  const path = `/api/ui-messages/${locale}/${bundle}`;
+  let response = loaded.get(path);
+  if (!response) {
+    response = fetch(path, { credentials: "omit", redirect: "error", signal: AbortSignal.timeout(10000) })
+      .then(result => {
+        if (!result.ok) throw new Error("Could not load interface translations");
+        return result.json() as Promise<Messages>;
+      }).catch(error => {
+        loaded.delete(path);
+        throw error;
+      });
+    loaded.set(path, response);
+  }
+  return response;
+}
+
 const I18nContext = createContext<{
   locale: Locale;
   setLocale: (locale: Locale) => void;
@@ -47,7 +67,9 @@ export function I18nProvider({ children, initialLocale, initialMessages }: {
 }) {
   const requestedLocale = useSyncExternalStore(subscribeLocale, getLocaleSnapshot, () => initialLocale);
   const locale = useDeferredValue(requestedLocale);
-  const messages = locale === initialLocale ? initialMessages : use(loadLocaleDictionary(locale)).default;
+  const route = useContext(RouteBundleContext);
+  const messages = !route || locale === initialLocale && route.current === route.initial
+    ? initialMessages : use(requestMessages(locale, route.current));
   const overrideSnapshot = useSyncExternalStore(subscribeOverrides, getOverrideSnapshot, () => "{}");
   const overrides = useMemo(() => parseI18nOverrides(overrideSnapshot), [overrideSnapshot]);
 

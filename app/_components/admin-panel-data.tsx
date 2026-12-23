@@ -95,12 +95,13 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
   }, [query]);
   const userPath = search ? `/api/v1/admin/users?q=${encodeURIComponent(search)}` : "/api/v1/admin/users";
   const catalog = usePanelRead<PermissionCatalog>("/api/v1/admin/permissions", canReadCatalog ? token : undefined, normalizePermissionCatalog);
-  const users = usePanelRead<User[]>(userPath, showSearch ? token : undefined);
+  const users = usePanelRead<{ items: User[]; hasMore: boolean; nextCursor: string }>(userPath, showSearch ? token : undefined);
+  if (needsUsers && !canReadUsers) return <p role="alert">{t("admin.permissionDeniedBody")}</p>;
   if (panel !== "users" && !catalog.value) return <ReadStatus error={catalog.error} retry={catalog.refresh} />;
-  if (needsUsers && !users.value) return <ReadStatus error={users.error} retry={users.refresh} />;
+  if (needsUsers && !users.value && !users.error) return <ReadStatus retry={users.refresh} />;
 
   const permissions = catalog.value ?? emptyCatalog;
-  const list = users.value ?? [];
+  const list = users.value?.items ?? [];
   let editor: ReactNode;
   switch (panel) {
     case "roles": editor = <PermissionGroupEditor canWrite={canWrite} catalog={permissions} token={token} refreshCatalog={catalog.refresh} />; break;
@@ -125,6 +126,7 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
       <input className="field" type="search" placeholder={t("admin.searchUsersPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} />
     </label>}
     {users.error ? <ReadStatus error={users.error} retry={users.refresh} /> : null}
-    {editor}
+    {showSearch && query && <button type="button" className="button-secondary focus-ring mb-3" onClick={() => setQuery("")}>{t("common.clear")}</button>}
+    {(!needsUsers || !users.error) && editor}
   </>;
 }

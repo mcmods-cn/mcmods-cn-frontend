@@ -78,7 +78,7 @@ test("versioned resource detail drops the previous account's title, actions and 
     owner = false;
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:actorB" })));
     await verifyingNextActor.promise;
-    await page.locator('a[title="actorA"]').waitFor({ state: "detached" });
+    await page.locator('header button[title="actorA"]').waitFor({ state: "detached" });
     assert.equal(await page.getByRole("heading", { name: ownerTitle }).count(), 0, "hide the previous account's pending title during verification");
     assert.equal(await page.getByText(`Introduction for ${ownerTitle}`).count(), 0);
     assert.equal(await edit.count(), 0);
@@ -86,7 +86,7 @@ test("versioned resource detail drops the previous account's title, actions and 
     assert.equal(interrupted.failure()?.errorText, "net::ERR_ABORTED");
 
     finishVerification.resolve();
-    await page.locator('a[title="actorB"]').waitFor();
+    await page.locator('header button[title="actorB"]').waitFor();
     await page.getByRole("heading", { name: publicTitle }).waitFor();
     await page.getByText("Synthetic published recipe", { exact: true }).first().waitFor();
     finishOwnerEntry.resolve();

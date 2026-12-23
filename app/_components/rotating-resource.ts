@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 type RotationClock = {
   listeners: Set<() => void>;
@@ -39,13 +39,39 @@ export function useRotatingValue<T>(
   const length = values?.length ?? 0;
   const [index, setIndex] = useState(0);
 
-  useEffect(() => {
-    if (length <= 1 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    return subscribeToRotationClock(
-      intervalMilliseconds,
-      () => setIndex((current) => (current + 1) % length),
-    );
+  const ref = useCallback((node: HTMLElement | null) => {
+    if (!node || length <= 1) return;
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let visible = !("IntersectionObserver" in window);
+    let unsubscribe: (() => void) | undefined;
+    const update = () => {
+      const running = visible && !media.matches && document.visibilityState === "visible"
+        && !node.matches(":hover, :focus-within");
+      if (running) {
+        unsubscribe ??= subscribeToRotationClock(intervalMilliseconds, () => setIndex(current => (current + 1) % length));
+      } else {
+        unsubscribe?.();
+        unsubscribe = undefined;
+      }
+    };
+    const observer = visible ? undefined : new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      update();
+    });
+    observer?.observe(node);
+    const events = ["pointerenter", "pointerleave", "focusin", "focusout"];
+    for (const event of events) node.addEventListener(event, update);
+    document.addEventListener("visibilitychange", update);
+    media.addEventListener("change", update);
+    update();
+    return () => {
+      observer?.disconnect();
+      for (const event of events) node.removeEventListener(event, update);
+      document.removeEventListener("visibilitychange", update);
+      media.removeEventListener("change", update);
+      unsubscribe?.();
+    };
   }, [intervalMilliseconds, length]);
 
-  return length ? values?.[index % length] : undefined;
+  return { value: length ? values?.[index % length] : undefined, ref };
 }

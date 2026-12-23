@@ -168,8 +168,30 @@ function CreatorPickerDialog({
     scope, loadPage, debounceMs: 180, mergeItems: mergeCreatorPageItems<CreatorSummary>,
   });
   const [selected, setSelected] = useState<CreatorSummary[]>([]);
-  const [inserting, setInserting] = useState(false);
   const [insertError, setInsertError] = useState("");
+  const [created, setCreated] = useState<CreatorSummary>();
+  const [pending, setPending] = useState(false);
+  const [picker] = useState(() => crypto.randomUUID());
+  useEffect(() => {
+    if (!token || !("BroadcastChannel" in window)) return;
+    const channel = new BroadcastChannel("creator-picker:" + picker);
+    let active: AbortController | undefined;
+    channel.onmessage = ({ data }) => {
+      if (!/^[a-z0-9]{9}$/.test(data?.publicId) || !["pending", "approved"].includes(data.status)) return;
+      active?.abort();
+      setCreated(undefined);
+      setPending(data.status === "pending");
+      refresh();
+      if (data.status !== "approved") return;
+      const controller = active = new AbortController();
+      apiRequest<CreatorDetail>(`/api/v1/creators/${data.publicId}`, { signal: controller.signal }, token)
+        .then(({ creator }) => {
+          if (!controller.signal.aborted && creator.publicId === data.publicId) setCreated(creator);
+        }).catch(() => { if (!controller.signal.aborted) setInsertError(t("creators.loadFailed")); });
+    };
+    return () => { active?.abort(); channel.close(); };
+  }, [picker, refresh, t, token]);
+  const [inserting, setInserting] = useState(false);
   const message = insertError || (error ? apiErrorMessage(error, t, t("creators.loadFailed")) : "");
   const insertRequest = useRef<AbortController | null>(null);
 
@@ -189,7 +211,8 @@ function CreatorPickerDialog({
   }
 
   const selectedIDs = useMemo(() => new Set(selected.map((item) => item.publicId)), [selected]);
-  const available = useMemo(() => page?.items.filter(item => allowedKinds.includes(item.kind) && !existing.has(item.publicId)) ?? [], [allowedKinds, existing, page]);
+  const available = [created, ...(page?.items ?? []).filter(item => item.publicId !== created?.publicId)]
+    .filter((item): item is CreatorSummary => !!item && allowedKinds.includes(item.kind) && !existing.has(item.publicId));
 
   return (
     <PickerDialog aria-label={t("creators.selectTitle")} className="p-4 backdrop:bg-black/50" onDismiss={onClose}>
@@ -209,9 +232,10 @@ function CreatorPickerDialog({
             </select> : null}
             <input className="field" value={query} placeholder={t("creators.searchPlaceholder")} onChange={(event) => setQuery(event.target.value)} />
           </div>
+          {(pending || created) && <p role="status">{t(pending ? "creators.createdPending" : "creators.createdReady")}</p>}
           <div className="grid gap-2 sm:grid-cols-2">
             {available.map((creator) => (
-              <button className={`focus-ring flex min-w-0 items-center gap-3 rounded-lg border p-3 text-left ${selectedIDs.has(creator.publicId) ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] hover:border-[var(--accent)]"}`} key={creator.publicId} type="button" onClick={() => setSelected((current) => current.some((item) => item.publicId === creator.publicId) ? current.filter((item) => item.publicId !== creator.publicId) : [...current, creator])}>
+              <button className={`focus-ring flex min-w-0 items-center gap-3 rounded-lg border p-3 text-left ${created?.publicId === creator.publicId ? "ring-2 ring-[var(--focus)]" : ""} ${selectedIDs.has(creator.publicId) ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] hover:border-[var(--accent)]"}`} key={creator.publicId} type="button" onClick={() => setSelected((current) => current.some((item) => item.publicId === creator.publicId) ? current.filter((item) => item.publicId !== creator.publicId) : [...current, creator])}>
                 <CreatorIdentityAvatar creator={creator} />
                 <span className="min-w-0">
                   <span className="block truncate font-black">{creator.name}</span>
@@ -241,7 +265,7 @@ function CreatorPickerDialog({
               <h3 className="font-black">{t("creators.quickCreate")}</h3>
               <p className="mt-1 text-sm text-[var(--muted)]">{t("creators.quickCreateDescription")}</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <Link className="button-primary focus-ring" href={allowedKinds.length === 1 && allowedKinds[0] === "team" ? "/teams/new" : "/authors/new"} rel="noopener noreferrer" target="_blank">
+                <Link className="button-primary focus-ring" href={(allowedKinds.length === 1 && allowedKinds[0] === "team" ? "/teams/new" : "/authors/new") + "#picker=" + picker} rel="noopener noreferrer" target="_blank">
                   {t("creators.openCreatePage")}
                 </Link>
                 <button className="button-secondary focus-ring" type="button" onClick={refresh}>{t("common.refresh")}</button>

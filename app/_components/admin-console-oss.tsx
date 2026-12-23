@@ -137,7 +137,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               ) : null}
             </div>
             <p className="max-w-3xl text-sm text-[var(--muted)]">
-              {t("admin.oss.configIntro")}
+              {t("admin.oss.configIntro")} <a className="text-link focus-ring" href="#oss-signing">{t("admin.oss.settingsLink")}</a>
             </p>
           </div>
           {canWrite && <button className="button-primary focus-ring" disabled={loadedToken !== token || saving} type="button" onClick={save}>
@@ -288,7 +288,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               onChange={(event) => setDraft((current) => ({ ...current, prefix: event.target.value }))}
             />
           </label>
-          <label className="grid gap-1 text-sm font-semibold">
+          <label id="oss-signing" className="grid scroll-mt-24 gap-1 text-sm font-semibold">
             {t("admin.oss.downloadUrlMode")}
             <div className="field bg-[var(--panel-subtle)]" aria-readonly="true">
               {t("admin.oss.downloadModeOSSPresigned")}

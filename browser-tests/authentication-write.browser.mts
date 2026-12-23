@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { once } from "node:events";
+import { listenLoopback } from "./fixture.mts";
 import { readFile } from "node:fs/promises";
 import * as module from "node:module";
 // Runtime Node24 exposes this API; the project intentionally still uses
@@ -19,6 +19,8 @@ class Fixture {
   server?: Server; browser?: Browser; context?: BrowserContext; origin = "";
   events: Observation[] = [];
   held = deferred(); entered = deferred(); closed = deferred();
+  apiOverride = "";
+  configReads = 0;
   holdConfiguration = false; configurationEntered = deferred(); configurationReleased = deferred(); configurationClosed = deferred();
   async start(noLocks = false) {
     this.server = createServer(async (req, res) => {
@@ -28,7 +30,7 @@ class Fixture {
       };
       if (url.pathname === "/helper.js") { res.writeHead(200, { "content-type": "text/javascript" }); res.end(helper); return; }
       if (url.pathname === "/authentication-write-worker.js") { res.writeHead(200, { "content-type": "text/javascript" }); res.end((noLocks ? 'Object.defineProperty(self.navigator,"locks",{value:undefined});\n' : "") + worker); return; }
-      if (url.pathname === "/authentication-write-config") { if (this.holdConfiguration) { res.on("close", () => { if (!res.writableEnded) this.configurationClosed.resolve(); }); this.configurationEntered.resolve(); await this.configurationReleased.promise; } json(200, { apiBaseURL: this.origin }); return; }
+      if (url.pathname === "/authentication-write-config") { if (this.holdConfiguration) { res.on("close", () => { if (!res.writableEnded) this.configurationClosed.resolve(); }); this.configurationEntered.resolve(); await this.configurationReleased.promise; } this.configReads++; json(200, { apiBaseURL: this.apiOverride || this.origin }); return; }
       if (url.pathname === "/worker-capability.js") { res.writeHead(200, { "content-type": "text/javascript" }); res.end((noLocks ? 'Object.defineProperty(self.navigator,"locks",{value:undefined});\n' : "") + "postMessage({locks:!!navigator.locks,shared:typeof SharedWorker});"); return; }
       if (url.pathname === "/probe") { this.events.push({ event: "probe" }); json(200, {}); return; }
       if (url.pathname === "/api/v1/auth/me") {
@@ -55,7 +57,7 @@ import {runAuthenticationMutation} from '/helper.js';
 window.ready=true;window.start=(path,account,holdPublish=false)=>{document.querySelector('#phase').textContent='queued';const controller=new AbortController();window.cancel=()=>controller.abort();window.result=runAuthenticationMutation(location.origin,async({fetch:send,assertCurrent})=>{document.querySelector('#phase').textContent='active';const response=await send(location.origin+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({account}),signal:controller.signal});const result=await response.json();if(!response.ok)throw Error(result.error);if(holdPublish){document.querySelector('#phase').textContent='publishing';await new Promise(resolve=>window.finishPublish=resolve);}assertCurrent();const id=result.data.user?.id||'guest';document.querySelector('#identity').textContent=id;const entries=JSON.parse(localStorage.getItem('publications')||'[]');entries.push(id);localStorage.setItem('publications',JSON.stringify(entries));return id;}).then(value=>{document.querySelector('#phase').textContent='done';return {ok:true,value};},error=>{document.querySelector('#phase').textContent='error';return {ok:false,name:error.name,error:error.message};});};
 </script>`);
     });
-    this.server.listen(0, "127.0.0.1"); await once(this.server, "listening"); const address = this.server.address(); assert(address && typeof address !== "string"); this.origin = `http://127.0.0.1:${address.port}`;
+    this.origin = `http://127.0.0.1:${await listenLoopback(this.server)}`;
     this.browser = await chromium.launch({ headless: true, channel: process.env.MCMODS_BROWSER_CHANNEL });
     this.context = await this.browser.newContext({ serviceWorkers: "block" });
     // Simulate API absence in both real window and real worker globals. No
@@ -156,4 +158,24 @@ test("a cancelled SharedWorker callback cannot publish after a newer successful 
 test("SharedWorker cancels a closed owner's configuration read before queued authentication", { timeout: 20_000 }, async () => {
   const f = new Fixture(); f.holdConfiguration = true; await f.start(true);
   try { const a = await f.page(), b = await f.page(); await f.startWrite(a, "/api/v1/auth/logout", "A"); await f.configurationEntered.promise; await f.startWrite(b, "/api/v1/auth/login", "B"); f.holdConfiguration = false; await a.close(); await f.configurationClosed.promise; assert.equal((await f.result(b)).value, "B"); await f.assertB(); assert.equal(f.events.some(e => e.event === "request" && e.path?.endsWith("/logout")), false); f.configurationReleased.resolve(); await f.probe(b); await f.assertB(); } finally { await f.close(); }
+});
+
+test("a live SharedWorker rechecks the same-origin deployment before the next queued write", async () => {
+  const f = new Fixture();
+  await f.start(true);
+  try {
+    const page = await f.page();
+    await f.startWrite(page, "/api/v1/auth/login", "wrong-password");
+    assert.equal((await f.result(page)).ok, false);
+    const count = f.events.filter(e => e.event === "request").length;
+    f.apiOverride = f.origin + "/new-version";
+    await f.startWrite(page, "/api/v1/auth/login", "B");
+    assert.equal((await f.result(page)).ok, false);
+    assert.equal(f.configReads, 2);
+    assert.equal(f.events.filter(e => e.event === "request").length, count);
+    f.apiOverride = "";
+    await f.startWrite(page, "/api/v1/auth/login", "B");
+    assert.equal((await f.result(page)).value, "B");
+    await f.assertB();
+  } finally { await f.close(); }
 });

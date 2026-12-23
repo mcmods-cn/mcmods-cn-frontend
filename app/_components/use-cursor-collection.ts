@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type CursorPage<T> = { items: T[]; nextCursor: string };
 
@@ -63,6 +63,6 @@ export function useCursorCollection<T, P extends CursorPage<T>>({
   return {
     page: current?.page, error: current?.error, loading: !current,
     loadingMore: !!current?.loadingMore, loadMore,
-    refresh: () => setAttempt(value => value + 1),
+    refresh: useCallback(() => setAttempt(value => value + 1), []),
   };
 }

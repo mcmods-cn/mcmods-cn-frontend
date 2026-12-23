@@ -610,7 +610,9 @@ function ModRecipeSlot({
   locale: string;
   showVisual: boolean;
 }) {
-  const item = record(useRotatingValue(Array.isArray(slot.alternatives) ? slot.alternatives : []));
+  const alternatives = Array.isArray(slot.alternatives) ? slot.alternatives : [];
+  const { value, ref } = useRotatingValue(alternatives);
+  const item = record(value);
   if (slot.ingredient_present === false || slot.coordinates_available === false) return null;
   const itemId = stringValue(item.item) || stringValue(item.resource_location);
   const tagId = stringValue(slot.tag) || stringValue(item.tag);
@@ -642,7 +644,7 @@ function ModRecipeSlot({
   const slotClass = "group focus-ring absolute z-10 hover:z-40 focus-visible:z-40";
   if (tagId && tagPublicId) {
     return <Link
-      aria-label={label}
+      ref={ref} aria-label={label}
       className={slotClass}
       href={`/mods-tag?publicId=${encodeURIComponent(tagPublicId)}`}
       style={presentation.style}
@@ -656,10 +658,10 @@ function ModRecipeSlot({
         sourcePublicId,
       );
     if (href) {
-      return <Link aria-label={label} className={slotClass} href={href} style={presentation.style} target="_blank" rel="noopener noreferrer">{content}</Link>;
+      return <Link ref={ref} aria-label={label} className={slotClass} href={href} style={presentation.style} target="_blank" rel="noopener noreferrer">{content}</Link>;
     }
   }
-  return <span aria-label={label} className="group absolute z-10 hover:z-40 focus-visible:z-40" style={presentation.style} tabIndex={resourceId ? 0 : undefined}>{content}</span>;
+  return <span ref={ref} aria-label={label} className="group absolute z-10 hover:z-40 focus-visible:z-40" style={presentation.style} tabIndex={resourceId ? 0 : undefined}>{content}</span>;
 }
 
 function modRecipeMaterialHref(slot: Record<string, unknown>, item: Record<string, unknown>) {

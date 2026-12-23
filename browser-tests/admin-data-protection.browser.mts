@@ -80,7 +80,7 @@ test("OCT02 user permission reads must succeed before an empty draft can be save
   let reads = 0;
   let writes = 0;
   const browser = await fixture.page(({ path, method }) => {
-    if (path === "/api/v1/admin/users") return { data: [{ id: "oct02usr1", username: "Synthetic user", email: "fixture@example.invalid", status: "active", roleCodes: [] }] };
+    if (path === "/api/v1/admin/users") return { data: { items: [{ id: "oct02usr1", username: "Synthetic user", email: "fixture@example.invalid", status: "active", roleCodes: [] }], hasMore: false, nextCursor: "" } };
     if (path === "/api/v1/admin/users/oct02usr1/permissions") {
       if (method === "PUT") { writes++; return { data: { ok: true } }; }
       if (++reads === 1) return { status: 503, error: "Synthetic permission read failure" };
@@ -141,7 +141,7 @@ test("missing translations retain the focused row and explicitly translated iden
     assert.equal(await loader.locator("textarea").inputValue(), "Loader");
     await page.getByRole("checkbox", { name: "Only missing translations" }).check();
     assert.equal(await page.locator("tbody textarea").count(), 0);
-    await query.fill("common.copyFailed");
+    await query.fill("apiErrors.invalidLanguageTag");
     const field = page.locator("tbody textarea");
     await field.pressSequentially("Mehrere Worte");
     await field.press("Enter");
@@ -356,18 +356,18 @@ test("OCT02 a late local AI completion cannot overwrite manual translations", { 
   const browser = await fixture.page(async ({ path, method, body }) => {
     if (path === "/api/v1/admin/ai/tasks" && method === "POST") {
       const request = JSON.parse(body) as { payload: { items: Array<{ key: string }> } };
-      assert.deepEqual(request.payload.items.map((item) => item.key), ["common.copyFailed"]);
+      assert.deepEqual(request.payload.items.map((item) => item.key), ["apiErrors.invalidLanguageTag"]);
       return { data: { id: "oct02tsk1", taskUid: "fixture-task", status: "queued" } };
     }
     if (path === "/api/v1/admin/ai/tasks/oct02tsk1") {
       started.resolve(); await release.promise;
-      return { data: { id: "oct02tsk1", status: "completed", result: { items: [{ key: "common.copyFailed", text: "Synthetic AI suggestion" }] } } };
+      return { data: { id: "oct02tsk1", status: "completed", result: { items: [{ key: "apiErrors.invalidLanguageTag", text: "Synthetic AI suggestion" }] } } };
     }
   });
   try {
     await panel(browser.page, "i18n", "system");
     await browser.page.getByRole("combobox", { name: /^Target language/ }).selectOption("fr-FR");
-    await browser.page.locator('input[placeholder*="key / text"]').fill("common.copyFailed");
+    await browser.page.locator('input[placeholder*="key / text"]').fill("apiErrors.invalidLanguageTag");
     await browser.page.getByRole("button", { name: "Complete with AI", exact: true }).click();
     await started.promise;
     const target = browser.page.locator("tbody textarea");
@@ -587,7 +587,7 @@ test("conflicting Yggdrasil settings preserve the draft and rebase only explicit
     await page.getByText("The configuration changed. Your draft is preserved.", { exact: true }).waitFor();
     assert.equal(await service.inputValue(), "Local name"); assert.equal(await save.isDisabled(), true);
     await page.getByRole("button", { name: "Compare with the latest settings" }).click();
-    await page.getByRole("button", { name: "Apply my edited fields to the latest settings" }).click();
+    await page.getByRole("button", { name: "Apply my edits" }).click();
     assert.equal(await page.getByRole("spinbutton", { name: "Maximum active tokens per user" }).inputValue(), "8");
     assert.equal(await service.inputValue(), "Local name");
     assert.equal(writes.length, 1);
@@ -643,20 +643,20 @@ test("an uncertain AI creation reuses its key without reading the task list", { 
       return { data: { id: "task002", taskUid: "fixture-task", status: "queued" } };
     }
     if (path === "/api/v1/admin/ai/tasks/task002") return {
-      data: { id: "task002", status: "completed", result: { items: [{ key: "common.copyFailed", text: "Copie impossible" }] } },
+      data: { id: "task002", status: "completed", result: { items: [{ key: "apiErrors.invalidLanguageTag", text: "Code de langue incorrect" }] } },
     };
   });
   try {
     const { page } = browser;
     await panel(page, "i18n", "system");
     await page.getByRole("combobox", { name: /^Target language/ }).selectOption("fr-FR");
-    await page.locator('input[placeholder*="key / text"]').fill("common.copyFailed");
+    await page.locator('input[placeholder*="key / text"]').fill("apiErrors.invalidLanguageTag");
     const create = page.getByRole("button", { name: "Complete with AI", exact: true });
     await create.click();
     await page.getByText("Unknown AI receipt", { exact: true }).waitFor();
     await page.getByRole("alertdialog").getByRole("button", { name: "Close", exact: true }).click();
     await create.click();
-    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("tbody textarea")?.value === "Copie impossible");
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("tbody textarea")?.value === "Code de langue incorrect");
     assert.equal(keys.length, 2);
     assert.ok(keys[0] && keys[0] === keys[1]);
     assert.equal(lists, 0);

@@ -28,3 +28,7 @@ export async function loadPublicBrand(resolve = publicAPIURL) {
     clearTimeout(timer);
   }
 }
+
+export function brandedTitle(siteName: string, title?: string) {
+  return { default: title ? title + " | " + siteName : siteName, template: "%s | " + siteName };
+}

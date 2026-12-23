@@ -1,5 +1,7 @@
 "use client";
 
+import { communityCategoryLabel } from "../_lib/community-category.mts";
+
 import Image from "next/image";
 import Link from "next/link";
 import { useRotatingValue } from "./rotating-resource";
@@ -114,7 +116,7 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
       />
     </CatalogFilterGroup>
     <CatalogFilterGroup label={t("communityPosts.fields.category")}>
-      <CatalogRadioList options={["", ...categories]} selected={filters.category} label={(category) => category ? t(`communityPosts.categories.${kind}.${category}`) : t("common.all")} onChange={(category) => replaceParams({ category: category || null })} />
+      <CatalogRadioList options={["", ...categories]} selected={filters.category} label={(category) => category ? communityCategoryLabel(t, kind, category) : t("common.all")} onChange={(category) => replaceParams({ category: category || null })} />
     </CatalogFilterGroup>
   </CatalogFilterPanel>;
 
@@ -262,10 +264,10 @@ function relatedTitleKey(kind: CommunityPostKind) {
 }
 
 export function RotatingResourceIcon({ resources, compact = false }: { resources?: CommunityPostReference[] | null; compact?: boolean }) {
-  const resource = useRotatingValue(resources ?? undefined, 1000);
+  const { value: resource, ref } = useRotatingValue(resources ?? undefined, 1000);
   const icon = resourceIcon(resource);
   const fallback = resource?.unresolved ? "?" : (resource?.name || resource?.identifier || "R").trim().slice(0, 2);
-  return <div className="grid h-full w-full place-items-center">{icon ? <Image unoptimized alt="" className={compact ? "h-8 w-8 object-contain [image-rendering:pixelated]" : "h-24 w-24 object-contain [image-rendering:pixelated]"} height={compact ? 32 : 96} src={icon} width={compact ? 32 : 96} /> : <strong className={compact ? "text-sm text-[var(--muted)]" : "text-3xl text-[var(--muted)]"}>{fallback}</strong>}</div>;
+  return <div ref={ref} className="grid h-full w-full place-items-center">{icon ? <Image unoptimized alt="" className={compact ? "h-8 w-8 object-contain [image-rendering:pixelated]" : "h-24 w-24 object-contain [image-rendering:pixelated]"} height={compact ? 32 : 96} src={icon} width={compact ? 32 : 96} /> : <strong className={compact ? "text-sm text-[var(--muted)]" : "text-3xl text-[var(--muted)]"}>{fallback}</strong>}</div>;
 }
 
 function resourceIcon(resource?: CommunityPostReference) {

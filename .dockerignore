@@ -17,6 +17,9 @@
 !public/**
 !scripts/
 !scripts/check-build.mjs
+!scripts/compact-icon.mjs
+!scripts/icons/
+!scripts/icons/icon-exp.svg
 !scripts/start-web.sh
 **/*.test.*
 **/.env*

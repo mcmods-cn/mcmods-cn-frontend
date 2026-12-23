@@ -12,7 +12,7 @@ test("reselecting a loaded user preserves their permissions and the replacement 
   let reads = 0;
   const browser = await fixture.page(({ path, method, body }) => {
     if (path === "/api/v1/admin/users") {
-      return { data: [{ id: "r3testuser", username: "Synthetic permission owner", email: "fixture@example.invalid", status: "active", roleCodes: [] }] };
+      return { data: { items: [{ id: "r3testuser", username: "Synthetic permission owner", email: "fixture@example.invalid", status: "active", roleCodes: [] }], hasMore: false, nextCursor: "" } };
     }
     if (path === "/api/v1/admin/users/r3testuser/permissions") {
       if (method === "PUT") {
@@ -55,7 +55,7 @@ test("search finds an older account and a previous account's slow node creation 
   const browser = await fixture.page(async ({ path, method, body, url }) => {
     if (path === "/api/v1/admin/users") {
       const older = url.searchParams.get("q") === "older0001";
-      return { data: [{ id: older ? "older0001" : "newer0001", username: older ? "Older account" : "Newer account", roleCodes: [] }] };
+      return { data: { items: [{ id: older ? "older0001" : "newer0001", username: older ? "Older account" : "Newer account", roleCodes: [] }], hasMore: false, nextCursor: "" } };
     }
     if (path === "/api/v1/admin/permissions") {
       if (method === "POST") { started.resolve(); await release.promise; return { data: { ok: true } }; }
@@ -140,7 +140,7 @@ test("permission catalog retries only failed dirty nodes and preserves a colleag
 test("grant conflicts show both versions, keep the manual draft and require explicit review", { timeout: 25_000 }, async () => {
   const writes: unknown[] = [];
   const browser = await fixture.page(({ path, method, body }) => {
-    if (path === "/api/v1/admin/users") return { data: [{ id: "target001", username: "Target", roleCodes: [] }] };
+    if (path === "/api/v1/admin/users") return { data: { items: [{ id: "target001", username: "Target", roleCodes: [] }], hasMore: false, nextCursor: "" } };
     if (path !== "/api/v1/admin/users/target001/permissions") return;
     if (method === "PUT") {
       writes.push(JSON.parse(body));

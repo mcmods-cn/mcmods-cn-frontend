@@ -1,7 +1,8 @@
 import { ProjectChangelogEditor } from "../../_components/project-changelog-editor";
-import type { ChangelogTargetType } from "../../_lib/project-changelog-api";
+import { InvalidPageQuery } from "../../_components/page-feedback";
+import { parseChangelogQuery, type ChangelogQuery } from "../../_lib/page-query.mts";
 
-export default async function NewChangelogPage({ searchParams }: { searchParams: Promise<{ targetType?: string; targetId?: string }> }) {
-  const query = await searchParams;
-  return <ProjectChangelogEditor targetId={query.targetId || ""} targetType={query.targetType as ChangelogTargetType} />;
+export default async function NewChangelogPage({ searchParams }: { searchParams: Promise<ChangelogQuery> }) {
+  const target = parseChangelogQuery(await searchParams);
+  return target ? <ProjectChangelogEditor {...target} /> : <InvalidPageQuery />;
 }

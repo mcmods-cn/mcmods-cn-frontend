@@ -31,9 +31,11 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
   const batches: Array<Record<string, unknown>> = [];
   let filteredAttempts = 0;
   let versionReads = 0;
+  let recipeReads = 0;
   const browser = await controlled(({ path, method, body, url }) => {
     if (path === `/api/v1/catalog/recipes/${recipeId}`) {
       if (method === "PUT") { writes.push(JSON.parse(body)); return { status: 503, error: "Controlled recipe save failure" }; }
+      recipeReads++;
       return { data: { publicId: recipeId, recipeTypePublicId: typeId, templatePublicId: templateId, canonicalSourceId: "fixture:crafting_source", applicableVersions: ["1.21"], defaultLocale: "en-US", localizations: [{ locale: "en-US", name: "Synthetic recipe", summary: "", contentMarkdown: "", provenance: "human", reviewStatus: "approved", editable: true }], publishedRevisionId: "revision-before", reviewStatus: "approved", definition: nested, bindings: { coolant: { candidates: [rawInput] }, result: { definition: bindingDefinition, candidates: [{ resourcePublicId: "resource01", canonicalId: "fixture:item", kindCode: "minecraft.item", amount: 1, definition: candidateDefinition }] } } } };
     }
     if (path === "/api/v1/recipe-types") return { data: { items: [{ publicId: typeId, canonicalId: "minecraft:crafting", name: "Synthetic crafting" }], total: 1 } };
@@ -62,7 +64,7 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
   });
   try {
     const { page } = browser;
-    await page.goto(`${fixture.origin}/recipe-types?editor=recipe-edit&publicId=${typeId}&recipePublicId=${recipeId}`);
+    await page.goto(`${fixture.origin}/recipe-types?editor=recipe-edit&recipePublicId=${recipeId}`);
     const name = page.getByLabel("Localized name", { exact: true });
     await name.waitFor();
     await page.getByLabel(/^Recipe methods/).locator(`option[value="${typeId}"]`).waitFor({ state: "attached" });
@@ -137,6 +139,7 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
     assert.equal(writes.length, 1, "a picker search must not submit an edit");
     await dialog.getByRole("button", { name: "关闭", exact: true }).click();
     assert.equal(await page.getByLabel("本地化名称", { exact: true }).inputValue(), "Changed recipe with imported extensions");
+    assert.equal(recipeReads, 1, "opening by recipe ID infers its type without reading twice");
   } finally { await browser.close(); }
 });
 

@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
+import { calendarDate as formatDate } from "../_lib/localized-units.mts";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../_lib/i18n-provider";
@@ -12,8 +13,6 @@ import {
   loadSiteChangelog,
   loadSiteChangelogs,
   type BlackroomRecord,
-  type SiteAffairsPage,
-  type SiteChangelog,
 } from "../_lib/site-affairs-api";
 import { useHistoryPage } from "./use-history-page";
 import { CommentSection } from "./comment-section";
@@ -26,18 +25,9 @@ export function AboutSitePage() {
 
 function AboutSitePageContent() {
   const { locale, t } = useI18n();
-  const [page, setPage] = useState<SiteAffairsPage>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (cancelled) return;
-      setError("");
-      loadAboutPage(locale).then((value) => { if (!cancelled) setPage(value); }).catch((reason) => { if (!cancelled) setError(errorMessage(reason)); });
-    });
-    return () => { cancelled = true; };
-  }, [locale]);
-  if (!page) return <PageState message={error || t("common.loading")} error={Boolean(error)} />;
+  const load = useCallback((signal: AbortSignal) => loadAboutPage(locale, signal), [locale]);
+  const { value: page, error, retry } = useAffairsDetail(load);
+  if (!page) return <PageState error={error} retry={retry} />;
   return <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]"><article className="mx-auto max-w-5xl">
     <AffairsHeader kicker={t("siteAffairs.title")} title={page.title} />
     {page.locale !== locale ? <p className="mt-4 rounded-lg border border-[var(--warning)] bg-[var(--panel)] px-4 py-3 text-sm font-bold">{t("siteAffairs.fallback", { locale: page.locale })}</p> : null}
@@ -56,12 +46,12 @@ function SiteChangelogList({ locale }: { locale: string }) {
   const { page, message, loading, retry, canGoBack, canGoNext, previous, next } = useHistoryPage(true, read, t("common.loadFailed"));
   return <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]"><section className="mx-auto max-w-5xl">
     <AffairsHeader kicker={t("siteAffairs.title")} title={t("siteAffairs.changelogs")} />
-    {message ? <PageMessage message={message} retry={retry} /> : null}
-    <div className="mt-7 grid gap-4">{page?.items.map((item) => <article className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5" key={item.id}>
+    <ListStatus loading={loading} message={message} retry={retry} initial={!page} />
+    <div aria-busy={loading} className="mt-7 grid gap-4">{page?.items.map((item) => <article className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5" key={item.id}>
       <time className="text-sm font-bold text-[var(--accent)]" dateTime={item.changeDate}>{formatDate(item.changeDate, locale)}</time>
       <h2 className="mt-2 text-xl font-black"><Link className="hover:text-[var(--accent)] hover:underline" href={`/site-affairs/changelogs/${item.id}`}>{item.title}</Link></h2>
       <p className="mt-2 text-sm text-[var(--muted)]">{t("siteAffairs.language", { locale: item.locale })}</p>
-      <p className="mt-3 line-clamp-3 whitespace-pre-line leading-7 text-[var(--muted)]">{markdownSummary(item.bodyMarkdown)}</p>
+      <p className="mt-3 line-clamp-3 whitespace-pre-line leading-7 text-[var(--muted)]">{item.summary}</p>
     </article>)}</div>
     {!loading && page?.items.length === 0 && !message ? <p className="mt-8 text-center font-bold text-[var(--muted)]">{t("siteAffairs.noChangelogs")}</p> : null}
 		<div className="mt-6 flex justify-between"><button className="button-secondary focus-ring" disabled={!canGoBack} type="button" onClick={previous}>{t("common.previous")}</button><button className="button-secondary focus-ring" disabled={!canGoNext} type="button" onClick={next}>{t("common.next")}</button></div>
@@ -75,14 +65,9 @@ export function SiteChangelogDetailPage({ id }: { id: string }) {
 
 function SiteChangelogDetailContent({ id }: { id: string }) {
   const { locale, t } = useI18n();
-  const [item, setItem] = useState<SiteChangelog>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let cancelled = false;
-    loadSiteChangelog(id, locale).then((value) => { if (!cancelled) setItem(value); }).catch((reason) => { if (!cancelled) setError(errorMessage(reason)); });
-    return () => { cancelled = true; };
-  }, [id, locale]);
-  if (!item) return <PageState message={error || t("common.loading")} error={Boolean(error)} />;
+  const load = useCallback((signal: AbortSignal) => loadSiteChangelog(id, locale, signal), [id, locale]);
+  const { value: item, error, retry } = useAffairsDetail(load);
+  if (!item) return <PageState error={error} retry={retry} />;
   return <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]"><article className="mx-auto max-w-5xl">
     <Link className="font-bold text-[var(--accent)] hover:underline" href="/site-affairs/changelogs">← {t("siteAffairs.changelogs")}</Link>
     <h1 className="mt-5 text-3xl font-black sm:text-4xl">{item.title}</h1>
@@ -97,8 +82,8 @@ export function BlackroomListPage() {
   const { page, message, loading, retry, canGoBack, canGoNext, previous, next } = useHistoryPage(true, loadBlackroom, t("common.loadFailed"));
   return <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]"><section className="mx-auto max-w-6xl">
     <AffairsHeader kicker={t("siteAffairs.title")} title={t("siteAffairs.blackroom")} />
-    {message ? <PageMessage message={message} retry={retry} /> : null}
-    <div className="mt-7 grid gap-4 md:grid-cols-2">{page?.items.map((item) => <BlackroomCard item={item} key={item.id} />)}</div>
+    <ListStatus loading={loading} message={message} retry={retry} initial={!page} />
+    <div aria-busy={loading} className="mt-7 grid gap-4 md:grid-cols-2">{page?.items.map((item) => <BlackroomCard item={item} key={item.id} />)}</div>
     {!loading && page?.items.length === 0 && !message ? <p className="mt-8 text-center font-bold text-[var(--muted)]">{t("siteAffairs.noBans")}</p> : null}
     <div className="mt-6 flex justify-between"><button className="button-secondary focus-ring" disabled={!canGoBack} type="button" onClick={previous}>{t("common.previous")}</button><button className="button-secondary focus-ring" disabled={!canGoNext} type="button" onClick={next}>{t("common.next")}</button></div>
   </section></main>;
@@ -110,14 +95,9 @@ export function BlackroomDetailPage({ id }: { id: string }) {
 
 function BlackroomDetailContent({ id }: { id: string }) {
   const { locale, t } = useI18n();
-  const [item, setItem] = useState<BlackroomRecord>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let cancelled = false;
-    loadBlackroomRecord(id).then((value) => { if (!cancelled) setItem(value); }).catch((reason) => { if (!cancelled) setError(errorMessage(reason)); });
-    return () => { cancelled = true; };
-  }, [id]);
-  if (!item) return <PageState message={error || t("common.loading")} error={Boolean(error)} />;
+  const load = useCallback((signal: AbortSignal) => loadBlackroomRecord(id, signal), [id]);
+  const { value: item, error, retry } = useAffairsDetail(load);
+  if (!item) return <PageState error={error} retry={retry} />;
   return <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]"><article className="mx-auto max-w-5xl">
     <Link className="font-bold text-[var(--accent)] hover:underline" href="/site-affairs/blackroom">← {t("siteAffairs.blackroom")}</Link>
     <section className="mt-5 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-6"><div className="flex items-center gap-4">
@@ -154,7 +134,35 @@ function PageMessage({ message, retry }: { message: string; retry: () => void })
   const { t } = useI18n();
   return <div className="mt-6 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--red)] p-4" role="alert"><span>{message}</span><button className="button-secondary focus-ring" onClick={retry} type="button">{t("common.retry")}</button></div>;
 }
-function PageState({ message, error }: { message: string; error: boolean }) { return <main className={`grid min-h-[65vh] place-items-center p-6 font-bold ${error ? "text-[var(--red)]" : "text-[var(--muted)]"}`}>{message}</main>; }
-function formatDate(value: string, locale: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(locale); }
-function markdownSummary(value: string) { return value.replace(/[`#>*_~\[\]()!-]/g, " ").replace(/\s+/g, " ").trim().slice(0, 260); }
-function errorMessage(value: unknown) { return value instanceof Error ? value.message : String(value); }
+function useAffairsDetail<T>(load: (signal: AbortSignal) => Promise<T>) {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ value?: T; error?: string }>({});
+  const { t } = useI18n();
+  const fallback = t("common.loadFailed");
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal).then(value => {
+      if (!controller.signal.aborted) setState({ value });
+    }).catch(reason => {
+      if (!controller.signal.aborted) setState({ error: reason instanceof Error && reason.message || fallback });
+    });
+    return () => controller.abort();
+  }, [attempt, load, fallback]);
+  return { ...state, retry: () => { setState({}); setAttempt(n => n + 1); } };
+}
+
+function PageState({ error, retry }: { error?: string; retry: () => void }) {
+  const { t } = useI18n();
+  return <main className="grid min-h-[65vh] place-items-center p-6 font-bold">
+    {error ? <PageMessage message={error} retry={retry} /> : <p role="status">{t("common.loading")}</p>}
+  </main>;
+}
+
+function ListStatus({ loading, message, retry, initial }: { loading: boolean; message: string; retry: () => void; initial: boolean }) {
+  const { t } = useI18n();
+  if (message) return <PageMessage message={message} retry={retry} />;
+  if (!loading) return null;
+  return <div role="status" className="mt-4">{t("common.loading")}
+    {initial && <div aria-hidden="true" className="mt-2 h-32 rounded-xl bg-[var(--panel-subtle)] motion-safe:animate-pulse" />}
+  </div>;
+}

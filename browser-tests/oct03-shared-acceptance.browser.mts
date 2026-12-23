@@ -495,7 +495,7 @@ test("OCT03 FS029 target switches discard late permissions and failed targets ca
   const writes: Array<{ path: string; body: unknown }> = [];
   const permissionData = (code: string) => ({ version: 3, roles: [], groupPermissions: [], roleBindings: [], directPermissions: [{ code, allow: true, source: "manual", editable: true }], effectivePermissionRules: [] });
   const browser = await fixture.page(async ({ path, method, body }) => {
-    if (path === "/api/v1/admin/users") return { data: ["target001", "target002"].map(id => ({ id, username: `Target ${id}`, email: `${id}@example.invalid`, status: "active", roleCodes: [] })) };
+    if (path === "/api/v1/admin/users") return { data: { items: ["target001", "target002"].map(id => ({ id, username: `Target ${id}`, email: `${id}@example.invalid`, status: "active", roleCodes: [] })), hasMore: false, nextCursor: "" } };
     if (path.endsWith("/permissions") && path.startsWith("/api/v1/admin/users/")) {
       if (method === "PUT") { writes.push({ path, body: JSON.parse(body) }); return { data: { ok: true, version: 4 } }; }
       if (path.includes("target001")) { firstStarted.resolve(); await firstRelease.promise; firstFinished.resolve(); return { data: permissionData("only.first.target") }; }
@@ -531,8 +531,8 @@ test("OCT03 FS032 registration separates interface language from content prefere
   let registration: Record<string, unknown> | undefined;
   const user = { id: "target032", username: "Language fixture", email: "language@example.invalid", status: "active", roleCodes: [], emailVerified: false };
   const browser = await fixture.page(({ path, method, body }) => {
-    if (path === "/api/v1/auth/register" && method === "POST") { registration = JSON.parse(body) as Record<string, unknown>; return { status: 503, error: "Synthetic registration rejected" }; }
-    if (path === "/api/v1/admin/users") return { data: [user] };
+    if (path === "/api/v1/auth/register" && method === "POST") { registration = JSON.parse(body) as Record<string, unknown>; return { status: 503, code: "AUTH_UNAVAILABLE", error: "Synthetic registration rejected" }; }
+    if (path === "/api/v1/admin/users") return { data: { items: [user], hasMore: false, nextCursor: "" } };
     if (path === "/api/v1/admin/users/target032") return { data: { user, country: "CN", timezone: "Asia/Shanghai", primaryLanguage: "ja-JP", secondaryLanguage: "de-DE", preferredUILanguage: "fr-FR", registrationIp: "", registrationCountryCode: "", registrationCity: "", oauthProviders: [], rootPermissions: [] } };
     if (path === "/api/v1/admin/users/target032/balances") return { data: { items: [] } };
   });
@@ -547,9 +547,11 @@ test("OCT03 FS032 registration separates interface language from content prefere
     await page.getByRole("combobox", { name: "Interface language", exact: true }).selectOption("fr-FR");
     assert.equal(await page.getByRole("combobox", { name: "Second content language", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Create account", exact: true }).click();
-    await page.getByText("Synthetic registration rejected", { exact: true }).waitFor();
+    await page.getByText("Sign-in is temporarily unavailable.", { exact: true }).waitFor();
+    assert.equal(await page.locator('form [role="alert"]:focus').count(), 1);
     assert.equal(registration?.preferredUILanguage, "fr-FR");
-    assert.equal(registration?.preferredContentLanguage, "zh-CN");
+    assert.equal(registration?.preferredContentLanguage, "en-US");
+    assert.equal(registration?.timezone, await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
     assert.equal(Object.hasOwn(registration ?? {}, "secondaryContentLanguage"), false, "UI preference must not masquerade as a second content language");
     await panel(page, "users", "users");
     await page.getByRole("button", { name: "Language fixture", exact: true }).click();
@@ -883,7 +885,7 @@ test("user details and account defaults load with their own read capabilities", 
   const browser = await fixture.page(({ path }) => {
     reads.push(path);
     if (path === "/api/v1/auth/me") return { data: actor("observer001", ["admin.access", "user.read", "permission.read"]) };
-    if (path === "/api/v1/admin/users") return { data: [account] };
+    if (path === "/api/v1/admin/users") return { data: { items: [account], hasMore: false, nextCursor: "" } };
     if (path === "/api/v1/admin/users/u001") return { data: { user: account, oauthProviders: [], rootPermissions: [], primaryLanguage: "en-US" } };
     if (path === "/api/v1/admin/permissions") return { data: { roles: [role], permissions: [] } };
     if (path === "/api/v1/admin/permission-defaults") return { data: { registeredRole: role.code, bannedRole: "" } };
@@ -986,7 +988,7 @@ for (const status of [409, 428] as const) {
       await compare.click();
       await page.getByText("Read temporarily unavailable", { exact: true }).waitFor();
       await compare.click();
-      await page.getByRole("button", { name: "Apply my edited fields to the latest settings" }).click();
+      await page.getByRole("button", { name: "Apply my edits" }).click();
       await page.getByText(/The provider address changed/).waitFor();
       assert.equal(await userAgent.inputValue(), "Local");
       assert.equal(await page.getByRole("spinbutton", { name: "Request timeout (seconds)" }).inputValue(), "60");

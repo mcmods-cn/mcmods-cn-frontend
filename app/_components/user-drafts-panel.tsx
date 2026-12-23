@@ -1,5 +1,6 @@
 "use client";
 
+import { durationLabel } from "../_lib/localized-units.mts";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { deleteUserDraft, draftResumeURL, loadUserDrafts, type UserDraftCategory, type UserDraftSummary } from "../_lib/draft-api";
@@ -83,7 +84,7 @@ export function UserDraftsPanel({ token }: { token: string }) {
       <div>
         <h2 className="text-xl font-black">{t("drafts.title")}</h2>
         <p className="mt-1 text-sm text-[var(--muted)]">{t("drafts.description")}</p>
-        {retentionSeconds > 0 ? <p className="mt-1 text-xs font-bold text-[var(--muted)]">{t("drafts.retentionSeconds", { count: retentionSeconds })}</p> : null}
+        {retentionSeconds > 0 ? <p className="mt-1 text-xs font-bold text-[var(--muted)]">{t("drafts.retentionSeconds", { count: durationLabel(locale, retentionSeconds) })}</p> : null}
       </div>
       <button className="button-secondary focus-ring" disabled={loading} type="button" onClick={() => void refresh()}>{t("user.refresh")}</button>
     </div>

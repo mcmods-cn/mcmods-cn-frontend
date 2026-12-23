@@ -8,6 +8,7 @@ import {
   useMemo,
   useSyncExternalStore,
 } from "react";
+import { resolveTheme } from "../_lib/theme.mts";
 import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage.mts";
 
 type Theme = "light" | "dark";
@@ -25,7 +26,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const theme = useSyncExternalStore(subscribeTheme, getInitialTheme, () => "light" as const);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.classList.toggle("dark", getInitialTheme() === "dark");
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
@@ -54,10 +55,7 @@ function getInitialTheme(): Theme {
   }
   if (temporaryTheme) return temporaryTheme;
   const saved = readBrowserStorage("mcmods-theme");
-  if (saved === "light" || saved === "dark") {
-    return saved;
-  }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return resolveTheme(saved, window.matchMedia("(prefers-color-scheme: dark)").matches);
 }
 
 function subscribeTheme(onChange: () => void) {

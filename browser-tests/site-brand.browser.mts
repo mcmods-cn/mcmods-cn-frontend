@@ -105,7 +105,7 @@ test("TEST024 real GeneralSettings uses scoped upload, preserves failures, refre
   actual.on("console", message => { if (message.type() === "error") assetEvents.push(message.text()); });
   try {
     await navigateAdminPanel(actual, fixture.origin, "General settings", "System");
-    assert.equal(await actual.title(), "Original Brand");
+    assert.equal(await actual.title(), "Admin | Original Brand");
     assert.ok(!(await actual.evaluate(() => document.cookie)).includes("test024-private-api-cookie"));
     const input = actual.locator('input[type="file"]');
     const save = actual.getByRole("button", { name: "Save", exact: true });
@@ -126,12 +126,12 @@ test("TEST024 real GeneralSettings uses scoped upload, preserves failures, refre
     await save.click();
     await actual.getByText("Controlled setting save failure", { exact: true }).waitFor();
     assert.equal(brand.siteName, "Original Brand");
-    assert.equal(await actual.title(), "Original Brand");
+    assert.equal(await actual.title(), "Admin | Original Brand");
     assert.equal(await actual.getByLabel("Site name", { exact: true }).inputValue(), "Second Brand");
     settingFailure = false;
     await save.click();
     await actual.getByText("General site settings saved.", { exact: true }).waitFor();
-    await actual.waitForFunction(() => document.title === "Second Brand");
+    await actual.waitForFunction(() => document.title === "Admin | Second Brand");
     assert.deepEqual(brand, { siteName: "Second Brand", logoUrl: logoURL });
     assert.deepEqual(saved, [{ siteName: "Second Brand", logoUrl: logoURL }, { siteName: "Second Brand", logoUrl: logoURL }]);
     await actual.getByRole("button", { name: "Remove logo", exact: true }).click();
@@ -153,16 +153,16 @@ test("TEST024 real Provider and metadata fail back coherently and recover using 
   const { page: actual } = browser;
   try {
     await actual.goto(`${fixture.origin}/messages`);
-    assert.equal(await actual.title(), "Mcmods-cn");
+    assert.equal(await actual.title(), "Message center | Mcmods-cn");
     await actual.getByRole("link", { name: "Home", exact: true }).getByText("Mcmods-cn", { exact: true }).waitFor();
     brandFailure = false;
     await actual.evaluate(() => window.dispatchEvent(new Event("mcmods-site-brand-change")));
-    await actual.waitForFunction(() => document.title === "Metadata % s Brand");
+    await actual.waitForFunction(() => document.title === "Message center | Metadata % s Brand");
     await actual.getByRole("link", { name: "Home", exact: true }).getByText("Metadata %s Brand", { exact: true }).waitFor();
     // Next streaming metadata can also inject an inert title into body. The
     // document's authoritative head and browser title must both be current.
     assert.equal(await actual.locator("head title").count(), 1, "there must be one authoritative Next-owned head title");
-    assert.equal(await actual.locator("head title").textContent(), "Metadata % s Brand");
+    assert.equal(await actual.locator("head title").textContent(), "Message center | Metadata % s Brand");
   } finally { brandFailure = false; await browser.close(); }
 });
 
@@ -193,7 +193,7 @@ test("the public header keeps the newest brand when a previous config read finis
     });
     await actual.goto(`${fixture.origin}/messages`);
     await actual.getByRole("link", { name: "Home", exact: true }).waitFor();
-    await actual.locator('a[title="Test reviewer"]').first().waitFor();
+    await actual.locator('header button[title="Test reviewer"]').first().waitFor();
     assert.equal(reads, 0, "a successful server read supplies the first render");
     await actual.evaluate(() => window.dispatchEvent(new Event("mcmods-site-brand-change")));
     await started.promise;

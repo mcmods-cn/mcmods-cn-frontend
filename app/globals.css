@@ -1,19 +1,19 @@
 @import "tailwindcss";
-@import "katex/dist/katex.min.css";
 @import "highlight.js/styles/github-dark.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  --focus: #075b9a;
   --background: #f7f8f5;
   --foreground: #17201a;
   --panel: #ffffff;
   --panel-subtle: #eef2f1;
   --line: #d9dfdc;
-  --muted: #68756f;
-  --accent: #2b805f;
+  --muted: #52625a;
+  --accent: #1a704f;
   --on-accent: #ffffff;
-  --accent-strong: #1e6f52;
+  --accent-strong: #115639;
   --accent-soft: #e4f3ec;
   --blue: #2d6ea3;
   --violet: #7357a5;
@@ -36,6 +36,7 @@
 }
 
 .dark {
+  --focus: #91ceff;
   --background: #101413;
   --foreground: #edf2ef;
   --panel: #171d1b;
@@ -100,6 +101,7 @@ a {
 }
 
 .field {
+  min-width: 0;
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -147,9 +149,25 @@ a {
   padding: 0.65rem 0.9rem;
 }
 
-.focus-ring:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--accent) 30%, transparent);
+:is(.focus-ring, .field, button, a, select, input, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  :root, .dark { --focus: Highlight; }
+}
+
+.markdown-preview :where(p, ul, ol, blockquote):not(:has(img, table, pre, video, svg)) {
+  max-inline-size: min(100%, 74ch);
+  overflow-wrap: anywhere;
+}
+
+.markdown-preview :where(math[display="block"], .katex-display) {
+  display: block;
+  margin-block: 1em;
+  overflow-x: auto;
+  text-align: center;
 }
 
 .markdown-preview-grid {

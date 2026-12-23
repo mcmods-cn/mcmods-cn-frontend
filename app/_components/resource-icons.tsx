@@ -7,13 +7,13 @@ import { useRotatingValue } from "./rotating-resource";
 export function SectionResourceIcon({ compact, sources }: { compact: boolean; sources: string[] }) {
   const [failedSources, setFailedSources] = useState<string[]>([]);
   const availableSources = useMemo(() => sources.filter((source) => !failedSources.includes(source)), [failedSources, sources]);
-  const src = useRotatingValue(availableSources, 1000) || "";
+  const { value: src, ref } = useRotatingValue(availableSources, 1000);
   const className = compact ? "h-8 w-8 text-[10px]" : "h-14 w-14 text-sm";
   if (!src) {
     return <span className={`${className} grid shrink-0 place-items-center rounded bg-[var(--panel-subtle)] font-black text-[var(--muted)]`} aria-hidden="true">?</span>;
   }
   const size = compact ? 32 : 56;
-  return <Image
+  return <Image ref={ref}
     unoptimized
     alt=""
     className={`${className} shrink-0 object-contain [image-rendering:pixelated]`}

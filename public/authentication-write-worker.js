@@ -18,7 +18,7 @@ function apiBase(signal) {
         const url = new URL(data.apiBaseURL);
         if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error("Invalid authentication configuration");
         return data.apiBaseURL.replace(/\/$/, "");
-      }).catch(error => { configuration = undefined; throw error; });
+      }).finally(() => { configuration = undefined; });
   }
   return configuration;
 }
@@ -36,7 +36,8 @@ function cancel(job) {
 async function network(job, message) {
   try {
     const base = await apiBase(job.controller.signal);
-    if (!paths.some(path => message.url === base + path) || message.method !== "POST" || typeof message.body !== "string" || new TextEncoder().encode(message.body).byteLength > maxBytes) throw new Error("Unsupported authentication write");
+    if (!paths.some(path => message.url === base + path)) throw new DOMException("Unsupported authentication write", "ConfigurationChanged");
+    if (message.method !== "POST" || typeof message.body !== "string" || new TextEncoder().encode(message.body).byteLength > maxBytes) throw new Error("Unsupported authentication write");
     const headers = new Headers(message.headers);
     for (const [name, value] of headers) if (!allowedHeaders.has(name) || value.length > 16_384) throw new Error("Unsupported authentication header");
     if (job.controller.signal.aborted) throw cancelled();

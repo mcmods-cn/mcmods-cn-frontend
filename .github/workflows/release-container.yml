@@ -14,14 +14,36 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NEXT_DEPLOYMENT_ID: ${{ vars.NEXT_DEPLOYMENT_ID || github.sha }}
+  DEPLOYMENT_OVERRIDE: ${{ vars.NEXT_DEPLOYMENT_ID }}
+  PUBLIC_ORIGIN_ALLOWLIST: ${{ vars.PUBLIC_ORIGIN_ALLOWLIST }}
+  NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+  NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+  NEXT_PUBLIC_YGGDRASIL_API_ROOT: ${{ vars.NEXT_PUBLIC_YGGDRASIL_API_ROOT }}
+  NEXT_PUBLIC_ICONFONT_SYMBOL_URL: ${{ vars.NEXT_PUBLIC_ICONFONT_SYMBOL_URL }}
+  NEXT_PUBLIC_ICONFONT_SYMBOL_INTEGRITY: ${{ vars.NEXT_PUBLIC_ICONFONT_SYMBOL_INTEGRITY }}
+  NEXT_PUBLIC_CSP_CONNECT_ORIGINS: ${{ vars.NEXT_PUBLIC_CSP_CONNECT_ORIGINS }}
+  NEXT_PUBLIC_CSP_IMAGE_ORIGINS: ${{ vars.NEXT_PUBLIC_CSP_IMAGE_ORIGINS }}
+  NEXT_PUBLIC_CSP_MEDIA_ORIGINS: ${{ vars.NEXT_PUBLIC_CSP_MEDIA_ORIGINS }}
+  NEXT_PUBLIC_CSP_FONT_ORIGINS: ${{ vars.NEXT_PUBLIC_CSP_FONT_ORIGINS }}
   STATIC_RETENTION_DAYS: ${{ vars.STATIC_RETENTION_DAYS || '30' }}
 
 jobs:
   gates:
     runs-on: ubuntu-24.04
     timeout-minutes: 80
+    outputs:
+      deployment: ${{ steps.plan.outputs.deployment }}
+      config: ${{ steps.plan.outputs.config }}
     steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24.19.0
+          package-manager-cache: false
+      - id: plan
+        run: node scripts/release-evidence.mjs plan >> "$GITHUB_OUTPUT"
       - name: Require successful gates for this exact revision
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,6 +59,7 @@ jobs:
             test "$result" = success
           done
   native:
+    name: native-${{ matrix.arch }}
     needs: gates
     strategy:
       fail-fast: false
@@ -48,16 +71,8 @@ jobs:
     env:
       ARCH: ${{ matrix.arch }}
       PLATFORM: ${{ matrix.platform }}
-      PUBLIC_ORIGIN_ALLOWLIST: ${{ vars.PUBLIC_ORIGIN_ALLOWLIST }}
-      NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
-      NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
-      NEXT_PUBLIC_YGGDRASIL_API_ROOT: ${{ vars.NEXT_PUBLIC_YGGDRASIL_API_ROOT }}
-      NEXT_PUBLIC_ICONFONT_SYMBOL_URL: ${{ vars.NEXT_PUBLIC_ICONFONT_SYMBOL_URL }}
-      NEXT_PUBLIC_ICONFONT_SYMBOL_INTEGRITY: ${{ vars.NEXT_PUBLIC_ICONFONT_SYMBOL_INTEGRITY }}
-      NEXT_PUBLIC_CSP_CONNECT_ORIGINS: ${{ vars.NEXT_PUBLIC_CSP_CONNECT_ORIGINS }}
-      NEXT_PUBLIC_CSP_IMAGE_ORIGINS: ${{ vars.NEXT_PUBLIC_CSP_IMAGE_ORIGINS }}
-      NEXT_PUBLIC_CSP_MEDIA_ORIGINS: ${{ vars.NEXT_PUBLIC_CSP_MEDIA_ORIGINS }}
-      NEXT_PUBLIC_CSP_FONT_ORIGINS: ${{ vars.NEXT_PUBLIC_CSP_FONT_ORIGINS }}
+      NEXT_DEPLOYMENT_ID: ${{ needs.gates.outputs.deployment }}
+      EXPECTED_CONFIG: ${{ needs.gates.outputs.config }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
@@ -82,7 +97,7 @@ jobs:
           docker buildx create --driver docker-container --use
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           mkdir evidence
-          node -e 'const names=Object.keys(process.env).filter(n=>n.startsWith("NEXT_PUBLIC_")||["PUBLIC_ORIGIN_ALLOWLIST","NEXT_DEPLOYMENT_ID"].includes(n)).sort();process.stdout.write(JSON.stringify(names.map(n=>[n,process.env[n]])))' | sha256sum > evidence/config.sha256
+          node scripts/release-evidence.mjs record
           docker buildx build --platform "$PLATFORM" --pull --push --sbom=true --provenance=mode=max \
             --build-arg NEXT_DEPLOYMENT_ID="$NEXT_DEPLOYMENT_ID" \
             --build-arg PUBLIC_ORIGIN_ALLOWLIST="$PUBLIC_ORIGIN_ALLOWLIST" \
@@ -122,14 +137,16 @@ jobs:
             --input /image.tar --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
             --exit-code 1 --format json > evidence/scan.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: always()
         with:
-          name: native-${{ matrix.arch }}-${{ github.run_attempt }}
+          name: native-${{ github.run_id }}-${{ github.sha }}-${{ matrix.arch }}-${{ github.run_attempt }}
           path: evidence/
           retention-days: ${{ env.STATIC_RETENTION_DAYS }}
           if-no-files-found: error
   publish:
-    needs: native
+    needs: [gates, native]
+    env:
+      NEXT_DEPLOYMENT_ID: ${{ needs.gates.outputs.deployment }}
+      EXPECTED_CONFIG: ${{ needs.gates.outputs.config }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -156,13 +173,19 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           refs=()
-          for arch in amd64 arm64; do
-            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "native-$arch-$GITHUB_RUN_ATTEMPT" -D "$arch"
-            ref=$(cat "$arch/ref")
-            [[ "$ref" == "$image@sha256:"* ]]
-            refs+=("$ref")
-          done
           mkdir release
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api --paginate --slurp "$api/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > artifacts.json
+          gh api --paginate --slurp "$api/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" > jobs.json
+          for arch in amd64 arm64; do
+            artifact=$(node scripts/release-evidence.mjs select "$arch")
+            gh api "$api/artifacts/$artifact/zip" > "$arch.zip"
+            checksum=$(jq -er '.digest | sub("^sha256:"; "")' "release/$arch.json")
+            echo "$checksum  $arch.zip" | sha256sum --check -
+            unzip -q "$arch.zip" -d "$arch"
+            node scripts/release-evidence.mjs verify "$arch"
+            refs+=("$(cat "$arch/ref")")
+          done
           for file in BUILD_ID manifest.json config.sha256; do
             cmp "amd64/$file" "arm64/$file"
             cp "amd64/$file" release/

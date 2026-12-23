@@ -1479,7 +1479,7 @@ function UserRolePanel({
         {!hasLoadedPermissions && selectedUser ? <div className="p-4" role="status"><p>{message || t("common.loading")}</p>{message ? <button className="button-secondary focus-ring mt-2" type="button" onClick={() => { setMessage(""); setLoadAttempt((value) => value + 1); }}>{t("common.retry")}</button> : null}</div> : null}
         <fieldset disabled={!canWrite || !hasLoadedPermissions || saving || addingNodes} className="contents">
       {!selectedUser ? (
-        <EmptyState text={t("admin.noUsers")} />
+        <EmptyState text={t(users.length ? "admin.chooseUser" : "admin.noUsers")} />
       ) : (
         <>
           {protectedBindings.length > 0 ? (

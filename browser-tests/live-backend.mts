@@ -157,7 +157,7 @@ test("Live backend: cookie login, persistent favorites, language changes, deleti
         logoutRequests.push(url.pathname);
       }
     });
-    await page.locator("header").getByRole("link", { name: identity.username, exact: true }).focus();
+    await page.locator("header").getByRole("button", { name: identity.username, exact: true }).click();
     const confirmed = page.waitForResponse(response => response.url() === `${api}/api/v1/auth/logout/if-current`
       && response.request().method() === "POST");
     await page.getByRole("button", { name: "Log out", exact: true }).click();

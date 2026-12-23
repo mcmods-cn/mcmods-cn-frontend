@@ -243,7 +243,7 @@ test("SEC046 IndexedDB import recovery never gives another account a persisted j
     },stamp);
     await page.goto(`${fixture.origin}/mods/fixture-mod/data/edit?version=version01&import=exporter`);await started.promise;
     account="actor0002";await page.evaluate(()=>window.dispatchEvent(new StorageEvent("storage",{key:"mcmods-auth-sync",newValue:"login:actor0002"})));
-    await page.locator('a[title="actor0002"]').waitFor();
+    await page.locator('header button[title="actor0002"]').waitFor();
     await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[accept=".zip,application/zip"]')?.disabled===false);
     late.resolve({data:job("ready")});await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     assert.deepEqual(reads,[{account:"actor0001",path:"/api/v1/mods/fixture-mod/export-imports/private-job"}]);
@@ -784,6 +784,7 @@ test("four community resource cards share one rotation clock, release it and res
       });
       window.addEventListener("advance-card-clock", () => { for (const tick of clocks.values()) tick(); });
     });
+    await page.setViewportSize({ width: 1440, height: 1550 });
     for (const reducedMotion of ["no-preference", "reduce"] as const) {
       await page.emulateMedia({ reducedMotion });
       await page.goto(fixture.origin + "/news");
@@ -791,10 +792,30 @@ test("four community resource cards share one rotation clock, release it and res
       assert.equal(await page.getByText("AA", { exact: true }).count(), 4);
       const active = () => page.locator("html").getAttribute("data-resource-clocks");
       if (reducedMotion === "no-preference") {
+        await page.waitForFunction(() => document.documentElement.dataset.resourceClocks === "1");
         assert.equal(await active(), "1");
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.waitForFunction(() => document.documentElement.dataset.resourceClocks === "0");
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        await page.waitForFunction(() => document.documentElement.dataset.resourceClocks === "1");
         await page.evaluate(() => dispatchEvent(new Event("advance-card-clock")));
         await page.getByText("BB", { exact: true }).first().waitFor();
+        await page.waitForFunction(() => document.querySelectorAll("main a[href^='/news/']").length >= 4);
         assert.equal(await page.getByText("BB", { exact: true }).count(), 4);
+        const last = page.getByText("BB", { exact: true }).last();
+        await last.evaluate(el => new Promise<void>(resolve => {
+          const card = el.closest("a")!;
+          const observer = new IntersectionObserver(([entry]) => {
+            if (!entry.isIntersecting) { observer.disconnect(); resolve(); }
+          });
+          observer.observe(card);
+          card.style.transition = "none";
+          card.style.transform = "translateY(2000px)";
+        }));
+        await page.evaluate(() => dispatchEvent(new Event("advance-card-clock")));
+        await page.getByText("AA", { exact: true }).first().waitFor();
+        assert.equal(await page.getByText("AA", { exact: true }).count(), 3);
+        assert.equal(await page.getByText("BB", { exact: true }).count(), 1);
         const search = page.locator('main input[type="search"]').first();
         await search.fill("empty");
         await search.press("Enter");
@@ -832,7 +853,7 @@ test("resource properties display reported zero, fractional and missing values d
   });
   try {
     const { page } = browser;
-    await page.goto(fixture.origin + "/mods/fixture-mod/resources/resource01?version=absent01");
+    await page.goto(fixture.origin + "/mods/fixture-mod/resources/resource01?version=absent001");
     await page.getByText("This resource has no entry for the requested version.", { exact: true }).waitFor();
     assert.deepEqual(similarVersions, []);
     assert.equal(await page.getByRole("heading", { name: "Reported numbers" }).count(), 0);

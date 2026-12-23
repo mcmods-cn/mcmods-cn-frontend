@@ -1,5 +1,7 @@
 "use client";
 
+const imageLimits = { small: 32, large: 128, max: 1024 };
+
 import Image from "next/image";
 import { NumericResourceIcons } from "./resource-icons";
 import { useRouter } from "next/navigation";
@@ -418,8 +420,8 @@ function ModContentResourceEditorSession({
   async function uploadCroppedIcon(output: SquareCropOutput) {
     if (!token || uploadingAsset || busy) { URL.revokeObjectURL(output.previewUrl); return; }
     setError("");
-    const icon32 = output.files.get(32);
-    const icon128 = output.files.get(128);
+    const icon32 = output.files.get(imageLimits.small);
+    const icon128 = output.files.get(imageLimits.large);
     if (!icon32 || !icon128) {
       URL.revokeObjectURL(output.previewUrl);
       setError(t("resourceEditor.cropFailed"));
@@ -723,8 +725,8 @@ function ModContentResourceEditorSession({
     </section>
     <SquareImageCropDialog
       file={cropRequest?.file}
-      minimumSize={128}
-      outputSizes={[32, 128]}
+      minimumSize={imageLimits.large}
+      outputSizes={[imageLimits.small, imageLimits.large]}
       onCancel={() => setCropRequest(undefined)}
       onConfirm={(output) => {
         setCropRequest(undefined);
@@ -754,7 +756,8 @@ function ResourceAssetPanel({
   const { t } = useI18n();
   return <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
     <h2 className="text-xl font-black">{t("resourceEditor.assetsTitle")}</h2>
-    <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("resourceEditor.assetsDescription")}</p>
+    <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("resourceEditor.assetsDescription", imageLimits)}</p>
+    <p className="text-sm leading-6 text-[var(--muted)]">{t("resourceEditor.renderHint", imageLimits)}</p>
     <div className="mt-4 grid gap-4 lg:grid-cols-2">
       <AssetUploadCard
         emptyText={iconFileId ? t("resourceEditor.assetUnavailable", { id: iconFileId }) : t("resourceEditor.iconEmpty")}

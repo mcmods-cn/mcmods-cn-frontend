@@ -686,7 +686,11 @@ for (const scenario of ["pending owner", "review-only viewer", "private approved
       assert.equal(await apply.isDisabled(), true);
       assert.equal(await wardrobe.isEnabled(), owner);
       if (approved) {
-        await page.getByRole("combobox", { name: "Apply to player profile", exact: true }).selectOption(privateProfile.publicId);
+        const profiles = page.getByRole("combobox", { name: "Apply to player profile", exact: true });
+        assert.equal(await profiles.locator("option:disabled").count(), 1);
+        await page.getByRole("checkbox", { name: "Show compatible profiles only" }).check();
+        assert.equal(await profiles.locator("option").count(), 1);
+        await profiles.selectOption(privateProfile.publicId);
         await apply.click();
         await page.getByRole("button", { name: "Remove from wardrobe", exact: true }).waitFor();
         assert.equal(writes.length, 1);

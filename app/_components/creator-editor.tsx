@@ -297,6 +297,14 @@ function CreatorEditorForm({ detail, initialKind, token }: { detail: CreatorDeta
       if (request.signal.aborted) return;
       const publicId = editing ? detail!.creator.publicId : "publicId" in result ? result.publicId : "";
       const targetUrl = `${creatorBaseHref(kind)}/${publicId}`;
+      if (!editing) {
+        const picker = new URLSearchParams(location.hash.slice(1)).get("picker");
+        if (picker && /^[a-f0-9-]{36}$/.test(picker) && "BroadcastChannel" in window) {
+          const channel = new BroadcastChannel("creator-picker:" + picker);
+          channel.postMessage({ publicId, status: result.reviewStatus });
+          channel.close();
+        }
+      }
       let draftCompletionFailed = false;
       try {
         await autoDraft.completeDraft({

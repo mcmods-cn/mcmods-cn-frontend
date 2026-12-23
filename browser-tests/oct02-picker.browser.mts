@@ -222,7 +222,7 @@ test("Minecraft language selection keeps keyboard focus and search within the re
     const dialog = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Select the first content language", exact: true }) });
     const search = dialog.getByPlaceholder("Search language name or region");
     await search.fill("en_us"); await search.press("Enter");
-    const option = dialog.getByRole("button", { name: "English (United States)", exact: true });
+    const option = dialog.getByRole("button", { name: "English (United States)", pressed: true, exact: true });
     await option.waitFor();
     assert.equal(await page.getByText("Username must be 1 to 32 characters.", { exact: true }).count(), 0);
     const close = dialog.getByRole("button", { name: "Close", exact: true });

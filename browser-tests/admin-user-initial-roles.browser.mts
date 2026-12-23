@@ -22,6 +22,7 @@ for (const actor of actors) test(`account creation matches the user's capabiliti
   const browser = await fixture.page(request => {
     if (request.path === "/api/v1/auth/me") return { data: {
       id: "fixture01", username: "Fixture operator", sessionMarker: "a".repeat(43),
+      roleCodes: [], permissionVersion: 1, rbacVersion: 1,
       permissionRules: rules.map(code => ({ code, allow: true, priority: 1 })),
     } };
     if (request.path === "/api/v1/admin/users" && request.method === "POST") {

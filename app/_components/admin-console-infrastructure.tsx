@@ -154,8 +154,9 @@ function NATSConfigPanel({ initialConfig, token, canWrite }: { initialConfig: NA
           <dl><dt>{t("admin.nats.url")}</dt><dd>{latest.url}</dd><dt>{t("admin.nats.username")}</dt><dd>{latest.username}</dd></dl>
           <pre className="max-h-64 overflow-auto text-xs">{JSON.stringify({ enabled: latest.enabled, subjectPrefix: latest.subjectPrefix, realtime: latest.realtime, jetStream: latest.jetStream, tasks: latest.tasks }, null, 2)}</pre>
           <p>{t("admin.nats.reviewSecrets")}</p>
-          <div className="flex flex-wrap gap-2"><button className="button-secondary focus-ring" type="button" onClick={() => acceptLatest(true)}>{t("admin.ai.applyEdits")}</button>
-            <button className="button-secondary focus-ring" type="button" onClick={() => acceptLatest(false)}>{t("admin.ai.discardEdits")}</button></div>
+          <p className="text-sm text-[var(--muted)]">{t("admin.ai.discardHelp")}</p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap"><button className="button-secondary focus-ring" type="button" onClick={() => acceptLatest(true)}>{t("admin.ai.applyEdits")}</button>
+            <button className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={() => acceptLatest(false)}>{t("admin.ai.discardEdits")}</button></div>
         </>}
       </section>}
       <section className="surface grid gap-2 rounded-lg p-4 text-sm wrap-anywhere" aria-label={t("admin.nats.fleet")}>
@@ -490,9 +491,10 @@ function ModImportConfigPanel({ token, canWrite }: { token: string; canWrite: bo
             <div><dt>{t("admin.modImport.timeout")}</dt><dd>{latest.requestTimeoutSeconds}</dd></div>
             {importProviders.map(key => <div key={key}><dt>{t(`admin.modImport.providers.${key}`)}</dt>
               <dd>{latest[key].baseUrl} · {t(latest[key].enabled ? "common.enabled" : "common.disabled")} · {t("admin.modImport." + (latest[key].hasToken || latest[key].hasApiKey ? "credentialPresent" : "credentialAbsent"))}</dd></div>)}
-          </dl><div className="flex flex-wrap gap-2">
+          <p className="text-sm text-[var(--muted)]">{t("admin.ai.discardHelp")}</p>
+          </dl><div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <button className="button-primary focus-ring" type="button" disabled={saving} onClick={() => acceptLatest(true)}>{t("admin.ai.applyEdits")}</button>
-            <button className="button-secondary focus-ring" type="button" disabled={saving} onClick={() => acceptLatest(false)}>{t("admin.ai.discardEdits")}</button>
+            <button className="button-secondary focus-ring text-[var(--red)]" type="button" disabled={saving} onClick={() => acceptLatest(false)}>{t("admin.ai.discardEdits")}</button>
           </div></>}
       </section>}
       <fieldset className="grid min-w-0 gap-4" aria-label={t("admin.modImport.title")} disabled={!writable || saving}>

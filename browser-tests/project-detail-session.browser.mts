@@ -79,12 +79,12 @@ test("the mod detail drops pending data before a different account resolves", { 
     submitter = false;
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:actorB" })));
     await verifyingNextActor.promise;
-    await page.locator('a[title="actorA"]').waitFor({ state: "detached" });
+    await page.locator('header button[title="actorA"]').waitFor({ state: "detached" });
     assert.equal(await page.getByRole("heading", { name: new RegExp(pendingTitle) }).count(), 0, "clear the previous account's pending project during verification");
     assert.equal(await page.getByText(pendingBody, { exact: true }).count(), 0);
 
     finishVerification.resolve();
-    await page.locator('a[title="actorB"]').waitFor();
+    await page.locator('header button[title="actorB"]').waitFor();
     await page.getByRole("heading", { name: "This mod could not be found" }).waitFor();
     assert.equal(await page.getByText(pendingBody, { exact: true }).count(), 0);
   } finally {

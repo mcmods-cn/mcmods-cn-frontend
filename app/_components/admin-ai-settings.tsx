@@ -278,9 +278,10 @@ export function AISettingsPanel({ section, token, canWrite }: { section: AISecti
           {draft?.providers.some(provider => provider.apiKey || provider.clearApiKey) && <p className="text-sm">{t("admin.ai.reviewHiddenKey")}</p>}
           {movedKey && <p className="text-sm">{t("admin.ai.reviewKeyDestination", movedKey)}</p>}
           {!merged && <p className="text-sm">{t(latest.revision ? "admin.ai.structuralConflict" : "admin.ai.noRevision")}</p>}
-          <div className="flex flex-wrap gap-2">
+          <p className="text-sm">{t("admin.ai.discardHelp")}</p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {merged && !movedKey && <button type="button" className="button-secondary focus-ring" onClick={() => accept(latest, merged)}>{t("admin.ai.applyEdits")}</button>}
-            <button type="button" className="button-secondary focus-ring" onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
+            <button type="button" className="button-secondary focus-ring text-[var(--red)]" onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
           </div>
         </>}
     </section>}

@@ -57,7 +57,7 @@ test("a late role-catalog failure preserves the active user draft and retries on
   let writes = 0;
   const browser = await fixture.page(async ({ path, method }) => {
     if (method !== "GET" && path.startsWith("/api/v1/admin/")) writes++;
-    if (path === "/api/v1/admin/users") { userReads++; return { data: [] }; }
+    if (path === "/api/v1/admin/users") { userReads++; return { data: { items: [], hasMore: false, nextCursor: "" } }; }
     if (path === "/api/v1/admin/permissions") {
       if (++catalogReads === 1) { started.resolve(); await release.promise; return { status: 503, error: "Synthetic role catalog outage" }; }
       return { data: { permissions: [], roles: [] } };
@@ -386,7 +386,7 @@ test("NATS configuration conflicts retain drafts and require a fresh credential 
     assert.equal(await save.isDisabled(), true);
     assert.equal(await password.inputValue(), "fixture-first");
     await compare.click();
-    await page.getByRole("button", { name: "Apply my edited fields to the latest settings", exact: true }).click();
+    await page.getByRole("button", { name: "Apply my edits", exact: true }).click();
     assert.equal(await password.inputValue(), "");
     assert.equal(await clearToken.isChecked(), false);
     assert.equal(await url.inputValue(), "nats://next.example.invalid:4222");
@@ -466,7 +466,7 @@ test("an unversioned NATS read or committed receipt cannot enable another save",
     await page.locator('[data-admin-panel="nats"]').click();
     const save = page.getByRole("button", { name: "Save NATS settings", exact: true });
     const compare = page.getByRole("button", { name: "Compare with the latest settings", exact: true });
-    const discard = page.getByRole("button", { name: "Discard my draft and use the latest settings", exact: true });
+    const discard = page.getByRole("button", { name: "Discard draft", exact: true });
     await compare.waitFor();
     assert.equal(await save.isDisabled(), true);
     assert.equal(await page.getByRole("textbox", { name: "Server URL", exact: true }).isDisabled(), true);

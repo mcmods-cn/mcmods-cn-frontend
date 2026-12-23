@@ -21,9 +21,26 @@ export function checkBindings(calls, routes, records = bindings) {
       if (!routes.some(route => route.Method === method && route.Path === path)) problems.push(`Missing route: ${method} ${path}`);
     }
     if (fields && !matches.some(call => fields.every(field => call.requestFields.includes(field)))) problems.push(`Request fields changed: ${file} ${expression}`);
-    for (const match of matches) match.paths = [...new Set([...match.paths, ...paths])];
+    for (const match of matches) {
+      match.boundPaths ??= {};
+      match.boundPaths[method] = [...new Set([...(match.boundPaths[method] ?? []), ...paths])];
+    }
   }
   return problems;
+}
+
+export function classifyCandidates(call, routes) {
+  return [...new Set(call.methods)].flatMap(method => {
+    const bound = call.boundPaths?.[method] ?? [];
+    const paths = [...new Set([...(call.pathsByMethod?.[method] ?? call.paths), ...bound])];
+    if (!paths.length) paths.push("{}");
+    return paths.map(path => {
+      const matches = routes.filter(route => route.Method === method && matchesRoute(path, route.Path))
+        .map(route => route.Method + " " + route.Path);
+      const status = matches.length ? "matched" : method.includes("{}") || path.includes("{}") ? "unresolved" : "missing";
+      return { method, path, status, matches };
+    });
+  });
 }
 
 function serverRoutes(backend) {
@@ -65,7 +82,8 @@ export function inventory(backend) {
       let values = [node.head.text];
       for (const span of node.templateSpans) {
         const fragments = strings(span.expression, depth + 1);
-        values = values.flatMap(value => fragments.map(part => value + part + span.literal.text)).slice(0, 64);
+        values = values.flatMap(value => fragments.map(part => value + part + span.literal.text));
+        if (values.length > 64) return [...values.slice(0, 64), "{}"];
       }
       return values;
     }
@@ -77,6 +95,28 @@ export function inventory(backend) {
     const type = checker.getTypeAtLocation(node);
     if (type.isUnion() && type.types.every(item => item.isStringLiteral())) return type.types.map(item => item.value);
     return ["{}"];
+  }
+  function conditional(node, depth = 0) {
+    if (!node || depth > 10) return;
+    if (ts.isConditionalExpression(node)) return node;
+    if (ts.isParenthesizedExpression(node)) return conditional(node.expression, depth + 1);
+    if (ts.isIdentifier(node)) {
+      const decl = symbol(node)?.valueDeclaration;
+      if (decl && ts.isVariableDeclaration(decl) && (decl.parent.flags & ts.NodeFlags.Const)) return conditional(decl.initializer, depth + 1);
+    }
+  }
+  function branches(arg, method) {
+    // A common guard selects both the endpoint and verb for create vs update.
+    // Independent guards must still exercise every combination.
+    const pathNode = conditional(arg), verbNode = conditional(method);
+    if (!pathNode || !verbNode || pathNode.condition.getText() !== verbNode.condition.getText()) return;
+    const pairs = Object.create(null);
+    for (const branch of ["whenTrue", "whenFalse"]) {
+      for (const verb of strings(verbNode[branch])) {
+        (pairs[verb] ??= []).push(...strings(pathNode[branch]).map(path => path.split("?")[0]));
+      }
+    }
+    return pairs;
   }
   for (const source of program.getSourceFiles()) {
     const file = relative(root, source.fileName).replaceAll("\\", "/");
@@ -91,9 +131,11 @@ export function inventory(backend) {
           const property = name => options?.properties.find(item => item.name?.getText() === name)?.initializer;
           const method = property("method"), body = property("body");
           const payload = body && ts.isCallExpression(body) && body.expression.getText() === "JSON.stringify" ? body.arguments[0] : undefined;
-          const arg = node.arguments[0], paths = strings(arg).filter(path => path.startsWith("/api/v1/")).map(path => path.split("?")[0]);
+          const arg = node.arguments[0], optionsForPath = strings(arg);
+          const paths = optionsForPath.filter(path => path.startsWith("/api/v1/") || (optionsForPath.length > 1 && path.includes("{}")))
+            .map(path => path.split("?")[0]);
           calls.push({ file, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, transport,
-            expression: arg.getText(), methods: method ? strings(method) : ["GET"], paths: [...new Set(paths)],
+            expression: arg.getText(), pathsByMethod: branches(arg, method), methods: method ? strings(method) : ["GET"], paths: [...new Set(paths)],
             requestFields: payload ? checker.getPropertiesOfType(checker.getTypeAtLocation(payload)).map(field => field.name).sort() : [],
             requestExpression: body?.getText(), responseType: checker.typeToString(checker.getTypeAtLocation(node)) });
         }
@@ -103,12 +145,17 @@ export function inventory(backend) {
     visit(source);
   }
   const problems = checkBindings(calls, routes);
+  const unresolved = [];
   for (const call of calls) {
-    call.matches = routes.filter(route => call.methods.includes(route.Method) && call.paths.some(path => matchesRoute(path, route.Path))).map(route => route.Method + " " + route.Path);
-    if (call.paths.length && !call.matches.length && call.paths.every(path => !path.includes("{}"))) problems.push(`Unregistered caller: ${call.file}:${call.line} ${call.paths.join(", ")}`);
+    call.candidates = classifyCandidates(call, routes);
+    call.matches = [...new Set(call.candidates.flatMap(candidate => candidate.matches))];
+    for (const { method, path, status } of call.candidates) {
+      if (status === "missing") problems.push("Unregistered caller: " + call.file + ":" + call.line + " " + method + " " + path);
+      if (status === "unresolved") unresolved.push({ file: call.file, line: call.line, expression: call.expression, method, path });
+    }
   }
   const revision = dir => execFileSync("git", ["-c", "safe.directory=" + resolve(dir).replaceAll("\\", "/"), "rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
-  return { frontend: revision(root), backend: revision(backend), typescript: ts.version, routes, calls, unresolved: calls.filter(call => !call.matches.length).map(({ file, line, expression }) => ({ file, line, expression })), problems };
+  return { frontend: revision(root), backend: revision(backend), typescript: ts.version, routes, calls, unresolved, problems };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

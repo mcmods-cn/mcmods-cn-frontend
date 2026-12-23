@@ -46,6 +46,7 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
     ? { ...baseTexture, name: localization.name || baseTexture.name, description: localization.summary || baseTexture.description }
     : baseTexture;
   const [profiles, setProfiles] = useState<PlayerProfile[]>([]);
+  const [compatibleOnly, setCompatibleOnly] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState("");
   const [view3D, setView3D] = useState(true);
   const [outerLayer, setOuterLayer] = useState(true);
@@ -102,7 +103,9 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
     return () => controller.abort();
   }, [profileAttempt, ready, token]);
 
-  const selected = profiles.find(profile => profile.publicId === selectedProfile);
+  const compatible = (profile: typeof profiles[number]) => texture?.reviewStatus === "approved" && (texture.visibility !== "private" || profile.visibility === "private");
+  const options = compatibleOnly ? profiles.filter(compatible) : profiles;
+  const selected = options.find(profile => profile.publicId === selectedProfile) ?? options.find(compatible);
   const privateMismatch = texture?.visibility === "private" && selected?.visibility !== "private";
   const canApply = texture?.canUse && texture.reviewStatus === "approved" && selected && !privateMismatch && hasPermission(user, "skin.profile.write");
 
@@ -130,7 +133,7 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
     setBusy("apply");
     try {
       const updated = await updatePlayerTextures(
-        selectedProfile,
+        selected.publicId,
         texture.kind === "skin" ? { skinPublicId: texture.publicId } : { capePublicId: texture.publicId },
         token,
       );
@@ -224,9 +227,10 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
             {token && profiles.length ? (
               <section className="surface rounded-lg p-5">
                 <h2 className="font-black">{t("skins.applyToProfile")}</h2>
-                <p className="mt-1 text-sm text-[var(--muted)]">{t(texture.reviewStatus !== "approved" ? "skins.applyApprovalHint" : privateMismatch ? "skins.applyPrivateHint" : "skins.selectProfileHint")}</p>
-                <select aria-label={t("skins.applyToProfile")} className="field mt-4" disabled={Boolean(busy)} value={selectedProfile} onChange={(event) => setSelectedProfile(event.target.value)}>
-                  {profiles.map((profile) => <option key={profile.publicId} value={profile.publicId}>{profile.name}</option>)}
+                <p className="mt-1 text-sm text-[var(--muted)]">{t(texture.reviewStatus !== "approved" ? "skins.applyApprovalHint" : texture.visibility === "private" ? "skins.applyPrivateHint" : "skins.selectProfileHint")}</p>
+                <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={compatibleOnly} onChange={e => setCompatibleOnly(e.target.checked)} />{t("skins.compatibleOnly")}</label>
+                <select aria-label={t("skins.applyToProfile")} className="field mt-4" disabled={Boolean(busy)} value={selected?.publicId ?? ""} onChange={(event) => setSelectedProfile(event.target.value)}>
+                  {options.map((profile) => <option disabled={!compatible(profile)} key={profile.publicId} value={profile.publicId}>{profile.name}</option>)}
                 </select>
                 <button className="button-primary focus-ring mt-3 w-full" disabled={!canApply || Boolean(busy)} type="button" onClick={() => void applyTexture()}>{busy === "apply" ? t("skins.saving") : t("skins.apply")}</button>
               </section>

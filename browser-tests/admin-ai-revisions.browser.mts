@@ -146,7 +146,7 @@ test("Concurrent AI editors compare the active revision and reapply only edited 
     assert.equal(await latest.getByPlaceholder("Description",{exact:true}).inputValue(),"Other administrator's notes");
     assert.equal(await latest.locator('input[type="password"]').inputValue(),"");
     assert.equal(writes.length,2);
-    await a.page.getByRole("button",{name:"Apply my edited fields to the latest settings"}).click();
+    await a.page.getByRole("button",{name:"Apply my edits"}).click();
     assert.equal(await a.page.getByPlaceholder("Description",{exact:true}).inputValue(),"Other administrator's notes");
     assert.equal(await password(a.page).inputValue(),"synthetic-draft-value");
     await save(a.page).click();await closeNotice(a.page,"AI config saved");
@@ -230,9 +230,9 @@ test("Conflict review never carries a local replacement key to a destination cha
     await owned.page.getByRole("button",{name:"Compare with the latest settings"}).click();
     const comparison = owned.page.getByRole("alert");
     await comparison.getByText("The destination for archive is now https://replacement.example.invalid.",{exact:false}).waitFor();
-    assert.equal(await comparison.getByRole("button",{name:"Apply my edited fields to the latest settings"}).count(),0);
+    assert.equal(await comparison.getByRole("button",{name:"Apply my edits"}).count(),0);
     assert.equal(await owned.page.getByRole("group",{name:"Your unsaved changes"}).locator('input[type="password"]').inputValue(),"for-the-original-host-only");
-    await comparison.getByRole("button",{name:"Discard my draft and use the latest settings"}).click();
+    await comparison.getByRole("button",{name:"Discard draft"}).click();
     assert.equal(await password(owned.page).inputValue(),"");
     assert.equal(await owned.page.getByPlaceholder("Base URL").inputValue(),current.providers[0].baseUrl);
     assert.equal(writes,1);
@@ -293,11 +293,11 @@ test("Mixed-version responses preserve the revision on every PUT and lock edits 
     await page.getByRole("button", { name: "Compare with the latest settings" }).click();
     const comparison = page.getByRole("alert");
     await comparison.getByText("This server does not provide a revision", { exact: false }).first().waitFor();
-    assert.equal(await comparison.getByRole("button", { name: "Apply my edited fields to the latest settings" }).count(), 0);
+    assert.equal(await comparison.getByRole("button", { name: "Apply my edits" }).count(), 0);
     assert(await save(page).isDisabled());
     const draft = page.getByRole("group", { name: "Your unsaved changes" });
     assert.equal(await draft.locator('input[type="password"]').inputValue(), "synthetic-pending-key");
-    await comparison.getByRole("button", { name: "Discard my draft and use the latest settings" }).click();
+    await comparison.getByRole("button", { name: "Discard draft" }).click();
     assert(await save(page).isDisabled());
     assert.equal(await password(page).inputValue(), "");
     assert.equal(reads, 2);

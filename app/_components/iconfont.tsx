@@ -11,23 +11,27 @@ export function IconfontLoader({ symbolUrl, integrity }: { symbolUrl?: string; i
     const sri = normalizeIconfontIntegrity(integrity);
     const identity = `${url}#${sri}`;
     if (!url || !sri) return;
-    // The script owns the one-shot event, including intervals between React mounts.
-    if (Array.from(document.scripts).some((item) => item.dataset.mcmodsIconfont === identity)) return;
-    const script = document.createElement("script");
-    script.src = url;
-    script.async = true;
-    script.integrity = sri;
-    script.crossOrigin = "anonymous";
-    script.referrerPolicy = "no-referrer";
-    script.dataset.mcmodsIconfont = identity;
-    function settled() {
-      script.removeEventListener("load", settled);
-      script.removeEventListener("error", settled);
-      notifyIconfontChange();
+    let timer = 0;
+    let disposed = false;
+    function load(attempt: number) {
+      if (disposed || Array.from(document.scripts).some(item => item.dataset.mcmodsIconfont === identity)) return;
+      const script = document.createElement("script");
+      script.src = url;
+      script.async = true;
+      script.integrity = sri;
+      script.crossOrigin = "anonymous";
+      script.referrerPolicy = "no-referrer";
+      script.dataset.mcmodsIconfont = identity;
+      script.onload = () => notifyIconfontChange();
+      script.onerror = () => {
+        script.remove();
+        notifyIconfontChange();
+        if (!disposed && attempt < 2) timer = window.setTimeout(() => load(attempt + 1), 500 * 2 ** attempt);
+      };
+      document.head.appendChild(script);
     }
-    script.addEventListener("load", settled);
-    script.addEventListener("error", settled);
-    document.head.appendChild(script);
+    queueMicrotask(() => load(0));
+    return () => { disposed = true; window.clearTimeout(timer); };
   }, [integrity, symbolUrl]);
   return null;
 }

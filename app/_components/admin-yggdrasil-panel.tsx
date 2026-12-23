@@ -134,9 +134,10 @@ export function AdminYggdrasilPanel({ initialConfig, token }: { initialConfig: A
         {latest && <><h3 className="font-bold">{t("admin.ai.serverVersion")}</h3><dl className="grid gap-2 sm:grid-cols-2">{writableFields.map(field => <div key={field}>
           <dt>{t(`admin.yggdrasil.${field}`)}</dt><dd className="whitespace-pre-wrap break-words font-mono text-sm">{Array.isArray(latest[field]) ? latest[field].join("\n") : String(latest[field])}</dd>
         </div>)}</dl>
-          {revisionIsValid(latest.revision) && <div className="flex flex-wrap gap-2">
+          <p className="text-sm text-[var(--muted)]">{t("admin.ai.discardHelp")}</p>
+          {revisionIsValid(latest.revision) && <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <button className="button-secondary focus-ring" type="button" onClick={() => applyEdits(latest)}>{t("admin.ai.applyEdits")}</button>
-            <button className="button-secondary focus-ring" type="button" onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
+            <button className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
           </div>}
         </>}
       </section> : null}

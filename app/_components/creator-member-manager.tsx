@@ -168,7 +168,8 @@ function CreatorMemberManagerContent({ publicId }: { publicId: string }) {
             <p>{t("admin.ai.structuralConflict")}</p>
             <ul>{conflict.latest.members.map((member) => <li key={`${member.creatorId}:${member.role.id}`}>{member.name} · {member.role.name} · {member.title}</li>)}</ul>
             <button className="button-secondary" type="button" onClick={() => { setDetail(conflict.latest); setMembers(conflict.merged); setConflict(undefined); }}>{t("admin.ai.applyEdits")}</button>
-            <button className="button-secondary" type="button" onClick={() => { setDetail(conflict.latest); setMembers(teamMembers(conflict.latest)); setConflict(undefined); }}>{t("admin.ai.discardEdits")}</button>
+            <p className="text-sm">{t("admin.ai.discardHelp")}</p>
+            <button className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={() => { setDetail(conflict.latest); setMembers(teamMembers(conflict.latest)); setConflict(undefined); }}>{t("admin.ai.discardEdits")}</button>
           </div>}
         </section>
 

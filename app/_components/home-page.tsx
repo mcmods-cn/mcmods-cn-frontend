@@ -1,5 +1,7 @@
 "use client";
 
+import { communityCategoryLabel } from "../_lib/community-category.mts";
+
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -40,11 +42,11 @@ async function loadHotMods(signal: AbortSignal) {
   return (result.items ?? []).map(fromMod);
 }
 async function loadModpacks(signal: AbortSignal) {
-  const result = await apiRequest<BackendModpackList>("/api/v1/modpacks?sort=published&order=desc&limit=4&offset=0", { signal, cache: "no-store" });
+  const result = await apiRequest<BackendModpackList>("/api/v1/modpacks?sort=published&order=desc&limit=6&offset=0", { signal, cache: "no-store" });
   return (result.items ?? []).map(fromModpack);
 }
 async function loadPlugins(signal: AbortSignal, locale: string) {
-  const result = await apiRequest<SimpleProjectList>(`/api/v1/content-projects/plugin?sort=published&order=desc&limit=4&offset=0&locale=${encodeURIComponent(locale)}`, { signal, cache: "no-store" });
+  const result = await apiRequest<SimpleProjectList>(`/api/v1/content-projects/plugin?sort=published&order=desc&limit=6&offset=0&locale=${encodeURIComponent(locale)}`, { signal, cache: "no-store" });
   return (result.items ?? []).map((item) => fromSimpleProject(item, locale));
 }
 async function loadTutorials(signal: AbortSignal) {
@@ -177,8 +179,8 @@ function ResourceVisual({ icon, name, large = false }: { icon: string; name: str
 }
 
 function CommunityCard({ item, featured }: { item: CommunityPostSummary; featured: boolean }) {
-  const { locale } = useI18n();
-  return <Link className={`focus-ring group grid overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] transition hover:border-[var(--accent)] ${featured ? "sm:col-span-2 sm:grid-cols-[minmax(180px,.8fr)_1.2fr]" : "grid-cols-[96px_1fr]"}`} href={`/${communityPostCollection(item.kind)}/${item.id}`}><div className={`relative bg-[linear-gradient(145deg,var(--accent-soft),var(--panel-subtle))] ${featured ? "min-h-48" : "min-h-28"}`}>{item.coverUrl ? <Image unoptimized fill alt="" className="object-cover" src={communityPostCoverURL(item.coverUrl)} /> : <span aria-hidden="true" className="grid h-full place-items-center text-3xl font-black text-[var(--accent)] opacity-70">{resourceInitials(item.title)}</span>}</div><div className={featured ? "p-5" : "min-w-0 p-3"}><p className="text-xs font-bold text-[var(--accent)]">{item.category || item.minecraftVersions[0] || "Minecraft"}</p><h3 className={`${featured ? "mt-2 text-xl sm:text-2xl" : "mt-1 text-sm"} line-clamp-2 font-black group-hover:text-[var(--accent)]`}>{item.title}</h3><p className="mt-2 text-xs text-[var(--muted)]">{item.authorName} · {formatDate(item.createdAt, locale)}</p>{featured ? <p className="mt-3 line-clamp-2 text-sm leading-6 text-[var(--muted)]">{plainExcerpt(item.summary)}</p> : null}</div></Link>;
+  const { locale, t } = useI18n();
+  return <Link className={`focus-ring group grid overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] transition hover:border-[var(--accent)] ${featured ? "sm:col-span-2 sm:grid-cols-[minmax(180px,.8fr)_1.2fr]" : "grid-cols-[96px_1fr]"}`} href={`/${communityPostCollection(item.kind)}/${item.id}`}><div className={`relative bg-[linear-gradient(145deg,var(--accent-soft),var(--panel-subtle))] ${featured ? "min-h-48" : "min-h-28"}`}>{item.coverUrl ? <Image unoptimized fill alt="" className="object-cover" src={communityPostCoverURL(item.coverUrl)} /> : <span aria-hidden="true" className="grid h-full place-items-center text-3xl font-black text-[var(--accent)] opacity-70">{resourceInitials(item.title)}</span>}</div><div className={featured ? "p-5" : "min-w-0 p-3"}><p className="text-xs font-bold text-[var(--accent)]">{communityCategoryLabel(t, item.kind, item.category || "") || item.minecraftVersions[0] || "Minecraft"}</p><h3 className={`${featured ? "mt-2 text-xl sm:text-2xl" : "mt-1 text-sm"} line-clamp-2 font-black group-hover:text-[var(--accent)]`}>{item.title}</h3><p className="mt-2 text-xs text-[var(--muted)]">{item.authorName} · {formatDate(item.createdAt, locale)}</p>{featured ? <p className="mt-3 line-clamp-2 text-sm leading-6 text-[var(--muted)]">{plainExcerpt(item.summary)}</p> : null}</div></Link>;
 }
 
 function NewsRow({ item }: { item: CommunityPostSummary }) {
