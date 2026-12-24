@@ -189,6 +189,19 @@ test("M-359 M-1414 pending receipt prevents duplicate proof forms, rejected mate
   let state = "pending",
     writes = 0;
   const { page, close } = await fixture.page((req) => {
+    if (req.path.endsWith("/editor-applications/application001")) {
+      assert.equal(req.method, "PATCH");
+      const input = JSON.parse(req.body);
+      assert.equal(input.revision, "r1");
+      if (input.action === "correct") {
+        assert.equal(input.proofMarkdown, "Correction");
+        assert.deepEqual(input.attachmentIds, ["file00001"]);
+      } else {
+        assert.equal(input.action, "withdraw");
+        state = "withdrawn";
+      }
+      return { data: { id: "application001", status: state } };
+    }
     if (!req.path.endsWith("/editor-applications")) return support(req);
     if (req.method === "GET") {
       assert.equal(req.url.searchParams.get("limit"), "1");
@@ -199,6 +212,7 @@ test("M-359 M-1414 pending receipt prevents duplicate proof forms, rejected mate
           items: [
             {
               id: state === "pending" ? "application001" : "application002",
+              revision: "r1",
               status: state,
               createdAt: stamp,
               proofMarkdown: "Previous evidence",
@@ -247,6 +261,16 @@ test("M-359 M-1414 pending receipt prevents duplicate proof forms, rejected mate
     await dialog.locator("button[type=submit]").click();
     await dialog.getByText(/Pending review.*application001/).waitFor();
     assert.equal(writes, 1);
+    await dialog.getByRole("button", { name: "Correct evidence" }).click();
+    await dialog.locator("textarea").fill("Correction");
+    await dialog.locator("button[type=submit]").click();
+    await dialog.getByRole("status").filter({ hasText: "application001" }).waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await open.click();
+    page.once("dialog", prompt => void prompt.accept());
+    await dialog.getByRole("button", { name: "Withdraw request" }).click();
+    await dialog.getByText(/Withdrawn.*application002/).waitFor();
   } finally {
     await close();
   }
@@ -408,7 +432,8 @@ test("M-206 M-738 same-kind conflicts prevent writes, and a changed binding afte
         puts++;
         const saved = data();
         const items = JSON.parse(req.body).items;
-        states[1].interval = items[1].interval;
+        assert.deepEqual(items.map((item: {kind: string}) => item.kind), ["changelog"]);
+        states[1].interval = items[0].interval;
         version++;
         return { data: saved };
       }

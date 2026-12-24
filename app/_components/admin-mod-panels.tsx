@@ -10,7 +10,7 @@ import { useI18n } from "../_lib/i18n-provider";
 import { MinecraftVersionPicker } from "./minecraft-version-picker";
 import { navigateAdmin, useAdminDirty, useAdminQuery } from "./admin-navigation";
 import { contentReviewHistoryHref, reviewChanges } from "../_lib/admin-review-preview.mts";
-import { AdminReviewPreview } from "./admin-review-preview";
+import { AdminReviewPreview, CatalogReviewPreview } from "./admin-review-preview";
 import { formatBytes } from "../_lib/oss-upload";
 import { useAuthSnapshot } from "../_lib/auth";
 import { LoginRequiredState } from "./page-feedback";
@@ -320,7 +320,7 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
     const generation = requestGeneration.current;
     const url = "reviewUrl" in item ? item.reviewUrl : `/api/v1/admin/project-editor-applications/${item.id}`;
     try {
-      await apiRequest(url, { method: "PATCH", body: JSON.stringify({ status, note: notes[reviewKey(item)] ?? "" }) }, token);
+      await apiRequest(url, { method: "PATCH", body: JSON.stringify({ status, note: notes[reviewKey(item)] ?? "", revision: "reviewUrl" in item ? undefined : item.revision }) }, token);
       if (generation !== requestGeneration.current) return;
       setReceipt(t("admin.flow.accepted", { id: item.id }));
       setNotes(current => ({ ...current, [reviewKey(item)]: "" }));
@@ -401,7 +401,10 @@ function reviewKey(item: ReviewItem) {
 }
 
 function isUnavailable(item: ReviewItem) {
-  return "reviewUrl" in item && ["catalog", "localization"].includes(item.source);
+  return "reviewUrl" in item && ["catalog", "localization"].includes(item.source) &&
+    (item.reviewUrl !== "/api/v1/content-revisions/" + item.id || !/^[a-z0-9]{9}$/.test(item.id) ||
+      !(item.source === "localization" ? item.aggregateType === "catalog_localization" :
+        /^catalog_editor_(resource|tag|recipe_type|recipe_template|recipe)$/.test(item.aggregateType)));
 }
 
 function ReviewCard({ item, token, open, toggle, note, setNote, decide, attachment }: {
@@ -414,6 +417,13 @@ function ReviewCard({ item, token, open, toggle, note, setNote, decide, attachme
   const preview = content && ["mod", "modpack", "simple_project", "project_changelog"].includes(item.aggregateType);
   const ref = useRef<HTMLElement>(null);
   useEffect(() => { if (open) ref.current?.focus(); }, [open]);
+  const actions = <>
+      <textarea className="field min-h-20 resize-y" value={note} placeholder={t("admin.reviews.notePlaceholder")} onChange={event => setNote(event.target.value)} />
+      <div className="flex flex-wrap justify-end gap-2">
+        <button className="button-secondary focus-ring" type="button" onClick={() => decide("rejected")}>{t("admin.reviews.reject")}</button>
+        <button className="button-primary focus-ring" type="button" onClick={() => decide("approved")}>{t("admin.reviews.approve")}</button>
+      </div>
+  </>;
   return <article className="surface focus-ring min-w-0 space-y-3 p-4 [overflow-wrap:anywhere]" ref={ref} tabIndex={-1} id={"review-" + item.id}
     onKeyDown={event => {
       if (event.target !== event.currentTarget || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
@@ -435,12 +445,9 @@ function ReviewCard({ item, token, open, toggle, note, setNote, decide, attachme
     {!content && item.attachments.map(file => <button key={file.id} className="button-secondary focus-ring" type="button"
       onClick={() => attachment(file.id)}>{file.originalName} · {formatBytes(file.sizeBytes)}</button>)}
     {preview && <AdminReviewPreview revisionId={item.id} token={token} open={open} toggle={toggle} target={item} />}
-    {isUnavailable(item) ? <p role="alert">{t("admin.flow.unavailable")}</p> : <>
-      <textarea className="field min-h-20 resize-y" value={note} placeholder={t("admin.reviews.notePlaceholder")} onChange={event => setNote(event.target.value)} />
-      <div className="flex flex-wrap justify-end gap-2">
-        <button className="button-secondary focus-ring" type="button" onClick={() => decide("rejected")}>{t("admin.reviews.reject")}</button>
-        <button className="button-primary focus-ring" type="button" onClick={() => decide("approved")}>{t("admin.reviews.approve")}</button>
-      </div>
-    </>}
+    {isUnavailable(item) ? <p role="alert">{t("admin.flow.unavailable")}</p> :
+      content && ["catalog", "localization"].includes(item.source)
+        ? <CatalogReviewPreview key={item.id + item.aggregateType} id={item.id} aggregate={item.aggregateType} token={token} open={open} toggle={toggle}>{actions}</CatalogReviewPreview>
+        : actions}
   </article>;
 }

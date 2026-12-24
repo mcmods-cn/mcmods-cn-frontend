@@ -40,7 +40,8 @@ test("390 × 844 favorites wrap long bilingual names and retain readable initial
   for (const lang of ["zh-CN", "en-US"]) {
     let broken = false;
     const { page, close } = await visit(({ path }) => {
-      if (path.endsWith("/profile-settings")) return { data: { ...profile, avatarUrl: broken ? "https://bad.example.test/broken.png" : "" } };
+      if (path === "/broken.png") return { status: 404, error: "Missing avatar" };
+      if (path.endsWith("/profile-settings")) return { data: { ...profile, avatarUrl: broken ? "https://api.example.test/broken.png" : "" } };
       if (path.endsWith("/folder001/items")) return { data: pageOf(titles.map((primaryName, i) => ({
         entityType: "mod", entityPublicId: "favitem0" + i, metadata: { primaryName },
       }))) };

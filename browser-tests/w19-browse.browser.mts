@@ -161,7 +161,10 @@ for (const language of ["en-US", "zh-CN"]) test("M-754 M-972 M-1692 gallery prev
     if (request.path === "/api/v1/auth/me") return guest;
     if (request.path === "/api/v1/mods/sample") return { data: { ...record, galleryImages } };
     return related(request);
-  }, phone);
+  }, { ...phone, expectedFailures: [
+    { method: "GET", path: "/api/v1/auth/me", status: 401, count: 1 },
+    { method: "GET", path: "/_next/image", status: 503, count: 1 },
+  ] });
   const { page } = browser;
   const firstImage = Promise.withResolvers<void>();
   let requests = 0;

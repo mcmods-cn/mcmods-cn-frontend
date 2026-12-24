@@ -37,7 +37,7 @@ test("OCT02-R-016: skin detail retries the failed texture read without writing",
       assert.equal(method, "GET");
       return ++reads === 1 ? { status: 503, error: "Synthetic texture read unavailable" } : { data: skin };
     }
-    if (path === "/api/v1/users/me/player-profiles") return { data: [profile] };
+    if (path === "/api/v1/users/me/player-profiles") return { data: { items: [profile] } };
     if (path === "/api/v1/content/skin0001") return { status: 404, error: "No localized fixture" };
     if (path === "/api/v1/projects/skin0001/follow") return { data: { followed: false, notificationsEnabled: false } };
     if (path === "/api/v1/comment-targets/skin/skin0001/comments") return { data: emptyComments };
@@ -58,7 +58,7 @@ test("OCT02-R-016: profile-list failure remains visible beside a skin and retry 
   const release = Promise.withResolvers<void>();
   let writes = 0;
   const browser = await fixture.page(async ({ path, method }) => {
-    if (path === "/api/v1/auth/me") return { data: reader };
+    if (path === "/api/v1/auth/me") return { data: { ...reader, permissionRules: [{ code: "skin.profile.write", priority: 100, allow: true }] } };
     if (path === "/api/v1/skins/skin0001") { textureReads++; return { data: skin }; }
     if (path === "/api/v1/users/me/player-profiles") {
       assert.equal(method, "GET");
@@ -216,7 +216,7 @@ test("OCT02-FP-063: source binding retains its form after await and refresh erro
 test("P1 running a changed source saves only that kind and retains the other unsaved settings", { timeout: 30_000 }, async () => {
   const base = "/api/v1/projects/plugin/plugin0001/automation";
   const settings = ["minecraft_versions", "changelog", "site_downloads"].map(kind => ({
-    updateKind: kind, sourceType: "modrinth", enabled: false, interval: "never", updatedAt: "2026-11-01T00:00:00Z",
+    updateKind: kind, revision: "original", sourceType: "modrinth", enabled: false, interval: "never", updatedAt: "2026-11-01T00:00:00Z",
   }));
   const sources = ["modrinth", "github"].map(sourceType => ({ sourceType, externalProjectUrl: "https://example.invalid/source", externalProjectId: "project" }));
   const data = { project: { id: "plugin0001", type: "plugin", url: "/plugins/automation-acceptance" }, sources, settings };
@@ -229,17 +229,18 @@ test("P1 running a changed source saves only that kind and retains the other uns
     } };
     if (path === base && method === "PUT") {
       const payload = JSON.parse(body) as { items: Array<{kind: string; sourceType: string; interval: string}> };
-      assert.equal(payload.items.length, 3);
-      assert.equal(payload.items.find(item => item.kind === "minecraft_versions")?.interval, "week", "preserves concurrent updates to a sibling setting");
+      assert.equal(payload.items.length, 1);
+      assert.equal(JSON.parse(body).items[0].revision, "original");
+      assert.equal(settings[0].interval, "week");
       assert.equal(payload.items.find(item => item.kind === "changelog")?.sourceType, "github");
-      assert.equal(payload.items.find(item => item.kind === "site_downloads")?.interval, "never");
+      settings[1].revision = "saved";
       settings[1].sourceType = "github";
       actions.push("save");
       return { data };
     }
     if (path === base) return actions.includes("run")?{status:503,error:"Refresh unavailable"}:{ data };
     if (path === base + "/runs" && method === "POST") {
-      assert.equal(JSON.parse(body).kind, "changelog");
+      assert.deepEqual(JSON.parse(body), { kind: "changelog", revision: "saved" });
       assert.equal(settings[1].sourceType, "github");
       actions.push("run");
       return { status: 202, data: { id: "run000001", status: "pending" } };
@@ -420,7 +421,8 @@ test("OCT02-FP-066: a pending probe cannot run twice or cancel, and probe failur
     await cancel.evaluate(button => (button as HTMLButtonElement).click());
     assert.equal(new URL(page.url()).pathname, "/servers/new");
     pending.resolve({ status: 503, error: "Synthetic probe unavailable" });
-    await page.getByText("Synthetic probe unavailable", { exact: true }).waitFor();
+    await page.locator("#server-field-error").filter({ hasText: /temporarily unavailable|Server connection check failed/ }).waitFor();
+    assert.equal(await page.getByText("Synthetic probe unavailable", { exact: true }).count(), 0);
     assert.equal(probes, 1);
     assert.equal(await address.inputValue(), "play.example.invalid:25565");
     assert.equal(await address.isDisabled(), false);
@@ -482,6 +484,8 @@ test("OCT02-FP-045: stale cross-page ports cannot crash advancement linking; poi
     const inputPort = page.getByRole("button", { name: "Child connection port for New child", exact: true });
     await inputPort.focus();
     await page.keyboard.press("Enter");
+    assert.equal(await inputPort.getAttribute("aria-pressed"), "true", "paging discards the previous page's selected port");
+    await page.getByRole("button", { name: "Parent connection port for New child", exact: true }).press("Enter");
     await page.getByText("This link cannot be created: an advancement cannot link to itself or create a cycle.", { exact: true }).waitFor();
     const article = page.locator("article").filter({ hasText: "New child" });
     const handle = article.locator("div.cursor-grab");
@@ -511,13 +515,19 @@ test("OCT02-FP-045: stale cross-page ports cannot crash advancement linking; poi
     await page.getByRole("button", { name: "Undo last step", exact: true }).click();
     assert.equal(await article.getAttribute("style"), initialStyle);
     assert.equal(await page.getByRole("button", { name: "Undo last step", exact: true }).isDisabled(), true);
+    const submit = page.getByRole("button", { name: "Submit layout for review", exact: true }).first();
+    assert.equal(await submit.isDisabled(), true, "undo restores the clean baseline");
+    await page.getByRole("button", { name: "Parent connection port for Other child", exact: true }).press("Enter");
+    await inputPort.press("Enter");
+    assert.equal(await submit.isEnabled(), true);
+    const linkedStyle = await article.getAttribute("style");
     page.once("dialog", dialog => dialog.dismiss());
     await page.getByRole("button", { name: "Cancel", exact: true }).first().click();
     assert.equal(new URL(page.url()).pathname, "/mods/layout-acceptance/data/sections/layout0001/arrange");
-    await page.getByRole("button", { name: "Submit layout for review", exact: true }).first().click();
+    await submit.click();
     await page.getByText("Synthetic layout save unavailable", { exact: true }).waitFor();
     assert.equal(writes, 1);
-    assert.equal(await article.getAttribute("style"), initialStyle);
+    assert.equal(await article.getAttribute("style"), linkedStyle);
   } finally { await browser.close(); }
 });
 

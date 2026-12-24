@@ -15,6 +15,7 @@ import { useProofSession, type ProofDraft } from "./use-proof-session";
 import { OSSUploadBatchStatus } from "./oss-upload-batch-status";
 
 export type ProjectEditorApplication = {
+  revision?: string;
   id: string;
   targetType: string;
   targetId: string;
@@ -157,6 +158,9 @@ function ProjectEditorApplicationDialog({
 }) {
   const { t } = useI18n();
   const ownedFiles = useOwnedFileUpload(token);
+  const pending = latest?.status === "pending";
+  const base = `/api/v1/projects/${encodeURIComponent(projectType)}/${encodeURIComponent(projectId)}/editor-applications`;
+  const applicationPath = base + "/" + encodeURIComponent(latest?.id ?? "");
   const {
     proofMarkdown,
     setProofMarkdown,
@@ -177,24 +181,40 @@ function ProjectEditorApplicationDialog({
     setMessage,
   } = useProofSession({
     limit: 10,
-    initial: draft,
+    initial: draft ?? (pending ? { text: latest.proofMarkdown, files: latest.attachments ?? [], tasks: [] } : undefined),
     onClose,
     retain,
     upload: (file) => ownedFiles.upload(file, "project-editor-application"),
   });
+  const [correcting, setCorrecting] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [receipt, setReceipt] = useState<ProjectEditorApplication>();
-  const pending = latest?.status === "pending";
+  async function withdraw() {
+    if (!pending || withdrawing || !latest.revision || !window.confirm(t("editorFlow.confirmWithdraw"))) return;
+    setWithdrawing(true);
+    try {
+      await apiRequest(applicationPath, {
+        method: "PATCH", signal: ownedFiles.signal(),
+        body: JSON.stringify({ action: "withdraw", revision: latest.revision }),
+      }, token);
+      retain?.();
+      onRefresh?.();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) onRefresh?.();
+      else setMessage(apiErrorMessage(error, t, t("mods.applications.submitFailed")));
+    } finally { setWithdrawing(false); }
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending) return;
+    if (pending && (!correcting || !latest.revision)) return;
     return send(
       (attachmentIds) =>
         apiRequest<ProjectEditorApplication>(
-          `/api/v1/projects/${encodeURIComponent(projectType)}/${encodeURIComponent(projectId)}/editor-applications`,
+          pending ? applicationPath : base,
           {
-            method: "POST",
+            method: pending ? "PATCH" : "POST",
             signal: ownedFiles.signal(),
-            body: JSON.stringify({ proofMarkdown: proof, attachmentIds }),
+            body: JSON.stringify({ proofMarkdown: proof, attachmentIds, ...(pending && { action: "correct", revision: latest.revision }) }),
           },
           token,
         ),
@@ -217,7 +237,7 @@ function ProjectEditorApplicationDialog({
     <PickerDialog
       aria-label={t("mods.applications.editorTitle")}
       className="p-4 backdrop:bg-black/45"
-      onDismiss={closeDialog}
+      onDismiss={() => { if (!withdrawing) closeDialog(); }}
     >
       <form
         className="surface max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-lg border border-[var(--line)] p-5 shadow-2xl"
@@ -231,7 +251,7 @@ function ProjectEditorApplicationDialog({
           <button
             className="button-secondary focus-ring"
             type="button"
-            disabled={uploading || submitting}
+            disabled={uploading || submitting || withdrawing}
             onClick={closeDialog}
           >
             {t("common.close")}
@@ -260,9 +280,20 @@ function ProjectEditorApplicationDialog({
             {pending ? (
               <>
                 <p>{t("editorFlow.pendingApplication")}</p>
-                <button type="button" className="button-secondary focus-ring" onClick={onRefresh}>
-                  {t("common.refresh")}
-                </button>
+                {!correcting && <div className="flex flex-wrap gap-2">
+                  <button type="button" className="button-secondary focus-ring" disabled={withdrawing} onClick={onRefresh}>
+                    {t("common.refresh")}
+                  </button>
+                  {latest.revision && <>
+                    <button type="button" className="button-secondary focus-ring" disabled={withdrawing} onClick={() => setCorrecting(true)}>
+                      {t("editorFlow.correctApplication")}
+                    </button>
+                    <button type="button" className="button-secondary focus-ring" disabled={withdrawing} onClick={() => void withdraw()}>
+                      {t("editorFlow.withdrawApplication")}
+                    </button>
+                  </>}
+                </div>}
+                {!correcting && message && <p role="alert">{message}</p>}
               </>
             ) : (
               <button
@@ -283,7 +314,7 @@ function ProjectEditorApplicationDialog({
             )}
           </section>
         )}
-        {!pending && (
+        {(!pending || correcting) && (
           <>
             <fieldset disabled={uploading || submitting || submittedSuccessfully} className="min-w-0">
               <label className="mt-5 block">

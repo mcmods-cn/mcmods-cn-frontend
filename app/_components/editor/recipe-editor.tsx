@@ -177,8 +177,8 @@ export function RecipeEditor({
   const [failure, setFailure] = useState("");
   const [message, setMessage] = useState("");
   const [typeQuery, setTypeQuery] = useState("");
-  const [typeOffset, setTypeOffset] = useState(0);
-  const [typeNext, setTypeNext] = useState(0);
+  const [typeCursor, setTypeCursor] = useState("");
+  const [typeNext, setTypeNext] = useState("");
   const [selectedType, setSelectedType] = useState<RecipeTypeOption>();
   const selectedId = draft.recipeTypePublicId;
   const needsSelected =
@@ -221,11 +221,11 @@ export function RecipeEditor({
     const timer = window.setTimeout(
       () => {
         setLoadingTypes(true);
-        loadRecipeTypeOptions(uiLocale, typeQuery, typeOffset, token, controller.signal)
+        loadRecipeTypeOptions(uiLocale, typeQuery, typeCursor, token, controller.signal)
           .then(({ items, next }) => {
             if (controller.signal.aborted) return;
             setLoadedRecipeTypes((current) => [
-              ...new Map([...(typeOffset ? current : []), ...items].map((item) => [item.publicId, item])).values(),
+              ...new Map([...(typeCursor ? current : []), ...items].map((item) => [item.publicId, item])).values(),
             ]);
             setTypeNext(next);
             setFailure("");
@@ -237,13 +237,13 @@ export function RecipeEditor({
             if (!controller.signal.aborted) setLoadingTypes(false);
           });
       },
-      typeQuery && !typeOffset ? 250 : 0,
+      typeQuery && !typeCursor ? 250 : 0,
     );
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [labels.loadFailed, providedRecipeTypes, token, typeQuery, typeOffset, uiLocale]);
+  }, [labels.loadFailed, providedRecipeTypes, token, typeQuery, typeCursor, uiLocale]);
 
   useEffect(() => {
     if (!needsSelected) return;
@@ -543,18 +543,18 @@ export function RecipeEditor({
                   value={typeQuery}
                   onChange={(event) => {
                     setTypeQuery(event.target.value);
-                    setTypeOffset(0);
-                    setTypeNext(0);
+                    setTypeCursor("");
+                    setTypeNext("");
                     setLoadingTypes(true);
                   }}
                 />
               </label>
-              {typeNext > 0 && (
+              {typeNext && (
                 <button
                   type="button"
                   className="button-secondary focus-ring"
                   disabled={loadingTypes}
-                  onClick={() => setTypeOffset(typeNext)}
+                  onClick={() => setTypeCursor(typeNext)}
                 >
                   {t("common.next")}
                 </button>

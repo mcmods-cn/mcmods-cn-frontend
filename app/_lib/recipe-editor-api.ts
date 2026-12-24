@@ -1,5 +1,5 @@
 import { localizedCatalogResourceName } from "./content-language";
-import { catalogQueryLocales, loadGlobalRecipeTypes, loadGlobalRecipeTypeCatalog } from "./global-catalog-api";
+import { catalogQueryLocales } from "./global-catalog-api";
 import { apiRecord as objectValue, apiText as stringValue } from "./api-normalizers.ts";
 import { apiRequest } from "./api";
 import { unresolvedPublicID } from "./resource-selection.mts";
@@ -19,18 +19,22 @@ type RawMutationResult = Partial<CatalogEditResult> & {
   publicId?: string;
 };
 
-export async function loadRecipeTypeOptions(locale: string, search: string, offset: number, token = "", signal?: AbortSignal) {
-  const query = new URLSearchParams({ ...catalogQueryLocales(locale), limit: "24", offset: String(offset) });
-  if (search.trim()) query.set("q", search.trim());
-  const result = await loadGlobalRecipeTypes(query, token, signal);
+async function recipeOptions(locale: string, params: Record<string, string>, token: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ ...catalogQueryLocales(locale), view: "options", ...params });
+  const result = await apiRequest<{ items: unknown[]; nextCursor?: string }>(
+    `/api/v1/recipe-types?${query}`, { signal }, token || undefined,
+  );
   const items = result.items.map(row => normalizeRecipeTypeOption(row, locale)).filter((item): item is RecipeTypeOption => !!item);
-  const next = offset + result.items.length;
-  return { items, next: next > offset && next < result.total ? next : 0 };
+  return { items, next: result.nextCursor ?? "" };
+}
+
+export function loadRecipeTypeOptions(locale: string, search: string, cursor: string, token = "", signal?: AbortSignal) {
+  return recipeOptions(locale, { limit: "24", q: search.trim(), cursor }, token, signal);
 }
 
 export async function loadSelectedRecipeType(id: string, locale: string, token: string, signal: AbortSignal) {
-  const query = new URLSearchParams({ ...catalogQueryLocales(locale), limit: "1" });
-  return normalizeRecipeTypeOption(await loadGlobalRecipeTypeCatalog(id, query, token, signal), locale);
+  const result = await recipeOptions(locale, { limit: "1", publicId: id }, token, signal);
+  return result.items.find(item => item.publicId === id);
 }
 
 export async function loadRecipeSourceVersions(token = "", signal?: AbortSignal, query = "", cursor = "") {

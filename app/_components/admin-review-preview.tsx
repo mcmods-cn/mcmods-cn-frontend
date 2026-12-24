@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { useI18n } from "../_lib/i18n-provider";
-import { parseRevisionPreview, reviewChanges, type RevisionPreview } from "../_lib/admin-review-preview.mts";
+import { parseCatalogPreview, parseRevisionPreview, reviewChanges, type RevisionPreview } from "../_lib/admin-review-preview.mts";
 import { modRevisionHistoryPagePath } from "../_lib/mod-history-pagination.mts";
 import { loadProjectChangelog, loadProjectChangelogs, type ChangelogTargetType } from "../_lib/project-changelog-api";
 
@@ -104,7 +104,38 @@ export function AdminReviewPreview({ revisionId, token, target, open, toggle }: 
   </section>;
 }
 
-function ProposalDiff({ proposal, baseline, first }: Comparison) {
+export function CatalogReviewPreview({ id, aggregate, token, open, toggle, children }: {
+  id: string; aggregate: string; token: string; open: boolean; toggle: () => void; children: React.ReactNode;
+}) {
+  const { t } = useI18n();
+  const [attempt, retry] = useState(0);
+  const [result, setResult] = useState<ReturnType<typeof parseCatalogPreview> | null>();
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void apiRequest<unknown>("/api/v1/content-revisions/" + encodeURIComponent(id) + "?view=catalog",
+      { signal: controller.signal, cache: "no-store" }, token)
+      .then(data => parseCatalogPreview(data, id, aggregate))
+      .then(data => { if (!controller.signal.aborted) setResult(data); })
+      .catch(() => { if (!controller.signal.aborted) setResult(null); });
+    return () => controller.abort();
+  }, [id, aggregate, token, open, attempt]);
+  return <section className="min-w-0 space-y-3">
+    <button type="button" className="button-secondary focus-ring" aria-expanded={open}
+      onClick={() => { setResult(undefined); toggle(); }}>{t(open ? "admin.reviews.hideProposal" : "admin.reviews.viewProposal")}</button>
+    {open && (result === undefined ? <p role="status">{t("common.loading")}</p> : result === null ?
+      <div role="alert">{t("admin.reviews.proposalFailed")} <button type="button" className="button-secondary focus-ring"
+        onClick={() => { setResult(undefined); retry(n => n + 1); }}>{t("common.retry")}</button></div> : <>
+        <ProposalDiff proposal={{ id, projectId: result.target, entityType: aggregate, snapshot: result.after }}
+          baseline={result.before ?? {}} first={result.before === null} />
+        {children}
+      </>)}
+  </section>;
+}
+
+function ProposalDiff({ proposal, baseline, first }: {
+  proposal: {id: string; projectId: string; entityType: string; snapshot: Snapshot}; baseline?: Snapshot; first: boolean;
+}) {
   const { t } = useI18n();
   const [limit, setLimit] = useState(8);
   const [raw, setRaw] = useState(false);

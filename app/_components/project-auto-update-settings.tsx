@@ -19,6 +19,7 @@ type UpdateKind = "minecraft_versions" | "changelog" | "site_downloads";
 type UpdateInterval = "week" | "month" | "quarter" | "half_year" | "year" | "never";
 
 type Setting = {
+  revision?: string;
   updateKind: UpdateKind;
   sourceType: string;
   interval: UpdateInterval;
@@ -206,18 +207,17 @@ function ProjectAutoUpdateSettingsSession({
       setConflicts(changed);
       throw new Error(t("drafts.revisionConflict"));
     }
-    // The API requires all three settings. Untouched kinds must come from the locked reread.
-    const items = current.settings.map((stored) => {
-      const editing = kinds.includes(stored.updateKind);
-      const setting = editing ? { ...stored, ...drafts[stored.updateKind] } : stored;
-      if (editing && invalidSetting(setting, current.sources, canOverride))
+    const items = current.settings.filter(stored => kinds.includes(stored.updateKind)).map((stored) => {
+      const setting = { ...stored, ...drafts[stored.updateKind] };
+      if (invalidSetting(setting, current.sources, canOverride))
         throw new Error(t("editorFlow.invalidAutomation"));
       return {
         kind: setting.updateKind,
+        revision: stored.revision,
         sourceType: setting.sourceType,
         interval: setting.interval,
         enabled: setting.enabled,
-        ...(canOverride && editing && setting.updateKind === "site_downloads"
+        ...(canOverride && setting.updateKind === "site_downloads"
           ? {
               licenseOverride: setting.licenseOverride,
               licenseOverrideReason: setting.licenseOverride ? setting.licenseOverrideReason.trim() : "",
@@ -291,7 +291,7 @@ function ProjectAutoUpdateSettingsSession({
         request.signal.throwIfAborted();
         const receipt = await apiRequest<{ id: string }>(
           base + "/runs",
-          { method: "POST", body: JSON.stringify({ kind }), signal: request.signal },
+          { method: "POST", body: JSON.stringify({ kind, revision: expected?.settings.find(item => item.updateKind === kind)?.revision }), signal: request.signal },
           token,
         );
         if (request.signal.aborted) return;
@@ -588,6 +588,7 @@ function sameConfiguration(a: AutomationData, b: AutomationData, kind: UpdateKin
     const item = data.settings.find((row) => row.updateKind === kind)!;
     const source = data.sources.find((row) => row.sourceType === (requestedSource ?? item.sourceType));
     return JSON.stringify([
+      item.revision,
       item.updatedAt,
       item.enabled,
       item.interval,

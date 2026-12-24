@@ -122,11 +122,12 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
       const session = captureAuthenticatedSession(token);
       await withVerifiedSession(token, session, async verify => {
         const current = await apiRequest<OSSConfig>("/api/v1/admin/config/oss", { cache: "no-store", signal: session.signal }, token);
-        if (storageChanges(base, current).length) { conflict(current); return; }
+        if (base.revision !== current.revision || storageChanges(base, current).length) { conflict(current); return; }
         if (!draft.restoreDefaultExtensions && draft.extensionText.split(/[\s,;，；]+/).some(ext => ext && !/^\.?[a-z0-9_+-]+$/i.test(ext))) {
           setMessage(t("admin.oss.allowedExtensionsDesc")); return;
         }
         const payload = {
+          revision: base.revision,
           enabled: draft.enabled,
           region: draft.region,
           endpoint: draft.endpoint,
@@ -153,7 +154,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
         setMessage(t("admin.oss.configSaved"));
         try {
           const checked = await apiRequest<OSSConfig>("/api/v1/admin/config/oss", { cache: "no-store", signal: session.signal }, token);
-          if (storageChanges(saved, checked).length) conflict(checked);
+          if (saved.revision !== checked.revision || storageChanges(saved, checked).length) conflict(checked);
           else accept(checked);
         } catch (readError) { setMessage(t("admin.oss.configSaved") + " · " + cleanError(readError)); }
       });

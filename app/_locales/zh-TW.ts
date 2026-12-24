@@ -5,6 +5,12 @@ const unlistedTerm = "不公開列出";
 const privateTerm = "僅自己可見";
 
 export const ownMessages = {
+  editorFlow: {
+    pendingApplication: "申請正在審核中。",
+    correctApplication: "補正資料",
+    withdrawApplication: "撤回申請",
+    confirmWithdraw: "確認撤回這份編輯申請？",
+  },
   blueprints: {
     uploadPage: {
       title: "上傳藍圖",

@@ -7,7 +7,6 @@ on:
 permissions:
   contents: read
   actions: read
-  packages: write
 
 concurrency:
   group: frontend-release-${{ github.sha }}
@@ -49,16 +48,42 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for workflow in ci.yml dependency-audit.yml; do
-            for attempt in {1..150}; do
-              result=$(gh run list -R "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --workflow "$workflow" --event push --limit 1 --json conclusion --jq '.[0].conclusion // ""')
-              if [[ -n "$result" ]]; then break; fi
-              sleep 30
+          deadline=$((SECONDS + 4200))
+          pending=(ci.yml dependency-audit.yml)
+          while (( ${#pending[@]} && SECONDS < deadline )); do
+            next=()
+            for workflow in "${pending[@]}"; do
+              runs=$(timeout 30 gh run list -R "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --workflow "$workflow" \
+                --limit 20 --json status,conclusion,url,headSha,event |
+                jq '[.[] | select(.event=="push" or .event=="workflow_dispatch")]')
+              url=$(jq -r '.[0].url // empty' <<<"$runs")
+              if [[ -z "$url" ]]; then
+                echo "$workflow not triggered for $GITHUB_SHA. Inspect https://github.com/$GITHUB_REPOSITORY/actions/workflows/$workflow"
+              else
+                jq -e --arg sha "$GITHUB_SHA" '.[0].headSha==$sha' <<<"$runs" >/dev/null
+                status=$(jq -r '.[0].status' <<<"$runs")
+                echo "$workflow $status $url"
+                if [[ "$status" == completed ]]; then
+                  if [[ $(jq -r '.[0].conclusion' <<<"$runs") != success ]]; then
+                    echo "::error::Review and rerun failed checks at $url"
+                    exit 1
+                  fi
+                  continue
+                fi
+              fi
+              next+=("$workflow")
             done
-            echo "$workflow $GITHUB_SHA $result"
-            test "$result" = success
+            pending=("${next[@]}")
+            if (( ${#pending[@]} )); then sleep 20; fi
           done
+          if (( ${#pending[@]} )); then
+            echo "::error::Gate deadline reached for ${pending[*]} at $GITHUB_SHA"
+            exit 1
+          fi
   native:
+    permissions:
+      contents: read
+      packages: write
     name: native-${{ matrix.arch }}
     needs: gates
     strategy:

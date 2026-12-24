@@ -96,6 +96,7 @@ type ModImportConfig = {
 };
 
 type OSSConfig = {
+  revision?: string;
   enabled: boolean;
   region: string;
   endpoint: string;
@@ -193,6 +194,7 @@ type RolePermissionEntry = {
 };
 
 type Permission = {
+  revision?: string;
   code: string;
   module: string;
   name: string;

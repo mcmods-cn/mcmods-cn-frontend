@@ -104,7 +104,7 @@ test("search finds an older account and a previous account's slow grant save can
 });
 
 test("permission catalog retries only failed dirty nodes and preserves a colleague's untouched node", { timeout: 30_000 }, async () => {
-  const permissions = ["alpha", "bravo", "charlie"].map(name => ({ code: "fixture." + name, module: "fixture", name, description: "Original", translations: {} }));
+  const permissions = ["alpha", "bravo", "charlie"].map(name => ({ code: "fixture." + name, revision: "base-" + name, module: "fixture", name, description: "Original", translations: {} }));
   const writes: string[] = [];
   let catalogReads = 0;
   let version = 1;
@@ -116,6 +116,7 @@ test("permission catalog retries only failed dirty nodes and preserves a colleag
     if (path !== "/api/v1/admin/permissions") return;
     if (method === "GET") { catalogReads++; return { data: { roles: [], permissions } }; }
     const update = JSON.parse(body);
+    assert.equal(update.revision, "base-" + update.code.split(".")[1]);
     writes.push(update.code);
     if (update.code === "fixture.bravo" && writes.length === 2) return { status: 503, error: "Fixture retry required" };
     Object.assign(permissions.find(node => node.code === update.code)!, update);

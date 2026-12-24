@@ -176,12 +176,15 @@ test("FP046 character bio remains unsaved across UI locale and successful appear
     assert.equal(await bio.getAttribute("aria-invalid"), "true");
     assert.equal(await bio.evaluate(field => document.getElementById(field.getAttribute("aria-describedby") || "")?.textContent), "The character bio can contain up to 500 characters.");
     await bio.fill("Unsaved player biography");
+    await page.getByRole("button", { name: "Third-party launcher login", exact: true }).click();
     const password = page.locator('input[autocomplete="new-password"]');
     const credential = page.getByRole("button", { name: "Set / rotate password", exact: true });
     await password.fill("🟩".repeat(65)); assert.equal(await credential.isDisabled(), true);
     await password.fill("🟩".repeat(3)); await credential.click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Close", exact: true }).click();
     assert.equal(await password.inputValue(), "");
+    await page.getByRole("button", { name: "Player profiles", exact: true }).click();
+    assert.equal(await bio.inputValue(), "Unsaved player biography");
     const name = page.getByPlaceholder("Character name", { exact: true });
     await name.fill("AnotherPlayer"); await name.press("Enter");
     assert.equal(await page.getByRole("button", { name: "Create", exact: true }).isDisabled(), true);
@@ -194,7 +197,7 @@ test("FP046 character bio remains unsaved across UI locale and successful appear
     await page.locator('select:has(option[value="skin0001"])').selectOption("skin0001");
     await page.getByRole("button", { name: "保存角色外观", exact: true }).click();
     await page.getByRole("alertdialog").waitFor();
-    assert.deepEqual(writes, [{ skinPublicId: "skin0001", capePublicId: null }]);
+    assert.deepEqual(writes, [{ skinPublicId: "skin0001" }], "the unchanged cape must be omitted");
     assert.equal(await chineseBio.inputValue(), "Unsaved player biography", "same profile's response must not reset unsaved bio");
   } finally { await browser.close(); }
 });

@@ -380,6 +380,39 @@ test("M-189 M-190 M-357 M-1423 M-1424 mobile review URL restores a verified chan
   } finally { await browser.close(); }
 });
 
+test("M-357 a pending catalog diff must match the revision before the reviewer can act", async () => {
+  const id = "catalog01", targetId = "global001", aggregateType = "catalog_editor_resource";
+  const reviewUrl = "/api/v1/content-revisions/" + id;
+  const item = { id, source: "catalog", aggregateType, category: "global_catalog", operation: "edit",
+    projectId: "", projectType: "", modSiteId: "", modName: "Global catalog", username: "Creator",
+    title: "Resource: " + targetId, summary: "Update the sample definition",
+    createdAt: "2026-12-01", reviewUrl, reviewerScope: "global" };
+  const snapshot = (value: string) => ({ kind: "resource", publicId: targetId, operation: "edit",
+    defaultLocale: "en-US", resource: { canonicalId: "sample:machine", definition: { label: value } } });
+  let reads = 0;
+  const { page, close } = await fixture.page(({ path, url, method }) => {
+    if (path === "/api/v1/reviews/content") return { data: { total: 1, items: [item] } };
+    if (path === reviewUrl) {
+      assert.equal(method, "GET");
+      assert.equal(url.searchParams.get("view"), "catalog");
+      return { data: { id: ++reads === 1 ? "mismatch1" : id, aggregateType, status: "pending", targetId,
+        before: snapshot("Old machine"), after: snapshot("New machine") } };
+    }
+  }, mobile);
+  try {
+    await go(page, "reviews-content");
+    const card = page.locator("#review-" + id);
+    await button(page, "Read proposed changes").click();
+    await card.getByRole("alert").waitFor();
+    assert.equal(await button(page, "Approve").count(), 0);
+    await button(page, "Retry").click();
+    await button(page, "Approve").waitFor();
+    assert.equal(reads, 2);
+    assert.deepEqual(await card.locator("pre").allTextContents(), ["Old machine", "New machine"]);
+    await fits(page);
+  } finally { await close(); }
+});
+
 test("M-191 M-358 M-704 M-1425 M-1516 reports retain independent drafts and only allow a verified target and reason", async () => {
   const reasons = Promise.withResolvers<void>();
   const rows = ["report001", "report002"].map((id, i) => ({ id, targetId: "target00" + i, targetType: "mod", reasonCode: "harassment",

@@ -600,7 +600,9 @@ function PermissionCatalogEditor({
           return new Map(snapshot.map(permission => [permission.code, permissionPayload(permission)]));
         }, body => {
           if (!current()) throw new DOMException("Draft changed", "AbortError");
-          return apiRequest("/api/v1/admin/permissions", { method: "POST", body }, token);
+          const node = JSON.parse(body) as Permission;
+          const revision = snapshot.find(item => item.code === node.code)?.revision;
+          return apiRequest("/api/v1/admin/permissions", { method: "POST", body: JSON.stringify({ ...node, revision }) }, token);
         }, current, code => code + " · " + t("admin.governance.editConflict"), async submit => {
           const session = await continueVerifiedLogin(token, initial);
           let submitted = false;

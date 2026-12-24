@@ -525,7 +525,11 @@ test("signed-in short-link recovery and independent announcement and blackroom d
     if (path.startsWith("/api/v1/comment-targets/")) return { data: { items: [], capabilities: { canCreate: false }, hasMore: false, nextCursor: "", total: 0 } };
     if (path === "/api/v1/stickers") return { data: { packs: [] } };
     if (path === "/api/v1/location") return { data: { isMainlandChina: false } };
-  });
+  }, { expectedFailures: [
+    { method: "GET", path: "/limit0001", status: 404, count: 1 },
+    { method: "GET", path: "/api/v1/site-affairs/changelogs/change001", status: 502, count: 1 },
+    { method: "GET", path: "/api/v1/site-affairs/blackroom/record001", status: 502, count: 1 },
+  ] });
   try {
     await page.goto(fixture.origin + "/limit0001");
     await page.waitForURL("**/site-affairs/changelogs/change001");

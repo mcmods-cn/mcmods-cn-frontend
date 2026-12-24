@@ -102,3 +102,31 @@ export function reviewChanges(before: Record<string, unknown>, after: Record<str
   }
   return changes;
 }
+
+const catalogFields = new Set(["operation", "reason", "kind", "publicId", "parentPublicId", "ownerModId", "defaultLocale", "localizations", "resource", "tag", "recipeType", "template", "recipe"]);
+const localizationFields = new Set(["subjectPublicId", "subjectType", "locale", "name", "summary", "contentMarkdown", "provenance", "sourceLocale", "sourceRevisionNo", "editable", "reviewStatus", "aiTaskId"]);
+
+export function parseCatalogPreview(value: unknown, id: string, aggregate: string) {
+  const invalid = () => { throw new Error("Invalid catalog proposal"); };
+  if (!isObject(value) || value.id !== id || !/^[a-z0-9]{9}$/.test(id) || value.aggregateType !== aggregate ||
+      value.status !== "pending" || typeof value.targetId !== "string" || !/^[a-z0-9]{9}$/.test(value.targetId)) return invalid();
+  const target = value.targetId;
+  function snapshot(row: unknown) {
+    if (!isObject(row)) return invalid();
+    if (aggregate === "catalog_localization") {
+      if (row.subjectPublicId !== target || typeof row.subjectType !== "string" || typeof row.locale !== "string" ||
+          !text(row.name) || !text(row.contentMarkdown) || Object.keys(row).some(k => !localizationFields.has(k))) return invalid();
+    } else {
+      const kind = String(row.kind);
+      if (!["resource", "tag", "recipe_type", "recipe_template", "recipe"].includes(kind) || aggregate !== "catalog_editor_" + kind ||
+          row.publicId !== target || Object.keys(row).some(k => !catalogFields.has(k))) return invalid();
+      const field = kind === "recipe_type" ? "recipeType" : kind === "recipe_template" ? "template" : kind;
+      if (row.operation !== "delete" && !isObject(row[field])) return invalid();
+    }
+    return row;
+  }
+  const before = value.before === null ? null : snapshot(value.before);
+  const after = snapshot(value.after);
+  if (before && (before.locale !== after.locale || before.subjectType !== after.subjectType)) return invalid();
+  return { target, before, after };
+}

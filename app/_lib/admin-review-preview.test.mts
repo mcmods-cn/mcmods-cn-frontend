@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { contentReviewHistoryHref, parseRevisionPreview, reviewChanges } from "./admin-review-preview.mts";
+import { parseCatalogPreview, contentReviewHistoryHref, parseRevisionPreview, reviewChanges } from "./admin-review-preview.mts";
 
 const envelope = () => ({ id: "oct02rev1", projectId: "oct02prj1", entityType: "project_changelog", status: "pending", snapshot: { eventAt: "2026-10-02T00:00:00Z", minecraftVersions: ["1.21"], projectVersion: "1.0", defaultLocale: "en-US", localizations: [{ locale: "en-US", bodyMarkdown: '<script>alert("inert")</script>' }] } });
 test("review previews accept the typed pending proposal and preserve untrusted text as text", () => {
@@ -57,4 +57,14 @@ test("diffs exclude unchanged fields and locale reordering but retain deletions 
     ["tags[1]", "old", undefined],
     ["relationships[1] · type", "optional", "required"],
   ]);
+});
+
+test("catalog review binds the subject, aggregate and language on both sides", () => {
+  const row = { subjectPublicId: "target001", subjectType: "tag", locale: "en-US", name: "New", contentMarkdown: "Body" };
+  const value = { id: "preview01", targetId: row.subjectPublicId, aggregateType: "catalog_localization", status: "pending", before: { ...row, name: "Old" }, after: row };
+  assert.equal(parseCatalogPreview(value, value.id, value.aggregateType).before?.name, "Old");
+  for (const patch of [{ locale: "other" }, { subjectPublicId: "wrong0001" }, { privateKey: "private" }]) {
+    assert.throws(() => parseCatalogPreview({ ...value, before: { ...row, ...patch } }, value.id, value.aggregateType));
+  }
+  assert.throws(() => parseCatalogPreview(value, value.id, "catalog_editor_recipe"));
 });

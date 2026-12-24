@@ -1,3 +1,4 @@
+import plantumlEncoder from "plantuml-encoder/dist/plantuml-encoder.js";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Locator, Page } from "playwright";
@@ -596,6 +597,7 @@ test("Applied library links replay fresh cursors, restore the selected card and 
   const { page } = browser;
   try {
     await page.goto(fixture.origin + "/blueprints?q=red&sort=views&order=asc");
+    await page.waitForFunction(() => Array.from(document.querySelectorAll("input")).some(input => input.value === "red"));
     assert.equal(await page.getByPlaceholder(/required mods/).inputValue(), "red");
     const card = page.locator("main article").first();
     await card.waitFor();
@@ -635,7 +637,8 @@ test("Applied library links replay fresh cursors, restore the selected card and 
 test("Repeated introductions share a read, heading anchors stay unique, temporary recipe errors retry directly", async () => {
   let introductions = 0, recipes = 0;
   const browser = await openBlueprint(async ({ path: endpoint }) => {
-    if (endpoint === path) return { data: { ...blueprint, description: "## Shared\n\n[intro:source001]\n\n[intro:source001]\n\n[recipe:recipe001]\n\n![picture](https://images.example.test/photo.png)" } };
+    if (endpoint === path) return { data: { ...blueprint, description: "## Shared\n\n[intro:source001]\n\n[intro:source001]\n\n[recipe:recipe001]\n\n![picture](https://api.example.test/photo.png)" } };
+    if (endpoint === "/photo.png") return { status: 204 };
     if (endpoint === "/api/v1/content/source001") {
       introductions++;
       await new Promise(resolve => setTimeout(resolve, 250));
@@ -769,7 +772,9 @@ test("M-1327 draw.io preview preserves XML on timeout and releases its frame aft
 test("M-1074 enabled PlantUML defers SVG until visible, retries the same request and rejects oversized source", async () => {
   const browser = await fixture.page(({ path }) => {
     if (path === "/api/v1/markdown/config") return { data: { plantUML: true, plantUMLServer: "/plantuml" } };
-  }, phone);
+  }, { ...phone, expectedFailures: [
+    { method: "GET", path: "/plantuml/svg/" + plantumlEncoder.encode("@startuml\nA -> B: preview\n@enduml"), status: 503, count: 1 },
+  ] });
   const { page } = browser;
   const requests: string[] = [];
   try {
