@@ -1,3 +1,5 @@
+import { localizedCatalogResourceName } from "./content-language";
+import { catalogQueryLocales } from "./global-catalog-api";
 import { apiRecord as objectValue, apiText as stringValue } from "./api-normalizers.ts";
 import { apiRequest } from "./api";
 import { unresolvedPublicID } from "./resource-selection.mts";
@@ -17,39 +19,33 @@ type RawMutationResult = Partial<CatalogEditResult> & {
   publicId?: string;
 };
 
-export async function loadRecipeTypeOptions(token = "", signal?: AbortSignal) {
-  const items: RecipeTypeOption[] = [];
-  const seen = new Set<string>();
-  let offset = 0;
-  let total = Number.POSITIVE_INFINITY;
-  while (offset < total) {
-    const value = await apiRequest<unknown>(
-      `/api/v1/recipe-types?limit=60&offset=${offset}`,
-      { signal },
-      token || undefined,
-    );
-    const rows = arrayFromEnvelope(value, "items");
-    const envelope = objectValue(value);
-    total = optionalNumber(envelope.total) ?? rows.length;
-    for (const row of rows) {
-      const item = normalizeRecipeTypeOption(row);
-      if (!item || seen.has(item.publicId)) continue;
-      seen.add(item.publicId);
-      items.push(item);
-    }
-    if (!rows.length) break;
-    offset += rows.length;
-  }
-  return items;
+async function recipeOptions(locale: string, params: Record<string, string>, token: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ ...catalogQueryLocales(locale), view: "options", ...params });
+  const result = await apiRequest<{ items: unknown[]; nextCursor?: string }>(
+    `/api/v1/recipe-types?${query}`, { signal }, token || undefined,
+  );
+  const items = result.items.map(row => normalizeRecipeTypeOption(row, locale)).filter((item): item is RecipeTypeOption => !!item);
+  return { items, next: result.nextCursor ?? "" };
 }
 
-export async function loadRecipeSourceVersions(token = "", signal?: AbortSignal, query = ""): Promise<RecipeSourceVersionOption[]> {
+export function loadRecipeTypeOptions(locale: string, search: string, cursor: string, token = "", signal?: AbortSignal) {
+  return recipeOptions(locale, { limit: "24", q: search.trim(), cursor }, token, signal);
+}
+
+export async function loadSelectedRecipeType(id: string, locale: string, token: string, signal: AbortSignal) {
+  const result = await recipeOptions(locale, { limit: "1", publicId: id }, token, signal);
+  return result.items.find(item => item.publicId === id);
+}
+
+export async function loadRecipeSourceVersions(token = "", signal?: AbortSignal, query = "", cursor = "") {
   const value = await apiRequest<unknown>(
-    `/api/v1/catalog/recipe-source-versions?${new URLSearchParams({ q: query.trim(), limit: "50" })}`,
+    `/api/v1/catalog/recipe-source-versions?${new URLSearchParams({ q: query.trim(), limit: "50", ...(cursor ? {cursor} : {}) })}`,
     { signal },
     token || undefined,
   );
-  return arrayFromEnvelope(value, "items").map(normalizeRecipeSourceVersion).filter((item): item is RecipeSourceVersionOption => Boolean(item));
+  const items = arrayFromEnvelope(value, "items").map(normalizeRecipeSourceVersion).filter((item): item is RecipeSourceVersionOption => Boolean(item));
+  const page = value as {hasMore?:boolean;nextCursor?:string};
+  return {items, next: page.hasMore && page.nextCursor ? page.nextCursor : ""};
 }
 
 export async function loadRecipeTemplates(recipeTypePublicId: string, token = "", signal?: AbortSignal) {
@@ -216,15 +212,23 @@ function normalizeMutationResult(value: RawMutationResult, fallbackPublicId = ""
   };
 }
 
-function normalizeRecipeTypeOption(value: unknown): RecipeTypeOption | undefined {
+export function recipeTypeName(item: Pick<RecipeTypeOption, "names" | "name">, locale: string) {
+  const languages = catalogQueryLocales(locale);
+  return localizedCatalogResourceName({ id: item.name, names: item.names ?? {} }, languages.locale, languages.secondaryLocale) || item.name;
+}
+
+function normalizeRecipeTypeOption(value: unknown, locale: string): RecipeTypeOption | undefined {
   const row = objectValue(value);
   const publicId = stringValue(row.publicId) || stringValue(row.entityPublicId);
   const canonicalId = stringValue(row.canonicalId);
   if (!publicId || !canonicalId) return undefined;
+  const names = Object.fromEntries(Object.entries(objectValue(row.names))
+    .filter((entry): entry is [string, string] => typeof entry[1] === "string"));
   return {
     publicId,
     canonicalId,
-    name: stringValue(row.name) || localizedName(row.names) || canonicalId,
+    names,
+    name: recipeTypeName({ names, name: stringValue(row.name) || canonicalId }, locale),
     templateCount: optionalNumber(row.templateCount),
   };
 }
@@ -300,12 +304,4 @@ function optionalNumber(value: unknown) {
   if (typeof value !== "number" && !(typeof value === "string" && value.trim())) return undefined;
   const number = numberValue(value, Number.NaN);
   return Number.isFinite(number) ? number : undefined;
-}
-
-function localizedName(value: unknown) {
-  const names = objectValue(value);
-  for (const candidate of [names["zh-CN"], names["zh-TW"], names["en-US"], names.en, ...Object.values(names)]) {
-    if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
-  }
-  return "";
 }

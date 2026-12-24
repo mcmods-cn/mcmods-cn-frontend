@@ -22,8 +22,10 @@ const localeAliases = {
   "./zh-CN.ts": 'module.exports=require("../_locales/zh-CN.ts");',
 };
 
-async function surface() {
-  const browser = await fixture.page(() => undefined);
+async function surface(cdnFailures = 0) {
+  const browser = await fixture.page(() => undefined, cdnFailures ? { expectedFailures: [
+    { method: "GET", path: "/t/c/font_123abc.js", status: "net::ERR_FAILED", count: cdnFailures },
+  ] } : {});
   await browser.page.goto(fixture.origin + "/login");
   return browser;
 }
@@ -64,7 +66,7 @@ test("disabled and concurrent comment attachments keep removals and admit one dr
       "../_lib/comment-text-limit.mts": "app/_lib/comment-text-limit.mts" }, {
       "../_lib/i18n-provider": translate, "../_lib/use-textarea-selection": "exports.useTextareaSelection=()=>()=>{};",
       "./markdown-renderer": "exports.MarkdownRenderer=()=>null;", "./sticker-picker": "exports.StickerPicker=()=>null;",
-      "../_lib/oss-upload": "exports.formatBytes=String;exports.uploadUserFileToOSS=f=>{window.uploads.push(f.name);return window.pending.promise;};",
+      "../_lib/oss-upload": "exports.formatBytes=String;exports.uploadUserFileToOSS=f=>{window.uploads.push(f.name);return window.pending.promise.then(()=>({id:f.name[0],originalName:f.name,sizeBytes:4,contentType:'text/plain'}));};",
     }, `
       window.pending=Promise.withResolvers();window.uploads=[];window.changes=[];
       function Editor(){
@@ -91,12 +93,13 @@ test("disabled and concurrent comment attachments keep removals and admit one dr
     await remove.click();
     await page.evaluate('window.pending.resolve({id:"B",originalName:"B.txt",sizeBytes:4,contentType:"text/plain"})');
     await page.getByText("B.txt", { exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate("[window.uploads,window.changes]"), [["B.txt"], [[], ["B"]]]);
+    await page.getByText("C.txt", { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate("[window.uploads,window.changes]"), [["B.txt", "C.txt"], [[], ["B"], ["B", "C"]]]);
   } finally { await close(); }
 });
 
 test("iconfont script survives StrictMode cleanup and updates both consumers on load", async () => {
-  const { page, close } = await surface();
+  const { page, close } = await surface(1);
   try {
     const url = "https://at.alicdn.com/t/c/font_123abc.js";
     const integrity = "sha384-" + "A".repeat(64);
@@ -127,7 +130,7 @@ test("actual i18n provider validates persisted overrides against own dictionary 
       const {I18nProvider,useI18n}=require("provider");
       const messages=Object.assign(Object.create({inherited:"hidden"}),{valid:"Original {who}",missing:"Base {who}",extra:"Extra",blank:"Blank",numeric:"Number"});
       const values={valid:"Override {who}",missing:"No parameter",extra:"Extra {unused}",blank:" ",numeric:7,unknown:"unlisted",inherited:"bad"};
-      localStorage.setItem("mcmods-i18n-overrides",JSON.stringify({"en-US":values}));
+      for(const [key,value] of Object.entries(values)) if(typeof value==="string") localStorage.setItem("mcmods-i18n-overrides:en-US:"+key,value);
       function Samples(){const {t}=useI18n();return h("output",null,Object.keys(values).map(k=>t(k,{who:"$&{who}"})).join("|"));}
       root.render(h(I18nProvider,{initialLocale:"en-US",initialMessages:messages},h(Samples)));
     `);
@@ -139,7 +142,7 @@ test("late rating summary for target A leaves B's visible score intact", async (
   const { page, close } = await surface();
   try {
     await mountComponents(page, { rating: "app/_components/rating-panel.tsx" }, {
-      "./picker-dialog": "", "next/image": "", "next/link": "", "../_lib/i18n-provider": translate,
+      "../_lib/navigation": "exports.loginReturnHref=()=>'/login';", "./picker-dialog": "", "next/image": "", "next/link": "", "../_lib/i18n-provider": translate,
       "../_lib/auth": 'exports.useAuthSnapshot=()=>({ready:true,user:{id:"viewer"},token:"cookie-session"});',
       "../_lib/rating-api": 'exports.getRatingSummary=(_,id)=>{window.requested.push(id);return id==="A"?window.pending.promise:Promise.resolve(window.summary(4.5));};',
     }, `
@@ -160,7 +163,8 @@ test("late rating summary for target A leaves B's visible score intact", async (
 for (const operation of ["read", "follow", "block"]) test("public profile ignores late " + operation + " after switching targets", async () => {
   const { page, close } = await surface();
   try {
-    await mountComponents(page, { profile: "app/_components/user-profile.tsx" }, {
+    await mountComponents(page, { profile: "app/_components/user-profile.tsx", "./use-section-data": "app/_components/use-section-data.ts" }, {
+      "./section-status": "exports.SectionStatus=()=>null;",
       "next/link": 'module.exports="a";', "next/navigation": "exports.useSearchParams=()=>new URLSearchParams();",
       "../_lib/i18n-provider": translate, "../_lib/auth": 'exports.useAuthSnapshot=()=>({ready:true,user:{id:"viewer"},token:"session"});',
       "../_lib/api": "exports.apiRequest=url=>{window.writes.push(url);return window.pending.promise;};",
@@ -198,7 +202,7 @@ test("loot table DOM links a valid detail path or encoded canonical identity and
       "../_lib/loot-table-model": "app/_lib/loot-table-model.ts", "../_lib/navigation": "app/_lib/navigation.ts",
     }, { "next/image": "", "next/link": 'module.exports="a";', "../_lib/i18n-provider": translate, "../_lib/auth": "",
       "../_lib/mod-export-api": "exports.minecraftLocale=id=>id;", "../_lib/content-language": 'exports.localizedCatalogResourceName=()=>"";',
-      "./resource-icons": "", "../_lib/recipe-slot-amount.mts": "", "./recipe-resource-slot": "", "./unified-recipe-card": "", "./recipe-edit-link": "", "./rotating-resource": "",
+      "../_lib/global-catalog-api": "", "./resource-icons": "", "../_lib/recipe-slot-amount.mts": "", "./recipe-resource-slot": "", "./unified-recipe-card": "", "./recipe-edit-link": "", "./rotating-resource": "",
     }, `
       const sources={direct:{detailUrl:"/mods/one/resources/x"}, encoded:{detailUrl:"https://example.invalid",sourceModSiteId:"a/b",sourceVersionPublicId:"v 1",publicId:"res?"}};
       ["/%2foutside.test","//outside.test","https://outside.test/x","javascript:void(0)",""].forEach((detailUrl,i)=>sources["plain"+i]={detailUrl});
@@ -228,7 +232,8 @@ test("failed skin and block renderer constructors release owned resources and le
       window.disposed=0;window.constructed=0;
       root.render(h(React.Fragment,null,h("a",{href:"#after-preview"},"Continue"),h(require("skin").SkinViewerCanvas,{}),h(require("block").BlockModelCanvas,{assetSource:{},blockId:"stone"})));
     `);
-    await page.getByText("Controlled WebGL failure", { exact: true }).nth(1).waitFor();
+    await page.getByText("preview.model", { exact: true }).waitFor();
+    await page.getByText("skins.previewLoadFailed", { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate("[window.constructed,window.disposed]"), [2,1]);
     await page.getByRole("link", { name: "Continue",exact:true }).click();
     assert.equal(new URL(page.url()).hash, "#after-preview");
@@ -279,7 +284,8 @@ test("real locale dictionaries render compressed version groups, manual resource
           h(require("picker").MinecraftVersionPicker,{values:["alpha","beta"],config:{versions,loaders:[]},onChange:()=>{}}),
           h(require("resource").ResourcePickerDialog,{open:true,value:[],selected:[],allowUnresolved:true,onClose:()=>{},onConfirm:()=>{},loadPage:load}));
       }
-      root.render(h(I18nProvider,{initialLocale:"en-US",initialMessages:require("./en-US.ts").default},h(Controls)));
+      root.render(h(require("provider").RouteBundleContext.Provider,{value:{initial:"admin",current:"admin"}},
+        h(I18nProvider,{initialLocale:"en-US",initialMessages:require("./en-US.ts").default},h(Controls))));
     `);
     const version=page.locator('#component-test button[aria-haspopup="dialog"]');
     await version.waitFor({state:"attached"});
@@ -293,6 +299,7 @@ test("real locale dictionaries render compressed version groups, manual resource
     assert.match(await version.innerText(),/远古版本/);
     await page.evaluate('window.selectLocale("ja-JP")');
     await page.waitForFunction(()=>document.documentElement.lang==="ja-JP");
+    await page.locator("#inherited").filter({hasText:/No usable translation was returned/}).waitFor();
     assert.match(await page.locator("#inherited").innerText(),/No usable translation was returned/);
   } finally {await close();}
 });
@@ -304,13 +311,13 @@ test("an old profile cannot dispatch a signature or avatar link in the interval 
       ["./user-economy-panel","UserEconomyPanel"],["./user-player-profiles-panel","UserPlayerProfilesPanel"],["./content-language-preferences","ContentLanguagePreferences"],
       ["./timezone-picker","TimezonePicker"],["./user-comment-watches-panel","UserCommentWatchesPanel"],["./user-drafts-panel","UserDraftsPanel"],
       ["./user-profile-overview","UserProfileOverview"],["./user-avatar","UserAvatar"],["./user-statistics-panel","UserStatisticsPanel"],
-      ["./favorite-modpack-export","FavoriteModpackExport"],["./project-follows-panel","ProjectFollowsPanel"],
+      ["./favorite-collections-panel","FavoriteCollectionsPanel"],["./user-files-panel","UserFilesPanel"],["./project-follows-panel","ProjectFollowsPanel"],
     ].map(([key,name])=>[key,"exports."+name+"=()=>null;"]));
-    await mountComponents(page,{ home:"app/_components/user-home.tsx","./use-owned-file-upload":"app/_components/use-owned-file-upload.ts",
+    await mountComponents(page,{ home:"app/_components/user-home.tsx","./user-settings-panel":"app/_components/user-settings-panel.tsx","./use-section-data":"app/_components/use-section-data.ts","./use-owned-file-upload":"app/_components/use-owned-file-upload.ts",
       "./editor/use-editor-write":"app/_components/editor/use-editor-write.ts","../_lib/username-validation":"app/_lib/username-validation.ts",
-    },{ ...leaves,"next/link":'module.exports="a";',"next/navigation":'exports.useRouter=()=>({});exports.useSearchParams=()=>new URLSearchParams("section=settings");',
+    },{ ...leaves,"./section-status":"exports.SectionStatus=()=>null;","next/link":'module.exports=({scroll,onNavigate,...props})=>require("react").createElement("a",props);',"next/navigation":'exports.useRouter=()=>({});exports.useSearchParams=()=>new URLSearchParams("section=settings");',
       "../_lib/i18n-provider":translate,"../_lib/favorite-api":"","../_lib/verified-session-write":"",
-      "../_lib/auth":'exports.useAuthSnapshot=()=>({user:{id:"A",username:"A"},token:"cookie-session",generation:1});exports.captureAuthenticatedSession=()=>({isCurrent:()=>window.owner==="A"});exports.updateAuthProfile=()=>window.publications++;',
+      "../_lib/auth":'exports.useAuthSnapshot=()=>({ready:true,user:{id:"A",username:"A"},token:"cookie-session",generation:1});exports.captureAuthenticatedSession=()=>({isCurrent:()=>window.owner==="A"});exports.updateAuthProfile=()=>window.publications++;',
       "../_lib/oss-upload":'exports.uploadUserFileToOSS=()=>{window.uploads++;return window.upload.promise;};exports.formatBytes=String;',
       "../_lib/api":'exports.apiRequest=async(path,options)=>{if(options?.method==="PUT") {window.writes.push(JSON.parse(options.body));return window.profile;}return path.endsWith("profile-settings")?window.profile:path.endsWith("overview")?null:{};};',
     },`
@@ -332,4 +339,42 @@ test("an old profile cannot dispatch a signature or avatar link in the interval 
     await page.waitForFunction(()=>Reflect.get(window,"publications")===1);
     assert.deepEqual(await page.evaluate("window.writes"),[{avatarFileId:"verified-file"}]);
   } finally {await close();}
+});
+
+test("iconfont retries CDN failures, keeps SRI and stops after the third failure", async () => {
+  const { page, close } = await surface(3);
+  try {
+    let requests = 0;
+    const url = "https://at.alicdn.com/t/c/font_123abc.js";
+    await page.route(url, async route => {
+      requests++;
+      assert.equal(await page.locator("script[data-mcmods-iconfont]").getAttribute("integrity"), "sha384-" + "A".repeat(64));
+      assert.equal(await page.locator("script[data-mcmods-iconfont]").getAttribute("crossorigin"), "anonymous");
+      await route.abort();
+    });
+    await mountComponents(page, { icons: "app/_components/iconfont.tsx", "../_lib/iconfont-url.mts": "app/_lib/iconfont-url.mts" }, {}, `
+      const {IconfontLoader}=require("icons");
+      root.render(h(IconfontLoader,{symbolUrl:"https://at.alicdn.com/t/c/font_123abc.js", integrity:"sha384-" + "A".repeat(64)}));
+    `);
+    await page.waitForTimeout(3800);
+    assert.equal(requests, 3);
+    assert.equal(await page.locator("script[data-mcmods-iconfont]").count(), 0);
+  } finally { await close(); }
+});
+
+test("page feedback exposes the stage and bounded progress to assistive technology", async () => {
+  const { page, close } = await surface();
+  try {
+    await mountComponents(page, { feedback: "app/_components/page-feedback.tsx" }, {
+      "../_lib/i18n-provider": translate, "next/link": "module.exports='a';",
+      "next/navigation": "module.exports={};", "../_lib/navigation": "module.exports={};",
+    }, `
+      const {PageFeedback}=require("feedback");
+      root.render(h(PageFeedback,{title:"Preparing files",progress:75}));
+    `);
+    const bar = page.getByRole("progressbar", { name: "Preparing files" });
+    assert.equal(await bar.getAttribute("value"), "75");
+    assert.equal(await bar.getAttribute("max"), "100");
+    assert.equal(await page.getByRole("heading", { name: "Preparing files" }).getAttribute("aria-live"), "polite");
+  } finally { await close(); }
 });

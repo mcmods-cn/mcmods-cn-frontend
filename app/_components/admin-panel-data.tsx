@@ -79,10 +79,10 @@ export function AdminSettingsEditor({ panel, token, canWrite }: { panel: Setting
 
 type AccessPanel = "roles" | "user-roles" | "role-tracks" | "permission-list" | "permission-settings" | "users";
 
-export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, canWrite, canReadLevels = false, canWriteLevels = false, canReadBalances = false, canAdjustBalances = false, canTranslate = false, canCreateUsers = false, canAssignInitialRoles = false }: {
+export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, canWrite, canReadLevels = false, canWriteLevels = false, canReadBalances = false, canDiagnose = false, canAdjustBalances = false, canTranslate = false, canCreateUsers = false, canAssignInitialRoles = false }: {
   panel: AccessPanel; token: string; canTranslate?: boolean; canReadUsers: boolean; canReadCatalog: boolean;
   canCreateUsers?: boolean; canAssignInitialRoles?: boolean; canWrite: boolean;
-  canReadLevels?: boolean; canWriteLevels?: boolean; canReadBalances?: boolean; canAdjustBalances?: boolean;
+  canReadLevels?: boolean; canWriteLevels?: boolean; canReadBalances?: boolean; canDiagnose?: boolean; canAdjustBalances?: boolean;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -95,18 +95,19 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
   }, [query]);
   const userPath = search ? `/api/v1/admin/users?q=${encodeURIComponent(search)}` : "/api/v1/admin/users";
   const catalog = usePanelRead<PermissionCatalog>("/api/v1/admin/permissions", canReadCatalog ? token : undefined, normalizePermissionCatalog);
-  const users = usePanelRead<User[]>(userPath, showSearch ? token : undefined);
+  const users = usePanelRead<{ items: User[]; hasMore: boolean; nextCursor: string }>(userPath, showSearch ? token : undefined);
+  if (needsUsers && !canReadUsers) return <p role="alert">{t("admin.permissionDeniedBody")}</p>;
   if (panel !== "users" && !catalog.value) return <ReadStatus error={catalog.error} retry={catalog.refresh} />;
-  if (needsUsers && !users.value) return <ReadStatus error={users.error} retry={users.refresh} />;
+  if (needsUsers && !users.value && !users.error) return <ReadStatus retry={users.refresh} />;
 
   const permissions = catalog.value ?? emptyCatalog;
-  const list = users.value ?? [];
+  const list = users.value?.items ?? [];
   let editor: ReactNode;
   switch (panel) {
     case "roles": editor = <PermissionGroupEditor canWrite={canWrite} catalog={permissions} token={token} refreshCatalog={catalog.refresh} />; break;
     case "user-roles": editor = <UserRolePanel canWrite={canWrite} catalog={permissions} token={token} users={list} refreshUsers={users.refresh} />; break;
     case "role-tracks": editor = <RoleTracksPanel canWrite={canWrite} catalog={permissions} token={token} users={list} refreshUsers={users.refresh} />; break;
-    case "permission-list": editor = <PermissionCatalogEditor canWrite={canWrite} canTranslate={canTranslate} key={JSON.stringify(permissions.permissions)} catalog={permissions} token={token} refreshCatalog={catalog.refresh} />; break;
+    case "permission-list": editor = <PermissionCatalogEditor canWrite={canWrite} canTranslate={canTranslate} catalog={permissions} token={token} />; break;
     case "permission-settings": editor = <PermissionSettingsPanel canWrite={canWrite} canReadLevels={canReadLevels} canWriteLevels={canWriteLevels} catalog={permissions} token={token} />; break;
     case "users": editor = <UsersPanelV2
       catalog={permissions}
@@ -114,6 +115,7 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
       users={list}
       refreshUsers={users.refresh}
       canReadBalances={canReadBalances}
+      canDiagnose={canDiagnose}
       canAdjustBalances={canAdjustBalances}
       canCreateUsers={canCreateUsers}
       canAssignInitialRoles={canAssignInitialRoles}
@@ -125,6 +127,7 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
       <input className="field" type="search" placeholder={t("admin.searchUsersPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} />
     </label>}
     {users.error ? <ReadStatus error={users.error} retry={users.refresh} /> : null}
-    {editor}
+    {showSearch && query && <button type="button" className="button-secondary focus-ring mb-3" onClick={() => setQuery("")}>{t("common.clear")}</button>}
+    {(!needsUsers || !users.error) && editor}
   </>;
 }

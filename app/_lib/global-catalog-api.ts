@@ -95,6 +95,8 @@ export function catalogQueryLocales(locale: string) {
 }
 
 export function loadGlobalTags(query: URLSearchParams, token = "", signal?: AbortSignal) {
+  query = new URLSearchParams(query);
+  query.set("includeTotal", "1");
   return apiRequest<{
     items: Array<{ publicId: string; registry: string; canonicalId: string; memberCount: number; name?: string; locale?: string; previews?: Array<Record<string, unknown>> }>;
     total?: number;
@@ -136,8 +138,8 @@ export function loadGlobalRecipeTypes(query: URLSearchParams, token = "", signal
   return apiRequest<PageResult<GlobalRecipeType>>(`/api/v1/recipe-types?${query}`, { signal }, token);
 }
 
-export function loadGlobalRecipeTypeCatalog(publicId: string, query: URLSearchParams, token = "") {
-  return apiRequest<GlobalRecipeTypeCatalog>(`/api/v1/recipe-types/${encodeURIComponent(publicId)}/catalog?${query}`, {}, token);
+export function loadGlobalRecipeTypeCatalog(publicId: string, query: URLSearchParams, token = "", signal?: AbortSignal) {
+  return apiRequest<GlobalRecipeTypeCatalog>(`/api/v1/recipe-types/${encodeURIComponent(publicId)}/catalog?${query}`, { signal }, token);
 }
 
 export function loadGlobalRecipe(publicId: string, locale: string, token = "", signal?: AbortSignal) {

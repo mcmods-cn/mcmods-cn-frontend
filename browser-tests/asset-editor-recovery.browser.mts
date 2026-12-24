@@ -6,18 +6,22 @@ const fixture = new ProductionBrowserFixture();
 before(async () => { await fixture.start(); });
 after(async () => { await fixture.close(); });
 
-test("asset editor refuses to replace unread language versions and retries the read", { timeout: 30_000 }, async () => {
+test("M-1069 M-1479 asset editor reads concurrently, identifies an invalid translation and refuses to replace unread language versions and retries the read", { timeout: 30_000 }, async () => {
   let failed = true;
   let writes = 0;
-  const browser = await fixture.page(({ path, method }) => {
+  const contentStarted = Promise.withResolvers<void>();
+  const releaseBase = Promise.withResolvers<void>();
+  const browser = await fixture.page(async ({ path, method }) => {
     if (path === "/api/v1/auth/me") return { data: { id: "asset-owner", username: "asset-owner", roleCodes: [], permissionRules: [], permissionVersion: 1, rbacVersion: 1 } };
     if (path === "/api/v1/review-locks/skin/skin0001") return { data: { locked: false, subscribed: false, canSubscribe: false } };
     if (path === "/api/v1/skins/skin0001") {
       if (method === "PUT") { writes++; return { data: {} }; }
+      if (!failed) await releaseBase.promise;
       return { data: { publicId: "skin0001", kind: "skin", model: "default", name: "Synthetic original", description: "Original description", tags: [], visibility: "public", reviewStatus: "approved", canEdit: true } };
     }
     if (path === "/api/v1/skins/skin0001/content") {
       if (failed) return { status: 503, error: "Synthetic content read unavailable" };
+      contentStarted.resolve();
       return { data: { defaultLocale: "en-US", resolvedLocale: "en-US", available: [
         { locale: "en-US", name: "Original English", summary: "English description", contentMarkdown: "", provenance: "human", reviewStatus: "approved", editable: true },
         { locale: "zh-CN", name: "中文原稿", summary: "中文描述", contentMarkdown: "", provenance: "human", reviewStatus: "approved", editable: true },
@@ -33,10 +37,31 @@ test("asset editor refuses to replace unread language versions and retries the r
     if (await page.getByRole("alertdialog").count()) await page.getByRole("alertdialog").getByRole("button", { name: "Close", exact: true }).click();
     failed = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await contentStarted.promise;
+    assert.equal(await page.locator("#asset-name").count(), 0);
+    releaseBase.resolve();
     await page.getByRole("textbox", { name: "Name (en-US)", exact: true }).waitFor();
     assert.equal(await page.getByRole("textbox", { name: "Name (en-US)", exact: true }).inputValue(), "Original English");
     assert.equal(writes, 0, "retry must only re-read the existing content");
-  } finally { await browser.close(); }
+    const english = page.getByRole("tab", { name: "English (US)" });
+    await page.getByRole("tab", { name: "简体中文" }).click();
+    const translated = page.getByRole("textbox", { name: "Name (zh-CN)", exact: true });
+    await translated.fill("汉".repeat(171));
+    await english.click();
+    const submit = page.getByRole("button", { name: "Submit changes", exact: true });
+    assert(await submit.isDisabled());
+    const tab = page.getByRole("tab", { name: "简体中文" });
+    assert.equal(await tab.getAttribute("aria-describedby"), "asset-name-error-zh-CN");
+    assert.match(await page.locator("#asset-name-error-zh-CN").innerText(), /512 bytes/);
+    await page.getByRole("button", { name: /zh-CN.*512 bytes/ }).click();
+    await page.locator("#asset-name:focus").waitFor();
+    assert.equal(await translated.getAttribute("aria-invalid"), "true");
+    assert.equal(await translated.getAttribute("aria-describedby"), "asset-name-error-zh-CN");
+    await translated.fill("汉".repeat(170));
+    assert(await submit.isEnabled());
+    assert.equal(await tab.getAttribute("aria-describedby"), null);
+    assert.equal(writes, 0);
+  } finally { releaseBase.resolve(); await browser.close(); }
 });
 
 test("skin list retry preserves the submitted filter and only re-reads the list", { timeout: 30_000 }, async () => {

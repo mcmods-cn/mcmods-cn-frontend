@@ -1,6 +1,7 @@
 "use client";
 
 import { apiRecord as record, apiText as stringValue, apiStringRecord } from "../_lib/api-normalizers.ts";
+import { useState } from "react";
 import Image from "next/image";
 import { NumericResourceIcons } from "./resource-icons";
 import Link from "next/link";
@@ -18,11 +19,12 @@ import {
   lootTableReferenceIDs,
 } from "../_lib/loot-table-model";
 import { normalizeInternalPath } from "../_lib/navigation";
+import { catalogDirectAssetURL } from "../_lib/global-catalog-api";
 import { minecraftLocale, modExportAssetURL } from "../_lib/mod-export-api";
 import { useI18n } from "../_lib/i18n-provider";
 import type { ModContentEntryField, ModContentEntryType } from "../_lib/mod-content-api";
-import { recipeMaterialMeasure, type RecipeMaterial } from "../_lib/recipe-slot-amount.mts";
-import { RecipeCandidateChanceLabel, RecipeResourceVisual, recipeSlotAmountLabel, recipeSlotPresentation } from "./recipe-resource-slot";
+import { recipeMaterialMeasure, recipeInputs } from "../_lib/recipe-slot-amount.mts";
+import { RecipeResourceVisual, recipeSlotAmountLabel, recipeSlotPresentation } from "./recipe-resource-slot";
 import {
   recipeIngredientMergeKey,
   UnifiedRecipeCard,
@@ -40,8 +42,39 @@ export function ModResourceProperties({
   registry: string;
 }) {
   const { locale, t } = useI18n();
-  if (entryType) return <SchemaResourceProperties data={data} entryType={entryType} locale={locale} />;
-  const attributeModifiers = arrayRecords(data.attributeModifiers);
+  const attributeModifiers = entryType ? [] : arrayRecords(data.attributeModifiers);
+  const groups = (entryType
+    ? entryType.groups.map(group => ({
+        code: group.code,
+        title: schemaLocalizedName(group.names, locale, schemaLocalizedName(entryType.names, locale, entryType.code)),
+        rows: group.fields.map(field => schemaPropertyRow(field, data, locale)),
+      }))
+    : importedPropertyGroups(data, registry, locale, t, attributeModifiers)
+  ).map(group => ({ ...group, rows: group.rows.filter(hasPropertyValue) })).filter(group => group.rows.length);
+  if (!groups.length && !attributeModifiers.length) return null;
+  return <div className="mt-4 space-y-4">
+    {groups.map(group => <PropertyGroup key={group.code} title={group.title} rows={group.rows} />)}
+    {attributeModifiers.length ? <section className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]">
+      <h2 className="border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-3 font-black">{t("mods.exportImport.entry.toolProperties.attributeModifiers")}</h2>
+      <div className="divide-y divide-[var(--line)]">{attributeModifiers.map((slot, index) => <AttributeSlot key={index} slot={slot} />)}</div>
+    </section> : null}
+  </div>;
+}
+
+type PropertyRow = {
+  key: string;
+  label?: string;
+  value: unknown;
+  kind?: "tag" | "loot" | "item" | "resource" | "health" | "armor" | "range";
+  registry?: string;
+  href?: string;
+  resourceSources?: unknown;
+};
+
+// Adapt imported field names and nested paths once, then use the same
+// grouped descriptors and value rendering as schema-backed entries.
+function importedPropertyGroups(data: Record<string, unknown>, registry: string, locale: string,
+  t: (key: string) => string, attributeModifiers: Record<string, unknown>[]) {
   const placement = record(data.placement);
   const isNaturalGeneration = registry === "natural_generation";
   const isWorldStructure = registry === "world_structures";
@@ -74,7 +107,7 @@ export function ModResourceProperties({
     property("renderShape", data.renderShape), property("hasBlockEntity", data.hasBlockEntity),
     property("randomlyTicking", data.randomlyTicking), property("pistonReaction", data.pistonReaction),
     lootProperty("lootTable", data.lootTable, data.resourceSources),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
   const toolRows: PropertyRow[] = hasItemProperties ? [
     property("damageable", data.damageable), property("maxDamage", data.durability),
     property("maxStackSize", data.maxStackSize), property("primaryType", data.primaryType), property("itemTypes", data.itemTypes),
@@ -87,9 +120,9 @@ export function ModResourceProperties({
     property("attackDamageModifier", data.attackDamageModifier), property("attackSpeedModifier", data.attackSpeedModifier),
     property("enchantable", data.enchantable), property("enchantingPower", data.enchantability),
     resourceProperty("compatibleEnchantments", data.compatibleEnchantments, data.resourceSources), tagProperty("itemTags", data.itemTags, "minecraft:item"),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
   const entityRows: PropertyRow[] = isEntity ? [
-    property("maxHealth", data.maxHealth), property("armorValue", data.armorValue),
+    { ...property("maxHealth", data.maxHealth), kind: "health" }, { ...property("armorValue", data.armorValue), kind: "armor" },
     property("width", data.width), property("height", data.height), property("eyeHeight", data.eyeHeight),
     property("maxAirSupply", data.maxAirSupply), property("category", data.category), property("mobType", data.mobType),
     property("living", data.living), property("mob", data.mob), property("animal", data.animal), property("hostile", data.hostile),
@@ -100,7 +133,7 @@ export function ModResourceProperties({
     lootProperty("defaultLootTable", data.defaultLootTable, data.resourceSources),
     resourceProperty("spawnEggs", data.spawnEggs, data.resourceSources), resourceProperty("breedingMaterials", data.breedingMaterials, data.resourceSources),
     property("defaultEquipment", data.defaultEquipment),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
   const naturalRows: PropertyRow[] = isNaturalGeneration ? [
     property("entryKind", data.entryKind), property("category", data.category),
     property("featureType", data.featureType ?? data.carverType), itemProperty("outputs", arrayRecords(data.outputs).map((output) => output.block_id).filter(Boolean)),
@@ -109,14 +142,14 @@ export function ModResourceProperties({
     property("probability", data.probability), itemProperty("generationSteps", data.generationSteps), itemProperty("biomeSelectors", data.biomeSelectors),
     resourceProperty("resolvedBiomes", data.resolvedBiomeIds, data.resourceSources), resourceProperty("dimensions", data.dimensionIds, data.resourceSources),
     property("normalizationStatus", data.normalizationStatus),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
   const structureRows: PropertyRow[] = isWorldStructure ? [
     property("structureType", data.structureType), tagProperty("biomeTag", data.biomeTag, "minecraft:worldgen/biome"),
     resourceProperty("biomes", data.biomeIds, data.resourceSources),
     property("generationStep", data.generationStep), property("terrainAdaptation", data.terrainAdaptation),
     property("startPool", data.startPool), property("jigsawSize", data.jigsawSize), property("startHeight", data.startHeight),
     property("maxDistance", data.maxDistanceFromCenter), itemProperty("structureSets", data.structureSetIds), property("definitionSource", data.definitionSource),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
   const dimensionRows: PropertyRow[] = isDimension ? [
     property("dimensionType", data.dimensionType), property("generatorType", data.generatorType),
     property("generatorSettings", data.generatorSettings), property("biomeSource", data.biomeSource),
@@ -126,7 +159,7 @@ export function ModResourceProperties({
     property("hasSkylight", data.hasSkylight), property("hasCeiling", data.hasCeiling), property("bedWorks", data.bedWorks),
     property("respawnAnchorWorks", data.respawnAnchorWorks), property("hasRaids", data.hasRaids),
     tagProperty("infiniburnTag", data.infiniburnTag, "minecraft:block"),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
   const biomeRows: PropertyRow[] = isBiome ? [
     property("hasPrecipitation", data.hasPrecipitation), property("temperature", data.temperature), property("downfall", data.downfall),
     property("creatureSpawnProbability", data.creatureSpawnProbability), property("effects", data.effects), property("spawnData", data.spawnData),
@@ -134,7 +167,7 @@ export function ModResourceProperties({
     resourceProperty("naturalGeneration", data.featureIds, data.resourceSources),
     resourceProperty("carvers", data.carverIds, data.resourceSources),
     resourceProperty("dimensions", data.dimensionIds, data.resourceSources),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
   const enchantmentRows: PropertyRow[] = isEnchantment ? [
     property("minimumLevel", data.minimumLevel), property("maximumLevel", data.maximumLevel), property("rarity", data.rarity),
     property("rarityWeight", data.rarityWeight), property("anvilCost", data.anvilCost), property("treasureOnly", data.treasureOnly),
@@ -143,17 +176,17 @@ export function ModResourceProperties({
     resourceProperty("supportedItems", data.supportedItems, data.resourceSources),
     resourceProperty("exclusiveWith", data.exclusiveWith, data.resourceSources),
     property("costs", data.costs), property("effectComponentCount", data.effectComponentCount),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
   const mobEffectRows: PropertyRow[] = isMobEffect ? [
     property("category", data.category), property("colorRGB", data.colorRGB), property("beneficial", data.beneficial),
     property("instant", data.instant), property("attributeModifiers", data.effectAttributeModifiers),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
   const fluidRows: PropertyRow[] = isFluid ? [
     property("ingredientKind", data.ingredientKind), property("source", data.source), property("amount", data.amount),
     resourceProperty("bucketItem", data.bucketItemId, data.resourceSources), tagProperty("fluidTags", data.fluidTags, "minecraft:fluid"),
     property("density", data.density), property("temperature", data.temperature), property("viscosity", data.viscosity),
     property("luminosity", data.luminosity), property("gaseous", data.gaseous),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
   const advancementDisplay = record(data.display);
   const advancementRows: PropertyRow[] = isAdvancement ? [
     resourceProperty("parent", data.parentId, data.resourceSources), resourceProperty("children", data.childrenIds, data.resourceSources),
@@ -163,72 +196,32 @@ export function ModResourceProperties({
     property("showToast", advancementDisplay.show_toast), property("announceChat", advancementDisplay.announce_chat), property("background", advancementDisplay.background),
     property("criteria", data.criteria), property("requirements", data.requirements), property("maximumCriteriaRequired", data.maximumCriteriaRequired),
     property("rewards", data.rewards), property("sendsTelemetryEvent", data.sendsTelemetryEvent),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
   const keyMappingRows: PropertyRow[] = isKeyMapping ? [
     property("sourceModId", data.sourceModId), property("sourceDetection", data.sourceDetection),
     property("category", localizedRecordValue(data.categoryNames, minecraftLocale(locale)) || data.categoryTranslationKey),
     property("categoryTranslationKey", data.categoryTranslationKey), property("defaultKey", data.defaultKey), property("boundKey", data.boundKey),
     property("defaultBinding", data.defaultBinding), property("unbound", data.unbound),
-  ].filter(hasPropertyValue) : [];
+  ] : [];
 
-  if (!blockRows.length
-    && !toolRows.length
-    && !entityRows.length
-    && !naturalRows.length
-    && !structureRows.length
-    && !dimensionRows.length
-    && !biomeRows.length
-    && !enchantmentRows.length
-    && !mobEffectRows.length
-    && !fluidRows.length
-    && !advancementRows.length
-    && !keyMappingRows.length
-    && !attributeModifiers.length) return null;
-
-  return <div className="mt-4 space-y-4">
-    {naturalRows.length ? <PropertyGroup namespace="naturalGenerationProperties" title={t("mods.exportImport.entry.naturalGenerationProperties.title")} rows={naturalRows} /> : null}
-    {structureRows.length ? <PropertyGroup namespace="worldStructureProperties" title={t("mods.exportImport.entry.worldStructureProperties.title")} rows={structureRows} /> : null}
-    {dimensionRows.length ? <PropertyGroup namespace="dimensionProperties" title={t("mods.exportImport.entry.dimensionProperties.title")} rows={dimensionRows} /> : null}
-    {biomeRows.length ? <PropertyGroup namespace="biomeProperties" title={t("mods.exportImport.entry.biomeProperties.title")} rows={biomeRows} /> : null}
-    {enchantmentRows.length ? <PropertyGroup namespace="enchantmentProperties" title={t("mods.exportImport.entry.enchantmentProperties.title")} rows={enchantmentRows} /> : null}
-    {mobEffectRows.length ? <PropertyGroup namespace="mobEffectProperties" title={t("mods.exportImport.entry.mobEffectProperties.title")} rows={mobEffectRows} /> : null}
-    {fluidRows.length ? <PropertyGroup namespace="fluidProperties" title={t("mods.exportImport.entry.fluidProperties.title")} rows={fluidRows} /> : null}
-    {advancementRows.length ? <PropertyGroup namespace="advancementProperties" title={t("mods.exportImport.entry.advancementProperties.title")} rows={advancementRows} /> : null}
-    {keyMappingRows.length ? <PropertyGroup namespace="keyMappingProperties" title={t("mods.exportImport.entry.keyMappingProperties.title")} rows={keyMappingRows} /> : null}
-    {blockRows.length ? <PropertyGroup namespace="blockProperties" title={t("mods.exportImport.entry.blockProperties.title")} rows={blockRows} /> : null}
-    {toolRows.length ? <PropertyGroup namespace="toolProperties" title={t("mods.exportImport.entry.toolProperties.title")} rows={toolRows} /> : null}
-    {entityRows.length ? <PropertyGroup namespace="entityProperties" title={t("mods.exportImport.entry.entityProperties.title")} rows={entityRows} /> : null}
-    {attributeModifiers.length ? <section className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]">
-      <h2 className="border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-3 font-black">{t("mods.exportImport.entry.toolProperties.attributeModifiers")}</h2>
-      <div className="divide-y divide-[var(--line)]">{attributeModifiers.map((slot, index) => <AttributeSlot key={index} slot={slot} />)}</div>
-    </section> : null}
-  </div>;
-}
-
-type PropertyRow = {
-  key: string;
-  label?: string;
-  value: unknown;
-  kind?: "tag" | "loot" | "item" | "resource" | "health" | "armor" | "range";
-  registry?: string;
-  href?: string;
-  resourceSources?: unknown;
-};
-
-function SchemaResourceProperties({ data, entryType, locale }: { data: Record<string, unknown>; entryType: ModContentEntryType; locale: string }) {
-  const groups = entryType.groups.map((group) => ({
-    code: group.code,
-    title: schemaLocalizedName(group.names, locale, schemaLocalizedName(entryType.names, locale, entryType.code)),
-    rows: group.fields.map((field) => schemaPropertyRow(field, data, locale)).filter(hasPropertyValue),
-  })).filter((group) => group.rows.length);
-  if (!groups.length) return null;
-  return <div className="mt-4 space-y-4">{groups.map((group) => <section className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]" key={group.code}>
-    <h2 className="border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-3 font-black">{group.title}</h2>
-    <dl className="divide-y divide-[var(--line)]">{group.rows.map((row) => <div className="px-4 py-3" key={row.key}>
-      <dt className="text-xs font-bold text-[var(--muted)]">{row.label || row.key}</dt>
-      <dd className="mt-1 break-words text-sm font-semibold"><PropertyValue row={row} /></dd>
-    </div>)}</dl>
-  </section>)}</div>;
+  const groups: Record<string, PropertyRow[]> = {
+    naturalGenerationProperties: naturalRows,
+    worldStructureProperties: structureRows,
+    dimensionProperties: dimensionRows,
+    biomeProperties: biomeRows,
+    enchantmentProperties: enchantmentRows,
+    mobEffectProperties: mobEffectRows,
+    fluidProperties: fluidRows,
+    advancementProperties: advancementRows,
+    keyMappingProperties: keyMappingRows,
+    blockProperties: blockRows,
+    toolProperties: toolRows,
+    entityProperties: entityRows,
+  };
+  return Object.entries(groups).map(([code, rows]) => {
+    const prefix = "mods.exportImport.entry." + code + ".";
+    return { code, title: t(prefix + "title"), rows: rows.map(row => ({ ...row, label: t(prefix + row.key) })) };
+  });
 }
 
 function schemaPropertyRow(field: ModContentEntryField, data: Record<string, unknown>, locale: string): PropertyRow {
@@ -251,15 +244,7 @@ function schemaPropertyRow(field: ModContentEntryField, data: Record<string, unk
 }
 
 function schemaLocalizedName(names: Record<string, string>, locale: string, fallback: string) {
-  const normalized = locale.replaceAll("_", "-");
-  const language = normalized.split("-")[0].toLowerCase();
-  return names[locale]
-    || names[normalized]
-    || Object.entries(names).find(([key]) => key.toLowerCase().split("-")[0] === language)?.[1]
-    || names["zh-CN"]
-    || names["en-US"]
-    || Object.values(names).find(Boolean)
-    || fallback;
+  return localizedCatalogResourceName({ id: "", names }, locale) || Object.values(names ?? {}).find(Boolean) || fallback;
 }
 
 function property(key: string, value: unknown): PropertyRow {
@@ -295,20 +280,11 @@ function hasValue(value: unknown) {
 		&& (!Array.isArray(value) || value.length > 0);
 }
 
-function PropertyGroup({
-  title,
-  rows,
-  namespace,
-}: {
-  title: string;
-  rows: PropertyRow[];
-  namespace: "blockProperties" | "toolProperties" | "entityProperties" | "naturalGenerationProperties" | "worldStructureProperties" | "dimensionProperties" | "biomeProperties" | "enchantmentProperties" | "mobEffectProperties" | "fluidProperties" | "advancementProperties" | "keyMappingProperties";
-}) {
-  const { t } = useI18n();
+function PropertyGroup({ title, rows }: { title: string; rows: PropertyRow[] }) {
   return <section className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]">
     <h2 className="border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-3 font-black">{title}</h2>
     <dl className="divide-y divide-[var(--line)]">{rows.map((row) => <div className="px-4 py-3" key={row.key}>
-      <dt className="text-xs font-bold text-[var(--muted)]">{row.label || t(`mods.exportImport.entry.${namespace}.${row.key}`)}</dt>
+      <dt className="text-xs font-bold text-[var(--muted)]">{row.label || row.key}</dt>
       <dd className="mt-1 break-words text-sm font-semibold"><PropertyValue row={row} /></dd>
     </div>)}</dl>
   </section>;
@@ -316,6 +292,13 @@ function PropertyGroup({
 
 function PropertyValue({ row }: { row: PropertyRow }) {
   const { locale, t } = useI18n();
+  const structured = Array.isArray(row.value)
+    ? row.value.some(value => value !== null && typeof value === "object")
+    : row.value !== null && typeof row.value === "object";
+  if (structured) return <details>
+    <summary className="focus-ring cursor-pointer py-1">{t("interaction.jsonDetail")}</summary>
+    <pre className="max-h-96 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] p-2 text-xs">{JSON.stringify(row.value, null, 2)}</pre>
+  </details>;
   if (row.kind === "loot" && row.href) {
     return <Link className="text-[var(--accent)] hover:underline" href={row.href} target="_blank" rel="noopener noreferrer">{String(row.value)}</Link>;
   }
@@ -380,7 +363,12 @@ export function ModLootTableView({ data }: { data: Record<string, unknown> }) {
   const definitionAvailable = data.definitionAvailable === true
     || Object.keys(definition).length > 0
     || pools.length > 0;
-  const visibleItems = possibleItemIDs.slice(0, 24);
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const needle = query.trim().toLowerCase();
+  const matched = needle ? possibleItemIDs.filter(id => id.toLowerCase().includes(needle)
+    || localizedRecordValue(record(sources[id]).names, locale).toLowerCase().includes(needle)) : possibleItemIDs;
+  const visibleItems = expanded ? matched : matched.slice(0, 24);
 
   return <section className="mt-7 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)]">
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--panel-subtle)] px-5 py-4">
@@ -393,10 +381,14 @@ export function ModLootTableView({ data }: { data: Record<string, unknown> }) {
 
     {possibleItemIDs.length ? <div className="border-b border-[var(--line)] p-5">
       <h3 className="text-sm font-black">{t("mods.exportImport.entry.loot.possibleContents")}</h3>
+      {possibleItemIDs.length > 24 && <input type="search" className="field mt-3" aria-label={t("common.search")} placeholder={t("common.search")} value={query} onChange={event => { setQuery(event.target.value); setExpanded(false); }} />}
+      {!matched.length && <p role="status">{t("interaction.noResults")}</p>}
       <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {visibleItems.map((itemID) => <LootResourceChip id={itemID} key={itemID} locale={locale} source={record(sources[itemID])} />)}
       </div>
-      {possibleItemIDs.length > visibleItems.length ? <p className="mt-3 text-xs font-bold text-[var(--muted)]">{t("mods.exportImport.entry.loot.moreContents", { count: possibleItemIDs.length - visibleItems.length })}</p> : null}
+      {matched.length > 24 && <button className="button-secondary focus-ring mt-3" type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+        {expanded ? t("interaction.showLess") : t("interaction.showAll", { count: matched.length })}
+      </button>}
     </div> : null}
 
     {!definitionAvailable ? <div className="m-5 rounded-lg border border-dashed border-[var(--warning)] bg-[color-mix(in_srgb,var(--warning)_7%,transparent)] p-4">
@@ -528,7 +520,7 @@ export function ModRecipeGallery({
 }) {
   return <section className="mt-8 border-t border-[var(--line)] pt-5">
     <h2 className="text-xl font-black">{title}</h2>
-    <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">{recipes.map((recipe, index) => <RecipeLayoutCard key={`${String(recipe.id)}:${index}`} recipe={recipe} revisionId={revisionId} />)}</div>
+    <div className="mt-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-2">{recipes.map((recipe, index) => <RecipeLayoutCard key={`${String(recipe.id)}:${index}`} recipe={recipe} revisionId={revisionId} />)}</div>
   </section>;
 }
 
@@ -542,15 +534,14 @@ function RecipeLayoutCard({ recipe, revisionId }: { recipe: Record<string, unkno
   const width = numberValue(canvas.width, 185) * displayScale;
   const height = numberValue(canvas.height, 93) * displayScale;
   const slots = Array.isArray(layout.slots)
-    ? layout.slots.map(record).filter((slot) => slot.ingredient_present !== false && slot.coordinates_available !== false)
+    ? layout.slots.map(record).filter((slot) => slot.ingredient_present !== false)
     : [];
   const containsIngredients = layout.background_contains_ingredients === true;
   const layoutKind = stringValue(layout.layout_kind) || "unknown";
   const sourceMod = stringValue(layout.source_mod_id);
   const sourceVersion = stringValue(layout.source_mod_version);
-  const materials: RecipeMaterial[] = slots.filter((slot) => slot.role === "input").map((slot) => {
-    const item = record((Array.isArray(slot.alternatives) ? slot.alternatives : [])[0]);
-    const id = stringValue(item.item)
+  const materials = recipeInputs(slots, (slot, item) => {
+    const id = stringValue(item.id) || stringValue(item.rawResourceId) || stringValue(item.item)
       || stringValue(item.resource_location)
       || (stringValue(slot.tag) ? `#${stringValue(slot.tag)}` : "?");
     return {
@@ -570,9 +561,9 @@ function RecipeLayoutCard({ recipe, revisionId }: { recipe: Record<string, unkno
   const recipeType = stringValue(layout.underlying_recipe_type_id) || stringValue(recipe.type);
   const recipePublicID = stringValue(recipe.publicId) || stringValue(recipe.entityId);
   const sourceSiteID = stringValue(recipe.modSiteId);
-  const visual = background
+  const visual = background || slots.some(slot => slot.coordinates_available !== false)
     ? <div className="relative mx-auto" style={{ width, height }}>
-      <Image unoptimized fill alt="" className="object-contain [image-rendering:pixelated]" sizes={`${width}px`} src={modExportAssetURL(revisionId, background)} />
+      {background && <Image unoptimized fill alt="" className="object-contain [image-rendering:pixelated]" sizes={`${width}px`} src={background.startsWith("/api/v1/recipe-templates/") ? catalogDirectAssetURL(background) : modExportAssetURL(revisionId, background)} />}
       {slots.map((value, index) => <ModRecipeSlot key={index} locale={locale} scale={displayScale} showVisual={!containsIngredients} slot={value} />)}
     </div>
     : <div className="grid min-h-32 place-items-center p-4 text-sm text-slate-700">{String(recipe.type || "Recipe")}</div>;
@@ -582,6 +573,7 @@ function RecipeLayoutCard({ recipe, revisionId }: { recipe: Record<string, unkno
   return <UnifiedRecipeCard
     badge={t(`globalCatalog.recipeLayoutKinds.${layoutKind}`)}
     editAction={editHref ? <RecipeEditLink className="button-secondary focus-ring px-3 py-1.5 text-sm" href={editHref}>{t("common.edit")}</RecipeEditLink> : undefined}
+    canvas={{ width, height }}
     materials={materials}
     note={stringValue(recipe.note)}
     recipeId={recipeID}
@@ -610,9 +602,11 @@ function ModRecipeSlot({
   locale: string;
   showVisual: boolean;
 }) {
-  const item = record(useRotatingValue(Array.isArray(slot.alternatives) ? slot.alternatives : []));
+  const alternatives = Array.isArray(slot.alternatives) ? slot.alternatives : [];
+  const { value, ref } = useRotatingValue(alternatives);
+  const item = record(value);
   if (slot.ingredient_present === false || slot.coordinates_available === false) return null;
-  const itemId = stringValue(item.item) || stringValue(item.resource_location);
+  const itemId = stringValue(item.id) || stringValue(item.rawResourceId) || stringValue(item.item) || stringValue(item.resource_location);
   const tagId = stringValue(slot.tag) || stringValue(item.tag);
   // Imported recipe layouts still use tagEntityId; its value is the canonical
   // public ID. Normalize it at this external-format boundary.
@@ -628,6 +622,7 @@ function ModRecipeSlot({
   const src = iconPath && sourceRevisionId ? modExportAssetURL(sourceRevisionId, iconPath) : "";
   const content = <>
     <RecipeResourceVisual
+      chance={{ candidate: item, slot, locale }}
       amountLabel={recipeSlotAmountLabel(item)}
       fallback={tagId ? "#" : "?"}
       name={displayName}
@@ -636,13 +631,13 @@ function ModRecipeSlot({
       showVisual={showVisual}
       src={src}
     />
-    <RecipeCandidateChanceLabel candidate={item} locale={locale} slot={slot} />
+
   </>;
   const label = `${displayName || resourceId} (${tooltipResourceId})`;
   const slotClass = "group focus-ring absolute z-10 hover:z-40 focus-visible:z-40";
   if (tagId && tagPublicId) {
     return <Link
-      aria-label={label}
+      ref={ref} aria-label={label}
       className={slotClass}
       href={`/mods-tag?publicId=${encodeURIComponent(tagPublicId)}`}
       style={presentation.style}
@@ -656,10 +651,10 @@ function ModRecipeSlot({
         sourcePublicId,
       );
     if (href) {
-      return <Link aria-label={label} className={slotClass} href={href} style={presentation.style} target="_blank" rel="noopener noreferrer">{content}</Link>;
+      return <Link ref={ref} aria-label={label} className={slotClass} href={href} style={presentation.style} target="_blank" rel="noopener noreferrer">{content}</Link>;
     }
   }
-  return <span aria-label={label} className="group absolute z-10 hover:z-40 focus-visible:z-40" style={presentation.style} tabIndex={resourceId ? 0 : undefined}>{content}</span>;
+  return <span ref={ref} aria-label={label} className="group absolute z-10 hover:z-40 focus-visible:z-40" style={presentation.style} tabIndex={resourceId ? 0 : undefined}>{content}</span>;
 }
 
 function modRecipeMaterialHref(slot: Record<string, unknown>, item: Record<string, unknown>) {
@@ -668,7 +663,7 @@ function modRecipeMaterialHref(slot: Record<string, unknown>, item: Record<strin
     const tagPublicId = stringValue(slot.tagPublicId) || stringValue(slot.tagEntityId);
     return tagPublicId ? `/mods-tag?publicId=${encodeURIComponent(tagPublicId)}` : undefined;
   }
-  const itemId = stringValue(item.item) || stringValue(item.resource_location);
+  const itemId = stringValue(item.id) || stringValue(item.rawResourceId) || stringValue(item.item) || stringValue(item.resource_location);
   const sourceSiteId = stringValue(item.sourceModSiteId);
   if (!itemId) return undefined;
   return normalizeInternalPath(item.detailUrl)
@@ -746,7 +741,6 @@ function formatExportProperty(
 ) {
   if (typeof value === "boolean") return t(value ? "common.yes" : "common.no");
   if (Array.isArray(value)) return value.map(String).join(", ");
-  if (value && typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
 

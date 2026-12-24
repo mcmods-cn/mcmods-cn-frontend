@@ -45,6 +45,7 @@ export type RecipeTemplateRecord = {
 export type RecipeLocalizedFields = LocalizedContentFields;
 
 export type RecipeTypeOption = {
+  names?: Record<string, string>;
   publicId: string;
   canonicalId: string;
   name: string;

@@ -31,9 +31,11 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
   const batches: Array<Record<string, unknown>> = [];
   let filteredAttempts = 0;
   let versionReads = 0;
+  let recipeReads = 0;
   const browser = await controlled(({ path, method, body, url }) => {
     if (path === `/api/v1/catalog/recipes/${recipeId}`) {
       if (method === "PUT") { writes.push(JSON.parse(body)); return { status: 503, error: "Controlled recipe save failure" }; }
+      recipeReads++;
       return { data: { publicId: recipeId, recipeTypePublicId: typeId, templatePublicId: templateId, canonicalSourceId: "fixture:crafting_source", applicableVersions: ["1.21"], defaultLocale: "en-US", localizations: [{ locale: "en-US", name: "Synthetic recipe", summary: "", contentMarkdown: "", provenance: "human", reviewStatus: "approved", editable: true }], publishedRevisionId: "revision-before", reviewStatus: "approved", definition: nested, bindings: { coolant: { candidates: [rawInput] }, result: { definition: bindingDefinition, candidates: [{ resourcePublicId: "resource01", canonicalId: "fixture:item", kindCode: "minecraft.item", amount: 1, definition: candidateDefinition }] } } } };
     }
     if (path === "/api/v1/recipe-types") return { data: { items: [{ publicId: typeId, canonicalId: "minecraft:crafting", name: "Synthetic crafting" }], total: 1 } };
@@ -48,7 +50,7 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
     }
     if (path === `/api/v1/recipe-types/${typeId}/templates`) return { data: { items: [template] } };
     if (path === `/api/v1/recipe-templates/${templateId}`) return { data: template };
-    if (path === "/api/v1/catalog/resource-presentations") { batches.push(JSON.parse(body)); return { data: { items: [{ ...resource, names: { "en-US": "Hydrated item", "zh-CN": "水合物品" } }] } }; }
+    if (path === "/api/v1/catalog/resource-presentations") { batches.push(JSON.parse(body)); return { data: { items: [{ ...resource, inputIndex: 0, names: { "en-US": "Hydrated item", "zh-CN": "水合物品" } }] } }; }
     if (path === "/api/v1/catalog/resources") {
       const offset=Number(url.searchParams.get("offset")), locale=url.searchParams.get("locale") || "";
       assert.equal(url.searchParams.has("cursor"),false);resourceReads.push({offset,locale});
@@ -62,7 +64,7 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
   });
   try {
     const { page } = browser;
-    await page.goto(`${fixture.origin}/recipe-types?editor=recipe-edit&publicId=${typeId}&recipePublicId=${recipeId}`);
+    await page.goto(`${fixture.origin}/recipe-types?editor=recipe-edit&recipePublicId=${recipeId}`);
     const name = page.getByLabel("Localized name", { exact: true });
     await name.waitFor();
     await page.getByLabel(/^Recipe methods/).locator(`option[value="${typeId}"]`).waitFor({ state: "attached" });
@@ -137,6 +139,7 @@ test("BUG144 FP057 PERF068 recipe edits preserve nested definitions and picker s
     assert.equal(writes.length, 1, "a picker search must not submit an edit");
     await dialog.getByRole("button", { name: "关闭", exact: true }).click();
     assert.equal(await page.getByLabel("本地化名称", { exact: true }).inputValue(), "Changed recipe with imported extensions");
+    assert.equal(recipeReads, 1, "opening by recipe ID infers its type without reading twice");
   } finally { await browser.close(); }
 });
 
@@ -173,12 +176,15 @@ test("FP046 character bio remains unsaved across UI locale and successful appear
     assert.equal(await bio.getAttribute("aria-invalid"), "true");
     assert.equal(await bio.evaluate(field => document.getElementById(field.getAttribute("aria-describedby") || "")?.textContent), "The character bio can contain up to 500 characters.");
     await bio.fill("Unsaved player biography");
+    await page.getByRole("button", { name: "Third-party launcher login", exact: true }).click();
     const password = page.locator('input[autocomplete="new-password"]');
     const credential = page.getByRole("button", { name: "Set / rotate password", exact: true });
     await password.fill("🟩".repeat(65)); assert.equal(await credential.isDisabled(), true);
     await password.fill("🟩".repeat(3)); await credential.click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Close", exact: true }).click();
     assert.equal(await password.inputValue(), "");
+    await page.getByRole("button", { name: "Player profiles", exact: true }).click();
+    assert.equal(await bio.inputValue(), "Unsaved player biography");
     const name = page.getByPlaceholder("Character name", { exact: true });
     await name.fill("AnotherPlayer"); await name.press("Enter");
     assert.equal(await page.getByRole("button", { name: "Create", exact: true }).isDisabled(), true);
@@ -191,7 +197,7 @@ test("FP046 character bio remains unsaved across UI locale and successful appear
     await page.locator('select:has(option[value="skin0001"])').selectOption("skin0001");
     await page.getByRole("button", { name: "保存角色外观", exact: true }).click();
     await page.getByRole("alertdialog").waitFor();
-    assert.deepEqual(writes, [{ skinPublicId: "skin0001", capePublicId: null }]);
+    assert.deepEqual(writes, [{ skinPublicId: "skin0001" }], "the unchanged cape must be omitted");
     assert.equal(await chineseBio.inputValue(), "Unsaved player biography", "same profile's response must not reset unsaved bio");
   } finally { await browser.close(); }
 });

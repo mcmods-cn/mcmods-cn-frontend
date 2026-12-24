@@ -1,5 +1,7 @@
 "use client";
 
+import { useAdminDirty } from "./admin-navigation";
+
 import { useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -62,10 +64,13 @@ export function AdminYggdrasilPanel({ initialConfig, token }: { initialConfig: A
   const [message, setMessage] = useState("");
 
   const writable = revisionIsValid(base.revision) && !conflict;
+  useAdminDirty(!!privateKeyBase64 || rotatePrivateKey || proxyList !== base.trustedProxyCidrs.join("\n") ||
+    writableFields.some(field => JSON.stringify(draft[field]) !== JSON.stringify(base[field])));
   function accept(next: AdminYggdrasilConfig, edited = next) {
     setBase(next); setDraft(edited); setProxyList(edited.trustedProxyCidrs.join("\n"));
     setLatest(undefined); setConflict(false); setMessage("");
-    if (edited === next) { setPrivateKeyBase64(""); setRotatePrivateKey(false); }
+    if (edited !== next && (privateKeyBase64 || rotatePrivateKey)) setMessage(t("admin.yggdrasil.reconfirm"));
+    setPrivateKeyBase64(""); setRotatePrivateKey(false);
   }
 
   async function compare() {
@@ -107,7 +112,10 @@ export function AdminYggdrasilPanel({ initialConfig, token }: { initialConfig: A
       accept(snapshot);
       setMessage(t("admin.yggdrasil.saved"));
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 409 && error.code === "YGGDRASIL_CONFIG_CONFLICT" ||
+      if (error instanceof ApiError && error.status >= 200 && error.status < 300 && error.code === "API_RESPONSE_EMPTY") {
+        setPrivateKeyBase64(""); setRotatePrivateKey(false); setLatest(undefined); setConflict(true);
+        setMessage(t("admin.yggdrasil.reconfirm"));
+      } else if (error instanceof ApiError && (error.status === 409 && error.code === "YGGDRASIL_CONFIG_CONFLICT" ||
         error.status === 428 && error.code === "YGGDRASIL_CONFIG_REVISION_REQUIRED")) {
         setConflict(true); setLatest(undefined);
       } else setMessage(error instanceof Error ? error.message : t("admin.yggdrasil.saveFailed"));
@@ -134,9 +142,10 @@ export function AdminYggdrasilPanel({ initialConfig, token }: { initialConfig: A
         {latest && <><h3 className="font-bold">{t("admin.ai.serverVersion")}</h3><dl className="grid gap-2 sm:grid-cols-2">{writableFields.map(field => <div key={field}>
           <dt>{t(`admin.yggdrasil.${field}`)}</dt><dd className="whitespace-pre-wrap break-words font-mono text-sm">{Array.isArray(latest[field]) ? latest[field].join("\n") : String(latest[field])}</dd>
         </div>)}</dl>
-          {revisionIsValid(latest.revision) && <div className="flex flex-wrap gap-2">
+          <p className="text-sm text-[var(--muted)]">{t("admin.ai.discardHelp")}</p>
+          {revisionIsValid(latest.revision) && <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <button className="button-secondary focus-ring" type="button" onClick={() => applyEdits(latest)}>{t("admin.ai.applyEdits")}</button>
-            <button className="button-secondary focus-ring" type="button" onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
+            <button className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
           </div>}
         </>}
       </section> : null}

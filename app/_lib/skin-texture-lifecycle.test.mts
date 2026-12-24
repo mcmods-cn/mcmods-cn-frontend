@@ -21,7 +21,7 @@ async function startPreview(autoRotate = true) {
   let sequence = 0;
   Reflect.set(globalThis, key, { effects, host, skin, cape, gpu });
   const hooks = dataModule(`const f=globalThis[${JSON.stringify(key)}];export const useEffect=(fn)=>f.effects.push(fn);export const useRef=(value)=>({current:value===null?f.host:value});export const useState=(value)=>[value,()=>{}];`);
-  const three = dataModule(`export * from ${JSON.stringify(import.meta.resolve("three"))};const f=globalThis[${JSON.stringify(key)}];export class WebGLRenderer{domElement={remove(){}};setPixelRatio(){}setClearColor(){}setSize(){}render(){f.gpu.draws++}dispose(){}};export class TextureLoader{loadAsync(url){return f[url].promise;}};`);
+  const three = dataModule(`export * from ${JSON.stringify(import.meta.resolve("three"))};const f=globalThis[${JSON.stringify(key)}];export class WebGLRenderer{domElement={style:{},remove(){}};setPixelRatio(){}setClearColor(){}setSize(){}render(){f.gpu.draws++}dispose(){}};export class TextureLoader{loadAsync(url){return f[url].promise;}};`);
   const controls = dataModule(`import {EventDispatcher} from ${JSON.stringify(import.meta.resolve("three"))};export class OrbitControls extends EventDispatcher{constructor(){super();globalThis[${JSON.stringify(key)}].gpu.controls=this;}target={set(){}};update(){return false;}dispose(){}};`);
   const i18n = dataModule("export const useI18n=()=>({t:(key)=>key});");
   const url = new URL("../../components/minecraft-skin/SkinViewerCanvas.tsx", import.meta.url);

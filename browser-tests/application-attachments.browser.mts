@@ -33,6 +33,7 @@ for (const kind of ["creator", "project"] as const) test(`OCT02 ${kind} proof re
       const id = request.originalName === "first.txt" ? "prooffil1" : "prooffil2";
       return { data: { uploadRequired: false, bucket: "synthetic", objectKey: `synthetic/${id}`, category: request.category, source: request.category, originalName: request.originalName, contentType: "text/plain", sizeBytes: request.sizeBytes, sha256: request.sha256, file: { id, originalName: request.originalName, sizeBytes: request.sizeBytes, sourceSizeBytes: request.sizeBytes, createdAt: stamp, updatedAt: stamp, status: "active", scanStatus: "clean" } } };
     }
+    if (path.endsWith("/editor-applications") && method==="GET") return {data:{items:[],hasMore:false,nextCursor:""}};
     if (path === "/api/v1/creators/proofauth/claims" || path === "/api/v1/projects/blueprint/proofproj/editor-applications") {
       applicationWrites++;
       const request = JSON.parse(body) as { proofMarkdown: string; proofFileIds?: string[]; attachmentIds?: string[] };
@@ -53,7 +54,7 @@ for (const kind of ["creator", "project"] as const) test(`OCT02 ${kind} proof re
       for (const invalid of ["   ", "𠮷".repeat(10001)]) {
         await proof.fill(invalid);
         assert(await submit.isDisabled());
-        await dialog.evaluate(form => (form as HTMLFormElement).requestSubmit());
+        await dialog.locator("form").evaluate(form => (form as HTMLFormElement).requestSubmit());
         assert.equal(applicationWrites, 0);
       }
       await proof.fill("𠮷".repeat(10000));
@@ -65,6 +66,7 @@ for (const kind of ["creator", "project"] as const) test(`OCT02 ${kind} proof re
     await retry.waitFor();
     const attachedFiles = dialog.getByRole("button", { name: "Delete", exact: true }).locator(kind === "creator" ? "xpath=../.." : "xpath=..");
     assert.equal(await attachedFiles.filter({ hasText: "first.txt" }).count(), 1);
+    assert(await dialog.locator('button[type="submit"]').isDisabled());
     await retry.click();
     await attachedFiles.filter({ hasText: "second.txt" }).waitFor();
     assert.deepEqual(uploads, ["first.txt", "second.txt", "second.txt"]);
@@ -83,7 +85,7 @@ for (const kind of ["creator", "project"] as const) test(`OCT02 ${kind} proof re
     await save.click();
     if (kind === "creator") await dialog.waitFor({ state: "detached" });
     else {
-      await dialog.getByRole("status").waitFor();
+      await dialog.getByRole("status").filter({hasText:/Pending review.*proofapp1/}).waitFor();
       assert.equal(await save.isDisabled(), true);
     }
     assert.equal(applicationWrites, 2);

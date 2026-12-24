@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { catalogResourceIconURL } from "../../_lib/editor-api";
 import { localizedCatalogResourceName } from "../../_lib/content-language";
 import type { CatalogResourceRef } from "../../_lib/editor-types";
@@ -28,10 +29,22 @@ export function SelectedResourceList({
   }
   return <div className="divide-y divide-[var(--line)] overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]">
     {items.map((resource) => <div className="flex items-center gap-3 p-3" key={resource.publicId}>
-      <CatalogResourceIdentity labels={labels} resource={resource} />
+      <div className="min-w-0 flex-1">
+        <CatalogResourceIdentity labels={labels} resource={resource} />
+        <CopyId id={resource.rawIdentifier || resource.id} />
+      </div>
       {!readOnly && onRemove ? <button className="button-secondary focus-ring shrink-0 px-3 py-2 text-sm text-[var(--red)]" type="button" onClick={() => onRemove(resource)}>{labels.remove ?? t("common.delete")}</button> : null}
     </div>)}
   </div>;
+}
+
+function CopyId({ id }: { id: string }) {
+  const { t } = useI18n();
+  const [feedback, setFeedback] = useState("");
+  return <button className="focus-ring min-h-9 text-xs font-bold underline" type="button" onClick={async () => {
+    try { await navigator.clipboard.writeText(id); setFeedback(t("interaction.copied")); }
+    catch { setFeedback(t("common.copyFailed")); }
+  }}>{feedback || t("interaction.copyId")}</button>;
 }
 
 export function CatalogResourceIdentity({
@@ -47,9 +60,9 @@ export function CatalogResourceIdentity({
   return <div className="flex min-w-0 flex-1 items-center gap-3">
     <CatalogResourceIcon resource={resource} />
     <div className="min-w-0 flex-1">
-      <strong className="block truncate">{name}</strong>
-      <code className="mt-0.5 block truncate text-xs text-[var(--muted)]">{resource.id}</code>
-      <span className="mt-1 flex flex-wrap gap-x-2 text-[10px] font-bold uppercase text-[var(--muted)]">
+      <strong className="block [overflow-wrap:anywhere]">{name}</strong>
+      <code className="mt-0.5 block select-all [overflow-wrap:anywhere] text-xs text-[var(--muted)]">{resource.id}</code>
+      <span className="mt-1 flex flex-wrap gap-x-2 text-xs [overflow-wrap:anywhere] text-[var(--muted)]">
         <span>{resource.kind}</span>
         <span>{resource.registry}</span>
         {source ? <span>{labels.source ? `${labels.source}: ` : ""}{source}</span> : null}

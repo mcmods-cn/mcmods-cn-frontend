@@ -1,32 +1,68 @@
 "use client";
 
 import { aiTranslationTaskTypes, runAITranslationTask } from "../_lib/admin-ai-tasks";
-import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { apiRequest } from "../_lib/api";
-import { captureAuthenticatedSession } from "../_lib/auth";
-import { appendPermissionEntries, isRoleBinding, saveChangedPermissionNodes } from "../_lib/permission-editor.mts";
+import { FormEvent, useEffect, useEffectEvent, useRef, useState } from "react";
+import { ApiError, apiRequest } from "../_lib/api";
+import { captureAuthenticatedSession, continueVerifiedLogin } from "../_lib/auth";
+import { withVerifiedSession } from "../_lib/verified-session-write";
+import { appendPermissionEntries, normalizeGrantCode, permissionTokens, validGrantCodes, isRoleBinding, saveChangedPermissionNodes } from "../_lib/permission-editor.mts";
 import { withAdminWriteLock } from "../_lib/checked-admin-write.mts";
 import { hasSameI18nPlaceholders } from "../_lib/i18n-message.mts";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
-import { EmptyState, InlineMessage, LocalizedTextPairEditor, Permission, PermissionCatalog, Role, RolePermissionEntry, User, UserPermissionDetails, UserPermissionEntry, buildNewPermissionPayload, cleanError, cloneRole, editableLocalizedText, localizedText, normalizeLocalizedTexts, normalizePermissionCatalog, notifyAdminNotice, parsePermissionInput, permissionInfoForCode, permissionModule, permissionSuggestions, permissionTemplateCode, setLocalizedText, splitCodes, withFallbackLocalizedText } from "./admin-console-shared";
+import { EmptyState, InlineMessage, LocalizedTextPairEditor, Permission, PermissionCatalog, Role, RolePermissionEntry, User, UserPermissionDetails, UserPermissionEntry, isTemplatePermissionCode, cleanError, cloneRole, editableLocalizedText, localizedText, normalizeLocalizedTexts, normalizePermissionCatalog, notifyAdminNotice, permissionInfoForCode, permissionModule, permissionSuggestions, setLocalizedText, splitCodes, withFallbackLocalizedText } from "./admin-console-shared";
 
-async function ensurePermissionNodes(catalog: PermissionCatalog, codes: string[], name: string, description: string, locale: Locale, token: string, isCurrent: () => boolean) {
-  const known = new Set(catalog.permissions.map((permission) => permission.code));
-  const missing = codes.filter((code) => !known.has(code));
-  if (!missing.length) return;
-  await withAdminWriteLock("permission-catalog", async () => {
-    if (!isCurrent()) return;
-    const remote = await apiRequest<PermissionCatalog>("/api/v1/admin/permissions", {}, token);
-    const existing = new Set(remote.permissions.map((permission) => permission.code));
-    for (const code of missing) {
-      if (!isCurrent()) return;
-      if (existing.has(code)) continue;
-      await apiRequest("/api/v1/admin/permissions", {
-        method: "POST", body: JSON.stringify(buildNewPermissionPayload(code, name, description, locale)),
-      }, token);
-      existing.add(code);
-    }
-  });
+import { useAdminDirty } from "./admin-navigation";
+
+function confirmGrants(entries: RolePermissionEntry[], original: RolePermissionEntry[], catalog: PermissionCatalog, t: ReturnType<typeof useI18n>["t"], user = false) {
+  const codes = entries.map(row => normalizeGrantCode(row.code));
+  if (!validGrantCodes(codes) || (user && codes.some(code => isRoleBinding(code) &&
+      !catalog.roles.some(role => "group." + role.code === code)))) return false;
+  const known = new Set([...original, ...catalog.permissions].map(entry => normalizeGrantCode(entry.code)));
+  const missing = codes.filter(code => !(user && isRoleBinding(code)) && !known.has(code));
+  return !missing.length || window.confirm(t("admin.flow.newNodes") + "\n" + missing.join("\n")) ? true : null;
+}
+
+function validVersion(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function writableEntries(entries: RolePermissionEntry[], user = false) {
+  return entries.map(({ code, allow, expiresAt }) => ({
+    code: normalizeGrantCode(code), allow: user && isRoleBinding(code) ? true : allow, expiresAt: expiresAt || undefined,
+  }));
+}
+
+type PermissionConflictData = { version: number; [key: string]: unknown };
+
+function permissionConflict(error: unknown, code: string) {
+  if (!(error instanceof ApiError) || error.status !== 409 || error.code !== code) return;
+  const remote = error.details as PermissionConflictData | undefined;
+  if (validVersion(remote?.version)) return remote;
+}
+
+function PermissionConflict({ local, remote, onCompare }: {
+  local: Record<string, unknown>; remote: PermissionConflictData; onCompare: () => void;
+}) {
+  const { t } = useI18n();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.focus(), [remote]);
+  const fields = Object.keys(local).filter(key => JSON.stringify(local[key]) !== JSON.stringify(remote[key]));
+  return <div ref={ref} role="alert" tabIndex={-1} className="focus-ring grid min-w-0 gap-3 border border-[var(--red)] p-3">
+    <strong>{t("admin.governance.editConflict")}</strong>
+    <div className="grid max-h-72 min-w-0 gap-2 overflow-auto sm:grid-cols-2">
+      {[local, remote].map((value, i) => <div className="min-w-0" key={i}>
+        <h3>{t(i ? "admin.remoteGrant" : "admin.localGrant")}</h3>
+        <pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(Object.fromEntries(fields.map(key => [key, value[key]])), null, 2)}</pre>
+      </div>)}
+    </div>
+    <button className="button-secondary focus-ring" type="button" onClick={onCompare}>{t("admin.compareGrant")}</button>
+  </div>;
+}
+
+function roleFields(draft: Role) {
+  const { name, description, translations, code, weight, parents, permissionEntries, version } = withFallbackLocalizedText(draft);
+  return { code, name, description, translations, weight, parents: splitCodes(parents.join(",")), version,
+    permissionEntries: writableEntries(permissionEntries) };
 }
 
 function PermissionGroupEditor({
@@ -47,100 +83,30 @@ function PermissionGroupEditor({
   const [draft, setDraft] = useState<Role | null>(selectedRole ? cloneRole(selectedRole) : null);
   const [sourceLocale, setSourceLocale] = useState<Locale>("zh-CN");
   const [targetLocale, setTargetLocale] = useState<Locale>(locale);
-  const [bulkPermissionInput, setBulkPermissionInput] = useState("");
-  const [bulkPermissionAllow, setBulkPermissionAllow] = useState(true);
-  const [bulkPermissionExpiresAt, setBulkPermissionExpiresAt] = useState("");
-  const [bulkPermissionName, setBulkPermissionName] = useState("");
-  const [bulkPermissionDescription, setBulkPermissionDescription] = useState("");
-  const [selectedModule, setSelectedModule] = useState("all");
-  const [selectedPermissionIndexes, setSelectedPermissionIndexes] = useState<number[]>([]);
   const [message, setMessage] = useState("");
   const selectionVersion = useRef(0);
+  const [conflict, setConflict] = useState<PermissionConflictData>();
   const savePending = useRef(false);
-  const adding = useRef<number | null>(null);
-  const [addingNodes, setAddingNodes] = useState(false);
   useEffect(() => () => { selectionVersion.current += 1; }, [token]);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState("");
   const currentDraft = draft ?? (selectedRole ? cloneRole(selectedRole) : null);
 
-  function selectRole(role: Role) {
+  const [pending, setPending] = useState(false);
+  const [baseline, setBaseline] = useState(draft);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(baseline) || pending;
+  useAdminDirty(dirty);
+
+  function selectRole(role?: Role, force = false) {
+    if (!force && (selectedCode === role?.code || (dirty && !window.confirm(t("admin.flow.discard"))))) return;
     selectionVersion.current += 1;
-    adding.current = null;
-    setAddingNodes(false);
-    setBulkPermissionInput("");
-    setBulkPermissionName("");
-    setBulkPermissionDescription("");
-    setSelectedCode(role.code);
-    setDraft(cloneRole(role));
-    setSelectedPermissionIndexes([]);
+    const next = role ? cloneRole(role) : { code: "", name: "", description: "", translations: {}, weight: 0, parents: [], permissions: [], permissionEntries: [] };
+    setSelectedCode(role?.code ?? "");
+    setDraft(next);
+    setBaseline(next);
+    setPending(false);
+    setConflict(undefined);
     setMessage("");
-  }
-
-  function startCreateRole() {
-    selectionVersion.current += 1;
-    adding.current = null;
-    setAddingNodes(false);
-    setBulkPermissionInput("");
-    setBulkPermissionName("");
-    setBulkPermissionDescription("");
-    setSelectedCode("");
-    setDraft({ code: "", name: "", description: "", translations: {}, weight: 0, parents: [], permissions: [], permissionEntries: [] });
-    setSelectedPermissionIndexes([]);
-    setMessage("");
-  }
-
-  function updatePermissionAt(index: number, patch: Partial<RolePermissionEntry>) {
-    if (!currentDraft) return;
-    const permissionEntries = currentDraft.permissionEntries.map((permission, permissionIndex) =>
-      permissionIndex === index ? { ...permission, ...patch } : permission,
-    );
-    setDraft({
-      ...currentDraft,
-      permissionEntries,
-      permissions: permissionEntries.map((permission) => permission.code),
-    });
-  }
-
-  function removePermissionAt(index: number) {
-    if (!currentDraft) return;
-    const permissionEntries = currentDraft.permissionEntries.filter((_, permissionIndex) => permissionIndex !== index);
-    setDraft({
-      ...currentDraft,
-      permissionEntries,
-      permissions: permissionEntries.map((permission) => permission.code),
-    });
-    setSelectedPermissionIndexes((current) => current.filter((item) => item !== index).map((item) => (item > index ? item - 1 : item)));
-  }
-
-  function togglePermissionSelection(index: number) {
-    setSelectedPermissionIndexes((current) =>
-      current.includes(index) ? current.filter((item) => item !== index) : [...current, index],
-    );
-  }
-
-  function setVisiblePermissionSelection(checked: boolean) {
-    const visibleIndexes = visibleDraftPermissions.map((permission) => permission.index);
-    setSelectedPermissionIndexes((current) => {
-      if (checked) return Array.from(new Set([...current, ...visibleIndexes]));
-      return current.filter((index) => !visibleIndexes.includes(index));
-    });
-  }
-
-  function bulkUpdatePermissionAllow(allow: boolean) {
-    if (!currentDraft || selectedPermissionIndexes.length === 0) return;
-    const selected = new Set(selectedPermissionIndexes);
-    const permissionEntries = currentDraft.permissionEntries.map((permission, index) =>
-      selected.has(index) ? { ...permission, allow } : permission,
-    );
-    setDraft({ ...currentDraft, permissionEntries, permissions: permissionEntries.map((permission) => permission.code) });
-  }
-
-  function bulkRemovePermissions() {
-    if (!currentDraft || selectedPermissionIndexes.length === 0) return;
-    const selected = new Set(selectedPermissionIndexes);
-    const permissionEntries = currentDraft.permissionEntries.filter((_, index) => !selected.has(index));
-    setDraft({ ...currentDraft, permissionEntries, permissions: permissionEntries.map((permission) => permission.code) });
-    setSelectedPermissionIndexes([]);
   }
 
   async function saveRole(event: FormEvent<HTMLFormElement>) {
@@ -150,14 +116,21 @@ function PermissionGroupEditor({
       setMessage(t("admin.permissionLoginRequired"));
       return;
     }
-    const payload = {
-      ...withFallbackLocalizedText(currentDraft),
-      parents: splitCodes(currentDraft.parents.join(",")),
-      permissions: currentDraft.permissionEntries.map((permission) => permission.code),
-      permissionEntries: currentDraft.permissionEntries,
-    };
     const creating = selectedCode === "";
-    if (savePending.current || adding.current !== null) return;
+    if (savePending.current || conflict) return;
+    if (!creating && !validVersion(currentDraft.version)) {
+      setMessage(t("admin.permissionVersionMissing"));
+      return;
+    }
+    const confirmed = !pending && confirmGrants(currentDraft.permissionEntries, baseline?.permissionEntries ?? [], catalog, t);
+    if (confirmed === null) return;
+    if (!confirmed) {
+      setMessage(t("admin.flow.invalid"));
+      return;
+    }
+    const clear = !creating && currentDraft.permissionEntries.length === 0;
+    if (clear && !window.confirm(t("admin.clearGrants", { name: currentDraft.code }))) return;
+    const payload = { ...roleFields(currentDraft), confirmClear: clear || undefined };
     savePending.current = true;
     const requestedSelectionVersion = selectionVersion.current;
     setSaving(true);
@@ -167,13 +140,16 @@ function PermissionGroupEditor({
         { method: creating ? "POST" : "PUT", body: JSON.stringify(payload) },
         token,
       );
+      if (requestedSelectionVersion === selectionVersion.current) {
+        selectRole(saved, true);
+        setMessage(t("admin.roleSaved"));
+      }
       await refreshCatalog();
-      if (requestedSelectionVersion !== selectionVersion.current) return;
-      setSelectedCode(saved.code);
-      setDraft(cloneRole(saved));
-      setMessage(t("admin.roleSaved"));
     } catch (error) {
-      if (requestedSelectionVersion === selectionVersion.current) setMessage(cleanError(error));
+      if (requestedSelectionVersion !== selectionVersion.current) return;
+      const remote = permissionConflict(error, "ROLE_CONFLICT");
+      if (remote && remote.code === currentDraft.code) setConflict(remote);
+      else setMessage(cleanError(error));
     } finally {
       savePending.current = false;
       setSaving(false);
@@ -181,12 +157,16 @@ function PermissionGroupEditor({
   }
 
   async function deleteRole() {
-    if (!canWrite) return;
+    if (!canWrite || savePending.current) return;
     if (!currentDraft || !selectedCode || !token) {
       setMessage(t("admin.selectExistingRole"));
       return;
     }
+    const selection = selectionVersion.current;
     if (!window.confirm(t("admin.confirmDeleteRole", { code: currentDraft.code }))) return;
+    savePending.current = true;
+    setSaving(true);
+    setDeleting(currentDraft.code);
     try {
       await apiRequest<{ ok: boolean }>(
         `/api/v1/admin/roles/${encodeURIComponent(currentDraft.code)}`,
@@ -194,59 +174,29 @@ function PermissionGroupEditor({
         token,
       );
       await refreshCatalog();
-      setSelectedCode("");
-      setDraft({ code: "", name: "", description: "", translations: {}, weight: 0, parents: [], permissions: [], permissionEntries: [] });
+      if (selection !== selectionVersion.current) return;
+      selectRole(undefined, true);
       setMessage(t("admin.roleDeleted"));
     } catch (error) {
-      setMessage(cleanError(error));
-    }
-  }
-
-  async function addPermissionEntriesFromInput() {
-    if (!canWrite || adding.current !== null) return;
-    if (!currentDraft || !token) {
-      setMessage(t("admin.selectRoleAndLoginRequired"));
-      return;
-    }
-    const codes = parsePermissionInput(bulkPermissionInput);
-    if (codes.length === 0) {
-      setMessage(t("admin.permissionInputRequired"));
-      return;
-    }
-    const version = selectionVersion.current;
-    const session = captureAuthenticatedSession(token);
-    adding.current = version;
-    setAddingNodes(true);
-    try {
-      await ensurePermissionNodes(catalog, codes, bulkPermissionName, bulkPermissionDescription, targetLocale, token,
-        () => version === selectionVersion.current && session.isCurrent());
-      if (version !== selectionVersion.current || !session.isCurrent()) return;
-      setDraft((current) => {
-        if (!current || version !== selectionVersion.current) return current;
-        const permissionEntries = appendPermissionEntries(current.permissionEntries, codes, bulkPermissionAllow, bulkPermissionExpiresAt);
-        return { ...current, permissionEntries, permissions: permissionEntries.map((entry) => entry.code) };
-      });
-      setBulkPermissionInput("");
-      setBulkPermissionName("");
-      setBulkPermissionDescription("");
-      await refreshCatalog();
-      if (version === selectionVersion.current) setMessage(t("admin.permissionAdded"));
-    } catch (error) {
-      if (version === selectionVersion.current) setMessage(cleanError(error));
+      if (selection !== selectionVersion.current) return;
+      const details = error instanceof ApiError && error.code === "ROLE_IN_USE" ? error.details : undefined;
+      setMessage(cleanError(error) + (details ? " " + JSON.stringify(details) : ""));
     } finally {
-      if (adding.current === version) { adding.current = null; setAddingNodes(false); }
+      savePending.current = false;
+      setSaving(false);
+      setDeleting("");
     }
   }
 
   if (!currentDraft) {
     return (
-      <section className="surface overflow-hidden rounded-lg">
+      <section className="surface max-h-64 overflow-auto rounded-lg xl:max-h-[75vh]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
           <div>
             <h2 className="text-lg font-bold">{t("admin.roleGroup")}</h2>
             <p className="text-sm text-[var(--muted)]">{t("admin.roleCount", { count: 0 })}</p>
           </div>
-          <button className="button-primary focus-ring" disabled={!canWrite} type="button" onClick={startCreateRole}>
+          <button className="button-primary focus-ring" disabled={!canWrite} type="button" onClick={() => selectRole()}>
             {t("admin.newRole")}
           </button>
         </div>
@@ -257,37 +207,15 @@ function PermissionGroupEditor({
     );
   }
 
-  const modules = Array.from(new Set(catalog.permissions.map((permission) => permission.module)));
-  const permissionMeta = new Map(catalog.permissions.map((permission) => [permission.code, permission]));
-  const draftPermissionRows = currentDraft.permissionEntries.map((permission, index) => {
-    const meta = permissionMeta.get(permission.code) ?? permissionMeta.get(permissionTemplateCode(permission.code));
-    const localizedMeta = meta ? localizedText(meta, locale) : null;
-    return {
-      ...permission,
-      index,
-      module: meta?.module ?? permission.code.split(".")[0] ?? "custom",
-      name: localizedMeta?.name ?? t("admin.customPermission"),
-      description: localizedMeta?.description ?? t("admin.manualPermissionNode"),
-    };
-  });
-  const visibleDraftPermissions =
-    selectedModule === "all"
-      ? draftPermissionRows
-      : draftPermissionRows.filter((permission) => permission.module === selectedModule);
-  const permissionOptions =
-    selectedModule === "all"
-      ? catalog.permissions
-      : catalog.permissions.filter((permission) => permission.module === selectedModule);
-
   return (
-    <div className="grid min-h-[calc(100vh-8rem)] gap-4 xl:grid-cols-[220px_minmax(0,1fr)]">
-      <section className="surface overflow-hidden rounded-lg">
+    <div className="grid min-h-[calc(100vh-8rem)] gap-4 grid-cols-[minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)]">
+      <section className="surface max-h-64 overflow-auto rounded-lg xl:max-h-[75vh]">
         <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
           <div>
             <h2 className="text-lg font-bold">{t("admin.roleGroup")}</h2>
             <p className="text-sm text-[var(--muted)]">{t("admin.roleCount", { count: catalog.roles.length })}</p>
           </div>
-          <button className="button-secondary focus-ring px-3 py-2" disabled={!canWrite} type="button" onClick={startCreateRole}>
+          <button className="button-secondary focus-ring px-3 py-2" disabled={!canWrite} type="button" onClick={() => selectRole()}>
             {t("admin.newRole")}
           </button>
         </div>
@@ -301,7 +229,9 @@ function PermissionGroupEditor({
                 selectedCode === role.code ? "bg-[var(--panel-subtle)]" : "hover:bg-[var(--panel-subtle)]"
               }`}
               type="button"
-              onClick={() => selectRole(role)}
+              disabled={role.code === deleting}
+              aria-pressed={role.code === selectedCode}
+                onClick={() => selectRole(role)}
             >
               <span>
                 <span className="block font-bold">{roleText.name}</span>
@@ -320,7 +250,7 @@ function PermissionGroupEditor({
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="grid gap-3 lg:grid-cols-[auto_minmax(220px,360px)_auto] lg:items-center">
-                <span className="text-2xl font-bold">Group:</span>
+                <span className="text-2xl font-bold">{t("admin.roleGroup")}</span>
                 <div className="field text-xl font-bold">{localizedText(currentDraft, locale).name || t("admin.unnamedRole")}</div>
                 <span className="break-all font-mono text-xl font-bold text-[var(--muted)]">({currentDraft.code || "new_group"})</span>
               </div>
@@ -352,7 +282,7 @@ function PermissionGroupEditor({
                   {t("admin.deleteRole")}
                 </button>
               ) : null}
-              <button className="button-primary focus-ring" type="submit">
+              <button className="button-primary focus-ring" type="submit" disabled={!!conflict}>
                 {t("admin.saveRole")}
               </button>
             </div>
@@ -378,349 +308,167 @@ function PermissionGroupEditor({
                 onTargetLocaleChange={setTargetLocale}
               />
             </label>
+            {conflict && <PermissionConflict local={roleFields(currentDraft)} remote={conflict} onCompare={() => {
+              setDraft({ ...currentDraft, version: conflict.version });
+              setConflict(undefined);
+            }} />}
             {message ? <InlineMessage text={message} /> : null}
           </div>
         </fieldset>
           </form>
 
-        <section className="surface rounded-lg">
-          <div className="border-b border-[var(--line)] px-4 py-3">
-            <h2 className="text-lg font-bold">{t("admin.permissionNodes")} ({currentDraft.permissions.length})</h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] px-4 py-3 text-sm">
-            <span className="font-semibold text-[var(--muted)]">{t("admin.selectedCount", { count: selectedPermissionIndexes.length })}</span>
-            <button className="button-secondary focus-ring px-3 py-2" disabled={!canWrite || saving || selectedPermissionIndexes.length === 0} type="button" onClick={() => bulkUpdatePermissionAllow(true)}>
-              {t("admin.bulkSetTrue")}
-            </button>
-            <button className="button-secondary focus-ring px-3 py-2" disabled={!canWrite || saving || selectedPermissionIndexes.length === 0} type="button" onClick={() => bulkUpdatePermissionAllow(false)}>
-              {t("admin.bulkSetFalse")}
-            </button>
-            <button className="button-secondary focus-ring border-red-500/40 px-3 py-2 text-red-600" disabled={!canWrite || saving || selectedPermissionIndexes.length === 0} type="button" onClick={bulkRemovePermissions}>
-              {t("admin.bulkDelete")}
-            </button>
-          </div>
-          <div className="grid gap-4 p-4 xl:grid-cols-[160px_1fr]">
-            <div className="grid h-fit gap-2">
-              <button
-                className={`focus-ring rounded-md border border-[var(--line)] px-3 py-2 text-left text-sm font-semibold ${
-                  selectedModule === "all" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"
-                }`}
-                type="button"
-                onClick={() => setSelectedModule("all")}
-              >
-                {t("admin.moduleAll")}
-              </button>
-              {modules.map((module) => (
-                <button
-                  key={module}
-                  className={`focus-ring rounded-md border border-[var(--line)] px-3 py-2 text-left text-sm font-semibold ${
-                    selectedModule === module ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"
-                  }`}
-                  type="button"
-                  onClick={() => setSelectedModule(module)}
-                >
-                  {module}
-                </button>
-              ))}
-            </div>
-            <fieldset disabled={!canWrite || saving} className="min-w-0 max-h-[520px] overflow-y-auto">
-              <table className="w-full min-w-[760px] border-separate border-spacing-0 text-left text-sm">
-                <thead className="text-[var(--muted)]">
-                  <tr>
-                    <th className="border-b border-[var(--line)] px-3 py-3">
-                      <input
-                        checked={visibleDraftPermissions.length > 0 && visibleDraftPermissions.every((permission) => selectedPermissionIndexes.includes(permission.index))}
-                        type="checkbox"
-                        onChange={(event) => setVisiblePermissionSelection(event.target.checked)}
-                      />
-                    </th>
-                    <th className="border-b border-[var(--line)] px-3 py-3">{t("admin.permission")}</th>
-                    <th className="border-b border-[var(--line)] px-3 py-3">{t("admin.value")}</th>
-                    <th className="border-b border-[var(--line)] px-3 py-3">{t("admin.expiresAt")}</th>
-                    <th className="border-b border-[var(--line)] px-3 py-3">{t("admin.description")}</th>
-                    <th className="border-b border-[var(--line)] px-3 py-3">{t("admin.operation")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleDraftPermissions.map((permission) => (
-                    <tr key={`permission-${permission.index}`} className="hover:bg-[var(--panel-subtle)]">
-                      <td className="border-b border-[var(--line)] px-3 py-3">
-                        <input
-                          checked={selectedPermissionIndexes.includes(permission.index)}
-                          type="checkbox"
-                          onChange={() => togglePermissionSelection(permission.index)}
-                        />
-                      </td>
-                      <td className="border-b border-[var(--line)] px-3 py-3">
-                        <input
-                          className="field px-3 py-2 font-mono"
-                          onChange={(event) => updatePermissionAt(permission.index, { code: event.target.value.trim() })}
-                          placeholder="project.edit.[ProjectID]"
-                          value={permission.code}
-                        />
-                      </td>
-                      <td className="border-b border-[var(--line)] px-3 py-3">
-                        <button
-                          className={`focus-ring rounded-md px-3 py-2 font-mono font-bold ${
-                            permission.allow
-                              ? "bg-[var(--panel-subtle)] text-[var(--accent)]"
-                              : "bg-[var(--panel-subtle)] text-[var(--red)]"
-                          }`}
-                          type="button"
-                          onClick={() => updatePermissionAt(permission.index, { allow: !permission.allow })}
-                        >
-                          {permission.allow ? "true" : "false"}
-                        </button>
-                      </td>
-                      <td className="border-b border-[var(--line)] px-3 py-3">
-                        <label className="grid gap-1">
-                          <span className="text-xs font-semibold text-[var(--muted)]">
-                            {permission.expiresAt ? t("admin.expireTime") : t("admin.neverExpires")}
-                          </span>
-                          <input
-                            className="field px-3 py-2"
-                            onChange={(event) => updatePermissionAt(permission.index, { expiresAt: event.target.value })}
-                            title={t("admin.emptyDateMeansNever")}
-                            type="date"
-                            value={permission.expiresAt ? permission.expiresAt.slice(0, 10) : ""}
-                          />
-                        </label>
-                      </td>
-                      <td className="border-b border-[var(--line)] px-3 py-3 text-[var(--muted)]">
-                        <span className="block font-semibold text-[var(--foreground)]">{permission.name}</span>
-                        <span className="mt-1 block">{permission.description}</span>
-                      </td>
-                      <td className="border-b border-[var(--line)] px-3 py-3">
-                        <button
-                          className="button-secondary focus-ring whitespace-nowrap px-3 py-2"
-                          type="button"
-                          onClick={() => removePermissionAt(permission.index)}
-                        >
-                          {t("common.delete")}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                  {visibleDraftPermissions.length === 0 ? (
-                    <tr>
-                      <td className="px-3 py-8 text-center text-[var(--muted)]" colSpan={6}>
-                        {t("admin.noPermissionNodesInFilter")}
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </fieldset>
-          </div>
-          {canWrite && <fieldset className="contents" disabled={saving || addingNodes}><PermissionBulkAdder
-            allow={bulkPermissionAllow}
-            description={bulkPermissionDescription}
-            expiresAt={bulkPermissionExpiresAt}
-            input={bulkPermissionInput}
-            name={bulkPermissionName}
-            permissions={permissionOptions}
-            selectedCodes={currentDraft.permissionEntries.map((permission) => permission.code)}
-            onAdd={addPermissionEntriesFromInput}
-            onAllowChange={setBulkPermissionAllow}
-            onDescriptionChange={setBulkPermissionDescription}
-            onExpiresAtChange={setBulkPermissionExpiresAt}
-            onInputChange={setBulkPermissionInput}
-            onNameChange={setBulkPermissionName}
-          /></fieldset>}
-        </section>
-
+        <fieldset className="min-w-0" disabled={saving || !canWrite}>
+          <PermissionEntries key={selectedCode + ":" + currentDraft.version} catalog={catalog} entries={currentDraft.permissionEntries}
+            onPending={setPending} onChange={permissionEntries => setDraft({ ...currentDraft, permissionEntries,
+              permissions: permissionEntries.map(row => row.code) })} />
+        </fieldset>
       </section>
     </div>
   );
 }
 
-function UserPermissionNodeEditor({
-  entries,
-  catalog,
-  selectedModule,
-  onModuleChange,
-  onUpdate,
-  onRemove,
-  onBulkUpdate,
-  onBulkRemove,
-  children,
-}: {
-  entries: UserPermissionEntry[];
+function PermissionEntries({ entries, catalog, user = false, onChange, onPending }: {
+  entries: RolePermissionEntry[];
   catalog: PermissionCatalog;
-  selectedModule: string;
-  onModuleChange: (module: string) => void;
-  onUpdate: (index: number, patch: Partial<UserPermissionEntry>) => void;
-  onRemove: (index: number) => void;
-  onBulkUpdate: (indexes: number[], patch: Partial<UserPermissionEntry>) => void;
-  onBulkRemove: (indexes: number[]) => void;
-  children: ReactNode;
+  user?: boolean;
+  onChange: (entries: RolePermissionEntry[]) => void;
+  onPending: (value: boolean) => void;
 }) {
-  const { t } = useI18n();
-  const [selectedIndexes, setSelectedIndexes] = useState<number[]>([]);
-  const roleMap = new Map(catalog.roles.map((role) => [`group.${role.code}`, role]));
-  const rows = entries.map((entry, index) => {
-    const role = roleMap.get(entry.code);
-    const permission = permissionInfoForCode(catalog, entry.code);
-    return {
-      ...entry,
-      index,
-      module: role ? "group" : permission?.module || permissionModule(entry.code),
-      name: role?.name || permission?.name || entry.code,
-      description: role?.description || permission?.description || t("admin.permissionNotCataloged"),
-    };
-  });
-  const modules = Array.from(new Set(rows.map((entry) => entry.module))).sort();
-  const visibleRows = selectedModule === "all" ? rows : rows.filter((entry) => entry.module === selectedModule);
+  const { t, locale } = useI18n();
+  const [module, setModule] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [input, setInput] = useState("");
+  const [allow, setAllow] = useState(true);
+  const [expiresAt, setExpiresAt] = useState("");
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const options = [...(user ? catalog.roles.map(role => ({ ...role, module: "group", code: "group." + role.code })) : []),
+    ...catalog.permissions.filter(item => !isTemplatePermissionCode(item.code))];
+  const metadata = new Map(options.map(item => [item.code, item]));
+  const moduleOf = (code: string) => metadata.get(code)?.module || permissionModule(code);
+  const modules = Array.from(new Set([...options.map(item => item.module), ...entries.map(item => moduleOf(item.code))]));
+  const visible = entries.filter(entry => !module || moduleOf(entry.code) === module);
+  const codes = visible.map(entry => entry.code);
+  const checked = selected.filter(code => codes.includes(code));
+  const { query, selected: tokens } = permissionTokens(input);
+  const suggestions = permissionSuggestions(options.filter(item => !module || module === item.module),
+    query, [...entries.map(item => item.code), ...tokens], locale);
 
-  function toggleSelection(index: number) {
-    setSelectedIndexes((current) => (current.includes(index) ? current.filter((item) => item !== index) : [...current, index]));
+  function updateInput(value: string) {
+    setInput(value);
+    setError("");
+    onPending(!!value.trim());
   }
 
-  function setVisibleSelection(checked: boolean) {
-    const visibleIndexes = visibleRows.map((entry) => entry.index);
-    setSelectedIndexes((current) => {
-      if (checked) return Array.from(new Set([...current, ...visibleIndexes]));
-      return current.filter((index) => !visibleIndexes.includes(index));
-    });
+  function add() {
+    const values = Array.from(new Set([...tokens, normalizeGrantCode(query)].filter(Boolean)));
+    if (!values.length || !validGrantCodes(values) || (user && values.some(code => isRoleBinding(code) && !metadata.has(code)))) {
+      setError(t("admin.flow.invalid"));
+      field.current?.focus();
+      return;
+    }
+    onChange(appendPermissionEntries(entries, values, allow, expiresAt, user));
+    updateInput("");
+    setOpen(false);
+    setModule("");
+    setSelected([]);
   }
 
-  function bulkUpdateAllow(allow: boolean) {
-    if (selectedIndexes.length === 0) return;
-    onBulkUpdate(selectedIndexes.filter((index) => !isRoleBinding(entries[index]?.code)), { allow });
+  function change(targets: string[], value?: boolean) {
+    if (value === undefined && !window.confirm(t("admin.flow.remove", { code: targets.join(", ") }))) return;
+    const target = new Set(targets);
+    onChange(value === undefined ? entries.filter(row => !target.has(row.code)) :
+      entries.map(row => target.has(row.code) && !(user && isRoleBinding(row.code)) ? { ...row, allow: value } : row));
+    if (value === undefined) setSelected(selected.filter(code => !target.has(code)));
   }
 
-  function bulkRemove() {
-    if (selectedIndexes.length === 0) return;
-    onBulkRemove(selectedIndexes);
-    setSelectedIndexes([]);
-  }
-
-  function removeOne(index: number) {
-    onRemove(index);
-    setSelectedIndexes((current) => current.filter((item) => item !== index).map((item) => (item > index ? item - 1 : item)));
-  }
-
-  return (
-    <section className="surface rounded-lg">
-      <div className="border-b border-[var(--line)] px-4 py-3">
-        <h2 className="text-lg font-bold">{t("admin.directPermissions")} ({entries.length})</h2>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] px-4 py-3 text-sm">
-        <span className="font-semibold text-[var(--muted)]">{t("admin.selectedCount", { count: selectedIndexes.length })}</span>
-        <button className="button-secondary focus-ring px-3 py-2" disabled={selectedIndexes.length === 0} type="button" onClick={() => bulkUpdateAllow(true)}>
-          {t("admin.bulkSetTrue")}
-        </button>
-        <button className="button-secondary focus-ring px-3 py-2" disabled={selectedIndexes.length === 0} type="button" onClick={() => bulkUpdateAllow(false)}>
-          {t("admin.bulkSetFalse")}
-        </button>
-        <button className="button-secondary focus-ring border-red-500/40 px-3 py-2 text-red-600" disabled={selectedIndexes.length === 0} type="button" onClick={bulkRemove}>
-          {t("admin.bulkDelete")}
-        </button>
-      </div>
-      <div className="grid gap-4 p-4 xl:grid-cols-[160px_1fr]">
-        <div className="grid h-fit gap-2">
-          <button
-            className={`focus-ring rounded-md border border-[var(--line)] px-3 py-2 text-left text-sm font-semibold ${
-              selectedModule === "all" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"
-            }`}
-            type="button"
-            onClick={() => onModuleChange("all")}
-          >
-            {t("admin.moduleAll")}
-          </button>
-          {modules.map((module) => (
-            <button
-              key={module}
-              className={`focus-ring rounded-md border border-[var(--line)] px-3 py-2 text-left text-sm font-semibold ${
-                selectedModule === module ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"
-              }`}
-              type="button"
-              onClick={() => onModuleChange(module)}
-            >
-              {module}
-            </button>
-          ))}
+  const invalid = !validGrantCodes(entries.map(entry => entry.code));
+  return <section className="surface min-w-0 space-y-3 rounded-lg p-3 [overflow-wrap:anywhere]">
+    <h2 className="text-lg font-bold">{t("admin.permissionNodes")} ({entries.length})</h2>
+    <div className="flex flex-wrap items-center gap-2">
+      <select aria-label={t("admin.module")} className="field max-w-full" value={module} onChange={event => {
+        setModule(event.target.value);
+        setSelected([]);
+      }}>
+        <option value="">{t("common.all")}</option>
+        {modules.map(item => <option key={item} value={item}>{item}</option>)}
+      </select>
+      <label className="flex min-h-10 min-w-10 items-center gap-2 px-2">
+        <input type="checkbox" className="size-5" disabled={invalid || !codes.length}
+          aria-label={t("admin.flow.selectAll", { scope: module || t("common.all") })}
+          checked={!!codes.length && checked.length === codes.length}
+          onChange={event => setSelected(event.target.checked ? codes : [])} />
+        {t("admin.selectedCount", { count: checked.length })}
+      </label>
+      <button type="button" className="button-secondary focus-ring" disabled={invalid || !checked.length} onClick={() => change(checked, true)}>{t("admin.bulkSetTrue")}</button>
+      <button type="button" className="button-secondary focus-ring" disabled={invalid || !checked.length || (user && checked.every(isRoleBinding))} onClick={() => change(checked, false)}>{t("admin.bulkSetFalse")}</button>
+      <button type="button" className="button-secondary focus-ring" disabled={invalid || !checked.length} onClick={() => change(checked)}>{t("admin.bulkDelete")}</button>
+    </div>
+    {invalid && <p role="alert">{t("admin.flow.invalid")}</p>}
+    {visible.map(row => {
+      const info = metadata.get(row.code) ?? permissionInfoForCode(catalog, row.code);
+      const binding = user && isRoleBinding(row.code);
+      return <div key={entries.indexOf(row)} className="grid min-w-0 gap-2 rounded-lg border border-[var(--line)] p-2 grid-cols-[auto_minmax(0,1fr)]">
+        <label className="flex min-h-10 min-w-0 items-center gap-1 font-mono text-sm">
+          <span className="grid size-10 shrink-0 place-items-center">
+            <input type="checkbox" className="size-5" disabled={invalid} aria-label={t("admin.flow.select", { code: row.code })}
+              checked={checked.includes(row.code)} onChange={event => setSelected(event.target.checked
+                ? [...selected, row.code] : selected.filter(code => code !== row.code))} />
+          </span>
+        </label>
+        <input className="field min-w-0 font-mono" aria-label={t("admin.permission") + " " + row.code}
+          value={row.code} onChange={event => {
+            const code = normalizeGrantCode(event.target.value);
+            setSelected(selected.filter(item => item !== row.code));
+            setModule("");
+            onChange(entries.map(entry => entry === row ? { ...entry, code, allow: (user && isRoleBinding(code)) || entry.allow } : entry));
+          }} />
+        <span className="col-span-full font-mono text-sm">{row.code}</span>
+        <div className="col-span-full flex flex-wrap items-center gap-2">
+          <button className="button-secondary focus-ring" type="button" aria-pressed={row.allow} disabled={binding}
+            onClick={() => onChange(entries.map(entry => entry === row ? { ...entry, allow: !entry.allow } : entry))}>{t(row.allow ? "admin.flow.allow" : "admin.flow.deny")}</button>
+          <label className="min-w-0 text-sm">{t("admin.expiresAt")}
+            <input className="field max-w-full" type="date" title={t("admin.emptyDateMeansNever")} value={row.expiresAt?.slice(0, 10) ?? ""}
+              onChange={event => onChange(entries.map(entry => entry === row ? { ...entry, expiresAt: event.target.value } : entry))} />
+          </label>
+          <button className="button-secondary focus-ring" aria-label={t("common.delete") + " " + row.code} type="button"
+            onClick={() => {
+              if (window.confirm(t("admin.flow.remove", { code: row.code }))) {
+                setSelected(selected.filter(code => code !== row.code));
+                onChange(entries.filter(entry => entry !== row));
+              }
+            }}>{t("common.delete")}</button>
         </div>
-        <div className="max-h-[520px] overflow-auto">
-          <table className="w-full min-w-[760px] border-separate border-spacing-0 text-left text-sm">
-            <thead className="text-[var(--muted)]">
-              <tr>
-                <th className="border-b border-[var(--line)] px-3 py-3">
-                  <input
-                    checked={visibleRows.length > 0 && visibleRows.every((entry) => selectedIndexes.includes(entry.index))}
-                    type="checkbox"
-                    onChange={(event) => setVisibleSelection(event.target.checked)}
-                  />
-                </th>
-                <th className="border-b border-[var(--line)] px-3 py-3">{t("admin.permission")}</th>
-                <th className="border-b border-[var(--line)] px-3 py-3">{t("admin.value")}</th>
-                <th className="border-b border-[var(--line)] px-3 py-3">{t("admin.expiresAt")}</th>
-                <th className="border-b border-[var(--line)] px-3 py-3">{t("admin.description")}</th>
-                <th className="border-b border-[var(--line)] px-3 py-3">{t("admin.operation")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleRows.map((entry) => (
-                <tr key={`user-permission-${entry.index}`} className="hover:bg-[var(--panel-subtle)]">
-                  <td className="border-b border-[var(--line)] px-3 py-3">
-                    <input checked={selectedIndexes.includes(entry.index)} type="checkbox" onChange={() => toggleSelection(entry.index)} />
-                  </td>
-                  <td className="border-b border-[var(--line)] px-3 py-3">
-                    <input
-                      className="field px-3 py-2 font-mono"
-                      onChange={(event) => onUpdate(entry.index, { code: event.target.value.trim() })}
-                      value={entry.code}
-                    />
-                  </td>
-                  <td className="border-b border-[var(--line)] px-3 py-3">
-                    <button
-                      className={`focus-ring rounded-md px-3 py-2 font-mono font-bold ${
-                        entry.allow ? "bg-[var(--panel-subtle)] text-[var(--accent)]" : "bg-[var(--panel-subtle)] text-[var(--red)]"
-                      }`}
-                      type="button"
-                      disabled={isRoleBinding(entry.code)}
-                      onClick={() => onUpdate(entry.index, { allow: !entry.allow })}
-                    >
-                      {isRoleBinding(entry.code) ? t("admin.roleGroup") : String(entry.allow)}
-                    </button>
-                  </td>
-                  <td className="border-b border-[var(--line)] px-3 py-3">
-                    <label className="grid gap-1">
-                      <span className="text-xs font-semibold text-[var(--muted)]">{entry.expiresAt ? t("admin.expireTime") : t("admin.neverExpires")}</span>
-                      <input
-                        className="field px-3 py-2"
-                        onChange={(event) => onUpdate(entry.index, { expiresAt: event.target.value })}
-                        title={t("admin.emptyDateMeansNever")}
-                        type="date"
-                        value={entry.expiresAt ? entry.expiresAt.slice(0, 10) : ""}
-                      />
-                    </label>
-                  </td>
-                  <td className="border-b border-[var(--line)] px-3 py-3 text-[var(--muted)]">
-                    <span className="block font-semibold text-[var(--foreground)]">{entry.name}</span>
-                    <span className="mt-1 block">{entry.description}</span>
-                  </td>
-                  <td className="border-b border-[var(--line)] px-3 py-3">
-                    <button className="button-secondary focus-ring whitespace-nowrap px-3 py-2" type="button" onClick={() => removeOne(entry.index)}>
-                      {t("common.delete")}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {visibleRows.length === 0 ? (
-                <tr>
-                  <td className="px-3 py-8 text-center text-[var(--muted)]" colSpan={6}>
-                    {t("admin.noPermissionNodesInFilter")}
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
+        {info && <p className="text-sm text-[var(--muted)] col-span-full">{localizedText(info, locale).name} · {localizedText(info, locale).description}</p>}
+      </div>;
+    })}
+    {!visible.length && <p>{t("admin.noPermissionNodesInFilter")}</p>}
+    <div className="space-y-2" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+      <div className="flex flex-wrap gap-1">{tokens.map(token => <button type="button" key={token} className="button-secondary focus-ring"
+        onClick={() => updateInput([...tokens.filter(code => code !== token), query].join("\n"))}>{token} ×</button>)}</div>
+      <textarea ref={field} className="field w-full" placeholder={t("admin.permissionBulkPlaceholder")} aria-label={t("admin.permissionBulkPlaceholder")}
+        value={input} aria-invalid={!!error} onChange={event => { updateInput(event.target.value); setOpen(true); }}
+        onFocus={() => setOpen(true)} onKeyDown={event => { if (event.key === "Escape") setOpen(false); }} />
+      {error && <p role="alert">{error}</p>}
+      {open && !!suggestions.length && <div className="max-h-52 overflow-y-auto rounded-lg border border-[var(--line)]">
+        {suggestions.map(option => <button className="focus-ring block w-full p-2 text-left hover:bg-[var(--panel-subtle)]"
+          type="button" key={option.code} onClick={() => {
+            updateInput([...tokens, option.code, ""].join("\n"));
+            field.current?.focus();
+          }}><strong>{option.code}</strong> · {localizedText(option, locale).name}</button>)}
+      </div>}
+      <div className="flex flex-wrap items-end gap-2">
+        <button type="button" aria-pressed={allow} className="button-secondary focus-ring" onClick={() => setAllow(!allow)}>
+          {t(allow ? "admin.flow.allow" : "admin.flow.deny")}
+        </button>
+        <label className="min-w-0 text-sm">{t("admin.expiresAt")}
+          <input className="field max-w-full" type="date" value={expiresAt} onChange={event => setExpiresAt(event.target.value)} />
+        </label>
+        <button type="button" className="button-primary focus-ring" onClick={add}>{t("common.create")}</button>
       </div>
-      {children}
-    </section>
-  );
+    </div>
+  </section>;
 }
 
 function ParentRolePicker({
@@ -783,148 +531,15 @@ function ParentRolePicker({
   );
 }
 
-function PermissionBulkAdder({
-  allow,
-  description,
-  expiresAt,
-  input,
-  name,
-  permissions,
-  selectedCodes,
-  onAdd,
-  onAllowChange,
-  onDescriptionChange,
-  onExpiresAtChange,
-  onInputChange,
-  onNameChange,
-}: {
-  allow: boolean;
-  description: string;
-  expiresAt: string;
-  input: string;
-  name: string;
-  permissions: Permission[];
-  selectedCodes: string[];
-  onAdd: () => void;
-  onAllowChange: (value: boolean) => void;
-  onDescriptionChange: (value: string) => void;
-  onExpiresAtChange: (value: string) => void;
-  onInputChange: (value: string) => void;
-  onNameChange: (value: string) => void;
-}) {
-  const { locale, t } = useI18n();
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const selected = parsePermissionInput(input);
-  const suggestions = permissionSuggestions(permissions, input, selectedCodes, locale);
-
-  function appendPermission(code: string) {
-    const next = Array.from(new Set([...selected, code])).join("\n");
-    onInputChange(next);
-  }
-
-  function removePermission(code: string) {
-    onInputChange(selected.filter((item) => item !== code).join("\n"));
-  }
-
-  function togglePermission(code: string) {
-    if (selected.includes(code)) {
-      removePermission(code);
-      return;
-    }
-    appendPermission(code);
-  }
-
-  return (
-    <div className="grid gap-3 border-t border-[var(--line)] bg-[var(--panel-muted)] p-4">
-      <div className="relative">
-        {pickerOpen && suggestions.length > 0 ? (
-          <div className="absolute bottom-full left-0 z-30 max-h-[50vh] w-full overflow-y-auto rounded-t-lg border border-[var(--line)] bg-[var(--panel)] shadow-2xl md:w-[min(760px,100%)]">
-            {suggestions.map((permission) => {
-              const isSelected = selected.includes(permission.code);
-              const permissionText = localizedText(permission, locale);
-              return (
-                <button
-                  key={permission.code}
-                  className={`grid w-full grid-cols-[1fr_auto] items-center gap-3 border-b border-[var(--line)] px-4 py-3 text-left last:border-b-0 ${
-                    isSelected ? "bg-[#9be33b] text-black" : "hover:bg-[var(--panel-subtle)]"
-                  }`}
-                  type="button"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => togglePermission(permission.code)}
-                >
-                  <span>
-                    <span className="block font-mono text-sm font-bold md:text-base">{permission.code}</span>
-                    <span className={isSelected ? "text-black/60" : "text-[var(--muted)]"}>
-                      {permissionText.description || permissionText.name}
-                    </span>
-                  </span>
-                  {isSelected ? <span className="font-mono text-sm font-bold">{t("admin.selected")}</span> : null}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-
-        <div className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-2 shadow-inner">
-          {selected.length > 0 ? (
-            <div className="mb-2 flex max-h-28 flex-wrap gap-2 overflow-y-auto">
-              {selected.map((code) => (
-                <button
-                  key={code}
-                  className="rounded bg-black/20 px-2.5 py-1 font-mono text-sm text-[var(--text)] hover:bg-black/30"
-                  type="button"
-                  onClick={() => removePermission(code)}
-                >
-                  {code} <span className="text-[var(--muted)]">x</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <textarea
-            className="min-h-24 w-full resize-y bg-transparent px-2 py-2 font-mono text-sm outline-none placeholder:text-[var(--muted)]"
-            onBlur={() => window.setTimeout(() => setPickerOpen(false), 120)}
-            onChange={(event) => {
-              setPickerOpen(true);
-              onInputChange(event.target.value);
-            }}
-            onFocus={() => setPickerOpen(true)}
-            placeholder={t("admin.permissionBulkPlaceholder")}
-            value={input}
-          />
-        </div>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-[160px_180px_1fr_1fr_auto]">
-        <div className="grid grid-cols-2 gap-2">
-          <button className={`focus-ring rounded-md px-3 py-2 font-mono font-bold ${allow ? "bg-[var(--accent)] text-[var(--on-accent)]" : "button-secondary"}`} type="button" onClick={() => onAllowChange(true)}>
-            true
-          </button>
-          <button className={`focus-ring rounded-md px-3 py-2 font-mono font-bold ${!allow ? "bg-[var(--red)] text-white" : "button-secondary"}`} type="button" onClick={() => onAllowChange(false)}>
-            false
-          </button>
-        </div>
-        <input className="field" type="date" value={expiresAt} onChange={(event) => onExpiresAtChange(event.target.value)} />
-        <input className="field" placeholder={t("admin.permissionNamePlaceholder")} value={name} onChange={(event) => onNameChange(event.target.value)} />
-        <input className="field" placeholder={t("admin.permissionDescriptionPlaceholder")} value={description} onChange={(event) => onDescriptionChange(event.target.value)} />
-        <button className="button-primary focus-ring" type="button" onClick={onAdd}>
-          {t("common.create")}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function PermissionCatalogEditor({
   canWrite,
   canTranslate, catalog,
   token,
-  refreshCatalog,
 }: {
   canWrite: boolean;
   canTranslate: boolean;
   catalog: PermissionCatalog;
   token: string;
-  refreshCatalog: () => Promise<void>;
 }) {
   const { locale, t } = useI18n();
   const [query, setQuery] = useState("");
@@ -939,7 +554,8 @@ function PermissionCatalogEditor({
   const [saving, setSaving] = useState(false);
   const [aiCompleting, setAICompleting] = useState(false);
   const [message, setMessage] = useState("");
-  const baseline = useRef(new Map(catalog.permissions.map((permission) => [permission.code, permissionPayload(permission)])));
+  const [baseline, setBaseline] = useState(() => new Map(catalog.permissions.map((permission) => [permission.code, permissionPayload(permission)])));
+  useAdminDirty(draft.some(item => baseline.get(item.code) !== permissionPayload(item)));
   const savingNodes = useRef(false);
   const editVersion = useRef(0);
   useEffect(() => () => { editVersion.current += 1; }, [token]);
@@ -968,23 +584,54 @@ function PermissionCatalogEditor({
     savingNodes.current = true;
     setSaving(true);
     setMessage("");
+    const initial = captureAuthenticatedSession(token);
+    const version = editVersion.current;
+    const current = () => editVersion.current === version;
+    const changes = draft.map(permission => ({ code: permission.code, body: permissionPayload(permission) }))
+      .filter(item => baseline.get(item.code) !== item.body);
+    const next = new Map(baseline);
+    let snapshot: Permission[] = [];
     try {
-      const session = captureAuthenticatedSession(token);
-      await withAdminWriteLock("permission-catalog", () => saveChangedPermissionNodes(
-        baseline.current, draft.map((permission) => ({ code: permission.code, body: permissionPayload(permission) })),
-        async (code) => {
-          const remote = normalizePermissionCatalog(await apiRequest<PermissionCatalog>("/api/v1/admin/permissions", {}, token));
-          const permission = remote.permissions.find((item) => item.code === code);
-          return permission && permissionPayload(permission);
-        },
-        (body) => apiRequest("/api/v1/admin/permissions", { method: "POST", body }, token),
-        session.isCurrent, (code) => `${code} · ${t("admin.governance.editConflict")}`,
-      ));
-      if (!session.isCurrent()) return;
-      await refreshCatalog();
+      await withAdminWriteLock("permission-catalog", async () => {
+        await saveChangedPermissionNodes(next, changes, async () => {
+          const latest = await continueVerifiedLogin(token, initial);
+          const result = await apiRequest<PermissionCatalog>("/api/v1/admin/permissions", { signal: latest.signal }, token);
+          snapshot = normalizePermissionCatalog(result).permissions;
+          return new Map(snapshot.map(permission => [permission.code, permissionPayload(permission)]));
+        }, body => {
+          if (!current()) throw new DOMException("Draft changed", "AbortError");
+          const node = JSON.parse(body) as Permission;
+          const revision = snapshot.find(item => item.code === node.code)?.revision;
+          return apiRequest("/api/v1/admin/permissions", { method: "POST", body: JSON.stringify({ ...node, revision }) }, token);
+        }, current, code => code + " · " + t("admin.governance.editConflict"), async submit => {
+          const session = await continueVerifiedLogin(token, initial);
+          let submitted = false;
+          try {
+            await withVerifiedSession(token, session, async () => {
+              if (!current()) throw new DOMException("Draft changed", "AbortError");
+              await submit();
+              submitted = true;
+            });
+          } catch (error) {
+            // Our own RBAC response can invalidate the authorization signal.
+            // Never replay these writes. Recheck the same login before continuing.
+            if (!submitted || !session.signal.aborted) throw error;
+            await continueVerifiedLogin(token, initial);
+          }
+        });
+      });
+      if (!current()) return;
+      if (snapshot.length) {
+        setDraft(snapshot);
+        setBaseline(new Map(snapshot.map(item => [item.code, permissionPayload(item)])));
+      }
       setMessage(t("admin.permissionListSaved"));
     } catch (error) {
-      setMessage(cleanError(error));
+      if (!current()) return;
+      setBaseline(next);
+      const list = (saved: boolean) => changes.filter(item => (next.get(item.code) === item.body) === saved)
+        .map(item => item.code).join(", ") || "—";
+      setMessage(cleanError(error) + " " + t("admin.permissionProgress", { saved: list(true), pending: list(false) }));
     } finally {
       savingNodes.current = false;
       setSaving(false);
@@ -995,7 +642,7 @@ function PermissionCatalogEditor({
   useEffect(() => () => translationRequest.current?.abort(), []);
 
   async function completePermissionTranslations() {
-    if (!canTranslate || translationRequest.current) return;
+    if (!canWrite || saving || !canTranslate || translationRequest.current) return;
     if (sourceLocale === targetLocale) {
       notifyAdminNotice(t("admin.ai.sameLanguage"), t("admin.noticeTitle"), "danger");
       return;
@@ -1059,13 +706,13 @@ function PermissionCatalogEditor({
 
   return (
     <section className="surface flex min-h-[calc(100vh-8rem)] flex-col rounded-lg p-4">
-      <div className="mb-3 grid gap-3 xl:grid-cols-[minmax(220px,1fr)_auto] xl:items-center">
+      <div className="sticky top-0 z-20 mb-3 grid min-w-0 gap-2 bg-[var(--panel)] py-2">
         <div className="min-w-0">
           <h2 className="text-lg font-bold">{t("admin.permissionList")}</h2>
           <p className="text-sm text-[var(--muted)]">{t("admin.permissionListI18nDesc")}</p>
         </div>
-        <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(180px,1fr)_auto_auto_auto_auto] sm:items-center xl:min-w-[940px]">
-          <input className="field min-w-0" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("admin.searchPermission")} />
+        <div className="flex min-w-0 flex-wrap items-center gap-2 [&>*]:max-w-full">
+          <input className="field min-w-0 basis-full" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("admin.searchPermission")} />
           <select className="field w-auto py-2" value={sourceLocale} onChange={(event) => setSourceLocale(event.target.value as Locale)}>
             {supportedLocales.map((item) => (
               <option key={item.code} value={item.code}>
@@ -1080,7 +727,7 @@ function PermissionCatalogEditor({
               </option>
             ))}
           </select>
-          <button className="button-secondary focus-ring whitespace-nowrap" disabled={!canTranslate || aiCompleting || saving} type="button" onClick={completePermissionTranslations}>
+          <button className="button-secondary focus-ring whitespace-nowrap" disabled={!canWrite || !canTranslate || aiCompleting || saving} type="button" onClick={completePermissionTranslations}>
             {aiCompleting ? t("admin.ai.completingTranslation") : t("admin.ai.completeTranslation")}
           </button>
           <button className="button-primary focus-ring" disabled={!canWrite || saving || aiCompleting} type="button" onClick={savePermissions}>
@@ -1090,7 +737,7 @@ function PermissionCatalogEditor({
       </div>
       {message ? <InlineMessage text={message} /> : null}
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-        <div className="sticky top-0 z-10 grid gap-2 border-b border-[var(--line)] bg-[var(--panel)] py-3 text-xs font-bold uppercase text-[var(--muted)] lg:grid-cols-[1.2fr_140px_1.2fr_1.2fr_1.5fr]">
+        <div className="sticky top-0 z-10 grid gap-2 border-b border-[var(--line)] bg-[var(--panel)] py-3 text-xs font-bold uppercase text-[var(--muted)] xl:grid-cols-[minmax(0,1fr)_120px_repeat(3,minmax(0,1fr))] [&>*]:min-w-0">
           <div>{t("admin.permissionNodes")}</div>
           <div>{t("admin.module")}</div>
           <div>{sourceLocale} {t("admin.reference")}</div>
@@ -1100,7 +747,7 @@ function PermissionCatalogEditor({
         {visible.map((permission) => (
           <div
             key={permission.code}
-            className="grid gap-2 border-b border-[var(--line)] py-3 last:border-b-0 lg:grid-cols-[1.2fr_140px_1.2fr_1.2fr_1.5fr]"
+            className="grid gap-2 border-b border-[var(--line)] py-3 last:border-b-0 xl:grid-cols-[minmax(0,1fr)_120px_repeat(3,minmax(0,1fr))] [&>*]:min-w-0"
           >
             <div className="font-mono text-sm font-bold">{permission.code}</div>
             <input
@@ -1168,7 +815,7 @@ function UserRolePanel({
   users: User[];
   refreshUsers: () => Promise<void>;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const [chosenUser, setChosenUser] = useState<User | null>(() => users[0] ?? null);
   const selectedUser = users.find((user) => user.id === chosenUser?.id) ?? chosenUser;
   const userId = selectedUser?.id;
@@ -1176,24 +823,24 @@ function UserRolePanel({
   const [loadedIdentity, setLoadedIdentity] = useState<string>();
   const [loadAttempt, setLoadAttempt] = useState(0);
   const selectionVersion = useRef(0);
-  const adding = useRef<number | null>(null);
-  const [addingNodes, setAddingNodes] = useState(false);
   useEffect(() => () => { selectionVersion.current += 1; }, [identity]);
+  const [conflict, setConflict] = useState<PermissionConflictData>();
   const savePending = useRef(false);
   const [details, setDetails] = useState<UserPermissionDetails | null>(null);
   const [draft, setDraft] = useState<UserPermissionEntry[]>([]);
-  const [bulkPermissionInput, setBulkPermissionInput] = useState("");
-  const [bulkPermissionAllow, setBulkPermissionAllow] = useState(true);
-  const [bulkPermissionExpiresAt, setBulkPermissionExpiresAt] = useState("");
-  const [bulkPermissionName, setBulkPermissionName] = useState("");
-  const [bulkPermissionDescription, setBulkPermissionDescription] = useState("");
-  const [selectedModule, setSelectedModule] = useState("all");
+  const [original, setOriginal] = useState<UserPermissionEntry[]>([]);
+  const [pending, setPending] = useState(false);
+  const [committed, setCommitted] = useState(false);
+  const dirty = pending || JSON.stringify(original) !== JSON.stringify(draft);
+  useAdminDirty(dirty);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const hasLoadedPermissions = details !== null && loadedIdentity === identity;
+  const savedMessage = useEffectEvent(() => t("admin.userPermissionsSaved"));
+  const missingVersion = useEffectEvent(() => t("admin.permissionVersionMissing"));
 
   useEffect(() => {
-    if (!token || !userId) return;
+    if (!token || !userId || loadedIdentity === identity) return;
     let cancelled = false;
     async function loadUserPermissions() {
       try {
@@ -1202,11 +849,13 @@ function UserRolePanel({
           {},
           token,
         );
+        if (!validVersion(data.version)) throw new Error(missingVersion());
         if (!cancelled) {
           setLoadedIdentity(identity);
-          setMessage("");
+          setMessage(committed ? savedMessage() : "");
+          setCommitted(false);
           setDetails(data);
-          setDraft([
+          const entries = [
             ...data.roleBindings.filter((binding) => binding.editable).map((binding) => ({
               code: binding.code,
               allow: true,
@@ -1221,7 +870,9 @@ function UserRolePanel({
               source: permission.source,
               editable: true,
             })),
-          ]);
+          ];
+          setDraft(entries);
+          setOriginal(entries);
         }
       } catch (error) {
         if (!cancelled) setMessage(cleanError(error));
@@ -1231,70 +882,58 @@ function UserRolePanel({
     return () => {
       cancelled = true;
     };
-  }, [identity, loadAttempt, userId, token]);
+  }, [identity, loadAttempt, userId, token, loadedIdentity, committed]);
 
   async function saveUserPermissions() {
-    if (!canWrite || !selectedUser || !hasLoadedPermissions || adding.current !== null || savePending.current) return;
+    if (!canWrite || !selectedUser || !hasLoadedPermissions || savePending.current || conflict) return;
     if (!token) {
       setMessage(t("admin.permissionLoginRequired"));
       return;
     }
+    const confirmed = !pending && confirmGrants(draft, original, catalog, t, true);
+    if (confirmed === null) return;
+    if (!confirmed) {
+      setMessage(t("admin.flow.invalid"));
+      return;
+    }
+    const clear = draft.length === 0;
+    if (clear && !window.confirm(t("admin.clearGrants", { name: selectedUser.username }))) return;
     savePending.current = true;
     const requestedSelectionVersion = selectionVersion.current;
     setSaving(true);
     setMessage("");
     try {
-      await apiRequest<{ ok: boolean }>(
+      const result = await apiRequest<{ ok: boolean; version: number }>(
         `/api/v1/admin/users/${selectedUser.id}/permissions`,
-        { method: "PUT", body: JSON.stringify({ permissions: draft.map((entry) => isRoleBinding(entry.code) ? { ...entry, allow: true } : entry) }) },
-        token,
+        { method: "PUT", body: JSON.stringify({
+          version: details.version, permissions: writableEntries(draft, true), confirmClear: clear || undefined,
+        }) }, token,
       );
+      if (!result.ok || !validVersion(result.version)) throw new Error(t("admin.permissionVersionMissing"));
+      if (requestedSelectionVersion === selectionVersion.current) {
+        setCommitted(true);
+        setOriginal(draft);
+        setDetails(null);
+        setLoadedIdentity(undefined);
+        setLoadAttempt(attempt => attempt + 1);
+      }
       await refreshUsers();
-      if (requestedSelectionVersion === selectionVersion.current) setMessage(t("admin.userPermissionsSaved"));
     } catch (error) {
-      if (requestedSelectionVersion === selectionVersion.current) setMessage(cleanError(error));
+      if (requestedSelectionVersion !== selectionVersion.current) return;
+      const remote = permissionConflict(error, "GRANTS_CONFLICT");
+      if (remote && Array.isArray(remote.permissions)) setConflict(remote);
+      else setMessage(cleanError(error));
     } finally {
       savePending.current = false;
       setSaving(false);
     }
   }
 
-  async function addUserPermissionEntriesFromInput() {
-    if (!canWrite || !hasLoadedPermissions || adding.current !== null || savePending.current) return;
-    if (!token) {
-      setMessage(t("admin.permissionLoginRequired"));
-      return;
-    }
-    const codes = parsePermissionInput(bulkPermissionInput).filter((code) => !code.includes("[") && !code.includes("]"));
-    if (codes.length === 0) {
-      setMessage(t("admin.userPermissionInputRequired"));
-      return;
-    }
-    const version = selectionVersion.current;
-    const session = captureAuthenticatedSession(token);
-    adding.current = version;
-    setAddingNodes(true);
-    try {
-      await ensurePermissionNodes(catalog, codes.filter((code) => !isRoleBinding(code)), bulkPermissionName, bulkPermissionDescription, locale, token,
-        () => version === selectionVersion.current && session.isCurrent());
-      if (version !== selectionVersion.current || !session.isCurrent()) return;
-      setDraft((current) => version === selectionVersion.current
-        ? appendPermissionEntries(current, codes, bulkPermissionAllow, bulkPermissionExpiresAt, true) : current);
-      setBulkPermissionInput("");
-      setBulkPermissionName("");
-      setBulkPermissionDescription("");
-      setMessage(t("admin.userPermissionAdded"));
-    } catch (error) {
-      if (version === selectionVersion.current) setMessage(cleanError(error));
-    } finally {
-      if (adding.current === version) { adding.current = null; setAddingNodes(false); }
-    }
-  }
 
   const roleNameMap = new Map(catalog.roles.map((role) => [role.code, role.name || role.code]));
   const assignedRoleCodes = Array.from(
     new Set([
-      ...(selectedUser?.roleCodes ?? []),
+      ...(details?.roles ?? selectedUser?.roleCodes ?? []),
       ...draft.filter((permission) => permission.code.startsWith("group.")).map((permission) => permission.code.slice("group.".length)),
     ]),
   ).filter(Boolean);
@@ -1302,19 +941,9 @@ function UserRolePanel({
     ? [...details.roleBindings, ...details.directPermissions].filter((entry) => !entry.editable)
     : [];
 
-  function bulkUpdateUserPermissionDraft(indexes: number[], patch: Partial<UserPermissionEntry>) {
-    const selected = new Set(indexes);
-    setDraft((current) => current.map((item, index) => (selected.has(index) ? { ...item, ...patch } : item)));
-  }
-
-  function bulkRemoveUserPermissionDraft(indexes: number[]) {
-    const selected = new Set(indexes);
-    setDraft((current) => current.filter((_, index) => !selected.has(index)));
-  }
-
   return (
-    <div className="grid min-h-[calc(100vh-8rem)] gap-4 xl:grid-cols-[220px_minmax(0,1fr)]">
-      <section className="surface overflow-hidden rounded-lg">
+    <div className="grid min-h-[calc(100vh-8rem)] gap-4 grid-cols-[minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)]">
+      <section className="surface max-h-64 overflow-auto rounded-lg xl:max-h-[75vh]">
         <div className="border-b border-[var(--line)] px-4 py-3">
           <h2 className="text-lg font-bold">{t("admin.users")}</h2>
           <p className="text-sm text-[var(--muted)]">{t("admin.userCount", { count: users.length })}</p>
@@ -1328,17 +957,16 @@ function UserRolePanel({
               }`}
               type="button"
               onClick={() => {
-                if (user.id === userId) return;
+                if (user.id === userId || (dirty && !window.confirm(t("admin.flow.discard")))) return;
                 selectionVersion.current += 1;
-                adding.current = null;
-                setAddingNodes(false);
                 setChosenUser(user);
                 setLoadedIdentity(undefined);
                 setDetails(null);
+                setConflict(undefined);
+                setCommitted(false);
+                setPending(false);
                 setDraft([]);
-                setBulkPermissionInput("");
-                setBulkPermissionName("");
-                setBulkPermissionDescription("");
+                setOriginal([]);
                 setMessage("");
               }}
             >
@@ -1367,15 +995,20 @@ function UserRolePanel({
               <p className="mt-2 text-sm text-[var(--muted)]">{t("admin.noRoleAssigned")}</p>
             )}
           </div>
-          <button className="button-primary focus-ring" disabled={!canWrite || !selectedUser || !hasLoadedPermissions || saving || addingNodes} type="button" onClick={saveUserPermissions}>
+          <button className="button-primary focus-ring" disabled={!canWrite || !selectedUser || !hasLoadedPermissions || saving || !!conflict} type="button" onClick={saveUserPermissions}>
             {saving ? t("admin.saving") : t("admin.saveUserPermissions")}
           </button>
         </div>
-        {message ? <div className="px-4"><InlineMessage text={message} /></div> : null}
+        {conflict && details && <PermissionConflict local={{ version: details.version, permissions: writableEntries(draft, true) }} remote={conflict} onCompare={() => {
+          setDetails({ ...details, version: conflict.version });
+          setConflict(undefined);
+        }} />}
+        {committed && message && <p role="alert">{t("admin.flow.stale")}</p>}
+        {message && hasLoadedPermissions ? <div className="px-4"><InlineMessage text={message} /></div> : null}
         {!hasLoadedPermissions && selectedUser ? <div className="p-4" role="status"><p>{message || t("common.loading")}</p>{message ? <button className="button-secondary focus-ring mt-2" type="button" onClick={() => { setMessage(""); setLoadAttempt((value) => value + 1); }}>{t("common.retry")}</button> : null}</div> : null}
-        <fieldset disabled={!canWrite || !hasLoadedPermissions || saving || addingNodes} className="contents">
+        <fieldset disabled={!canWrite || !hasLoadedPermissions || saving} className="contents">
       {!selectedUser ? (
-        <EmptyState text={t("admin.noUsers")} />
+        <EmptyState text={t(users.length ? "admin.chooseUser" : "admin.noUsers")} />
       ) : (
         <>
           {protectedBindings.length > 0 ? (
@@ -1407,42 +1040,8 @@ function UserRolePanel({
               </div>
             </section>
           ) : null}
-          <UserPermissionNodeEditor
-            key={`${identity}:${loadAttempt}`}
-            entries={draft}
-            catalog={catalog}
-            selectedModule={selectedModule}
-            onModuleChange={setSelectedModule}
-            onUpdate={updatePermissionDraft}
-            onRemove={(index) => setDraft((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-            onBulkUpdate={bulkUpdateUserPermissionDraft}
-            onBulkRemove={bulkRemoveUserPermissionDraft}
-          >
-            <PermissionBulkAdder
-              allow={bulkPermissionAllow}
-              description={bulkPermissionDescription}
-              expiresAt={bulkPermissionExpiresAt}
-              input={bulkPermissionInput}
-              name={bulkPermissionName}
-              permissions={[
-                ...catalog.roles.map((role) => ({
-                  code: `group.${role.code}`,
-                  module: "group",
-                  name: localizedText(role, locale).name,
-                  description: localizedText(role, locale).description,
-                  translations: role.translations,
-                })),
-                ...catalog.permissions.filter((permission) => !permission.code.includes("[") && !permission.code.includes("]")),
-              ]}
-              selectedCodes={draft.map((permission) => permission.code)}
-              onAdd={addUserPermissionEntriesFromInput}
-              onAllowChange={setBulkPermissionAllow}
-              onDescriptionChange={setBulkPermissionDescription}
-              onExpiresAtChange={setBulkPermissionExpiresAt}
-              onInputChange={setBulkPermissionInput}
-              onNameChange={setBulkPermissionName}
-            />
-          </UserPermissionNodeEditor>
+          <PermissionEntries key={identity + ":" + loadAttempt} entries={draft} catalog={catalog} user
+            onChange={setDraft} onPending={setPending} />
           {details ? (
             <div className="border-t border-[var(--line)] p-4 text-sm text-[var(--muted)]">
               {t("admin.effectivePermissions", { count: details.effectivePermissionRules.length })}
@@ -1455,13 +1054,7 @@ function UserRolePanel({
     </div>
   );
 
-  function updatePermissionDraft(index: number, patch: Partial<UserPermissionEntry>) {
-    setDraft((current) => current.map((item, itemIndex) => {
-      if (itemIndex !== index) return item;
-      const value = { ...item, ...patch };
-      return isRoleBinding(value.code) ? { ...value, allow: true } : value;
-    }));
-  }
 }
+
 
 export { PermissionGroupEditor, PermissionCatalogEditor, UserRolePanel };

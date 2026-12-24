@@ -17,7 +17,7 @@ function DashboardFeatures({ token }: { token: string }) {
   return <details className="surface rounded-xl p-4" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="focus-ring cursor-pointer text-sm font-black">{t("admin.dashboard.systemState")}</summary>
     {open && (flags.value && !flags.error ? <div className="mt-3 flex flex-wrap gap-2">
-      {Object.entries(flags.value).map(([key, enabled]) => <span key={key} className={`rounded-full px-2.5 py-1 text-xs font-bold ${enabled ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>{key}</span>)}
+      {Object.entries(flags.value).map(([key, enabled]) => <span key={key} className={`max-w-full rounded-full px-2.5 wrap-anywhere py-1 text-xs font-bold ${enabled ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}><span aria-hidden="true">{enabled ? "✓" : "×"}</span> {key} · {t(enabled ? "common.enabled" : "admin.disabled")}</span>)}
     </div> : <ReadStatus error={flags.error} retry={flags.refresh} />)}
   </details>;
 }

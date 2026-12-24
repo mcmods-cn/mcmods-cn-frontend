@@ -1,3 +1,5 @@
+import { DRAWIO_ORIGIN } from "./diagram-origin.mts";
+
 export type ContentSecurityPolicyInput = {
   nonce: string;
   production: boolean;
@@ -22,7 +24,7 @@ export const builtInImageOrigins = [
 const builtInConnectOrigins = ["https://challenges.cloudflare.com"];
 const frameOrigins = [
   "https://challenges.cloudflare.com",
-  "https://embed.diagrams.net",
+  DRAWIO_ORIGIN,
   "https://www.geogebra.org",
   "https://player.bilibili.com",
   "https://www.youtube-nocookie.com",

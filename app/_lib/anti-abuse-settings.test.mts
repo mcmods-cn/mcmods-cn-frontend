@@ -53,3 +53,20 @@ test("the administrator panel renders every persisted setting", async () => {
   assert.equal(en.antiAbuse.policy.burstSeconds, "Burst window (seconds)");
   assert.equal(en.antiAbuse.policy.objectMinutes, "Per-object window (minutes)");
 });
+
+test("M-169 rebase preserves untouched remote rules, revision and newly published actions", async () => {
+  const { mergeRiskEdits, restrictionInput } = await import("./anti-abuse-settings.mts");
+  const base = { ...settings(), revision: 1 }, mine = { ...settings(), revision: 1, logThreshold: 19 };
+  const remote = { ...settings(), revision: 2, trustedAccountDays: 80 };
+  mine.policies["comment.create"].hourLimit = 90;
+  remote.policies["comment.create"].dayLimit = 300;
+  remote.policies["post.create"] = { ...remote.policies["comment.create"] };
+  const next = mergeRiskEdits(base, mine, remote);
+  assert.deepEqual(next, { ...remote, logThreshold: 19, policies: { ...remote.policies,
+    "comment.create": { ...remote.policies["comment.create"], hourLimit: 90 } } });
+  const form = new FormData();
+  form.append("mode", "permanent_ban");
+  form.append("actions", "unused");
+  assert.equal(restrictionInput(form).durationMinutes, undefined);
+  assert.equal(restrictionInput(form).actions, undefined);
+});

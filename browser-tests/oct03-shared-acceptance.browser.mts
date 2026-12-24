@@ -145,6 +145,7 @@ test("OCT03 FS023 pack and sticker failures retain state, freeze duplicate write
     await packToggle.click();
     await article.getByRole("button", { name: "Enable", exact: true }).waitFor();
     assert.equal(reads, 2);
+    await article.getByRole("button", { name: /Show stickers/ }).click();
     const sticker = article.locator('div.rounded-lg').filter({ has: page.getByText("Synthetic wave", { exact: true }) }).first();
     await sticker.getByRole("button", { name: "Disable", exact: true }).click();
     await page.getByText("Synthetic sticker write rejected", { exact: true }).first().waitFor();
@@ -220,7 +221,7 @@ test("OCT03 FS003 permission settings wait for every initial snapshot before acc
       const selects = page.locator("select");
       assert.equal(await selects.count(), 3);
       for (let index = 0; index < 3; index++) assert.equal(await selects.nth(index).isDisabled(), true, `${heldPath}: no role field may accept edits before the complete snapshot`);
-      assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
+    assert.deepEqual(await page.getByRole("button", { name: /^(Save|保存) ·/ }).evaluateAll(nodes => nodes.map(el => el.matches(":disabled"))), [true, true]);
       assert.deepEqual(writes, []);
       release.resolve();
       await selects.nth(0).selectOption("fixture_role");
@@ -231,11 +232,10 @@ test("OCT03 FS003 permission settings wait for every initial snapshot before acc
       await changeLanguage(page, "en-US");
       assert.deepEqual(await selects.evaluateAll(nodes => nodes.map(node => (node as HTMLSelectElement).value)), ["fixture_role", "fixture_banned", "fixture_track"]);
       for (const path of ["/api/v1/admin/permission-defaults", "/api/v1/admin/levels/config", "/api/v1/admin/role-tracks"]) assert.equal(counts.get(path), 1, "UI locale switches must not refetch the editable snapshot");
-      await page.getByRole("button", { name: "Save", exact: true }).click();
-      await page.getByRole("alertdialog").filter({ hasText: "Synthetic permission save rejected" }).waitFor();
-      await closeNotice(page);
+      await page.getByRole("button", { name: /^Save ·/ }).last().click();
+      await page.getByRole("status").filter({ hasText: "Synthetic permission save rejected" }).waitFor();
       assert.deepEqual(await selects.evaluateAll(nodes => nodes.map(node => (node as HTMLSelectElement).value)), ["fixture_role", "fixture_banned", "fixture_track"]);
-      assert.deepEqual(writes, [{ path: "/api/v1/admin/levels/config", body: { roleTrackCode: "fixture_track", levelThresholds: [] } }], "a failed first write must retain role defaults and preserve the existing save order");
+      assert.deepEqual(writes, [{ path: "/api/v1/admin/levels/config", body: { roleTrackCode: "fixture_track", levelThresholds: [] } }], "a failed level write must leave the default roles unchanged");
     } finally { release.resolve(); await browser.close(); }
   }
 });
@@ -267,18 +267,18 @@ test("OCT03 FS003 failed permission initialization remains read-only until an ex
   try {
     const { page } = browser;
     await panel(page, "permission-settings", "permission");
-    await page.getByRole("alertdialog").filter({ hasText: "Synthetic permission initial read rejected" }).waitFor();
+    await page.getByRole("alert").filter({ hasText: "Synthetic permission initial read rejected" }).waitFor();
     await closeNotice(page);
     const selects = page.locator("select");
     for (let index = 0; index < 3; index++) assert.equal(await selects.nth(index).isDisabled(), true, "failed initialization must not expose empty editable defaults");
-    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
+    assert.deepEqual(await page.getByRole("button", { name: /^(Save|保存) ·/ }).evaluateAll(nodes => nodes.map(el => el.matches(":disabled"))), [true, true]);
     await changeLanguage(page, "zh-CN");
     assert.equal(counts.get("/api/v1/admin/levels/config"), 1);
     failRead = false;
     await page.getByRole("button", { name: "重试", exact: true }).click();
     await retryStarted.promise;
     for (let index = 0; index < 3; index++) assert.equal(await selects.nth(index).isDisabled(), true, "the retry also needs its entire configuration before allowing edits");
-    assert.equal(await page.getByRole("button", { name: "保存", exact: true }).isDisabled(), true);
+    assert.deepEqual(await page.getByRole("button", { name: /^(Save|保存) ·/ }).evaluateAll(nodes => nodes.map(el => el.matches(":disabled"))), [true, true]);
     retryRelease.resolve();
     await page.waitForFunction(() => [...document.querySelectorAll("select")].every(node => !node.disabled));
     assert.deepEqual(await selects.evaluateAll(nodes => nodes.map(node => (node as HTMLSelectElement).value)), ["fixture_role", "", "fixture_track"]);
@@ -319,7 +319,7 @@ test("OCT03 FS003 a late permission snapshot cannot unlock or overwrite the next
     await page.getByText(/Actor actor002/).last().waitFor();
     const selects = page.locator("select");
     for (let index = 0; index < 3; index++) assert.equal(await selects.nth(index).isDisabled(), true, "an old actor's late response cannot open the next actor's form");
-    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
+    assert.deepEqual(await page.getByRole("button", { name: /^(Save|保存) ·/ }).evaluateAll(nodes => nodes.map(el => el.matches(":disabled"))), [true, true]);
     assert.equal(await selects.nth(0).inputValue(), "");
     secondRelease.resolve();
     await page.waitForFunction(() => {
@@ -380,14 +380,15 @@ test("OCT03 FS024 economy, task, permission-default and role-track drafts surviv
       assert.equal(await input.inputValue(), expected, `${kind} must preserve unsaved edits when returning to en-US`);
       assert.equal(counts.get(dataPath), 1, `${kind} must not repeat initialization on UI language changes`);
       assert.equal(writes.length, 0, "Only this form may submit while the preference changes");
-      await page.getByRole("button", { name: "Save", exact: true }).click();
-      await page.getByRole("alertdialog").filter({ hasText: kind === "economy" || kind === "task" ? "This service is temporarily unavailable. Try again later." : "Synthetic save rejection; keep the draft" }).waitFor();
-      await closeNotice(page);
+      if (kind === "defaults") await page.getByRole("button", { name: /^Save ·/ }).first().click();
+      else await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.getByRole(kind === "defaults" ? "status" : "alertdialog").filter({ hasText: kind === "economy" || kind === "task" ? "This service is temporarily unavailable. Try again later." : "Synthetic save rejection; keep the draft" }).waitFor();
+      if (kind !== "defaults") await closeNotice(page);
       assert.equal(await input.inputValue(), expected, `${kind} must preserve input after the real submit handler fails`);
       assert.equal(writes.length, 1);
       if (kind === "economy") assert.equal((writes[0].body.checkin as { amount: number }).amount, 37);
       if (kind === "task") assert.equal(writes[0].body.code, "manual_task");
-      if (kind === "defaults") assert.equal(writes[0].path, "/api/v1/admin/levels/config", "existing sequential save starts with levels, without clearing default selection on failure");
+      if (kind === "defaults") assert.equal(writes[0].path, "/api/v1/admin/permission-defaults", "a defaults edit must never touch level settings");
       if (kind === "track") {
         assert.equal(writes[0].path, "/api/v1/admin/role-tracks/fixture_track");
         assert.equal(writes[0].body.code, "fixture_track");
@@ -493,11 +494,11 @@ test("OCT03 FS029 target switches discard late permissions and failed targets ca
   const secondRelease = Promise.withResolvers<void>();
   let secondReads = 0;
   const writes: Array<{ path: string; body: unknown }> = [];
-  const permissionData = (code: string) => ({ roles: [], groupPermissions: [], roleBindings: [], directPermissions: [{ code, allow: true, source: "manual", editable: true }], effectivePermissionRules: [] });
+  const permissionData = (code: string) => ({ version: 3, roles: [], groupPermissions: [], roleBindings: [], directPermissions: [{ code, allow: true, source: "manual", editable: true }], effectivePermissionRules: [] });
   const browser = await fixture.page(async ({ path, method, body }) => {
-    if (path === "/api/v1/admin/users") return { data: ["target001", "target002"].map(id => ({ id, username: `Target ${id}`, email: `${id}@example.invalid`, status: "active", roleCodes: [] })) };
+    if (path === "/api/v1/admin/users") return { data: { items: ["target001", "target002"].map(id => ({ id, username: `Target ${id}`, email: `${id}@example.invalid`, status: "active", roleCodes: [] })), hasMore: false, nextCursor: "" } };
     if (path.endsWith("/permissions") && path.startsWith("/api/v1/admin/users/")) {
-      if (method === "PUT") { writes.push({ path, body: JSON.parse(body) }); return { data: { ok: true } }; }
+      if (method === "PUT") { writes.push({ path, body: JSON.parse(body) }); return { data: { ok: true, version: 4 } }; }
       if (path.includes("target001")) { firstStarted.resolve(); await firstRelease.promise; firstFinished.resolve(); return { data: permissionData("only.first.target") }; }
       if (++secondReads === 1) { secondStarted.resolve(); await secondRelease.promise; return { status: 503, error: "Synthetic target permission read failed" }; }
       return { data: permissionData("only.second.target") };
@@ -523,7 +524,7 @@ test("OCT03 FS029 target switches discard late permissions and failed targets ca
     assert.equal(await save.isEnabled(), true);
     await save.evaluate(button => { if (!(button instanceof HTMLButtonElement)) throw new Error("Expected button"); button.click(); button.click(); });
     await page.getByText("User permissions saved.", { exact: true }).waitFor();
-    assert.deepEqual(writes, [{ path: "/api/v1/admin/users/target002/permissions", body: { permissions: [{ code: "only.second.target", allow: true, source: "manual", editable: true }] } }]);
+    assert.deepEqual(writes, [{ path: "/api/v1/admin/users/target002/permissions", body: { version: 3, permissions: [{ code: "only.second.target", allow: true }] } }]);
   } finally { firstRelease.resolve(); secondRelease.resolve(); await browser.close(); }
 });
 
@@ -531,8 +532,8 @@ test("OCT03 FS032 registration separates interface language from content prefere
   let registration: Record<string, unknown> | undefined;
   const user = { id: "target032", username: "Language fixture", email: "language@example.invalid", status: "active", roleCodes: [], emailVerified: false };
   const browser = await fixture.page(({ path, method, body }) => {
-    if (path === "/api/v1/auth/register" && method === "POST") { registration = JSON.parse(body) as Record<string, unknown>; return { status: 503, error: "Synthetic registration rejected" }; }
-    if (path === "/api/v1/admin/users") return { data: [user] };
+    if (path === "/api/v1/auth/register" && method === "POST") { registration = JSON.parse(body) as Record<string, unknown>; return { status: 503, code: "AUTH_UNAVAILABLE", error: "Synthetic registration rejected" }; }
+    if (path === "/api/v1/admin/users") return { data: { items: [user], hasMore: false, nextCursor: "" } };
     if (path === "/api/v1/admin/users/target032") return { data: { user, country: "CN", timezone: "Asia/Shanghai", primaryLanguage: "ja-JP", secondaryLanguage: "de-DE", preferredUILanguage: "fr-FR", registrationIp: "", registrationCountryCode: "", registrationCity: "", oauthProviders: [], rootPermissions: [] } };
     if (path === "/api/v1/admin/users/target032/balances") return { data: { items: [] } };
   });
@@ -547,12 +548,14 @@ test("OCT03 FS032 registration separates interface language from content prefere
     await page.getByRole("combobox", { name: "Interface language", exact: true }).selectOption("fr-FR");
     assert.equal(await page.getByRole("combobox", { name: "Second content language", exact: true }).count(), 0);
     await page.getByRole("button", { name: "Create account", exact: true }).click();
-    await page.getByText("Synthetic registration rejected", { exact: true }).waitFor();
+    await page.getByText("Sign-in is temporarily unavailable.", { exact: true }).waitFor();
+    assert.equal(await page.locator('form [role="alert"]:focus').count(), 1);
     assert.equal(registration?.preferredUILanguage, "fr-FR");
-    assert.equal(registration?.preferredContentLanguage, "zh-CN");
+    assert.equal(registration?.preferredContentLanguage, "en-US");
+    assert.equal(registration?.timezone, await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
     assert.equal(Object.hasOwn(registration ?? {}, "secondaryContentLanguage"), false, "UI preference must not masquerade as a second content language");
     await panel(page, "users", "users");
-    await page.getByRole("button", { name: "Language fixture", exact: true }).click();
+    await page.getByRole("button", { name: /^Language fixture/ }).click();
     const dialog = page.getByRole("dialog");
     const first = dialog.getByText("First content language", { exact: true }).locator("..");
     const second = dialog.getByText("Second content language", { exact: true }).locator("..");
@@ -696,8 +699,9 @@ test("OCT03 FS011 all six corrected upload notices wait for security scanning an
       await page.context().addCookies([{ name: "mcmods-ui-locale", value: locale, url: fixture.origin }]);
       await page.goto(`${fixture.origin}/mods/upload-notice?tab=downloads`);
       await page.getByRole("heading", { name: "[SN] Synthetic upload notice", exact: true }).waitFor();
-      const uploadDetails = page.locator("details").filter({ has: page.locator("form") });
+      const uploadDetails = page.locator("details").filter({ has: page.locator('input[type="file"][accept*="jar"]') });
       await uploadDetails.locator("summary").click();
+      await uploadDetails.locator('input[placeholder="1.0.0"]').waitFor();
       const form = uploadDetails.locator("form");
       await form.locator('input[type="file"]').setInputFiles({ name: "fixture.jar", mimeType: "application/java-archive", buffer: Buffer.from("synthetic") });
       await form.locator('input[placeholder="1.0.0"]').fill("1.0");
@@ -709,7 +713,7 @@ test("OCT03 FS011 all six corrected upload notices wait for security scanning an
       }
       await page.getByText(notice, { exact: true }).waitFor();
       assert.equal(await form.locator('input[type="file"]').inputValue(), "");
-      const row = page.locator("div.flex.flex-col.gap-3").filter({ has: page.getByText("Synthetic pending file", { exact: true }) });
+      const row = page.locator("div.flex.flex-col.gap-3").filter({ has: page.getByText("Synthetic pending file · 1.0", { exact: true }) });
       assert.equal(await row.locator("button.button-primary").isDisabled(), true, `${locale} must keep pending content unavailable`);
       assert.equal(await page.locator("html").getAttribute("lang"), locale);
       assert.equal(presigns, 1); assert.equal(registrations, locale === "de-DE" ? 2 : 1); assert.equal(downloads, 0);
@@ -749,6 +753,7 @@ test("currency icons resolve raw item identifiers by kind and exact resource IDs
 });
 
 test("download source failures preserve other files and resume the exact provider cursor", { timeout: 30_000 }, async () => {
+  let available = false;
   const requests = { internal: [] as string[], curseforge: [] as string[], modrinth: [] as string[] };
   const browser = await fixture.page(({ path, url, method }) => {
     if (path === "/api/v1/auth/me") return { status: 401, code: "UNAUTHENTICATED", error: "Guest" };
@@ -759,7 +764,7 @@ test("download source failures preserve other files and resume the exact provide
     assert.ok(source === "internal" || source === "curseforge" || source === "modrinth");
     const cursor = url.searchParams.get("cursor") || "";
     requests[source].push(cursor);
-    if (source === "curseforge" && requests.curseforge.length === 1) return { status: 503, code: "HTTP_503", error: "Upstream request failed" };
+    if (source === "curseforge" && !available) return { status: 503, code: "HTTP_503", error: "Upstream request failed" };
     const warning = source === "modrinth" && cursor === "next-modrinth" && requests.modrinth.length === 2;
     const id = source + (cursor ? "-second" : "-first");
     const file = { id, source, displayName: id, fileName: id + ".jar", versionName: "1.0", releaseChannel: "release", gameVersions: ["1.21"], loaders: ["fabric"], publishedAt: "2026-10-03T00:00:00Z", sizeBytes: 10, downloadCount: 1, downloadCountSource: source, scanStatus: "clean", downloadPath: "/downloads/" + id };
@@ -768,19 +773,21 @@ test("download source failures preserve other files and resume the exact provide
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/mods/upload-notice?tab=downloads`);
-    await page.getByText("internal-first", { exact: true }).waitFor();
-    await page.getByText("modrinth-first", { exact: true }).waitFor();
+    await page.getByText("internal-first · 1.0", { exact: true }).waitFor();
+    await page.getByText("modrinth-first · 1.0", { exact: true }).waitFor();
     const retry = (supplier: string) => page.getByRole("alert").filter({ hasText: supplier }).getByRole("button", { name: "Retry", exact: true });
+    await retry("CurseForge").waitFor();
+    available = true;
     await retry("CurseForge").click();
-    await page.getByText("curseforge-first", { exact: true }).waitFor();
+    await page.getByText("curseforge-first · 1.0", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Load more files", exact: true }).click();
     await page.getByText("Modrinth is temporarily unavailable.", { exact: true }).waitFor();
     await page.getByRole("combobox", { name: "Download source" }).selectOption("modrinth");
-    await page.getByText("modrinth-first", { exact: true }).waitFor();
+    await page.getByText("modrinth-first · 1.0", { exact: true }).waitFor();
     assert.equal(await page.getByText("No downloadable files match these filters.", { exact: true }).count(), 0);
     await retry("Modrinth").click();
-    await page.getByText("modrinth-second", { exact: true }).waitFor();
-    await page.getByText("modrinth-first", { exact: true }).waitFor();
+    await page.getByText("modrinth-second · 1.0", { exact: true }).waitFor();
+    await page.getByText("modrinth-first · 1.0", { exact: true }).waitFor();
     assert.deepEqual(requests, { internal: [""], curseforge: ["", ""], modrinth: ["", "next-modrinth", "next-modrinth"] });
   } finally { await browser.close(); }
 });
@@ -883,7 +890,7 @@ test("user details and account defaults load with their own read capabilities", 
   const browser = await fixture.page(({ path }) => {
     reads.push(path);
     if (path === "/api/v1/auth/me") return { data: actor("observer001", ["admin.access", "user.read", "permission.read"]) };
-    if (path === "/api/v1/admin/users") return { data: [account] };
+    if (path === "/api/v1/admin/users") return { data: { items: [account], hasMore: false, nextCursor: "" } };
     if (path === "/api/v1/admin/users/u001") return { data: { user: account, oauthProviders: [], rootPermissions: [], primaryLanguage: "en-US" } };
     if (path === "/api/v1/admin/permissions") return { data: { roles: [role], permissions: [] } };
     if (path === "/api/v1/admin/permission-defaults") return { data: { registeredRole: role.code, bannedRole: "" } };
@@ -892,7 +899,7 @@ test("user details and account defaults load with their own read capabilities", 
   try {
     const page = browser.page;
     await panel(page, "users", "users");
-    await page.getByRole("button", { name: account.username, exact: true }).click();
+    await page.getByRole("button", { name: new RegExp("^" + account.username) }).click();
     const dialog = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: account.username, exact: true }) });
     await dialog.getByText("en-US", { exact: true }).waitFor();
     assert.equal(await dialog.getByRole("button", { name: "Save", exact: true }).count(), 0);
@@ -901,7 +908,7 @@ test("user details and account defaults load with their own read capabilities", 
     const registered = page.locator("select").filter({ has: page.locator('option[value="fixture_role"]') }).first();
     await page.waitForFunction(() => [...document.querySelectorAll("select")].some(input => input.value === "fixture_role"));
     assert.equal(await registered.isDisabled(), true);
-    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: /^Save ·/ }).isDisabled(), true);
     assert.ok(!reads.includes("/api/v1/admin/users/u001/balances"));
     assert.ok(!reads.includes("/api/v1/admin/levels/config"));
   } finally { await browser.close(); }
@@ -913,14 +920,14 @@ test("ordinary reviewers and sticker managers see only their available actions",
     if (path === "/api/v1/auth/me") return { data: actor("catalog-reviewer", ["admin.access", "report.review", "ban.view_internal", "sticker.manage"]) };
     if (path === "/api/v1/admin/bans") return { data: { items: [{ id: "banA", username: "Listed account", status: "active", reasonCode: "fixture" }], nextCursor: "", hasMore: false } };
     if (path === "/api/v1/admin/reports") return { data: { items: [{ id: "reportA", targetType: "mod", reasonCode: "fixture", createdAt: "2026-11-24T00:00:00Z" }], nextCursor: "", hasMore: false } };
-    if (path === "/api/v1/admin/reports/reportA") return { data: { id: "reportA", targetType: "mod", targetId: "Mod fixture", status: "in_review", claimedByCurrentUser: true, detail: "Report fixture", evidence: [] } };
+    if (path === "/api/v1/admin/reports/reportA") return { data: { id: "reportA", targetType: "mod", targetId: "Mod fixture", status: "in_review", claimedByCurrentUser: true, lockVersion: 1, detail: "Report fixture", evidence: [] } };
     if (path === "/api/v1/admin/stickers") return { data: { locales: ["en-US"], packs: [] } };
     if (path === "/api/v1/admin/ban-reasons") { reasonReads++; return { data: { items: [] } }; }
   });
   try {
     const page = browser.page;
     await panel(page, "bans", "reviews");
-    await page.getByText("Listed account", { exact: true }).waitFor();
+    await page.getByText(/^Listed account ·/).waitFor();
     assert.equal(await page.locator('input[name="userId"]').count(), 0);
     assert.equal(await page.getByRole("button", { name: "Revoke", exact: true }).count(), 0);
     await panel(page, "reports", "reviews");
@@ -986,7 +993,7 @@ for (const status of [409, 428] as const) {
       await compare.click();
       await page.getByText("Read temporarily unavailable", { exact: true }).waitFor();
       await compare.click();
-      await page.getByRole("button", { name: "Apply my edited fields to the latest settings" }).click();
+      await page.getByRole("button", { name: "Apply my edits" }).click();
       await page.getByText(/The provider address changed/).waitFor();
       assert.equal(await userAgent.inputValue(), "Local");
       assert.equal(await page.getByRole("spinbutton", { name: "Request timeout (seconds)" }).inputValue(), "60");
@@ -1050,7 +1057,7 @@ test("different project downloads keep independent ticket locks through out-of-o
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/mods/upload-notice?tab=downloads`);
-    const rows = ids.map(id => page.getByText(id, { exact: true }).locator("xpath=../../..").getByRole("button", { name: /Download|Preparing/ }));
+    const rows = ids.map(id => page.getByText(id + " · 1", { exact: true }).locator("xpath=../../..").getByRole("button", { name: /Download|Preparing/ }));
     await rows[0].click();
     await rows[1].click();
     await Promise.all(started.map(item => item.promise));

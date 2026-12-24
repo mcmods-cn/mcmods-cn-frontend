@@ -23,17 +23,32 @@ export async function loadCompositeProjectPage<T, TProjectType extends string>(
   const cursor = decodeCompositeProjectCursor(rawCursor, projectTypes, scope);
   const items: T[] = [];
   let iterations = 0;
+  let prefetchWidth = 1;
+  const pending = new Map<number, { size: number; result: Promise<PromiseSettledResult<ProjectResourceSourcePage<T>>> }>();
+  const prefetch = (index: number, size: number) => {
+    const result = Promise.resolve().then(() => fetchPage(projectTypes[index], size, cursor.offsets[index], cursor.cursors[index]))
+      .then(value => ({ status: "fulfilled" as const, value }), reason => ({ status: "rejected" as const, reason }));
+    pending.set(index, { size, result });
+  };
   while (cursor.typeIndex < projectTypes.length && items.length < limit) {
     if (++iterations > 256) throw new Error("project picker cursor did not advance");
     const typeIndex = cursor.typeIndex;
     const remaining = limit - items.length;
-    const page = await fetchPage(
-      projectTypes[typeIndex],
-      remaining,
-      cursor.offsets[typeIndex] ?? 0,
-      cursor.cursors[typeIndex] ?? "",
-    );
+    if (!pending.has(typeIndex)) {
+      for (let i = typeIndex; i < Math.min(typeIndex + prefetchWidth, projectTypes.length); i++) {
+        if (!pending.has(i)) prefetch(i, remaining);
+      }
+    }
+    const prepared = pending.get(typeIndex)!;
+    pending.delete(typeIndex);
+    const result = await prepared.result;
+    if (result.status === "rejected") throw result.reason;
+    // Never consume only a prefix of an opaque cursor page.
+    const page = prepared.size !== remaining && (result.value.items.length > remaining || result.value.hasMore)
+      ? await fetchPage(projectTypes[typeIndex], remaining, cursor.offsets[typeIndex], cursor.cursors[typeIndex])
+      : result.value;
     if (page.items.length > remaining) throw new Error("project picker source exceeded its requested page size");
+    prefetchWidth = page.items.length ? 1 : 3;
     items.push(...page.items);
     if (typeof page.hasMore === "boolean") {
       if (page.hasMore) {

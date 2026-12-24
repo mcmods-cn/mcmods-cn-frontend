@@ -58,7 +58,7 @@ test("realtime events invalidate only their precise query keys once per tick", (
   coordinator.routeRealtimeEvent(userID, { type: "notification.created", data: { kind: "system" } });
   scheduler.flush();
 
-  assert.deepEqual(counts, { unread: 2, conversations: 2, messages: 1, otherMessages: 0, system: 1, review: 0 });
+  assert.deepEqual(counts, { unread: 2, conversations: 3, messages: 1, otherMessages: 0, system: 1, review: 0 });
 });
 
 test("query reads share one in-flight request and discard an invalidated response", async () => {

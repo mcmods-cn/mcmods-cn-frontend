@@ -9,7 +9,7 @@ before(async () => { await fixture.start(); });
 after(async () => { await fixture.close(); });
 const stamp = "2026-11-01T00:00:00Z";
 const historyPath = "/api/v1/mods/historymod/content-resources/resource1/history";
-const historyURL = "/mods/historymod/resources/resource1/history?version=version1";
+const historyURL = "/mods/historymod/resources/resource1/history?version=version01";
 const ordinary = (id = "historyA") => ({ id, username: id, roleCodes: [], permissionRules: [], permissionVersion: 1, rbacVersion: 1 });
 const row = (reason: string, version = 3) => ({ id: `history-revision-${version}`, version, status: "approved", origin: "manual", source: "", submittedByName: "Ordinary author", createdAt: stamp, current: version === 3, reason });
 const result = (reason: string, version: number, nextCursor = "") => ({ data: { items: [row(reason, version)], limit: 50, hasMore: !!nextCursor, nextCursor } });
@@ -150,15 +150,29 @@ for (const locale of ["zh-CN", "zh-TW", "en-US", "ja-JP", "fr-FR", "de-DE", "es-
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`${fixture.origin}/mods/comparemod/compare?before=before01&after=after01`);
       await page.locator("pre").first().waitFor();
-      const labels = await page.locator("main strong").allTextContents();
+      const rows = page.locator("main section");
+      assert.equal(await rows.count(),2);
+      const filter = page.getByRole("checkbox");
+      assert(await filter.isChecked());
+      await filter.uncheck();
+      const labels = await page.locator("main section h2").allTextContents();
       assert.equal(labels.length, 3);
       assert.equal(labels.some(label => !label.trim() || label.includes("mods.history.fields.")), false);
-      for (const row of await page.locator("main .grid").all()) {
-        const children = row.locator(":scope > *");
-        if (await children.count() !== 3) continue;
-        const first = await children.nth(0).boundingBox(), second = await children.nth(1).boundingBox();
-        assert(first && second);
-        assert(first.x + first.width <= second.x + 0.5);
+      assert.equal(await page.locator("main section strong").count(),6);
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth && window.visualViewport!.width===390));
+      for (const row of await rows.all()) {
+        const cells=row.locator("pre");
+        assert.equal(await cells.count(),2);
+        const first=await cells.first().boundingBox(), second=await cells.last().boundingBox();
+        assert(first && second && first.width>200 && second.width>200);
+        assert(first.y+first.height<=second.y+0.5);
+        assert(first.x>=0 && second.x+second.width<=390);
+      }
+      await page.setViewportSize({width:1280,height:844});
+      for(const row of await rows.all()) {
+        const cells=row.locator("pre");
+        const first=await cells.first().boundingBox(),second=await cells.last().boundingBox();
+        assert(first && second && first.x+first.width<=second.x+0.5);
       }
     } finally { await browser.close(); }
   });

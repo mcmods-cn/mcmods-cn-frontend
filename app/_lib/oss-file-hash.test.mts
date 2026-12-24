@@ -135,3 +135,20 @@ test("production hashing uses a transferable worker and no whole-file materializ
   assert.doesNotMatch(boundary + upload, /file\.arrayBuffer\(\)/);
   assert.match(modExport, /computeFileSHA256\(file, \{\s*signal: control\.signal/s);
 });
+
+test("startup and deserialization failures release the hash permit during a stalled disk read", { timeout: 2000 }, async t => {
+  const previous = globalThis.Worker;
+  t.after(() => previous ? Reflect.set(globalThis, "Worker", previous) : Reflect.deleteProperty(globalThis, "Worker"));
+  let ended = 0;
+  class WorkerStub extends EventTarget {
+    constructor() {
+      super();
+      setTimeout(() => this.dispatchEvent(new Event(ended ? "messageerror" : "error")), 1);
+    }
+    terminate() { ended++; }
+  }
+  Reflect.set(globalThis, "Worker", WorkerStub);
+  const slow = { size: 1, slice: () => ({ arrayBuffer: () => new Promise(() => {}) }) } as unknown as Blob;
+  await Promise.all([0, 1].map(() => assert.rejects(computeFileSHA256(slow), /worker failed/)));
+  assert.equal(ended, 2);
+});

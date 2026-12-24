@@ -2,14 +2,15 @@ import { meshTextures } from './meshResources.mts'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
-import { parseBlueprint, type BlueprintBlock, type StructureBlueprint } from './blueprint'
+import { decodeBlueprint } from './decodeBlueprint'
+import type { BlueprintBlock, StructureBlueprint } from './blueprint'
 import {
   buildStructureScene,
   disposeStructureGroup,
   setStructureMeshLayerView,
   structureBlockAtInstance,
 } from './structureScene'
-import { modelTexturesReady } from './minecraftBlockModel'
+import { modelTextureReady, modelTexturesReady } from './minecraftBlockModel'
 import type { AssetSource, RendererProgress } from './types'
 import {
   abortError,
@@ -71,8 +72,9 @@ export class StructureRenderer {
   private loadGeneration = 0
   private loadController?: AbortController
   private disposed = false
-  private needsRender = true
-  private readonly textureVersions = new Map<THREE.Texture, number>()
+  private visible = true
+  private visibility?: IntersectionObserver
+  private textures = new Set<THREE.Texture>()
   private pointerStart?: { x: number; y: number }
   private firstPerson = false
   private previousFrameTime = performance.now()
@@ -123,14 +125,30 @@ export class StructureRenderer {
     window.addEventListener('keydown', this.handleKeyDown)
     window.addEventListener('keyup', this.handleKeyUp)
     window.addEventListener('blur', this.handleBlur)
-    this.animate()
+    this.visibility = new IntersectionObserver(([entry]) => {
+      this.visible = entry.isIntersecting
+      if (this.visible) this.invalidate()
+      else { cancelAnimationFrame(this.frame); this.frame = 0 }
+    })
+    this.visibility.observe(host)
   }
 
   setAssetSource(source: AssetSource) {
     this.assetSource = source
   }
 
-  async load(input: Uint8Array, name: string, signal?: AbortSignal): Promise<StructureRendererLoadResult> {
+  load(input: Uint8Array, name: string, signal?: AbortSignal) {
+    return this.build(loadSignal => decodeBlueprint(input, name, loadSignal), false, signal)
+  }
+
+  async setCulling(enabled: boolean) {
+    if (enabled === (this.options.cullInvisibleFaces !== false)) return
+    this.options.cullInvisibleFaces = enabled
+    const blueprint = this.blueprint
+    if (blueprint && !this.loadController) await this.build(async () => blueprint, true)
+  }
+
+  private async build(decode: (signal: AbortSignal) => Promise<StructureBlueprint>, reuse: boolean, signal?: AbortSignal): Promise<StructureRendererLoadResult> {
     if (this.disposed) throw new Error('StructureRenderer 已释放')
     this.loadController?.abort(abortError('结构加载已被新任务替换'))
     const controller = new AbortController()
@@ -143,26 +161,34 @@ export class StructureRenderer {
     try {
       return await structureBuildGate.run(loadSignal, async () => {
         throwIfAborted(loadSignal)
-        const blueprint = parseBlueprint(input, name, loadSignal)
+        const blueprint = await decode(loadSignal)
         throwIfAborted(loadSignal)
         this.blueprint = blueprint
-        this.fitCamera()
+        if (!reuse) this.fitCamera()
         this.createGrid(blueprint.size)
-        const built = await buildStructureScene(this.assetSource, blueprint, (finished, total, state) => {
-          if (generation !== this.loadGeneration || this.disposed || loadSignal.aborted) return
-          this.options.onProgress?.({ finishedStates: finished, totalStates: total, currentState: state })
-        }, {
-          cullInvisibleFaces: this.options.cullInvisibleFaces !== false,
-          signal: loadSignal,
-        })
-        if (generation !== this.loadGeneration || this.disposed || loadSignal.aborted) {
+        let culling: boolean
+        let built: Awaited<ReturnType<typeof buildStructureScene>>
+        for (;;) {
+          culling = this.options.cullInvisibleFaces !== false
+          built = await buildStructureScene(this.assetSource, blueprint, (finished, total, state) => {
+            if (generation !== this.loadGeneration || this.disposed || loadSignal.aborted) return
+            this.options.onProgress?.({ finishedStates: finished, totalStates: total, currentState: state })
+          }, {
+            cullInvisibleFaces: culling,
+            signal: loadSignal,
+          })
+          if (generation !== this.loadGeneration || this.disposed || loadSignal.aborted) {
+            disposeStructureGroup(built.group)
+            throw abortError('结构加载已被新任务替换')
+          }
+          if (culling === (this.options.cullInvisibleFaces !== false)) break
           disposeStructureGroup(built.group)
-          throw abortError('结构加载已被新任务替换')
         }
         this.structureGroup = built.group
         this.scene.add(built.group)
         this.trackStructureTextures(built.group)
-        this.setLayerView(0, Math.max(0, blueprint.size[1] - 1), 'visible')
+        if (reuse) this.setLayerView(...this.layerView)
+        else this.setLayerView(0, Math.max(0, blueprint.size[1] - 1), 'visible')
         const result: StructureRendererLoadResult = {
           blueprint,
           modeledStateCount: built.modeledStateCount,
@@ -192,11 +218,13 @@ export class StructureRenderer {
   }
 
   setAutoRotate(enabled: boolean) {
+    this.options.autoRotate = enabled
     this.controls.autoRotate = enabled
     this.invalidate()
   }
 
   setGridVisible(visible: boolean) {
+    this.options.showGrid = visible
     if (this.grid) {
       this.grid.visible = visible
       this.invalidate()
@@ -245,7 +273,7 @@ export class StructureRenderer {
     const group = this.structureGroup
     if (!group) throw new Error('Structure is not ready')
     const camera = this.camera.clone()
-    const ready = await modelTexturesReady(this.textureVersions.keys())
+    const ready = await modelTexturesReady(this.textures)
     if (this.disposed || this.structureGroup !== group) throw abortError()
     if (!ready) throw new Error('Cover textures could not be loaded')
     const previousLayers = this.layerView
@@ -289,7 +317,9 @@ export class StructureRenderer {
       image.data.set(pixels.subarray(sourceY * rowBytes, (sourceY + 1) * rowBytes), targetY * rowBytes)
     }
     context.putImageData(image, 0, 0)
-    return canvasToBlob(output, type, quality)
+    const blob = await canvasToBlob(output, type, quality)
+    if (this.disposed || this.structureGroup !== group) throw abortError()
+    return blob
   }
 
   dispose() {
@@ -299,6 +329,7 @@ export class StructureRenderer {
     this.loadController = undefined
     this.loadGeneration++
     cancelAnimationFrame(this.frame)
+    this.visibility?.disconnect()
     this.observer.disconnect()
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
     this.canvas.removeEventListener('pointerup', this.handlePointerUp)
@@ -337,7 +368,7 @@ export class StructureRenderer {
 
   private readonly preventContextMenu = (event: Event) => event.preventDefault()
   private readonly handleKeyDown = (event: KeyboardEvent) => {
-	if (this.firstPerson) this.pressedKeys.add(event.code)
+	if (this.firstPerson) { this.pressedKeys.add(event.code); this.invalidate() }
   }
   private readonly handleKeyUp = (event: KeyboardEvent) => this.pressedKeys.delete(event.code)
   private readonly handleBlur = () => this.pressedKeys.clear()
@@ -410,7 +441,7 @@ export class StructureRenderer {
   }
 
   private clearStructure() {
-    this.textureVersions.clear()
+    this.textures.clear()
     this.disposeSelection()
     if (this.structureGroup) {
       this.structureGroup.removeFromParent()
@@ -440,19 +471,17 @@ export class StructureRenderer {
   }
 
   private readonly invalidate = () => {
-    this.needsRender = true
+    if (!this.disposed && this.visible && !this.frame) this.frame = requestAnimationFrame(this.animate)
   }
 
   private trackStructureTextures(group: THREE.Group) {
-    this.textureVersions.clear()
-    // TextureLoader can finish after scene construction. Poll only the unique
-    // model textures, not blueprint blocks or individual instances, so a late
-    // image upload gets a frame without continuously submitting the whole scene.
-    for (const texture of meshTextures(group)) this.textureVersions.set(texture, texture.version)
+    this.textures = meshTextures(group)
+    for (const texture of this.textures) void modelTextureReady(texture).then(this.invalidate)
   }
 
   private animate = () => {
-    if (this.disposed) return
+    this.frame = 0
+    if (this.disposed || !this.visible) return
     const now = performance.now()
     const delta = Math.min(0.05, Math.max(0, (now - this.previousFrameTime) / 1000))
     this.previousFrameTime = now
@@ -468,17 +497,8 @@ export class StructureRenderer {
     } else {
       if (this.controls.update()) this.invalidate()
     }
-    for (const [texture, version] of this.textureVersions) {
-      if (texture.version !== version) {
-        this.textureVersions.set(texture, texture.version)
-        this.invalidate()
-      }
-    }
-    if (this.needsRender) {
-      this.needsRender = false
-      this.renderer.render(this.scene, this.camera)
-    }
-    this.frame = requestAnimationFrame(this.animate)
+    this.renderer.render(this.scene, this.camera)
+    if (this.controls.autoRotate && this.controls.enabled) this.invalidate()
   }
 }
 

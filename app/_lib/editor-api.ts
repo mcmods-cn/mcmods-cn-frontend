@@ -1,3 +1,4 @@
+import { resolveResourceBatches } from "./resource-batches.mts";
 import { apiRequest } from "./api";
 import { apiRecord as record, apiText as text } from "./api-normalizers";
 import type {
@@ -13,7 +14,7 @@ import type {
 import { parseLocalizedContentVersion, parseLocalizedContentVersions } from "./localization-boundary.mts";
 
 export function loadCatalogResources(query: CatalogResourceQuery, token = "", signal?: AbortSignal) {
-  const parameters = new URLSearchParams();
+  const parameters = new URLSearchParams({includeTotal:"1"});
   if (query.query?.trim()) parameters.set("q", query.query.trim());
   if (query.locale?.trim()) parameters.set("locale", query.locale.trim());
   if (query.kind?.trim()) parameters.set("kindCode", query.kind.trim());
@@ -173,24 +174,12 @@ export function loadCatalogResourcePresentations(
   token = "",
   signal?: AbortSignal,
 ) {
-  if (!resources.length) return Promise.resolve<CatalogResourceRef[]>([]);
-  return apiRequest<{ items: Array<CatalogResourceRef & { inputIndex?: number }> }>("/api/v1/catalog/resource-presentations", {
-    method: "POST",
-    signal,
-    body: JSON.stringify({
-      locale,
-      items: resources.map((resource) => ({
-        publicId: resource.publicId,
-        id: resource.rawIdentifier || resource.id,
-        kind: resource.kind,
-        registry: resource.registry,
-      })),
-    }),
-  }, token || undefined).then((response) => response.items.map(({ inputIndex, ...resource }) => ({
-    ...resource,
-    names: resource.names ?? {},
-    requestedPublicId: Number.isInteger(inputIndex) ? resources[inputIndex!]?.publicId : undefined,
-  })));
+  return resolveResourceBatches(resources, locale, async body => {
+    const response = await apiRequest<{ items: Array<CatalogResourceRef & { inputIndex: number }> }>("/api/v1/catalog/resource-presentations", {
+      method: "POST", signal, body,
+    }, token || undefined);
+    return response.items;
+  }, signal);
 }
 
 export function loadCatalogResourcePresentation(reference: string, locale = "", kind?: string, signal?: AbortSignal) {

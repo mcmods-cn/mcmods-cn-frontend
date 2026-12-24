@@ -1,6 +1,9 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useAdminDirty } from "./admin-navigation";
+
+import { sameLevels, saveLevels } from "../_lib/admin-level-settings";
+import { useCallback, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { type LevelConfig, type RoleTrack } from "../_lib/community-api";
@@ -10,6 +13,9 @@ import { AdminPanel, PanelState, useInitialLoad, numberValue, updateAt, notifyAd
 export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: string; canWrite: boolean; canReadTracks: boolean }) {
   const { t } = useI18n();
   const [config, setConfig] = useState<LevelConfig | null>(null);
+  const [base, setBase] = useState<LevelConfig | null>(null);
+  useAdminDirty(!!config && !!base && !sameLevels(base, config));
+  const form = useRef<HTMLFieldSetElement>(null);
   const [tracks, setTracks] = useState<RoleTrack[]>([]);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -21,7 +27,7 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
         apiRequest<LevelConfig>("/api/v1/admin/levels/config", {}, token),
         canReadTracks ? apiRequest<RoleTrack[]>("/api/v1/admin/role-tracks", {}, token) : [],
       ]);
-      setConfig(nextConfig);
+      setBase(nextConfig); setConfig(nextConfig);
       setTracks(nextTracks);
     } catch (error) {
       setLoadError(apiErrorMessage(error, t, t("admin.community.loadFailed")));
@@ -34,14 +40,17 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
   const roles = selectedTrack?.roles ?? config?.levelThresholds.map(() => "") ?? [];
 
   async function save() {
-    if (!canWrite || !config) return;
+    if (!canWrite || saving || !config || !base || sameLevels(config, base)) return;
+    const invalid = config.levelThresholds.findIndex((v, index, values) => !Number.isSafeInteger(v) || v <= (values[index - 1] ?? 0));
+    if (invalid >= 0) {
+      setLoadError(t("admin.permissionSettings.threshold"));
+      form.current?.querySelectorAll("input")[invalid]?.focus(); return;
+    }
+    setLoadError("");
     setSaving(true);
     try {
-      const saved = await apiRequest<LevelConfig>(
-        "/api/v1/admin/levels/config",
-        { method: "PUT", body: JSON.stringify(config) },
-        token,
-      );
+      const saved = await saveLevels(token, base, config, t("admin.ai.configConflict"));
+      setBase(saved);
       setConfig(saved);
       notifyAdmin(t("admin.community.levelSaved"), t("admin.noticeTitle"));
     } catch (error) {
@@ -60,11 +69,13 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
       title={t("admin.community.levelConfig")}
       description={t("admin.community.levelConfigDescription")}
       action={
-        <button className="button-primary focus-ring" disabled={!canWrite || saving} type="button" onClick={() => void save()}>
+        <button className="button-primary focus-ring" disabled={!canWrite || saving || !base || sameLevels(base, config)} type="button" onClick={() => void save()}>
           {saving ? t("common.saving") : t("common.save")}
         </button>
       }
     >
+      <fieldset className="min-w-0 wrap-anywhere" disabled={saving || !canWrite} ref={form}>
+      {loadError && <p role="alert">{loadError}</p>}
       <section className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
         <h3 className="font-black">{t("admin.community.roleTrack")}</h3>
         <p className="mt-2 font-mono text-sm">
@@ -73,23 +84,24 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
         <p className="mt-2 text-sm text-[var(--muted)]">{t("admin.community.roleTrackManagedInPermissionSettings")}</p>
       </section>
       {config.roleTrackCode ? (
-        <div className="mt-6 overflow-hidden rounded-lg border border-[var(--line)]">
-          <div className="grid grid-cols-[90px_minmax(180px,1fr)_minmax(160px,240px)] gap-3 bg-[var(--panel-subtle)] px-4 py-3 text-sm font-black">
+        <div className="mt-6 min-w-0 rounded-lg border border-[var(--line)]">
+          <div className="hidden md:grid md:grid-cols-[5rem_minmax(0,1fr)_minmax(0,1fr)] gap-3 bg-[var(--panel-subtle)] px-4 py-3 text-sm font-black">
             <span>{t("admin.community.level")}</span>
             <span>{t("admin.community.permissionGroup")}</span>
             <span>{t("admin.community.requiredExperience")}</span>
           </div>
           {roles.map((role, index) => (
             <div
-              className="grid grid-cols-[90px_minmax(180px,1fr)_minmax(160px,240px)] items-center gap-3 border-t border-[var(--line)] px-4 py-3"
+              className="grid grid-cols-[3rem_minmax(0,1fr)] md:grid-cols-[5rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 border-t border-[var(--line)] px-4 py-3"
               key={role || index}
             >
               <strong>{index + 1}</strong>
               <span className="font-mono text-sm">{role || "—"}</span>
+              <label className="col-span-2 min-w-0 md:col-span-1"><span className="md:sr-only">{t("admin.community.requiredExperience")}</span>
               <input
                 aria-label={t("admin.community.requiredExperience")}
                 className="field"
-                min={0}
+                min={(config.levelThresholds[index - 1] ?? 0) + 1} step={1}
                 type="number"
                 readOnly={!canWrite}
                 value={config.levelThresholds[index] ?? 0}
@@ -103,13 +115,14 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
                     ),
                   })
                 }
-              />
+              /></label>
             </div>
           ))}
         </div>
       ) : (
         <PanelState>{t("admin.community.selectRoleTrack")}</PanelState>
       )}
+      </fieldset>
     </AdminPanel>
   );
 }

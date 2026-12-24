@@ -4,7 +4,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { AdminDraftContext, adminURL, navigateAdmin, useAdminQuery, DraftState } from "./admin-navigation";
+import { Activity, useEffect, useRef, useState } from "react";
 import { canAccessAdmin, clearAuth, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import { useTheme } from "./theme-provider";
@@ -13,13 +14,18 @@ import { AdminGateMessage, AdminNotice, AdminNoticeDialog } from "./admin-consol
 
 import { adminNavGroups, adminPanels, panelAccess, type PanelId } from "./admin-panels";
 
-export function AdminConsole() {
+export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib/sticker-preflight.mts").StickerLimits }) {
   const router = useRouter();
   const { toggleTheme } = useTheme();
   const { t } = useI18n();
   const brand = useSiteBrand();
   const auth = useAuthSnapshot();
-  const [activePanel, setActivePanel] = useState<PanelId>("overview");
+  const query = useAdminQuery();
+  const requested = query.get("panel") ?? (query.has("project") ? "projects" : "overview");
+  const activePanel = Object.hasOwn(adminPanels, requested) ? requested as PanelId : "overview";
+  const scope = JSON.stringify([auth.loginRevision, auth.user?.id, auth.user?.permissionRules, auth.user?.roleCodes, auth.user?.projectAclVersion]);
+  const [drafts, setDrafts] = useState(() => ({ scope, panels: {} as Partial<Record<PanelId, DraftState>> }));
+  if (scope !== drafts.scope) setDrafts({ scope, panels: {} });
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   const [expanded, setExpanded] = useState(["workbench"]);
   const [noticeDialog, setNoticeDialog] = useState<AdminNotice | null>(null);
@@ -28,10 +34,48 @@ export function AdminConsole() {
   const visiblePanel = panelAccess(auth.user, activePanel).read ? activePanel : "overview";
 
   const selected = adminPanels[visiblePanel];
-  const access = panelAccess(auth.user, visiblePanel);
-  // Writing a permission node advances RBAC even when this editor's capabilities stay the same.
-  const permissionEditor = visiblePanel === "roles" || visiblePanel === "user-roles" || visiblePanel === "permission-list";
-  const panelScope = permissionEditor ? "" : [auth.user?.permissionVersion, auth.user?.rbacVersion, auth.user?.projectAclVersion].join(":");
+  const panels = drafts.scope === scope ? drafts.panels : {};
+  const draft = panels[visiblePanel];
+  if (!draft && drafts.scope === scope) {
+    setDrafts({ scope, panels: { ...panels, [visiblePanel]: new DraftState() } });
+  }
+  const address = adminURL(visiblePanel, query);
+  const requestedAddress = adminURL(activePanel, query);
+  const currentAddress = useRef(address);
+  useEffect(() => {
+    if (!authReady || !allowed || !auth.token) return;
+    currentAddress.current = address;
+    if (location.pathname === "/admin" && location.pathname + location.search !== address) {
+      navigateAdmin(visiblePanel, Object.fromEntries(new URL(address, location.origin).searchParams), true);
+    }
+  }, [address, allowed, auth.token, authReady, visiblePanel]);
+
+  function leave() {
+    if (draft?.dirty && !window.confirm(t(draft.sensitive ? "admin.flow.discard" : "admin.flow.leave"))) return false;
+    setDrafts(current => ({ ...current, panels: Object.fromEntries(Object.entries(current.panels)
+      .filter(([, item]) => item.dirty && !item.sensitive)) }));
+    return true;
+  }
+
+  useEffect(() => {
+    function back(event: PopStateEvent) {
+      if (location.pathname !== "/admin" || new URLSearchParams(location.search).get("panel") !== visiblePanel) {
+        if (location.pathname === "/admin" ? !leave() : !confirmExit()) {
+          event.stopImmediatePropagation();
+          history.pushState(null, "", currentAddress.current);
+        }
+      }
+    }
+    function warn(event: BeforeUnloadEvent) {
+      if (Object.values(panels).some(item => item.dirty)) event.preventDefault();
+    }
+    window.addEventListener("popstate", back, true);
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("popstate", back, true);
+      window.removeEventListener("beforeunload", warn);
+    };
+  });
 
   useEffect(() => {
     function handlePermissionDenied(event: Event) {
@@ -62,14 +106,14 @@ export function AdminConsole() {
   useEffect(() => {
     if (!authReady || auth.logoutStatus) return;
     if (!auth.token) {
-      router.replace("/login?next=/admin");
+      router.replace("/login?next=" + encodeURIComponent(requestedAddress));
       return;
     }
     if (!allowed) {
       router.replace("/");
       return;
     }
-  }, [allowed, auth.token, auth.logoutStatus, authReady, router]);
+  }, [requestedAddress, allowed, auth.token, auth.logoutStatus, authReady, router]);
 
   function toggleGroup(groupId: string) {
     setExpanded((current) =>
@@ -77,8 +121,12 @@ export function AdminConsole() {
     );
   }
 
+  function confirmExit() {
+    return !Object.values(panels).some(item => item.dirty) || window.confirm(t("admin.flow.discard"));
+  }
+
   function logout() {
-    void clearAuth();
+    if (confirmExit()) void clearAuth();
   }
 
   const noticeModal = (
@@ -112,7 +160,7 @@ export function AdminConsole() {
         <aside className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--panel)] lg:static lg:z-auto lg:border-b-0 lg:border-r">
           <div className="flex max-h-[80vh] flex-col lg:sticky lg:top-0 lg:h-screen lg:max-h-none">
             <div className="flex items-center gap-3 border-b border-[var(--line)] p-3 lg:block lg:p-4">
-              <Link className="flex min-w-0 flex-1 items-center gap-3" href="/">
+              <Link className="flex min-w-0 flex-1 items-center gap-3" href="/" onNavigate={event => { if (!confirmExit()) event.preventDefault(); }}>
                 {brand.logoUrl ? <img alt="" className="h-10 w-10 rounded-lg object-contain" src={brand.logoUrl} /> : <span className="grid h-10 w-10 place-items-center rounded-lg bg-[var(--accent)] font-bold text-[var(--on-accent)]">M</span>}
                 <span>
                   <span className="block text-sm font-semibold text-[var(--muted)]">{brand.siteName}</span>
@@ -152,7 +200,7 @@ export function AdminConsole() {
                                 : "text-[var(--muted)] hover:bg-[var(--panel-subtle)] hover:text-[var(--foreground)]"
                             }`}
                             type="button"
-                            onClick={() => { setActivePanel(panel); setMobileNavigationOpen(false); }}
+                            onClick={() => { if (panel !== visiblePanel && leave()) navigateAdmin(panel); setMobileNavigationOpen(false); }}
                           >
                             <span className="block text-sm font-semibold">{t(adminPanels[panel].title)}</span>
                             <span className="mt-0.5 block text-xs opacity-80">{t(adminPanels[panel].description)}</span>
@@ -182,7 +230,7 @@ export function AdminConsole() {
           </div>
         </aside>
 
-        <section key={`${auth.generation}:${auth.user?.id}:${panelScope}:${visiblePanel}:${access.write}:${access.execute}`} className="min-w-0 px-4 py-5 md:px-8">
+        <section className="min-w-0 px-4 py-5 [overflow-wrap:anywhere] md:px-8">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-2xl font-bold">{t(selected.title)}</h1>
@@ -194,7 +242,25 @@ export function AdminConsole() {
             ) : null}
           </div>
 
-          {selected.render({ user: auth.user, token: auth.token, access, title: t(selected.title) })}
+          {(Object.keys(panels) as PanelId[]).map(panel => {
+            const state = panels[panel]!;
+            const access = panelAccess(auth.user, panel);
+            if (!access.read) return null;
+            const entry = adminPanels[panel];
+            return <Activity key={scope + panel} mode={panel === visiblePanel ? "visible" : "hidden"}>
+              <AdminDraftContext.Provider value={state}>
+                <div className="min-w-0" onChangeCapture={event => {
+                  const input = event.target;
+                  if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement || input instanceof HTMLSelectElement)
+                    || input.type === "search" || input.closest("[data-admin-filter]")) return;
+                  state.change(input.type === "password" || input.type === "file" ||
+                  ["mail", "nats", "auth", "users", "oss-config", "ai-providers", "reports"].includes(panel));
+                }}>
+                  {entry.render({ stickerLimits, user: auth.user, token: auth.token, access, title: t(entry.title) })}
+                </div>
+              </AdminDraftContext.Provider>
+            </Activity>;
+          })}
         </section>
       </div>
       {noticeModal}

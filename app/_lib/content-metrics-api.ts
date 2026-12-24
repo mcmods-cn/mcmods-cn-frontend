@@ -52,18 +52,19 @@ export type ContentMetrics = {
   news: ContentMetricReference[];
   discussions: ContentMetricReference[];
   statisticsAsOf: string;
+  referenceHasMore?:Record<ContentMetricReference["kind"],boolean>;
   includesChildren: boolean;
 };
 
-export function getContentMetrics(publicId: string, locale: string, token?: string) {
-  return apiRequest<ContentMetrics>(`/api/v1/content-metrics/${encodeURIComponent(publicId)}?locale=${encodeURIComponent(locale)}`, {}, token);
+export function getContentMetrics(publicId: string, locale: string, token?: string,signal?:AbortSignal) {
+  return apiRequest<ContentMetrics>(`/api/v1/content-metrics/${encodeURIComponent(publicId)}?locale=${encodeURIComponent(locale)}`, {signal}, token);
 }
 
 export async function recordContentMetricView(publicId: string, pageKey: string, token?: string) {
   const headers = new Headers();
   if (isBearerAccessToken(token)) headers.set("Authorization", `Bearer ${token}`);
   const response = await backendFetch(`${API_BASE_URL}/api/v1/content-metrics/${encodeURIComponent(publicId)}/view?pageKey=${encodeURIComponent(pageKey)}`, {
-    method: "POST",
+    method: "POST", signal:AbortSignal.timeout(4000),
     credentials: "include",
     headers,
   });

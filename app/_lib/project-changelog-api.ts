@@ -6,6 +6,7 @@ type ChangelogLocalization = { locale: string; bodyMarkdown: string };
 export type ChangelogCategory = { id: string; defaultLocale: string; names: Record<string, string>; name: string };
 export type ChangelogTarget = { type: ChangelogTargetType; id: string; name: string; url: string; canEdit: boolean };
 export type ChangelogItem = {
+  recoverable?: {revisionId:string;reviewStatus:"pending"|"rejected";baseRevisionId:string|null;snapshot:ChangelogDraft};
   publishedRevisionId?: string | null;
   id: string;
   eventAt: string;

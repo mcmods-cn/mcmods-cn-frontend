@@ -16,7 +16,7 @@ const common: APIHandler = ({ path }) => {
 const controlled = (handler: APIHandler) => fixture.page(async request => await handler(request) ?? common(request));
 const actor = (id: string) => ({ id, username: id, roleCodes: [], permissionRules: [], permissionVersion: 1, rbacVersion: 1 });
 
-test("Markdown playground renders editable inline and display formulas with the shipped math font", async () => {
+test("Markdown playground renders editable inline and display formulas as native MathML without external font payloads", async () => {
   const browser = await controlled(({ path }) => {
     if (path === "/api/v1/auth/me") return { status: 401, error: "Guest workspace" };
   });
@@ -29,8 +29,14 @@ test("Markdown playground renders editable inline and display formulas with the 
     await preview.locator("math msub").waitFor();
     await preview.locator('math[display="block"] mfrac').waitFor();
     assert.deepEqual(await preview.locator("math annotation").allTextContents(), ["H_2O", "\\frac{1}{2}"]);
-    const fonts = await page.evaluate(async () => (await document.fonts.load("16px KaTeX_Main", "x")).map(font => font.status));
-    assert(fonts.length > 0 && fonts.every(status => status === "loaded"), "the bundled math font must load");
+    const math = await preview.locator("math").evaluateAll(nodes => nodes.map(node => ({
+      namespace: node.namespaceURI, width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height,
+    })));
+    assert.equal(math.length, 2);
+    assert(math.every(box => box.namespace === "http://www.w3.org/1998/Math/MathML" && box.width > 0 && box.height > 0));
+    const fraction = preview.locator("mfrac");
+    assert(await fraction.evaluate(node => node.children[0].getBoundingClientRect().bottom <= node.children[1].getBoundingClientRect().top));
+    assert.equal(await page.evaluate(() => performance.getEntriesByType("resource").filter(entry => /KaTeX.*woff/i.test(entry.name)).length), 0);
     await editor.fill("$x_{1$");
     await preview.locator(".katex-error").waitFor();
     await editor.fill("Corrected $x^2$");
@@ -188,6 +194,8 @@ test("FP021 FP059 draw.io accepts only the current iframe and maps the actual UI
     await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('textarea[spellcheck="false"]')?.value === "Original diagram document");
     await page.getByRole("button", { name: "Edit / insert draw.io diagram", exact: true }).click();
     const frame = page.locator('iframe[title="draw.io visual editor"]');
+    assert.equal(await frame.count(), 0);
+    await page.getByRole("dialog").getByRole("button", { name: "Send diagram and open editor" }).click();
     await frame.waitFor();
     assert.equal(new URL((await frame.getAttribute("src"))!).searchParams.get("lang"), "en");
     await page.evaluate(() => window.dispatchEvent(new MessageEvent("message", { origin: "https://embed.diagrams.net", source: window, data: JSON.stringify({ event: "save", xml: "Wrong window must not insert", exit: true }) })));
@@ -204,6 +212,8 @@ test("FP021 FP059 draw.io accepts only the current iframe and maps the actual UI
     await page.waitForFunction(() => document.documentElement.lang === "ja-JP");
     await page.getByRole("button", { name: /draw.io.*|.*draw.io/ }).first().click();
     const localizedFrame = page.locator('iframe[title="draw.io visual editor"]');
+    assert.equal(await localizedFrame.count(), 0);
+    await page.locator("dialog button.button-primary").click();
     await localizedFrame.waitFor();
     assert.equal(new URL((await localizedFrame.getAttribute("src"))!).searchParams.get("lang"), "ja");
   } finally { await browser.close(); }

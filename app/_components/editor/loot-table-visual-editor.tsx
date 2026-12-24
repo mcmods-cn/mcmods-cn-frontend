@@ -1,7 +1,7 @@
 "use client";
 
 import { apiRecord as record, apiText as stringValue, apiStringRecord as stringRecord } from "../../_lib/api-normalizers.ts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useId, type ReactNode, useState } from "react";
 import { catalogRegistryForKind } from "../../_lib/catalog-resource-identifiers";
 import type { CatalogResourceRef } from "../../_lib/editor-types";
 import {
@@ -21,6 +21,31 @@ import { useI18n } from "../../_lib/i18n-provider";
 import { ResourcePickerDialog } from "./resource-picker-dialog";
 import { CatalogResourceIcon } from "./selected-resource-list";
 
+// Row identity lives only in the editor. Neither the exported JSON nor mutable
+// names participate in React keys.
+function useRowKeys(count: number) {
+  const prefix = useId();
+  const [keys, setKeys] = useState(() => Array.from({ length: count }, (_, i) => prefix + i));
+  const [sequence, setSequence] = useState(count);
+  if (keys.length !== count) {
+    setKeys(Array.from({ length: count }, (_, i) => keys[i] ?? prefix + (sequence + i)));
+    setSequence(sequence + count);
+  }
+  return {
+    keys,
+    remove: (index: number) => setKeys(keys.filter((_, i) => i !== index)),
+    move: (index: number, direction: -1 | 1) => setKeys(moveItem(keys, index, direction)),
+  };
+}
+
+function AdvancedSection({ title, children }: { title: string; children: ReactNode }) {
+  const [opened, setOpened] = useState(false);
+  return <details className="min-w-0 border-t border-[var(--line)] p-3" onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
+    <summary className="focus-ring cursor-pointer text-sm font-bold">{title}</summary>
+    {opened && children}
+  </details>;
+}
+
 export function LootTableVisualEditor({
   definition,
   token,
@@ -34,6 +59,7 @@ export function LootTableVisualEditor({
 }) {
   const { t } = useI18n();
   const pools = lootTablePools(definition);
+  const poolKeys = useRowKeys(pools.length);
   const sources = record(definition.resourceSources);
   function setField(key: string, value: unknown) {
     const next = { ...definition };
@@ -46,43 +72,42 @@ export function LootTableVisualEditor({
     onChange({ ...definition, pools: nextPools, definitionAvailable: true });
   }
 
-  return <section className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]">
+  return <section className="min-w-0 rounded-lg border border-[var(--line)] bg-[var(--panel)] [overflow-wrap:anywhere] [&_input]:min-w-0 [&_select]:min-w-0 [&_button]:max-w-full">
     <header className="border-b border-[var(--line)] bg-[var(--panel-subtle)] p-5">
       <h2 className="text-xl font-black">{t("resourceEditor.lootEditor.title")}</h2>
       <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("resourceEditor.lootEditor.description")}</p>
     </header>
 
-    <div className="grid gap-4 border-b border-[var(--line)] p-5 md:grid-cols-2">
-      <label className="grid gap-2 text-sm font-bold">
+    <div className="grid min-w-0 grid-cols-1 gap-4 border-b border-[var(--line)] p-5 md:grid-cols-2">
+      <label className="grid min-w-0 grid-cols-1 gap-2 text-sm font-bold">
         <span>{t("resourceEditor.lootEditor.tableType")}</span>
         <input className="field font-mono" list="loot-table-types" value={stringValue(definition.tableType ?? definition.type)} onChange={(event) => setField("tableType", event.target.value.trim() || undefined)} />
         <datalist id="loot-table-types">
           {['minecraft:block', 'minecraft:chest', 'minecraft:entity', 'minecraft:fishing', 'minecraft:gift', 'minecraft:advancement_reward', 'minecraft:barter'].map((value) => <option key={value} value={value} />)}
         </datalist>
       </label>
-      <label className="grid gap-2 text-sm font-bold">
+      <label className="grid min-w-0 grid-cols-1 gap-2 text-sm font-bold">
         <span>{t("resourceEditor.lootEditor.randomSequence")}</span>
         <input className="field font-mono" placeholder="namespace:path" value={stringValue(definition.randomSequence ?? definition.random_sequence)} onChange={(event) => setField("randomSequence", event.target.value.trim() || undefined)} />
       </label>
     </div>
 
-    <div className="space-y-4 p-5">
+    <div className="space-y-4 p-2 sm:p-5">
       {pools.map((pool, poolIndex) => <LootPoolEditor
-        key={`pool:${poolIndex}`}
+        key={poolKeys.keys[poolIndex]}
         pool={pool}
         poolIndex={poolIndex}
         sources={sources}
         token={token}
-        onRemove={() => updatePools(pools.filter((_, index) => index !== poolIndex))}
-        onMove={(direction) => updatePools(moveItem(pools, poolIndex, direction))}
+        onRemove={() => { poolKeys.remove(poolIndex); updatePools(pools.filter((_, index) => index !== poolIndex)); }}
+        onMove={(direction) => { poolKeys.move(poolIndex, direction); updatePools(moveItem(pools, poolIndex, direction)); }}
         onUpdate={(nextPool) => updatePools(replaceItem(pools, poolIndex, nextPool))}
         onValidityChange={onValidityChange}
       />)}
       {!pools.length ? <div className="grid min-h-32 place-items-center rounded-lg border border-dashed border-[var(--line)] text-sm font-bold text-[var(--muted)]">{t("resourceEditor.lootEditor.noPools")}</div> : null}
       <button className="button-primary focus-ring" type="button" onClick={() => updatePools([...pools, defaultLootPool()])}>+ {t("resourceEditor.lootEditor.addPool")}</button>
     </div>
-    <details className="border-t border-[var(--line)] p-5">
-      <summary className="cursor-pointer text-sm font-black">{t("resourceEditor.lootEditor.advancedTable")}</summary>
+    <AdvancedSection title={t("resourceEditor.lootEditor.advancedTable")}>
       <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{t("resourceEditor.lootEditor.advancedHint")}</p>
       <AdvancedJSONEditor
         editorID="loot-table:json"
@@ -90,7 +115,7 @@ export function LootTableVisualEditor({
         onChange={(value) => onChange(record(value))}
         onValidityChange={onValidityChange}
       />
-    </details>
+    </AdvancedSection>
   </section>;
 }
 
@@ -115,8 +140,9 @@ function LootPoolEditor({
 }) {
   const { t } = useI18n();
   const entries = arrayRecords(pool.entries);
+  const entryKeys = useRowKeys(entries.length);
   const updateEntries = (nextEntries: LootTableRecord[]) => onUpdate({ ...pool, entries: nextEntries });
-  return <article className="overflow-hidden rounded-lg border border-[var(--line)]">
+  return <article className="min-w-0 rounded-lg border border-[var(--line)]">
     <header className="flex flex-wrap items-center justify-between gap-3 bg-[var(--panel-subtle)] px-4 py-3">
       <div>
         <h3 className="font-black">{t("resourceEditor.lootEditor.pool", { number: poolIndex + 1 })}</h3>
@@ -128,11 +154,11 @@ function LootPoolEditor({
         <button className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={onRemove}>{t("common.delete")}</button>
       </div>
     </header>
-    <div className="grid gap-4 border-t border-[var(--line)] p-4 md:grid-cols-2">
+    <div className="grid min-w-0 grid-cols-1 gap-4 border-t border-[var(--line)] p-4 md:grid-cols-2">
       <LootNumberProviderEditor editorID={`pool:${poolIndex}:rolls`} label={t("resourceEditor.lootEditor.rolls")} value={pool.rolls ?? 1} onChange={(value) => onUpdate({ ...pool, rolls: value })} onValidityChange={onValidityChange} />
       <LootNumberProviderEditor editorID={`pool:${poolIndex}:bonus-rolls`} label={t("resourceEditor.lootEditor.bonusRolls")} value={pool.bonus_rolls ?? 0} onChange={(value) => onUpdate({ ...pool, bonus_rolls: value })} onValidityChange={onValidityChange} />
     </div>
-    <div className="space-y-3 border-t border-[var(--line)] p-4">
+    <div className="space-y-3 border-t border-[var(--line)] p-2 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h4 className="font-black">{t("resourceEditor.lootEditor.entries")}</h4>
         <div className="flex flex-wrap gap-2">
@@ -145,21 +171,20 @@ function LootPoolEditor({
         editorID={`pool:${poolIndex}:entry:${entryIndex}`}
         entry={entry}
         entryIndex={entryIndex}
-        key={`entry:${entryIndex}:${stringValue(entry.type)}`}
+        key={entryKeys.keys[entryIndex]}
         sources={sources}
         token={token}
-        onRemove={() => updateEntries(entries.filter((_, index) => index !== entryIndex))}
-        onMove={(direction) => updateEntries(moveItem(entries, entryIndex, direction))}
+        onRemove={() => { entryKeys.remove(entryIndex); updateEntries(entries.filter((_, index) => index !== entryIndex)); }}
+        onMove={(direction) => { entryKeys.move(entryIndex, direction); updateEntries(moveItem(entries, entryIndex, direction)); }}
         onUpdate={(nextEntry) => updateEntries(replaceItem(entries, entryIndex, nextEntry))}
         onValidityChange={onValidityChange}
       />)}
       {!entries.length ? <p className="rounded-lg border border-dashed border-[var(--line)] p-4 text-center text-sm text-[var(--muted)]">{t("resourceEditor.lootEditor.noEntries")}</p> : null}
     </div>
-    <details className="border-t border-[var(--line)] p-4">
-      <summary className="cursor-pointer text-sm font-black">{t("resourceEditor.lootEditor.advancedPool")}</summary>
+    <AdvancedSection title={t("resourceEditor.lootEditor.advancedPool")}>
       <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{t("resourceEditor.lootEditor.advancedHint")}</p>
       <AdvancedJSONEditor editorID={`pool:${poolIndex}:json`} value={pool} onChange={(value) => onUpdate(record(value))} onValidityChange={onValidityChange} />
-    </details>
+    </AdvancedSection>
   </article>;
 }
 
@@ -187,8 +212,10 @@ function LootEntryEditor({
   onValidityChange: (editorID: string, valid: boolean) => void;
 }) {
   const { t } = useI18n();
-  const family = lootEntryFamily(entry);
+  const [customFocused, setCustomFocused] = useState(false);
+  const family = customFocused ? "custom" : lootEntryFamily(entry);
   const children = arrayRecords(entry.children);
+  const childKeys = useRowKeys(children.length);
   const quantityFunction = lootSetCountFunction(entry);
   const pickerKind = family === "item" ? "minecraft.item" : family === "loot_table" ? "minecraft.loot_table" : "tag";
   const identifier = lootEntryIdentifier(entry, family);
@@ -201,7 +228,7 @@ function LootEntryEditor({
     onUpdate({ ...entry, children: nextChildren });
   }
 
-  return <article className={`rounded-lg border border-[var(--line)] bg-[var(--panel)] ${depth ? "ml-3 border-l-4 border-l-[var(--accent)]" : ""}`}>
+  return <article className={`rounded-lg border border-[var(--line)] bg-[var(--panel)] ${depth ? "sm:ml-3 border-l-2 border-l-[var(--accent)]" : ""}`}>
     <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2">
       <strong className="text-sm">{t("resourceEditor.lootEditor.entry", { number: entryIndex + 1 })}</strong>
       <div className="flex gap-2">
@@ -210,16 +237,16 @@ function LootEntryEditor({
         <button className="button-secondary focus-ring px-2 py-1 text-[var(--red)]" type="button" onClick={onRemove}>{t("common.delete")}</button>
       </div>
     </header>
-    <div className="grid gap-3 p-3 md:grid-cols-2 xl:grid-cols-4">
-      <label className="grid gap-2 text-xs font-bold">
+    <div className="grid min-w-0 grid-cols-1 gap-3 p-3 md:grid-cols-2 xl:grid-cols-4">
+      <label className="grid min-w-0 grid-cols-1 gap-2 text-xs font-bold">
         <span>{t("resourceEditor.lootEditor.entryType")}</span>
         <select className="field" value={family} onChange={(event) => changeFamily(event.target.value as LootEntryFamily)}>
           {(["item", "tag", "loot_table", "empty", "alternatives", "group", "sequence", "dynamic", "custom"] as LootEntryFamily[]).map((value) => <option key={value} value={value}>{t(`resourceEditor.lootEditor.entryTypes.${value}`)}</option>)}
         </select>
       </label>
-      {family === "custom" ? <label className="grid gap-2 text-xs font-bold md:col-span-1">
+      {family === "custom" ? <label className="grid min-w-0 grid-cols-1 gap-2 text-xs font-bold md:col-span-1">
         <span>{t("resourceEditor.lootEditor.customType")}</span>
-        <input className="field font-mono" value={stringValue(entry.type)} onChange={(event) => onUpdate({ ...entry, type: event.target.value })} />
+        <input className="field font-mono" value={stringValue(entry.type)} onFocus={() => setCustomFocused(true)} onBlur={() => setCustomFocused(false)} onChange={(event) => onUpdate({ ...entry, type: event.target.value })} />
       </label> : null}
       {family === "item" || family === "tag" || family === "loot_table" ? <LootResourceSelector
         family={family}
@@ -229,16 +256,16 @@ function LootEntryEditor({
         token={token}
         onSelect={(nextIdentifier) => onUpdate(withLootEntryIdentifier(entry, family, nextIdentifier))}
       /> : null}
-      {family === "dynamic" ? <label className="grid gap-2 text-xs font-bold md:col-span-1">
+      {family === "dynamic" ? <label className="grid min-w-0 grid-cols-1 gap-2 text-xs font-bold md:col-span-1">
         <span>{t("resourceEditor.lootEditor.dynamicName")}</span>
         <input className="field font-mono" value={identifier} onChange={(event) => onUpdate(withLootEntryIdentifier(entry, family, event.target.value))} />
       </label> : null}
       {!isCompositeFamily(family) && family !== "empty" ? <>
-        <label className="grid gap-2 text-xs font-bold">
+        <label className="grid min-w-0 grid-cols-1 gap-2 text-xs font-bold">
           <span>{t("resourceEditor.lootEditor.weight")}</span>
           <input className="field" inputMode="decimal" type="number" value={finiteNumber(entry.weight, 1)} onChange={(event) => onUpdate({ ...entry, weight: finiteNumber(event.target.value, 0) })} />
         </label>
-        <label className="grid gap-2 text-xs font-bold">
+        <label className="grid min-w-0 grid-cols-1 gap-2 text-xs font-bold">
           <span>{t("resourceEditor.lootEditor.quality")}</span>
           <input className="field" inputMode="decimal" type="number" value={finiteNumber(entry.quality, 0)} onChange={(event) => onUpdate({ ...entry, quality: finiteNumber(event.target.value, 0) })} />
         </label>
@@ -246,13 +273,13 @@ function LootEntryEditor({
     </div>
     {(family === "item" || family === "tag") ? <div className="border-t border-[var(--line)] p-3">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-64 flex-1"><LootNumberProviderEditor editorID={`${editorID}:quantity`} label={t("resourceEditor.lootEditor.quantity")} value={quantityFunction?.count ?? 1} onChange={(count) => onUpdate(withLootEntryQuantity(entry, count))} onValidityChange={onValidityChange} /></div>
-        {quantityFunction ? <button className="button-secondary focus-ring" type="button" onClick={() => onUpdate(withLootEntryQuantity(entry, undefined))}>{t("resourceEditor.lootEditor.clearQuantity")}</button> : null}
+        <div className="min-w-0 w-full sm:flex-1"><LootNumberProviderEditor editorID={`${editorID}:quantity`} label={t("resourceEditor.lootEditor.quantity")} value={quantityFunction?.count ?? entry.count ?? 1} onChange={(count) => onUpdate(withLootEntryQuantity(entry, count))} onValidityChange={onValidityChange} /></div>
+        {quantityFunction || entry.count !== undefined ? <button className="button-secondary focus-ring" type="button" onClick={() => onUpdate(withLootEntryQuantity(entry, undefined))}>{t("resourceEditor.lootEditor.clearQuantity")}</button> : null}
       </div>
     </div> : null}
-    {isCompositeFamily(family) ? <div className="space-y-3 border-t border-[var(--line)] p-3">
-      <div className="flex items-center justify-between gap-3">
-        <strong className="text-sm">{t("resourceEditor.lootEditor.children")}</strong>
+    {isCompositeFamily(family) ? <details open className="min-w-0 space-y-3 border-t border-[var(--line)] p-1 sm:p-3">
+      <summary className="focus-ring min-h-9 cursor-pointer text-sm font-bold">{t("resourceEditor.lootEditor.children")} · {children.length}</summary>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         {depth < 6 ? <button className="button-secondary focus-ring" type="button" onClick={() => updateChildren([...children, defaultLootEntry("item")])}>+ {t("resourceEditor.lootEditor.addChild")}</button> : null}
       </div>
       {children.map((child, childIndex) => <LootEntryEditor
@@ -260,19 +287,18 @@ function LootEntryEditor({
         editorID={`${editorID}:child:${childIndex}`}
         entry={child}
         entryIndex={childIndex}
-        key={`child:${childIndex}:${stringValue(child.type)}`}
+        key={childKeys.keys[childIndex]}
         sources={sources}
         token={token}
-        onRemove={() => updateChildren(children.filter((_, index) => index !== childIndex))}
-        onMove={(direction) => updateChildren(moveItem(children, childIndex, direction))}
+        onRemove={() => { childKeys.remove(childIndex); updateChildren(children.filter((_, index) => index !== childIndex)); }}
+        onMove={(direction) => { childKeys.move(childIndex, direction); updateChildren(moveItem(children, childIndex, direction)); }}
         onUpdate={(nextChild) => updateChildren(replaceItem(children, childIndex, nextChild))}
         onValidityChange={onValidityChange}
       />)}
-    </div> : null}
-    <details className="border-t border-[var(--line)] p-3">
-      <summary className="cursor-pointer text-xs font-black">{t("resourceEditor.lootEditor.advancedEntry")}</summary>
+    </details> : null}
+    <AdvancedSection title={t("resourceEditor.lootEditor.advancedEntry")}>
       <AdvancedJSONEditor editorID={`${editorID}:json`} value={entry} onChange={(value) => onUpdate(record(value))} onValidityChange={onValidityChange} />
-    </details>
+    </AdvancedSection>
   </article>;
 }
 
@@ -300,7 +326,7 @@ function LootResourceSelector({
   );
   const tagPicker = family === "tag";
   const displayName = currentResource ? localizedResourceName(currentResource, locale) : identifier;
-  return <div className="grid gap-2 text-xs font-bold md:col-span-1 xl:col-span-2">
+  return <div className="grid min-w-0 grid-cols-1 gap-2 text-xs font-bold md:col-span-1 xl:col-span-2">
     <span>{t("resourceEditor.lootEditor.resource")}</span>
     <div className="flex min-w-0 gap-2">
       <button className="field focus-ring flex min-w-0 flex-1 items-center gap-3 text-left" type="button" onClick={() => setOpen(true)}>
@@ -362,9 +388,9 @@ function LootNumberProviderEditor({
   const [advanced, setAdvanced] = useState(inferredMode === "advanced");
   const mode = advanced ? "advanced" : inferredMode;
   const provider = record(value);
-  return <div className="grid gap-2 text-xs font-bold">
+  return <div className="grid min-w-0 grid-cols-1 gap-2 text-xs font-bold">
     <span>{label}</span>
-    <div className="grid gap-2 sm:grid-cols-[140px_minmax(0,1fr)]">
+    <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[140px_minmax(0,1fr)]">
       <select className="field" value={mode} onChange={(event) => {
         const nextMode = event.target.value;
         setAdvanced(nextMode === "advanced");
@@ -399,35 +425,35 @@ function AdvancedJSONEditor({
   onValidityChange: (editorID: string, valid: boolean) => void;
 }) {
   const { t } = useI18n();
-  const external = JSON.stringify(value, null, 2) ?? "null";
-  const [draft, setDraft] = useState(external);
-  const [invalid, setInvalid] = useState(false);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const external = useMemo(() => JSON.stringify(value, null, 2) ?? "null", [value]);
+  const [draft, setDraft] = useState<{ text: string; baseline: string; invalid: boolean }>();
+  const changed = !!draft && draft.baseline !== external;
+  const invalid = !!draft?.invalid || changed;
   useEffect(() => {
-    if (document.activeElement !== inputRef.current) {
-      setDraft(external);
-      setInvalid(false);
-      onValidityChange(editorID, true);
+    onValidityChange(editorID, !invalid);
+    return () => onValidityChange(editorID, true);
+  }, [editorID, invalid, onValidityChange]);
+
+  function change(text: string, apply = false) {
+    const baseline = draft?.baseline ?? external;
+    try {
+      const parsed: unknown = JSON.parse(text);
+      const isRecord = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
+      if (!isRecord && (recordOnly || typeof parsed !== "number" || !Number.isFinite(parsed))) throw new Error("Invalid loot JSON value");
+      if (changed && !apply) { setDraft({ text, baseline, invalid: false }); return; }
+      setDraft({ text, baseline: JSON.stringify(parsed, null, 2), invalid: false });
+      onChange(parsed);
+    } catch {
+      setDraft({ text, baseline, invalid: true });
+      onValidityChange(editorID, false);
     }
-  }, [editorID, external, onValidityChange]);
-  useEffect(() => () => onValidityChange(editorID, true), [editorID, onValidityChange]);
-  return <div className="mt-3">
-    <textarea ref={inputRef} aria-invalid={invalid} className="field min-h-40 font-mono text-xs" value={draft} onChange={(event) => {
-      const next = event.target.value;
-      setDraft(next);
-      try {
-        const parsed: unknown = JSON.parse(next);
-        const isRecord = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
-        if (!isRecord && (recordOnly || typeof parsed !== "number" || !Number.isFinite(parsed))) throw new Error("Invalid loot JSON value");
-        setInvalid(false);
-        onValidityChange(editorID, true);
-        onChange(parsed);
-      } catch {
-        setInvalid(true);
-        onValidityChange(editorID, false);
-      }
-    }} />
-    {invalid ? <p className="mt-2 text-xs font-bold text-[var(--red)]">{t("resourceEditor.lootEditor.invalidJson")}</p> : null}
+  }
+  return <div className="mt-3 min-w-0">
+    <textarea aria-label={editorID} aria-invalid={invalid} className="field min-h-40 font-mono text-xs" value={draft?.text ?? external} onChange={event => change(event.target.value)} />
+    {draft?.invalid && <p role="alert" className="mt-2 text-xs font-bold text-[var(--red)]">{t("resourceEditor.lootEditor.invalidJson")}</p>}
+    {changed && <><p role="alert">{t("interaction.jsonConflict")}</p><pre className="max-h-48 overflow-auto">{external}</pre>
+      <button type="button" className="button-secondary focus-ring" disabled={draft.invalid} onClick={() => change(draft.text, true)}>{t("interaction.merge")}</button></>}
+    {draft && <button type="button" className="button-secondary focus-ring" onClick={() => setDraft(undefined)}>{t("interaction.resetJson")}</button>}
   </div>;
 }
 

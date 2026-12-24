@@ -5,22 +5,27 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 import { PLANTUML_PROXY_PATH } from "../_lib/markdown-config";
-import { useTheme } from "./theme-provider";
+import { useToolPreview } from "./use-tool-preview";
+import { useSiteMarkdownConfig } from "../_lib/site-markdown-config";
 
 type ViewMode = "edit" | "preview";
 
 export function ToolsPlantUML() {
   const { t } = useI18n();
-  const { toggleTheme } = useTheme();
+  const { plantUML } = useSiteMarkdownConfig();
+  const [previous, setPrevious] = useState<string>();
+  const [failed, setFailed] = useState("");
   const [source, setSource] = useState(() => t("tools.plantuml.defaultSource"));
   const [viewMode, setViewMode] = useState<ViewMode>("edit");
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
+  const preview = useToolPreview(viewMode, source, 400);
   const previewUrl = useMemo(() => {
-    const trimmed = source.trim();
-    if (!trimmed) return "";
+    const trimmed = plantUML ? preview?.trim() : "";
+    if (!trimmed || trimmed.length > 32768) return "";
     return `${PLANTUML_PROXY_PATH}/svg/${plantumlEncoder.encode(trimmed)}`;
-  }, [source]);
+  }, [plantUML, preview]);
+  const tooLong = source.length > 32768 || previewUrl.length > 8000;
 
   async function copySource() {
     setCopyError(false);
@@ -35,35 +40,13 @@ export function ToolsPlantUML() {
   }
 
   function resetExample() {
+    if (source !== t("tools.plantuml.defaultSource")) setPrevious(source);
     setSource(t("tools.plantuml.defaultSource"));
   }
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <header className="border-b border-[var(--line)] bg-[var(--panel)]">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4">
-          <Link className="flex items-center gap-3" href="/">
-            <span className="grid h-10 w-10 place-items-center rounded-lg bg-[var(--accent)] font-bold text-[var(--on-accent)]">
-              M
-            </span>
-            <span>
-              <span className="block text-xs font-semibold text-[var(--muted)]">{t("common.appName")}</span>
-              <span className="block text-xl font-bold">{t("tools.title")}</span>
-            </span>
-          </Link>
-          <nav className="flex flex-wrap items-center gap-2">
-            <Link className="button-secondary focus-ring" href="/tools">
-              {t("tools.title")}
-            </Link>
-            <Link className="button-secondary focus-ring" href="/">
-              {t("common.home")}
-            </Link>
-            <button className="button-secondary focus-ring" type="button" onClick={toggleTheme}>
-              {t("common.toggleTheme")}
-            </button>
-          </nav>
-        </div>
-      </header>
+      <nav className="mx-auto max-w-7xl px-4 pt-4"><Link className="focus-ring font-bold text-[var(--accent)]" href="/tools">← {t("tools.title")}</Link></nav>
 
       <section className="mx-auto max-w-7xl px-4 py-6">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
@@ -76,10 +59,11 @@ export function ToolsPlantUML() {
             <button className="button-secondary focus-ring" type="button" onClick={resetExample}>
               {t("tools.plantuml.reset")}
             </button>
+            {previous !== undefined && <button type="button" className="button-secondary focus-ring" onClick={() => { setSource(previous); setPrevious(undefined); }}>{t("social.undo")}</button>}
             <button className="button-secondary focus-ring" type="button" onClick={copySource}>
               {copied ? t("tools.plantuml.copied") : t("tools.plantuml.copySource")}
             </button>
-            {previewUrl ? (
+            {previewUrl && !tooLong && failed !== previewUrl && preview === source ? (
               <a className="button-primary focus-ring" href={previewUrl} rel="noreferrer" target="_blank">
                 {t("tools.plantuml.openSvg")}
               </a>
@@ -101,9 +85,11 @@ export function ToolsPlantUML() {
           </div>
         </div>
 
+        {!plantUML && <p role="status">{t("interaction.proxy")}</p>}
+        {tooLong && <p role="alert">{t("interaction.longDiagram")}</p>}
         {copyError ? <p role="alert" className="mb-4 text-sm font-bold text-[var(--red)]">{t("common.copyFailed")}</p> : null}
-        <div className="grid min-h-[calc(100vh-15rem)] gap-4 md:grid-cols-[0.9fr_1.1fr]">
-          <section className={`${viewMode === "preview" ? "hidden md:flex" : "flex"} surface min-h-[28rem] flex-col rounded-lg`}>
+        <div className="grid grid-cols-1 min-h-[calc(100vh-15rem)] gap-4 md:grid-cols-[0.9fr_1.1fr]">
+          <section className={`${viewMode === "preview" ? "hidden md:flex" : "flex"} surface min-w-0 min-h-[28rem] flex-col rounded-lg`}>
             <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
               <h2 className="font-bold">{t("tools.plantuml.editorTitle")}</h2>
               <span className="text-xs font-semibold text-[var(--muted)]">{t("tools.plantuml.charCount", { count: source.length })}</span>
@@ -117,18 +103,18 @@ export function ToolsPlantUML() {
             />
           </section>
 
-          <section className={`${viewMode === "edit" ? "hidden md:flex" : "flex"} surface min-h-[28rem] flex-col rounded-lg`}>
+          <section className={`${viewMode === "edit" ? "hidden md:flex" : "flex"} surface min-w-0 min-h-[28rem] flex-col rounded-lg`}>
             <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
               <h2 className="font-bold">{t("tools.plantuml.previewTitle")}</h2>
               <span className="text-xs font-semibold text-[var(--muted)]">{t("tools.plantuml.svgPreview")}</span>
             </div>
             <div className="min-h-0 flex-1 overflow-auto bg-[var(--panel-subtle)] p-4">
-              {previewUrl ? (
+              {failed && failed === previewUrl ? <p role="alert">{t("interaction.diagramError")} <button className="button-secondary focus-ring" onClick={() => setFailed("")} type="button">{t("common.retry")}</button></p> : previewUrl && !tooLong ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   alt={t("tools.plantuml.previewAlt")}
                   className="mx-auto max-w-full rounded-lg border border-[var(--line)] bg-white p-4 shadow-sm"
-                  src={previewUrl}
+                  key={previewUrl} onError={() => setFailed(previewUrl)} src={previewUrl}
                 />
               ) : (
                 <p className="text-sm text-[var(--muted)]">{t("tools.plantuml.empty")}</p>

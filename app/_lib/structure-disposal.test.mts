@@ -6,7 +6,7 @@ import ts from "typescript";
 
 async function loadSceneModule() {
   const url = new URL("../../lib/mcmods-exporter/renderer/structureScene.ts", import.meta.url);
-  const unusedModel = `data:text/javascript,export const buildMinecraftBlockModel=()=>{};export const stateKey=()=>'';`;
+  const unusedModel = `data:text/javascript,export const buildMinecraftBlockModel=()=>{};export const groupBlueprint=()=>new Map();`;
   const source = (await readFile(url, "utf8")).replace(/from '([^']+)'/g, (_, name: string) => {
     const resolved = name === "three" ? import.meta.resolve(name)
       : name === "./minecraftBlockModel" || name === "./blueprint" ? unusedModel

@@ -10,7 +10,10 @@ test("server mutation payloads contain declarations, never probe evidence", () =
   assert.match(declaration, /id:\s*string/);
   assert.match(declaration, /version\?:\s*string/);
   assert.doesNotMatch(declaration, /source|confidence/);
-  assert.match(apiSource, /mods:\s*ServerModDeclaration\[\]/);
+  assert.match(apiSource, /declaredMods:\s*ServerModDeclaration\[\]/);
+  assert.doesNotMatch(apiSource, /\bmods:\s*ServerModDeclaration\[\]/);
+  assert.match(apiSource, /baseProfileVersion: number/);
+  assert.doesNotMatch(wizardSource, /setSelectedMods\(result\.mods/);
   assert.match(apiSource, /export type ServerProbeResult = \{[\s\S]*?mods:\s*DetectedServerMod\[\]/);
 
   const serializer = wizardSource.match(/function serverModsFromResources[\s\S]*?\n\}/)?.[0] ?? "";

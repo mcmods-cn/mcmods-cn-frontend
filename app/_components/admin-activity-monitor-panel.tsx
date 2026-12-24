@@ -14,7 +14,8 @@ export function ActivityMonitorPanel({ token }: { token: string }) {
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
-  const [offset, setOffset] = useState(0);
+  const [history, setHistory] = useState([""]);
+  const [next, setNext] = useState("");
   const [filters, setFilters] = useState({
     userId: "",
     action: "",
@@ -25,31 +26,34 @@ export function ActivityMonitorPanel({ token }: { token: string }) {
   });
   const [appliedFilters, setAppliedFilters] = useState(filters);
   const pageSize = 100;
+  const offset = (history.length - 1) * pageSize;
+  const cursor = history.at(-1);
 
   const load = useCallback(async (signal: AbortSignal) => {
     setLoading(true);
-    setItems([]);
+    setItems([]); setNext("");
     setFailure(null);
     try {
-      const query = new URLSearchParams({ limit: String(pageSize), offset: String(offset) });
+      const query = new URLSearchParams({ limit: String(pageSize) });
+      if (cursor) query.set("cursor", cursor);
       if (appliedFilters.userId.trim()) query.set("userId", appliedFilters.userId.trim());
       if (appliedFilters.action) query.set("action", appliedFilters.action);
       if (appliedFilters.objectType) query.set("objectType", appliedFilters.objectType);
       if (appliedFilters.objectPublicId.trim()) query.set("objectPublicId", appliedFilters.objectPublicId.trim());
       if (appliedFilters.from) query.set("from", new Date(appliedFilters.from).toISOString());
       if (appliedFilters.to) query.set("to", new Date(appliedFilters.to).toISOString());
-      const response = await apiRequest<{ items: ActivityEvent[] }>(
+      const response = await apiRequest<{ items: ActivityEvent[]; hasMore: boolean; nextCursor: string }>(
         `/api/v1/admin/activity?${query.toString()}`,
         { signal },
         token,
       );
-      if (!signal.aborted) setItems(response.items);
+      if (!signal.aborted) { setItems(response.items); setNext(response.hasMore ? response.nextCursor : ""); }
     } catch (error) {
       if (!signal.aborted) setFailure(error);
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, [appliedFilters, offset, token]);
+  }, [appliedFilters, cursor, token]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,8 +66,8 @@ export function ActivityMonitorPanel({ token }: { token: string }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    setAppliedFilters(filters);
-    setOffset(0);
+    setAttempt(value => value + 1); setAppliedFilters(filters);
+    setHistory([""]);
   }
 
   return (
@@ -138,7 +142,7 @@ export function ActivityMonitorPanel({ token }: { token: string }) {
               const cleared = { userId: "", action: "", objectType: "", objectPublicId: "", from: "", to: "" };
               setFilters(cleared);
               setAppliedFilters(cleared);
-              setOffset(0);
+              setHistory([""]);
             }}
           >
             {t("common.clear")}
@@ -147,11 +151,19 @@ export function ActivityMonitorPanel({ token }: { token: string }) {
       </form>
 
       <div className="mt-5 overflow-x-auto">
-        <table className="w-full min-w-[900px] text-left text-sm">
+        <div className="grid grid-cols-1 gap-3 wrap-anywhere lg:hidden">
+          {items.map(item => <article className="rounded-lg border border-[var(--line)] p-3" key={item.id}>
+            <strong>{item.username || t("admin.community.anonymous")} · {item.userId}</strong>
+            <p>{formatDateTime(item.occurredAt)}</p>
+            <p>{item.actionName || item.action} · {item.objectTypeName || item.objectType} · {item.objectPublicId}</p>
+            <p>{t("admin.community.markdownAddedBytes")} · {item.markdownAddedBytes.toLocaleString()}</p>
+          </article>)}
+        </div>
+        <table className="hidden w-full min-w-[900px] lg:table text-left text-sm">
           <thead>
             <tr className="border-b border-[var(--line)] text-[var(--muted)]">
               <th className="px-3 py-3">{t("admin.community.time")}</th>
-              <th className="px-3 py-3">{t("admin.community.user")}</th>
+              <th className="sticky left-0 bg-[var(--panel)] px-3 py-3">{t("admin.community.user")}</th>
               <th className="px-3 py-3">{t("admin.community.action")}</th>
               <th className="px-3 py-3">{t("admin.community.objectType")}</th>
               <th className="px-3 py-3">{t("admin.community.objectPublicId")}</th>
@@ -162,7 +174,7 @@ export function ActivityMonitorPanel({ token }: { token: string }) {
             {items.map((item) => (
               <tr className="border-b border-[var(--line)] align-top" key={item.id}>
                 <td className="px-3 py-3 whitespace-nowrap">{formatDateTime(item.occurredAt)}</td>
-                <td className="px-3 py-3">
+                <td className="sticky left-0 bg-[var(--panel)] px-3 py-3">
                   <span className="font-bold">{item.username || t("admin.community.anonymous")}</span>
                   {item.userId ? <span className="block text-xs text-[var(--muted)]">UID {item.userId}</span> : null}
                 </td>
@@ -190,15 +202,15 @@ export function ActivityMonitorPanel({ token }: { token: string }) {
             className="button-secondary focus-ring"
             disabled={offset === 0 || loading}
             type="button"
-            onClick={() => setOffset(Math.max(0, offset - pageSize))}
+            onClick={() => setHistory(history.slice(0, -1))}
           >
             {t("common.previous")}
           </button>
           <button
             className="button-secondary focus-ring"
-            disabled={items.length < pageSize || loading}
+            disabled={!next || loading}
             type="button"
-            onClick={() => setOffset(offset + pageSize)}
+            onClick={() => setHistory([...history, next])}
           >
             {t("common.next")}
           </button>

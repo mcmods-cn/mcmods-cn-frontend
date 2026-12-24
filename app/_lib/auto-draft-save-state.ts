@@ -2,7 +2,6 @@ export function shouldPersistAutoDraft(serialized: string, lastSaved: string) {
   return Boolean(serialized) && serialized !== lastSaved;
 }
 
-// The deployed generic drafts API upserts by key and has no revision CAS.
 // Each open editor owns one row. Resuming a previous row reads it as a baseline.
 export function draftEditorKey(storedKey: string) {
   return storedKey.replace(/~[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i, "");

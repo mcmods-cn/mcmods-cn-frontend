@@ -307,6 +307,14 @@ test("OCT02 rating mutations are exclusive, keep the pending dialog and recover 
     const trigger = page.getByRole("button", { name: "Write a review", exact: true });
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: "Review “Rating fixture”", exact: true });
+    assert.equal(await dialog.locator("input[type=radio]:checked").count(), 0);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await dialog.getByRole("alert").waitFor();
+    assert.equal(writes, 0);
+    assert.equal(await dialog.getByRole("radio").first().evaluate(input => input === document.activeElement), true);
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await dialog.getByRole("radio").nth(1).isChecked(), true);
+    await dialog.getByRole("radio").last().check();
     await dialog.getByRole("textbox").fill("Keep this review after failure");
     await dialog.getByRole("button", { name: "Save", exact: true }).evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
     await started.promise;
@@ -383,9 +391,10 @@ test("OCT02 server submission freezes its snapshot and retains it after a failed
 
 test("OCT02 release upload freezes file metadata and keeps it available after failure", { timeout: 30_000 }, async () => {
   let uploads = 0;
+  const registrations: string[] = [];
   const started = Promise.withResolvers<void>();
   const pending = Promise.withResolvers<APIReply>();
-  const browser = await controlled(({ path, method, url }) => {
+  const browser = await controlled(({ path, method, url, body }) => {
     if (path === "/api/v1/auth/me") return { data: projectActor("uploader1", "project.download.upload.download1") };
     if (path === "/api/v1/content-projects/plugin/upload-fixture") return { data: {
       id: "download1", siteId: "upload-fixture", projectType: "plugin", defaultLocale: "en-US",
@@ -399,7 +408,14 @@ test("OCT02 release upload freezes file metadata and keeps it available after fa
     if (path === "/api/v1/comment-targets/plugin/download1/comments") return { data: { items: [], total: 0, target: { type: "plugin", key: "download1", title: "Release fixture", url: "/plugins/upload-fixture" }, nextCursor: "", capabilities: { canCreate: false } } };
     if (path === "/api/v1/ratings/plugin/download1") return { data: { targetType: "plugin", targetId: "download1", ratingCount: 0, overallAverage: 0, dimensions: [], heatScore: 0, engagement: { views: 0, downloads: 0, favorites: 0, comments: 0 }, canRate: false, canViewReviews: false } };
     if (path === "/api/v1/projects/plugin/download1/files" && method === "GET") return { data: { items: [], source: url.searchParams.get("source"), limit: 20, hasMore: false, nextCursor: "", versions: ["1.21"], loaders: ["paper"], providers: {}, warnings: {}, canUpload: true, uploadPermission: "project.download.upload.download1" } };
-    if (path === "/api/v1/projects/plugin/download1/files/uploads/presign") { uploads++; started.resolve(); return pending.promise; }
+    if (path === "/api/v1/projects/plugin/download1/files/uploads/presign") {
+      if (++uploads === 1) { started.resolve(); return pending.promise; }
+      return { data: { uploadRequired: false, file: { id: "file001" } } };
+    }
+    if (path === "/api/v1/projects/plugin/download1/files" && method === "POST") {
+      registrations.push(body);
+      return registrations.length === 1 ? { status: 503, error: "Registration interrupted" } : { data: { id: "created" } };
+    }
   });
   try {
     const { page } = browser;
@@ -419,6 +435,16 @@ test("OCT02 release upload freezes file metadata and keeps it available after fa
     assert.equal(await form.getByLabel("Project version", { exact: true }).inputValue(), "1.0.0");
     assert.equal(await form.getByLabel("Display name", { exact: true }).inputValue(), "fixture");
     assert.equal(await form.getByLabel("Display name", { exact: true }).isDisabled(), false);
+    await form.getByRole("button", { name: "Upload file", exact: true }).click();
+    await form.getByText("Registration interrupted", { exact: true }).waitFor();
+    await page.reload();
+    await summary.click();
+    await form.getByRole("button", { name: "Retry", exact: true }).click();
+    await form.getByRole("button", { name: "Upload file", exact: true }).waitFor();
+    assert.equal(uploads, 2, "re-register the completed file without a third upload");
+    assert.equal(registrations.length, 2);
+    assert.equal(registrations[0], registrations[1]);
+    assert.equal(JSON.parse(registrations[1]).ossFileId, "file001");
   } finally { pending.resolve({ status: 503, error: "Controlled release upload failure" }); await browser.close(); }
 });
 
@@ -501,11 +527,12 @@ test("a recovered import unlocks its current version workspace when it finishes"
 });
 
 test("OCT02 own-profile language changes keep private settings input without remounting", { timeout: 30_000 }, async () => {
-  let profiles = 0;
+  let profiles = 0, privateReads = 0, playerReads = 0;
   const browser = await controlled(({ path }) => {
     if (path === "/api/v1/users/test048u1/profile") { profiles++; return { data: { id: "test048u1", username: "Test reviewer", isOwn: true, followers: 0, following: 0, blocked: 0 } }; }
-    if (path === "/api/v1/users/test048u1/player-profiles") return { data: { items: [] } };
+    if (path === "/api/v1/users/test048u1/player-profiles") { playerReads++; return { data: { items: [] } }; }
     if (path === "/api/v1/users/me/content-languages") return { data: { primaryLocale: "en-US", secondaryLocale: "", editableLocales: ["en-US", "zh-CN"] } };
+    if (path === "/api/v1/users/me/profile-settings") privateReads++;
     if (path === "/api/v1/users/me/profile-settings") return { data: { publicId: "test048u1", username: "Test reviewer", signature: "Original signature", signatureMaxBytes: 1000, avatarUrl: "", profileBackgroundUrl: "", timezone: "UTC", messageReceive: true, showOnlineStatus: false, onlineStatus: "hidden", publicCardStatSlots: [], cardStatisticOptions: [], canUpdateAvatar: false, canUseAnimatedAvatar: false } };
     if (path === "/api/v1/users/me/notification-settings") return { data: { emailEnabled: false, projectUpdatesEnabled: true } };
     if (path === "/api/v1/users/me/overview") return { data: { followers: 0, following: 0, blocked: 0, aiBalance: { limitTokens: 0, remainingTokens: 0, usedTokens: 0, reservedTokens: 0, unlimited: false } } };
@@ -521,6 +548,6 @@ test("OCT02 own-profile language changes keep private settings input without rem
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     assert.equal(await originalInput?.evaluate(node => node.isConnected), true, "Changing UI language must keep the private settings component mounted");
     assert.equal(await signature.inputValue(), "Unsaved private signature");
-    assert.equal(profiles, 1);
+    assert.deepEqual({ profiles, playerReads, privateReads }, { profiles: 0, playerReads: 0, privateReads: 1 });
   } finally { await browser.close(); }
 });

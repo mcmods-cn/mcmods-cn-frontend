@@ -5,8 +5,10 @@ export const advancementNodeHeight = 96;
 
 type Point = { x: number; y: number };
 
+const limit = 1000; // maxModContentLayoutCoordinate
+
 export function roundGraphCoordinate(value: number) {
-  return Math.round(Math.max(-100, Math.min(100, value)) * 10) / 10;
+  return Math.round(Math.max(-limit, Math.min(limit, value)) * 10) / 10;
 }
 
 export function advancementBoardLinkPath(parent: Point, child: Point) {
@@ -18,11 +20,21 @@ export function advancementBoardLinkPath(parent: Point, child: Point) {
   return `M ${parentX} ${parentY} C ${middleX} ${parentY}, ${middleX} ${childY}, ${childX} ${childY}`;
 }
 
-export function draggedCoordinates(start: Point, dx: number, dy: number): Point {
-  return {
-    x: dx === 0 ? start.x : roundGraphCoordinate(start.x + dx / advancementColumnWidth),
-    y: dy === 0 ? start.y : roundGraphCoordinate(start.y + dy / advancementRowHeight),
-  };
+export function dragSelection(starts: Record<string, Point>, dx: number, dy: number) {
+  let x = Math.round(dx / advancementColumnWidth * 10) / 10;
+  let y = Math.round(dy / advancementRowHeight * 10) / 10;
+  for (const point of Object.values(starts)) {
+    x = Math.max(-limit - point.x, Math.min(limit - point.x, x));
+    y = Math.max(-limit - point.y, Math.min(limit - point.y, y));
+  }
+  return (start: Point): Point => ({
+    x: x ? Number((start.x + x).toFixed(10)) : start.x,
+    y: y ? Number((start.y + y).toFixed(10)) : start.y,
+  });
+}
+
+export function draggedCoordinates(start: Point, dx: number, dy: number) {
+  return dragSelection({ start }, dx, dy)(start);
 }
 
 // Capture DOM references once at pointer down so each frame only touches
@@ -48,9 +60,10 @@ export function createAdvancementDragPreview(workspace: HTMLElement, starts: Rec
   let dx = 0;
   let dy = 0;
   function draw(reset = false) {
+    const translate = dragSelection(starts, dx, dy);
     const moved = new Map<string, Point>();
     for (const { id, element, start } of nodes) {
-      const next = reset ? start : draggedCoordinates(start, dx, dy);
+      const next = reset ? start : translate(start);
       const x = (next.x - start.x) * advancementColumnWidth;
       const y = (next.y - start.y) * advancementRowHeight;
       element.style.transform = reset ? "" : `translate(${x}px, ${y}px)`;

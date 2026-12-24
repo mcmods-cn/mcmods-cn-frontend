@@ -20,8 +20,9 @@ type PreviewRange = { start: number; end: number; depth: number };
 export function indexMarkdownPreview(container: HTMLElement) {
   const entries: Array<PreviewRange & { element: HTMLElement }> = [];
   for (const element of container.querySelectorAll<HTMLElement>("[data-source-start-line]")) {
-    const start = Number(element.dataset.sourceStartLine);
-    const end = Number(element.dataset.sourceEndLine || element.dataset.sourceStartLine);
+    const offset = Number(element.closest<HTMLElement>("[data-line-offset]")?.dataset.lineOffset || 0);
+    const start = offset + Number(element.dataset.sourceStartLine);
+    const end = offset + Number(element.dataset.sourceEndLine || element.dataset.sourceStartLine);
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
     let depth = 0;
     for (let current: HTMLElement | null = element; current && current !== container; current = current.parentElement) depth++;
@@ -45,4 +46,22 @@ export function previewTargetForLine<T extends PreviewRange>(entries: readonly T
     }
   }
   return containing ?? predecessor ?? entries[0];
+}
+
+// Only split independent prose paragraphs. Definitions, headings, fences, lists,
+// directives and inline extensions may span blocks or affect the whole document.
+export function previewBlocks(text: string) {
+  if (text.length < 8192 || /[^\p{L}\p{N}\p{P}\s]|[\[\]<>:`*_#~\\|]|^(?:\s*[-+=>]|\d+\.|[ \t])/mu.test(text)) return [{ markdown: text, offset: 0 }];
+  const blocks: { markdown: string; offset: number }[] = [];
+  let start = 0, offset = 0;
+  for (const match of text.matchAll(/\n{2,}/g)) {
+    if (match.index - start < 4096) continue;
+    const end = match.index + match[0].length;
+    const markdown = text.slice(start, end);
+    blocks.push({ markdown, offset });
+    offset += markdown.split("\n").length - 1;
+    start = end;
+  }
+  if (start < text.length) blocks.push({ markdown: text.slice(start), offset });
+  return blocks;
 }

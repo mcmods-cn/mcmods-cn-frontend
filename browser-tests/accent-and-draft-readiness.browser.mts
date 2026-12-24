@@ -1,6 +1,7 @@
+import { assertViewport, reachable, tabReachable } from "./viewport.mts";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Locator } from "playwright";
+import { contrast } from "./contrast.mts";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
@@ -12,37 +13,6 @@ const providers: APIHandler = ({ path }) => {
 };
 before(async () => { await fixture.start(); });
 after(async () => { await fixture.close(); });
-
-async function contrast(element: Locator) {
-  return element.evaluate(target => {
-    const parse = (value: string) => {
-      const channels = value.match(/[\d.]+/g)?.map(Number);
-      if (!channels || channels.length < 3) throw new Error(`Unexpected computed color: ${value}`);
-      return channels;
-    };
-    const composite = (front: number[], back: number[]) => {
-      const alpha = front[3] ?? 1;
-      return front.slice(0, 3).map((channel, index) => alpha * channel + (1 - alpha) * back[index]);
-    };
-    const backgrounds: number[][] = [];
-    let ancestor: Element | null = target;
-    while (ancestor) {
-      backgrounds.push(parse(getComputedStyle(ancestor).backgroundColor));
-      ancestor = ancestor.parentElement;
-    }
-    let background = [255, 255, 255];
-    for (const layer of backgrounds.reverse()) background = composite(layer, background);
-    const foreground = composite(parse(getComputedStyle(target).color), background);
-    const luminance = (rgb: number[]) => rgb.reduce((sum, channel, index) => {
-      const normalized = channel / 255;
-      const linear = normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
-      return sum + linear * [0.2126, 0.7152, 0.0722][index];
-    }, 0);
-    const front = luminance(foreground);
-    const back = luminance(background);
-    return { foreground, background, ratio: (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05) };
-  });
-}
 
 test("OCT02 filled accent text reaches WCAG 4.5 in both themes and hover states", { timeout: 30_000 }, async () => {
   const browser = await fixture.page(request => providers(request));
@@ -95,7 +65,7 @@ test("OCT02 filled accent text reaches WCAG 4.5 in both themes and hover states"
     await page.locator("header details summary").click();
     await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("zh-CN");
     await page.waitForFunction(() => document.documentElement.lang === "zh-CN");
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await assertViewport(page, page.viewportSize()!.width);
     assert.equal((await page.getByRole("button", { name: "加粗", exact: true }).isVisible()), true);
   } finally { await browser.close(); }
 });
@@ -150,4 +120,26 @@ test("OCT02 global catalogs reject fractional and unsafe page offsets", { timeou
       } finally { await browser.close(); }
     }
   }
+});
+
+for (const theme of ["light", "dark"] as const) test("M-1543 avatar fallback and Markdown outline " + theme, async () => {
+  const { page, close } = await fixture.page(req => {
+    if (req.path === "/api/v1/markdown/config") return { data: { toc: true, tocMinDepth: 1, tocMaxDepth: 5 } };
+    if (req.path.endsWith("/markdown-playground")) return { data: { content: "## Installation guide\n\n### First steps", revision: 1 } };
+    return providers(req);
+  }, { colorScheme: theme });
+  try {
+    await page.addInitScript(value => localStorage.setItem("mcmods-theme", value), theme);
+    await page.goto(fixture.origin + "/tools/playground");
+    const avatar = page.locator("header").getByRole("button", { name: "Test reviewer", exact: true });
+    const toc = page.locator("main nav").getByRole("link", { name: "Installation guide" }).first();
+    assert.equal(await avatar.innerText(), "T");
+    assert.equal(await page.locator("html").evaluate(el => el.classList.contains("dark")), theme === "dark");
+    await reachable(avatar);
+    for (const control of [avatar, toc]) {
+      await tabReachable(control);
+      const sample = await contrast(control);
+      assert(sample.ratio >= 4.5, JSON.stringify({ ...sample, theme }));
+    }
+  } finally { await close(); }
 });

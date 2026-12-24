@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import ts from "typescript";
@@ -15,6 +15,29 @@ const runtime = Promise.all(Object.entries(runtimeFiles).map(async ([id, [pkg, n
   return [id, await readFile(file, "utf8")] as const;
 }));
 
+const compilerOptions = {
+  target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
+};
+const compiled = new Map<string, { version: string; code: string; dependencies: string[] }>();
+let hits = 0, misses = 0;
+process.once("exit", () => {
+  if (hits + misses) console.log("mount transpilation", { hits, misses, hitRate: hits / (hits + misses) });
+});
+async function componentSource(url: URL) {
+  const info = await stat(url, { bigint: true });
+  const version = [info.mtimeNs, info.ctimeNs, info.size, info.ino].join(":");
+  const key = JSON.stringify([url.href, ts.version, compilerOptions]);
+  const cached = compiled.get(key);
+  if (cached?.version === version) { hits++; return cached; }
+  misses++;
+  const code = ts.transpileModule(await readFile(url, "utf8"), {
+    fileName: url.pathname.replace(/\.mts$/, ".ts"), compilerOptions,
+  }).outputText;
+  const result = { version, code, dependencies: ts.preProcessFile(code, true, true).importedFiles.map(item => item.fileName) };
+  compiled.set(key, result);
+  return result;
+}
+
 // Mount the repository's actual component with development React for scenarios
 // (StrictMode replay, disabled props) that have no production-page control.
 export async function mountComponents(page: Page, files: Record<string, string>, boundaries: Record<string, string>, setup: string) {
@@ -22,12 +45,8 @@ export async function mountComponents(page: Page, files: Record<string, string>,
   const available = new Set([...sources.keys(), ...Object.keys(files), ...Object.keys(boundaries)]);
   for (const [id, file] of Object.entries(files)) {
     const url = new URL("../" + file, import.meta.url);
-    const source = await readFile(url, "utf8");
-    const code = ts.transpileModule(source, { fileName: file.replace(/\.mts$/, ".ts"), compilerOptions: {
-      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
-    } }).outputText;
-    // Check emitted requires, including lazy imports, without pulling in type-only dependencies.
-    for (const { fileName } of ts.preProcessFile(code, true, true).importedFiles) {
+    const { code, dependencies } = await componentSource(url);
+    for (const fileName of dependencies) {
       if (!available.has(fileName)) throw new Error(`Missing component test dependency: ${fileName} (from ${file})`);
     }
     sources.set(id, code);

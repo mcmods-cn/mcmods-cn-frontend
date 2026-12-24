@@ -42,7 +42,7 @@ export function createLogUploadTasks<TFile extends { name: string }>(
   identity: (file: TFile) => string,
   limit: number,
 ) {
-  return mergeLogUploadTasks<TFile>([], files, identity, limit);
+  return mergeLogUploadTasks<TFile>([], files, identity, limit).accepted;
 }
 
 export function mergeLogUploadTasks<TFile extends { name: string }>(
@@ -52,13 +52,14 @@ export function mergeLogUploadTasks<TFile extends { name: string }>(
   limit: number,
 ) {
   const tasks = new Map(current.map((task) => [task.key, task]));
+  const skipped: Array<{ file: TFile; reason: "duplicate" | "limit" }> = [];
   for (const file of selected) {
     const key = identity(file);
-    if (!tasks.has(key)) {
-      tasks.set(key, { key, file, name: file.name, stage: "pending", uploadedFileId: "", error: "" });
-    }
+    if (tasks.has(key)) skipped.push({ file, reason: "duplicate" });
+    else if (tasks.size >= limit) skipped.push({ file, reason: "limit" });
+    else tasks.set(key, { key, file, name: file.name, stage: "pending", uploadedFileId: "", error: "" });
   }
-  return Array.from(tasks.values()).slice(0, limit);
+  return { accepted: [...tasks.values()], skipped };
 }
 
 export async function processLogUploadBatch<TFile extends { name: string }>(

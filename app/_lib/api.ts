@@ -9,13 +9,16 @@ export const API_BASE_URL = resolvePublicAPIBaseURL(
   process.env.NODE_ENV,
 );
 
-let observedAuthorizationVersion = "";
+let observedPermission = "";
+let observedRBAC = "";
+let recheckingVersions = false;
 let observedProjectAclVersion = "";
 let authenticationGeneration = 0;
 
 export function advanceAuthenticationGeneration() {
   authenticationGeneration += 1;
-  observedAuthorizationVersion = "";
+  observedPermission = observedRBAC = "";
+  recheckingVersions = false;
   observedProjectAclVersion = "";
 }
 
@@ -29,13 +32,14 @@ type ApiEnvelope<T> = {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { parseJSON?: (source: string) => unknown } = {},
+  options: RequestInit & { onHeaders?: (headers: Headers) => void; parseJSON?: (source: string) => unknown } = {},
   token?: string,
   fetcher?: typeof fetch,
 ): Promise<T> {
-  const { parseJSON, ...request } = options;
+  const { parseJSON, onHeaders, ...request } = options;
   const headers = new Headers(request.headers);
-  headers.set("Content-Type", "application/json");
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  if (typeof request.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (isBearerAccessToken(token)) {
     headers.set("Authorization", `Bearer ${token}`);
   }
@@ -52,6 +56,7 @@ export async function apiRequest<T>(
     protectedSession: !["/api/v1/auth/login", "/api/v1/auth/email-login", "/api/v1/auth/register"].includes(path),
   }, fetcher);
 
+  if (response.ok) onHeaders?.(response.headers);
   // DELETE endpoints intentionally return an empty 204 response.
   if (response.status === 204) return undefined as T;
 
@@ -100,21 +105,24 @@ function observeAuthenticationHeaders(response: Response, protectedSession = fal
     clearExpiredAuth();
     return;
   }
-  const permissionVersion = response.headers.get("x-mcmods-permission-version")?.trim() ?? "";
-  const rbacVersion = response.headers.get("x-mcmods-rbac-version")?.trim() ?? "";
-  if (!/^\d+$/.test(permissionVersion) || !/^\d+$/.test(rbacVersion)) return;
-  const version = `${permissionVersion}:${rbacVersion}`;
-  const acl = response.headers.get("x-mcmods-project-acl-version")?.trim() || "";
-  const projectAclVersion = /^\d+$/.test(acl) ? acl : "";
-  const changed = observedAuthorizationVersion && (observedAuthorizationVersion !== version
-    || (projectAclVersion && projectAclVersion !== observedProjectAclVersion));
-  observedAuthorizationVersion = version;
-  if (projectAclVersion) observedProjectAclVersion = projectAclVersion;
-  if (changed) {
+  const values = ["permission", "rbac", "project-acl"].map(key =>
+    response.headers.get(`x-mcmods-${key}-version`)?.trim() ?? "");
+  if (!values.some(Boolean)) return;
+  const unknown = values.some(value => value && !/^\d{1,20}$/.test(value));
+  const before = [observedPermission, observedRBAC, observedProjectAclVersion];
+  const after = values.map((value, i) => newerVersion(before[i], value));
+  [observedPermission, observedRBAC, observedProjectAclVersion] = after;
+  if (after.some((value, i) => before[i] && value !== before[i]) || (unknown && !recheckingVersions)) {
+    recheckingVersions ||= unknown;
     window.dispatchEvent(new CustomEvent("mcmods-permissions-changed", {
-      detail: { permissionVersion, rbacVersion, projectAclVersion },
+      detail: { permissionVersion: after[0], rbacVersion: after[1], projectAclVersion: after[2] },
     }));
   }
+}
+
+function newerVersion(current: string, candidate: string) {
+  if (!/^\d{1,20}$/.test(candidate)) return current;
+  return !current || BigInt(candidate) > BigInt(current) ? candidate : current;
 }
 
 export function currentProjectAclVersion(header: string | null = observedProjectAclVersion): number | undefined {
@@ -125,12 +133,14 @@ export function currentProjectAclVersion(header: string | null = observedProject
 }
 
 export function rememberAuthorizationVersion(permissionVersion?: number, rbacVersion?: number, projectAclVersion?: number) {
-  if (Number.isSafeInteger(projectAclVersion) && Number(projectAclVersion) >= 0) observedProjectAclVersion = String(projectAclVersion);
-  if (permissionVersion === undefined) observedProjectAclVersion = "";
-  observedAuthorizationVersion = Number.isSafeInteger(permissionVersion) && Number(permissionVersion) > 0
-    && Number.isSafeInteger(rbacVersion) && Number(rbacVersion) > 0
-    ? `${permissionVersion}:${rbacVersion}`
-    : "";
+  recheckingVersions = false;
+  if (permissionVersion === undefined) {
+    observedPermission = observedRBAC = observedProjectAclVersion = "";
+    return;
+  }
+  observedPermission = newerVersion(observedPermission, String(permissionVersion));
+  observedRBAC = newerVersion(observedRBAC, String(rbacVersion));
+  observedProjectAclVersion = newerVersion(observedProjectAclVersion, String(projectAclVersion));
 }
 
 export function isUnstructuredGatewayFailure(response: Pick<Response, "status" | "headers">) {

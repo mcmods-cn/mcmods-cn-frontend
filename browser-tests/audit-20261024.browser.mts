@@ -1,3 +1,4 @@
+import {importSourceSpecs} from "../app/_lib/project-import-source.mts";
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
@@ -26,6 +27,7 @@ for (const [type, route, providers] of [
   let submitted: Record<string, unknown> | undefined;
   const browser = await fixture.page(request => {
     const { path, method, body } = request;
+    if(path==="/api/v1/mods")return {data:{items:[],total:0}};
     if (path === `/api/v1/content-project-imports/${type}`) return { data: { id: "nulljob", status: "completed", progress: 100, result: {
       projectType: type, siteId: "nullimport", defaultLocale: "en-US", localizations: [{ locale: "en-US", name: "Imported project", summary: "", bodyMarkdown: "" }],
       abbreviation: "", minecraftVersions: ["1.20.1"], loaders: [], categories: [], features: [], resolution: "", performance: "", mapSize: "", ...(selector && provider === "curseforge" ? { [selector[0]]: selector[2] } : {}),
@@ -37,7 +39,9 @@ for (const [type, route, providers] of [
   });
   try {
     const { page } = browser;
-    await page.goto(`${fixture.origin}/${route}/new?method=${provider}&url=${encodeURIComponent("https://provider.example.test/project")}`);
+    const spec=importSourceSpecs[type];
+    const source=provider==="modrinth"?"https://modrinth.com/"+spec.modrinthSections![0]+"/project":"https://www.curseforge.com/minecraft/"+spec.curseforgeSections[0]+"/project";
+    await page.goto(`${fixture.origin}/${route}/new?method=${provider}&url=${encodeURIComponent(source)}`);
     await page.locator('input[value="Imported project"]').waitFor();
     if (selector) {
       const field = page.getByRole("combobox", { name: selector[1], exact: true });
@@ -45,12 +49,28 @@ for (const [type, route, providers] of [
       assert.equal(await field.locator('option[value=""]').innerText(), "Not provided");
     }
     await page.locator('input[value="Imported project"]').fill("Edited imported project");
-    await page.getByRole("button", { name: "Save", exact: true }).first().click();
+    const save=page.getByRole("button", { name: "Save", exact: true }).first();
+    await save.click();
+    await page.locator("form ul[role=alert]").waitFor();
+    assert.equal(Boolean(submitted),false);
+    await page.locator('[data-field="links"] button').last().click();
+    await page.locator('[data-field="links"] input[type="url"]').fill(source);
+    if(type==="plugin"||type==="shader_pack")await page.locator('[data-field="loaders"] input[type=checkbox]').first().check();
+    if(type==="addon"){
+      await page.getByRole("button",{name:"Select mods",exact:true}).click();
+      const dialog=page.getByRole("dialog");
+      await dialog.getByRole("button",{name:"Can't find the mod?"}).click();
+      await dialog.getByPlaceholder("MODID",{exact:true}).fill("sample_mod");
+      await dialog.locator("button.button-primary").click();
+      await dialog.getByRole("button",{name:"Insert",exact:true}).click();
+    }
+    await save.click();
     await page.getByText("Synthetic write barrier", { exact: true }).waitFor();
     assert(submitted);
     if (selector) assert.equal(submitted[selector[0]], provider === "curseforge" ? selector[2] : "");
     assert.deepEqual(submitted.galleryImages, []);
-    assert.deepEqual(submitted.parentProjects, []);
+    if(type==="addon")assert.equal((submitted.parentProjects as Array<{identifier:string}> )[0].identifier,"sample_mod");
+    else assert.deepEqual(submitted.parentProjects, []);
     assert.deepEqual(submitted.authors, []);
     assert.equal((submitted.localizations as Array<{ name: string }>)[0].name, "Edited imported project");
   } finally { await browser.close(); }
@@ -69,7 +89,7 @@ test("RPH-006 failed history pagination retains its successful page and retries 
   });
   try {
     const { page } = browser;
-    await page.goto(`${fixture.origin}/mods/historymod/resources/resource1/history?version=version1`);
+    await page.goto(`${fixture.origin}/mods/historymod/resources/resource1/history?version=version01`);
     await page.getByText("Successful first page", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page.getByText("Synthetic history outage", { exact: false }).waitFor();
@@ -487,7 +507,7 @@ test("RPH-001 changelog submission preserves the baseline read by the editor", {
       if (request.method === "PUT") { sent = JSON.parse(request.body); return { status: 503, error: "Synthetic changelog write barrier" }; }
       return { data: { target, item: { id: "changelog01", publishedRevisionId: "basechangelog1", eventAt: stamp, minecraftVersions: ["1.20.1"], projectVersion: "1.0.0", defaultLocale: "en-US", localizations: [{ locale: "en-US", bodyMarkdown: "Original changelog body" }] } } };
     }
-    if (request.path === "/api/v1/changelogs") return { data: { target, categories: [], items: [], limit: 20, hasMore: false, nextCursor: "" } };
+    if (request.path === "/api/v1/changelogs/categories") return { data: { target, categories: [], limit: 100, hasMore: false, nextCursor: "" } };
     if (request.path === "/api/v1/review-locks/project_changelog/changelog01") return { data: { locked: false, subscribed: false, canSubscribe: false } };
     return common(request);
   });

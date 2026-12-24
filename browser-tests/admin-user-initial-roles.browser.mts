@@ -22,6 +22,7 @@ for (const actor of actors) test(`account creation matches the user's capabiliti
   const browser = await fixture.page(request => {
     if (request.path === "/api/v1/auth/me") return { data: {
       id: "fixture01", username: "Fixture operator", sessionMarker: "a".repeat(43),
+      roleCodes: [], permissionVersion: 1, rbacVersion: 1,
       permissionRules: rules.map(code => ({ code, allow: true, priority: 1 })),
     } };
     if (request.path === "/api/v1/admin/users" && request.method === "POST") {
@@ -42,8 +43,11 @@ for (const actor of actors) test(`account creation matches the user's capabiliti
     await page.getByRole("searchbox").waitFor();
     const evidenceDir = process.env.MCMODS_USER_CREATE_SCREENSHOTS;
     if (evidenceDir && actor.name.startsWith("writer-")) await page.screenshot({ path: join(evidenceDir, actor.name + ".png") });
-    const createButton = page.getByRole("button", { name: "Create user", exact: true });
-    assert.equal(await createButton.count(), actor.canCreate ? 1 : 0);
+    const openButton = page.getByRole("button", { name: "Create user", exact: true });
+    assert.equal(await openButton.count(), actor.canCreate ? 1 : 0);
+    if (actor.canCreate) await openButton.click();
+    const dialog = page.getByRole("dialog", { name: "Create user" });
+    const createButton = dialog.getByRole("button", { name: "Create user", exact: true });
     const roles = page.getByLabel("Roles", { exact: true });
     assert.equal(await roles.count(), actor.canAssign ? 1 : 0);
     if (!actor.canCreate) {
@@ -56,7 +60,9 @@ for (const actor of actors) test(`account creation matches the user's capabiliti
     if (actor.canAssign) await roles.fill("editor");
     await createButton.click();
     if (actor.canAssign) {
-      await page.getByText("Name unavailable", { exact: true }).first().waitFor();
+      const error = dialog.getByRole("alert").filter({ hasText: "Name unavailable" });
+      await error.waitFor();
+      assert(await error.evaluate(element => element === document.activeElement));
       const close = page.getByRole("alertdialog").getByRole("button", { name: "Close", exact: true });
       if (await close.isVisible()) await close.click();
       assert.equal(await roles.inputValue(), "editor");

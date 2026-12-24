@@ -34,8 +34,10 @@ test("network UI consumes cursor pages while the private block list keeps its se
   assert.match(source, /cursorHistory/);
   assert.match(source, /nextCursor/);
   assert.match(source, /hasMore/);
-  assert.match(source, /\}, \[attempt, network, ready, t, token, userId\]\);/);
-  assert.match(source, /\[attempt, canLoadNetwork, currentCursor, network, page, ready, t, token, userId\]/);
+  assert.match(source, /useSectionData[\s\S]*loadPublicUserProfile[\s\S]*\[userId, token\]\), ready/);
+  assert.match(source, /network !== "blocked" \|\| !!profile\?\.isOwn/);
+  assert.match(source, /method: "DELETE"[\s\S]*setPayload\(null\)[\s\S]*setAttempt\(value => value \+ 1\)/);
+  assert.match(source, /\[attempt, canLoadNetwork, currentCursor, locale, network, page, ready, t, token, userId\]/);
   assert.doesNotMatch(source, /users\/\$\{encodeURIComponent\(userId\)\}\/\$\{network\}\?page=/);
   assert.match(source, /users\/me\/blocks\?page=/);
 });

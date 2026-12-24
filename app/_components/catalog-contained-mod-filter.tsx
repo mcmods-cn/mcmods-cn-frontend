@@ -31,9 +31,10 @@ export function CatalogContainedModFilter({
     queueMicrotask(() => {
       if (cancelled) return;
       const identifiers = normalizeModIdentifiers(valuesKey.split(","));
-      setSelectedMods((current) => identifiers.map((identifier) =>
-        current.find((resource) => modIdentifierFromResource(resource) === identifier)
-        ?? unresolvedModResource(identifier)));
+      setSelectedMods(current=>{
+        const byID=new Map(current.map(resource=>[modIdentifierFromResource(resource),resource]));
+        return identifiers.map(id=>byID.get(id)??unresolvedModResource(id));
+      });
     });
     return () => { cancelled = true; };
   }, [valuesKey]);

@@ -15,7 +15,9 @@ export type CommentEditorAttachment = {
   sizeBytes: number;
 };
 
+export type FailedAttachment = { file: File; key: string; error: string };
 type PendingUpload = {
+  file: File;
   key: string;
   name: string;
   sizeBytes: number;
@@ -29,6 +31,8 @@ type CommentMarkdownEditorProps = {
   token: string;
   attachments: CommentEditorAttachment[];
   onAttachmentsChange: (attachments: CommentEditorAttachment[]) => void;
+  failed?: FailedAttachment[];
+  onFailuresChange?: (items: FailedAttachment[]) => void;
   onError: (message: string) => void;
   onUploadingChange?: (uploading: boolean) => void;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
@@ -44,7 +48,7 @@ export function CommentMarkdownEditor({
   token,
   attachments,
   onAttachmentsChange,
-  onError,
+  onError, failed, onFailuresChange,
   onUploadingChange,
   inputRef,
   placeholder,
@@ -70,7 +74,10 @@ export function CommentMarkdownEditor({
   const overLimit = exceedsCommentTextLimit(value);
   const showLengthMessage = overLimit || rejectedInsertion;
   const [dragging, setDragging] = useState(false);
-  const [uploads, setUploads] = useState<PendingUpload[]>([]);
+  const [uploads, setUploads] = useState<PendingUpload[]>(() => (failed ?? []).map(item => ({ ...item, name: item.file.name, sizeBytes: item.file.size, progress: 0 })));
+  const queue = useRef<PendingUpload[]>([]);
+  const syncFailures = useEffectEvent(() => onFailuresChange?.(uploads.flatMap(({ file, key, error }) => error ? [{ file, key, error }] : [])));
+  useEffect(() => { syncFailures(); }, [uploads]);
   const uploading = uploads.some((item) => !item.error && item.progress < 100);
 
   function updateText(next: string, selectionStart: number, selectionEnd = selectionStart) {
@@ -123,20 +130,23 @@ export function CommentMarkdownEditor({
     updateText(`${value.slice(0, lineStart)}${replacement}${value.slice(lineEnd)}`, lineStart, lineStart + replacement.length);
   }
 
-  async function uploadFiles(files: File[]) {
-    if (!token || disabled || uploadInFlight.current || files.length === 0) return;
-    const available = Math.max(0, maxCommentAttachments - attachments.length - uploads.filter((item) => !item.error).length);
-    const accepted = files.slice(0, available);
+  async function uploadFiles(files: File[], retry?: PendingUpload) {
+    if (!token || disabled || !files.length) return;
+    const available = Math.max(0, maxCommentAttachments - activeAttachments.current.length - uploads.length + (retry ? 1 : 0));
+    const accepted = files.slice(0, available).map(file => ({
+      key: globalThis.crypto.randomUUID(), file, name: file.name, sizeBytes: file.size, progress: 0,
+    }));
     if (accepted.length !== files.length) onError(t("mods.comments.editor.attachmentLimit", { count: maxCommentAttachments }));
     if (!accepted.length) return;
+    queue.current.push(...accepted);
+    setUploads(current => [...current.filter(item => item !== retry), ...accepted]);
+    if (uploadInFlight.current) return;
     const request = new AbortController();
     uploadInFlight.current = request;
     onUploadingChange?.(true);
     try {
-      for (const file of accepted) {
-        if (request.signal.aborted) break;
-        const key = `${file.name}-${file.size}-${file.lastModified}-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`;
-        setUploads((current) => [...current, { key, name: file.name, sizeBytes: file.size, progress: 0 }]);
+      while (queue.current.length && !request.signal.aborted) {
+        const { key, file } = queue.current.shift()!;
         try {
           const result = await uploadUserFileToOSS(file, token, "comment", (loaded, total) => {
             const progress = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 0;
@@ -180,7 +190,7 @@ export function CommentMarkdownEditor({
   return (
     <div
       className={`overflow-visible rounded-lg border bg-[var(--panel-subtle)] transition ${dragging ? "border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : "border-[var(--line)]"}`}
-      onDragEnter={(event) => { event.preventDefault(); if (!disabled && !uploadInFlight.current) setDragging(true); }}
+      onDragEnter={(event) => { event.preventDefault(); if (!disabled) setDragging(true); }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
       onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
       onDrop={dropFiles}
@@ -191,10 +201,11 @@ export function CommentMarkdownEditor({
           <select
             aria-label={t("mods.comments.editor.fontSize")}
             className="field w-auto min-w-24 py-2 text-sm"
-            defaultValue="body"
+            defaultValue=""
             disabled={disabled || mode === "preview"}
-            onChange={(event) => { applyTextSize(event.target.value); event.target.value = "body"; }}
+            onChange={(event) => { applyTextSize(event.target.value); event.target.value = ""; }}
           >
+            <option disabled value="">{t("mods.comments.editor.fontSize")}</option>
             <option value="body">{t("mods.comments.editor.bodyText")}</option>
             <option value="large">{t("mods.comments.editor.largeText")}</option>
             <option value="medium">{t("mods.comments.editor.mediumText")}</option>
@@ -205,8 +216,8 @@ export function CommentMarkdownEditor({
           <ToolbarButton label={t("mods.comments.editor.strike")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("~~", "~~", t("mods.comments.editor.selectedText"))}><span className="line-through">S</span></ToolbarButton>
           <ToolbarButton label={t("mods.comments.editor.code")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("`", "`", t("mods.comments.editor.selectedText"))}>{"<>"}</ToolbarButton>
           <ToolbarButton label={t("mods.comments.editor.link")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("[", "](https://)", t("mods.comments.editor.linkText"))}>↗</ToolbarButton>
-          <ToolbarButton label={t("mods.comments.editor.attachFile")} disabled={disabled || uploading} onClick={() => fileInputRef.current?.click()}>＋</ToolbarButton>
-          <input className="sr-only" disabled={disabled || uploading} multiple ref={fileInputRef} type="file" onChange={chooseFiles} />
+          <ToolbarButton label={t("mods.comments.editor.attachFile")} disabled={disabled} onClick={() => fileInputRef.current?.click()}>＋</ToolbarButton>
+          <input className="sr-only" disabled={disabled} multiple ref={fileInputRef} type="file" onChange={chooseFiles} />
         </div>
         <div className="flex rounded-md border border-[var(--line)] bg-[var(--panel)] p-0.5" role="group" aria-label={t("mods.comments.editor.mode")}>
           <button className={`focus-ring rounded px-3 py-1.5 text-xs font-bold ${mode === "edit" ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "text-[var(--muted)]"}`} type="button" onClick={() => setMode("edit")}>{t("mods.comments.editor.edit")}</button>
@@ -261,10 +272,12 @@ export function CommentMarkdownEditor({
               }}>{t("common.delete")}</button>
             </div>
           ))}
+          {uploading && <p role="status">{t("interaction.queue", { count: uploads.filter(item => !item.error).length })}</p>}
           {uploads.map((upload) => (
             <div className="rounded-md border border-[var(--line)] bg-[var(--panel)] px-3 py-2" key={upload.key}>
               <div className="flex items-center justify-between gap-3 text-sm"><span className="min-w-0 truncate font-bold">{upload.name}</span><span className={upload.error ? "text-[var(--red)]" : "text-[var(--muted)]"}>{upload.error || `${upload.progress}%`}</span></div>
               {!upload.error ? <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--line)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${upload.progress}%` }} /></div> : null}
+              {upload.error && <button type="button" className="button-secondary focus-ring" disabled={disabled} onClick={() => void uploadFiles([upload.file], upload)}>{t("common.retry")}</button>}
               {upload.error ? <button className="mt-1 text-xs font-bold text-[var(--red)] hover:underline" type="button" onClick={() => setUploads((current) => current.filter((item) => item.key !== upload.key))}>{t("common.delete")}</button> : null}
             </div>
           ))}

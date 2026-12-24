@@ -5,7 +5,7 @@ import test from "node:test";
 const api = readFileSync(new URL("./favorite-api.ts", import.meta.url), "utf8");
 const catalog = readFileSync(new URL("../_components/mod-catalog.tsx", import.meta.url), "utf8");
 const picker = readFileSync(new URL("../_components/favorite-picker-modal.tsx", import.meta.url), "utf8");
-const account = readFileSync(new URL("../_components/user-home.tsx", import.meta.url), "utf8");
+const account = readFileSync(new URL("../_components/favorite-collections-panel.tsx", import.meta.url), "utf8");
 const profile = readFileSync(new URL("../_components/user-profile-overview.tsx", import.meta.url), "utf8");
 
 test("favorite collection and item APIs expose bounded opaque cursor pages", () => {
@@ -30,13 +30,15 @@ test("catalog checks only the current result page through one membership summary
 });
 
 test("favorite selectors and public pages keep bounded cursor histories", () => {
-  assert.match(picker, /favoritePickerCursorHistory/);
-  assert.match(account, /favoriteCollectionCursorHistory/);
-  assert.match(account, /favoriteItemCursorHistory/);
-  assert.match(profile, /publicFavoriteCollectionCursorHistory/);
-  assert.match(profile, /publicFavoriteItemCursorHistory/);
-  for (const source of [picker, account, profile]) {
-    assert.match(source, /nextCursor/);
-    assert.match(source, /hasMore/);
+  const history = readFileSync(new URL("../_components/use-history-page.ts", import.meta.url), "utf8");
+  for (const [source, expected] of [[picker, 1], [account, 3], [profile, 2]] as const) {
+    assert.equal(source.match(/useHistoryPage\(true,/g)?.length, expected);
+    assert.equal(source.match(/<FavoritePages pages=/g)?.length, expected);
   }
+  assert.match(history, /setLoaded\(\{ path: requested\.path, page, read \}\)/);
+  assert.match(history, /loaded\?\.read === read \? loaded\.page : undefined/);
+  assert.match(history, /const path = loaded\?\.path/);
+  assert.match(history, /canGoNext: !loading && !message && Boolean\(page\?\.hasMore && page\.nextCursor\)/);
+  assert.match(history, /request\(\[\.\.\.path, page\.nextCursor\]\)/);
+  assert.match(history, /retry: \(\) => request\(\[\.\.\.requested\.path\]\)/);
 });

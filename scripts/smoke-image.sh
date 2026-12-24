@@ -5,11 +5,20 @@ arch=$2
 docker pull "$ref"
 test "$(docker inspect --format '{{.Architecture}}' "$ref")" = "$arch"
 test "$(docker inspect --format '{{.Config.User}}' "$ref")" = "1001:1001"
-id=$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges \
+start_frontend() {
+  docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,uid=1001,gid=1001 \
   --tmpfs /app/.next/cache:rw,nosuid,nodev,noexec,uid=1001,gid=1001 \
-  -e INTERNAL_API_BASE_URL=http://127.0.0.1:18080 -e HOSTNAME=0.0.0.0 "$ref")
-trap 'docker rm -f "$id" >/dev/null' EXIT
+  -e INTERNAL_API_BASE_URL=http://127.0.0.1:18080 -e HOSTNAME=0.0.0.0 "$ref"
+}
+
+id=$(start_frontend)
+probe="frontend-drain-${id:0:12}"
+cleanup() {
+  docker rm -f "$probe" >/dev/null 2>&1 || true
+  docker rm -f "$id" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
 docker cp "$id:/app/.next/BUILD_ID" evidence/BUILD_ID
 docker cp "$id:/app/.next/static" evidence/static
 docker exec -i "$id" node --input-type=module <<'JS'
@@ -55,3 +64,30 @@ JS
 docker stop --time 40 "$id"
 code=$(docker inspect --format '{{.State.ExitCode}}' "$id")
 [[ "$code" == 0 || "$code" == 143 ]]
+
+
+# Use a second fresh replica for the active shutdown, keeping the idle test.
+docker rm "$id" >/dev/null
+id=$(start_frontend)
+docker run --name "$probe" --network "container:$id" --read-only --cap-drop ALL -i \
+  -e CONTAINER_DRAIN=1 --entrypoint node "$ref" --input-type=module < scripts/drain-fixture.mjs &
+client=$!
+docker exec -i "$id" node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+const signal = AbortSignal.timeout(20000);
+const request = path => fetch("http://127.0.0.1:" + path, { signal });
+while (!await request("18080/entered").then(r => r.ok, () => false)) await delay(50, undefined, { signal });
+assert.equal((await request("3000/api/ready")).status, 200);
+await writeFile("/tmp/mcmods-draining", "1");
+assert.equal((await request("3000/api/ready")).status, 503);
+assert.equal((await request("3000/api/live")).status, 200);
+JS
+start=$SECONDS
+docker kill --signal TERM "$id" >/dev/null
+code=$(timeout 40 docker wait "$id")
+elapsed=$((SECONDS - start))
+wait "$client"
+[[ "$code" == 143 && "$elapsed" -le 40 ]]
+echo "Completed SSR and Logo during drain, exit $code after ${elapsed}s"

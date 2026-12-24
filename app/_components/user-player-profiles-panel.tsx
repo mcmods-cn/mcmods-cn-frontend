@@ -2,8 +2,8 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
-import { hasPermission, useAuthSnapshot } from "../_lib/auth";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { hasPermission, type AuthUser } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import {
   createPlayerProfile,
@@ -36,12 +36,41 @@ const SkinViewerCanvas = dynamic(
 
 const playerProfileNamePattern = /^[A-Za-z0-9_]{3,16}$/;
 
-export function UserPlayerProfilesPanel(props: { token: string }) {
-  const { user } = useAuthSnapshot();
-  return <UserPlayerProfilesSession key={`${user?.id || "guest"}:${props.token}`} {...props} canAdd={hasPermission(user, "skin.profile.create")} canWrite={hasPermission(user, "skin.profile.write")} canSetCredential={hasPermission(user, "skin.launcher.login")} />;
+type Fields = Pick<PlayerProfile, "name" | "bio" | "visibility" | "isDefault"> & { skinId: string; capeId: string };
+type Changes = { base: Partial<Fields>; patch: Partial<Fields> };
+const slots = ["skinId", "capeId"] as const;
+const info = ["name", "bio", "visibility", "isDefault"] as const;
+
+function profileFields(profile: PlayerProfile | null): Fields {
+  return {
+    name: profile?.name ?? "", bio: profile?.bio ?? "", visibility: profile?.visibility ?? "private",
+    isDefault: !!profile?.isDefault, skinId: profile?.skin?.publicId ?? "", capeId: profile?.cape?.publicId ?? "",
+  };
 }
 
-function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }: { token: string; canAdd: boolean; canWrite: boolean; canSetCredential: boolean }) {
+function reconcileEdits(changes: Record<string, Changes>, profiles: PlayerProfile[]) {
+  const next: Record<string, Changes> = {};
+  for (const profile of profiles) {
+    const edits = changes[profile.publicId];
+    if (!edits) continue;
+    const saved = profileFields(profile);
+    const remaining = forgetFields(edits, [...info, ...slots].filter(key => edits.patch[key] === saved[key]));
+    if (Object.keys(remaining.patch).length) next[profile.publicId] = remaining;
+  }
+  return next;
+}
+
+function forgetFields(changes: Changes, keys: ReadonlyArray<keyof Fields>) {
+  const base = { ...changes.base };
+  const patch = { ...changes.patch };
+  for (const key of keys) { delete base[key]; delete patch[key]; }
+  return { base, patch };
+}
+
+export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token: string }) {
+  const canAdd = hasPermission(user, "skin.profile.create");
+  const canWrite = hasPermission(user, "skin.profile.write");
+  const canSetCredential = hasPermission(user, "skin.launcher.login");
   const { locale, t } = useI18n();
   const bioId = useId();
   const [service, setService] = useState<SkinServiceInfo | null>(null);
@@ -53,9 +82,33 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
   const [sessions, setSessions] = useState<LauncherSession[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [newProfileName, setNewProfileName] = useState("");
-  const [draft, setDraft] = useState({ name: "", bio: "", visibility: "public" as SkinVisibility, isDefault: false });
-  const [skinId, setSkinId] = useState("");
-  const [capeId, setCapeId] = useState("");
+  const [visibility, setVisibility] = useState<SkinVisibility>("private");
+  const [changes, setChanges] = useState<Record<string, Changes>>({});
+  const [panel, setPanel] = useState("profiles");
+  const [sessionError, setSessionError] = useState("");
+  const selected = profiles.find(profile => profile.publicId === selectedId) ?? null;
+  const saved = profileFields(selected);
+  const edits = changes[selectedId] ?? { base: {}, patch: {} };
+  const draft = { ...saved, ...edits.patch };
+  const { skinId, capeId } = draft;
+  const dirty = (key: keyof Fields) => draft[key] !== saved[key];
+  const conflicts = [...info, ...slots].filter(key => dirty(key) && saved[key] !== edits.base[key]);
+  const dirtyTextures = slots.some(dirty);
+  const dirtyInfo = info.some(dirty);
+
+  function changeField<K extends keyof Fields>(key: K, value: Fields[K]) {
+    setChanges(current => {
+      const entry = current[selectedId] ?? { base: {}, patch: {} };
+      return { ...current, [selectedId]: value === saved[key] ? forgetFields(entry, [key]) : {
+        base: { ...entry.base, [key]: entry.base[key] ?? saved[key] }, patch: { ...entry.patch, [key]: value },
+      } };
+    });
+  }
+
+  function resetFields(keys: ReadonlyArray<keyof Fields>) {
+    setChanges(current => ({ ...current, [selectedId]: forgetFields(edits, keys) }));
+  }
+
   const [launcherPassword, setLauncherPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -79,15 +132,16 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
     const results = await Promise.allSettled([
       loadSkinService(token),
       loadMyPlayerProfiles(token),
-      loadWardrobe(token, { limit: 100 }),
+      loadWardrobe(token, { limit: 12 }),
       loadLauncherSessions(token),
     ]);
-    if (!alive.current) return;
+    if (!alive.current) { refreshing.current = false; return; }
     const [serviceResult, profileResult, wardrobeResult, sessionResult] = results;
     setReadable({ service: serviceResult.status === "fulfilled", profiles: profileResult.status === "fulfilled", wardrobe: wardrobeResult.status === "fulfilled", sessions: sessionResult.status === "fulfilled" });
     if (serviceResult.status === "fulfilled") setService(serviceResult.value);
     if (profileResult.status === "fulfilled") {
       setProfiles(profileResult.value);
+      setChanges(current => reconcileEdits(current, profileResult.value));
       setSelectedId((current) => profileResult.value.some((item) => item.publicId === current) ? current : profileResult.value[0]?.publicId || "");
     }
     if (wardrobeResult.status === "fulfilled") {
@@ -96,7 +150,7 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
       setWardrobeHasMore(wardrobeResult.value.hasMore);
       setWardrobeNextCursor(wardrobeResult.value.nextCursor);
     }
-    if (sessionResult.status === "fulfilled") setSessions(sessionResult.value);
+    if (sessionResult.status === "fulfilled") { setSessions(sessionResult.value); setSessionError(""); }
     const failure = results.find((result) => result.status === "rejected");
     if (failure?.status === "rejected") setMessage(errorMessage(failure.reason, t("skins.profileLoadFailed")));
     else setMessage("");
@@ -110,32 +164,33 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
     return () => window.clearTimeout(timer);
   }, [token]);
 
-  const selected = profiles.find((profile) => profile.publicId === selectedId) ?? null;
-  const loadSelectedDraft = useEffectEvent(() => {
-    if (!selected) return;
-    setDraft({ name: selected.name, bio: selected.bio || "", visibility: selected.visibility, isDefault: selected.isDefault });
-    setSkinId(selected.skin?.publicId || "");
-    setCapeId(selected.cape?.publicId || "");
-  });
-  useEffect(() => {
-    if (!selected?.publicId) return;
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (cancelled) return;
-      loadSelectedDraft();
-    });
-    return () => { cancelled = true; };
-  }, [selected?.publicId]);
+  const skins = wardrobeTextureOptions(wardrobe, selected?.skin, "skin");
+  const capes = wardrobeTextureOptions(wardrobe, selected?.cape, "cape");
 
-  const skins = useMemo(() => wardrobeTextureOptions(wardrobe, selected?.skin, "skin"), [selected?.skin, wardrobe]);
-  const capes = useMemo(() => wardrobeTextureOptions(wardrobe, selected?.cape, "cape"), [selected?.cape, wardrobe]);
+  const previewSkin = skins.find(item => item.publicId === skinId);
+  const previewCape = capes.find(item => item.publicId === capeId);
+  const missingTexture = !!((skinId && !previewSkin) || (capeId && !previewCape));
+
+  async function refreshSessions() {
+    setSessions([]);
+    setSessionError("");
+    setReadable(current => ({ ...current, sessions: false }));
+    try {
+      const next = await loadLauncherSessions(token);
+      if (!alive.current) return;
+      setSessions(next);
+      setReadable(current => ({ ...current, sessions: true }));
+    } catch (error) {
+      if (alive.current) setSessionError(errorMessage(error, t("skins.profileLoadFailed")));
+    }
+  }
 
   async function loadMoreWardrobe() {
     if (!wardrobeHasMore || !wardrobeNextCursor || busy || inFlight.current || refreshing.current) return;
     inFlight.current = true;
     setBusy("wardrobe:more");
     try {
-      const page = await loadWardrobe(token, { limit: 100, cursor: wardrobeNextCursor });
+      const page = await loadWardrobe(token, { limit: 12, cursor: wardrobeNextCursor });
       if (!alive.current) return;
       setWardrobe((items) => {
         const byID = new Map(items.map((item) => [item.publicId, item]));
@@ -159,7 +214,7 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
     inFlight.current = true;
     setBusy("create");
     try {
-      const created = await createPlayerProfile({ name: newProfileName.trim(), visibility: "public" }, token);
+      const created = await createPlayerProfile({ name: newProfileName.trim(), visibility }, token);
       if (!alive.current) return;
       setProfiles((items) => [...items, created]);
       setSelectedId(created.publicId);
@@ -175,14 +230,19 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
   }
 
   async function saveProfile() {
-    if (!canWrite || busy || inFlight.current || refreshing.current || !selected || !validBio || !playerProfileNamePattern.test(draft.name.trim())) return;
+    if (!canWrite || busy || inFlight.current || refreshing.current || !selected || !dirtyInfo || conflicts.length || !validBio || !playerProfileNamePattern.test(draft.name.trim())) return;
     inFlight.current = true;
     setBusy("profile");
     try {
-      const updated = await updatePlayerProfile(selected.publicId, { ...draft, name: draft.name.trim() }, token);
+      const updated = await updatePlayerProfile(selected.publicId, {
+        name: dirty("name") ? draft.name.trim() : undefined,
+        bio: dirty("bio") ? draft.bio : undefined,
+        isDefault: dirty("isDefault") ? draft.isDefault : undefined,
+        visibility: dirty("visibility") ? draft.visibility : undefined,
+      }, token);
       if (!alive.current) return;
       replaceProfile(updated);
-      setDraft({ name: updated.name, bio: updated.bio || "", visibility: updated.visibility, isDefault: updated.isDefault });
+      resetFields(info);
       if (!updated.isDefault && selected.isDefault) await reloadProfiles();
       if (!alive.current) return;
       notifySite(t("skins.profileSaved"), updated.name, "success");
@@ -196,13 +256,17 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
   }
 
   async function saveTextures() {
-    if (!canWrite || !selected || busy || inFlight.current || refreshing.current) return;
+    if (!canWrite || !selected || !dirtyTextures || missingTexture || conflicts.length || busy || inFlight.current || refreshing.current) return;
     inFlight.current = true;
     setBusy("textures");
     try {
-      const updated = await updatePlayerTextures(selected.publicId, { skinPublicId: skinId || null, capePublicId: capeId || null }, token);
+      const updated = await updatePlayerTextures(selected.publicId, {
+        skinPublicId: dirty("skinId") ? skinId || null : undefined,
+        capePublicId: dirty("capeId") ? capeId || null : undefined,
+      }, token);
       if (!alive.current) return;
       replaceProfile(updated);
+      resetFields(slots);
       notifySite(t("skins.textureAssignmentSaved"), updated.name, "success");
     } catch (reason) {
       if (!alive.current) return;
@@ -223,6 +287,8 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
       const remaining = profiles.filter((item) => item.publicId !== selected.publicId);
       setProfiles(remaining);
       setSelectedId(remaining[0]?.publicId || "");
+      resetFields([...slots, ...info]);
+      await refreshSessions();
       if (selected.isDefault && remaining.length) await reloadProfiles();
       if (!alive.current) return;
       notifySite(t("skins.profileDeleted"), selected.name, "success");
@@ -243,6 +309,12 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
       await removeFromWardrobe(texture.publicId, token);
       if (!alive.current) return;
       setWardrobe((items) => items.filter((item) => item.publicId !== texture.publicId));
+      const slot = texture.kind === "skin" ? "skinId" : "capeId";
+      if (Object.values(changes).some(entry => entry.patch[slot] === texture.publicId)) {
+        setChanges(current => Object.fromEntries(Object.entries(current).map(([id, entry]) =>
+          [id, entry.patch[slot] === texture.publicId ? forgetFields(entry, [slot]) : entry])));
+        setMessage(t("social.textureRemoved"));
+      }
       setWardrobeTotal((total) => Math.max(0, total - 1));
       notifySite(t("skins.wardrobeRemoved"), texture.name, "success");
     } catch (reason) {
@@ -279,7 +351,8 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
       } : current);
       setLauncherPassword("");
       setShowPassword(false);
-      setMessage(t("skins.credentialSaved"));
+      setMessage(t("skins.credentialSaved") + " " + t("social.revoked"));
+      await refreshSessions();
       notifySite(t("skins.credentialSaved"), t("skins.launcherLogin"), "success");
     } catch (reason) {
       if (!alive.current) return;
@@ -332,7 +405,10 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
   async function reloadProfiles() {
     try {
       const fresh = await loadMyPlayerProfiles(token);
-      if (alive.current) setProfiles(fresh);
+      if (alive.current) {
+        setProfiles(fresh);
+        setChanges(current => reconcileEdits(current, fresh));
+      }
     } catch (error) {
       if (alive.current) setMessage(errorMessage(error, t("skins.profileLoadFailed")));
     }
@@ -359,14 +435,26 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
 
   return (
     <fieldset className="grid min-w-0 gap-4" disabled={loading || Boolean(busy)}>
-      <div className="surface rounded-lg p-5">
+      <nav className="flex flex-wrap gap-2">
+        {Object.entries({ profiles: "skins.playerProfiles", wardrobe: "skins.wardrobe", launcher: "skins.launcherLogin" }).map(([id, label]) =>
+          <button key={id} type="button" className="button-secondary focus-ring" aria-pressed={panel === id} onClick={() => setPanel(id)}>{t(label)}</button>)}
+      </nav>
+      {message && <p role="status" className="text-sm">{message}</p>}
+      {panel === "profiles" && <div className="surface min-w-0 rounded-lg p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div><h2 className="text-xl font-black">{t("skins.playerProfiles")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("skins.playerProfilesDescription")}</p></div>
           <button className="button-secondary focus-ring" disabled={loading} type="button" onClick={() => void load()}>{loading ? t("common.loading") : t("skins.refresh")}</button>
         </div>
-        {message ? <p className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm">{message}</p> : null}
-        <div className="mt-5 grid gap-5 xl:grid-cols-[300px_minmax(0,1fr)]">
-          <aside className="space-y-3">
+        <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[300px_minmax(0,1fr)]">
+          <aside className="min-w-0 space-y-3">
+            <label className="block text-sm">{t("skins.visibility")}
+              <select className="field" value={visibility} disabled={!canAdd} onChange={event => setVisibility(event.target.value as SkinVisibility)}>
+                <option value="private">{t("skins.visibilityPrivate")}</option>
+                <option value="unlisted">{t("skins.visibilityUnlisted")}</option>
+                <option value="public">{t("skins.visibilityPublic")}</option>
+              </select>
+            </label>
+            <p className="text-xs">{t("social.visibilityHint")}</p>
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
               <input className="field" disabled={!canAdd} maxLength={16} minLength={3} pattern="[A-Za-z0-9_]{3,16}" placeholder={t("skins.profileName")} value={newProfileName} onChange={(event) => setNewProfileName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createProfile(); } }} />
               <button aria-label={t("common.create")} className="button-primary focus-ring" disabled={!canCreate || busy === "create"} type="button" onClick={() => void createProfile()}>+</button>
@@ -383,48 +471,55 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
             </div>
           </aside>
 
-          {selected ? <div className="grid gap-5 lg:grid-cols-[minmax(280px,0.9fr)_minmax(320px,1.1fr)]">
+          {selected ? <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[minmax(280px,0.9fr)_minmax(320px,1.1fr)]">
             <section className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]">
-              <SkinViewerCanvas capeUrl={skinTextureURL(selected.cape)} className="h-[480px]" model={selected.skin?.model || "default"} skinUrl={skinTextureURL(selected.skin)} />
+              <p className="p-2 text-sm" role="status">{t(missingTexture ? "social.missingTexture" : dirtyTextures ? "social.preview" : "social.applied")}</p>
+              <SkinViewerCanvas capeUrl={skinTextureURL(previewCape)} className="h-[min(420px,48dvh)]" model={previewSkin?.model || "default"} skinUrl={skinTextureURL(previewSkin)} />
               <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] bg-[var(--panel)] p-3"><span className="min-w-0 truncate font-mono text-xs text-[var(--muted)]">{selected.publicId}</span><Link className="text-sm font-black text-[var(--accent)]" href={`/players/${selected.publicId}`}>{t("skins.openPublicProfile")}</Link></div>
             </section>
-            <fieldset className="min-w-0 space-y-4" disabled={!canWrite}>
+            <fieldset className="min-w-0 space-y-4" disabled={!canWrite || !readable.profiles}>
+              {!!conflicts.length && <div role="alert" className="grid gap-2 [overflow-wrap:anywhere]">
+                <p>{t("social.profileConflict")}</p>
+                {conflicts.map(key => <p key={key}>{t("skins." + ({ name: "profileName", bio: "profileBio", visibility: "visibility", isDefault: "makeDefault", skinId: "skinSlot", capeId: "capeSlot" })[key])} · {String(saved[key])} → {String(draft[key])}</p>)}
+                <button type="button" className="button-secondary focus-ring" onClick={() => setChanges({ ...changes, [selectedId]: { base: saved, patch: edits.patch } })}>{t("social.keep")}</button>
+              </div>}
+              {(dirtyInfo || dirtyTextures) && <button type="button" className="button-secondary focus-ring" onClick={() => resetFields([...info, ...slots])}>{t("social.reset")}</button>}
               <section className="rounded-lg border border-[var(--line)] p-4">
                 <h3 className="font-black">{t("skins.profileSettings")}</h3>
                 <div className="mt-3 grid gap-3">
-                  <label className="text-sm font-bold">{t("skins.profileName")}<input className="field mt-1" maxLength={16} minLength={3} pattern="[A-Za-z0-9_]{3,16}" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
+                  <label className="text-sm font-bold">{t("skins.profileName")}<input className="field mt-1" maxLength={16} minLength={3} pattern="[A-Za-z0-9_]{3,16}" value={draft.name} onChange={(event) => changeField("name", event.target.value)} /></label>
                   <div className="text-sm font-bold">
                     <label htmlFor={bioId}>{t("skins.profileBio")}</label>
-                    <textarea id={bioId} className="field mt-1 min-h-20" aria-invalid={!validBio} aria-describedby={validBio ? undefined : `${bioId}-error`} value={draft.bio} onChange={(event) => setDraft({ ...draft, bio: event.target.value })} />
+                    <textarea id={bioId} className="field mt-1 min-h-20" aria-invalid={!validBio} aria-describedby={validBio ? undefined : `${bioId}-error`} value={draft.bio} onChange={(event) => changeField("bio", event.target.value)} />
                     {!validBio && <span id={`${bioId}-error`} role="alert">{t("skins.profileBioLimit")}</span>}
                   </div>
-                  <label className="text-sm font-bold">{t("skins.visibility")}<select className="field mt-1" value={draft.visibility} onChange={(event) => setDraft({ ...draft, visibility: event.target.value as SkinVisibility })}><option value="public">{t("skins.visibilityPublic")}</option><option value="unlisted">{t("skins.visibilityUnlisted")}</option><option value="private">{t("skins.visibilityPrivate")}</option></select></label>
-                  <label className="flex items-center gap-2 text-sm font-bold"><input checked={draft.isDefault} type="checkbox" onChange={(event) => setDraft({ ...draft, isDefault: event.target.checked })} />{t("skins.makeDefault")}</label>
-                  <button className="button-primary focus-ring" disabled={!validBio || !playerProfileNamePattern.test(draft.name.trim()) || busy === "profile"} type="button" onClick={() => void saveProfile()}>{busy === "profile" ? t("skins.saving") : t("skins.saveProfile")}</button>
+                  <label className="text-sm font-bold">{t("skins.visibility")}<select className="field mt-1" value={draft.visibility} onChange={(event) => changeField("visibility", event.target.value as SkinVisibility)}><option value="public">{t("skins.visibilityPublic")}</option><option value="unlisted">{t("skins.visibilityUnlisted")}</option><option value="private">{t("skins.visibilityPrivate")}</option></select></label>
+                  <label className="flex items-center gap-2 text-sm font-bold"><input checked={draft.isDefault} type="checkbox" onChange={(event) => changeField("isDefault", event.target.checked)} />{t("skins.makeDefault")}</label>
+                  <button className="button-primary focus-ring" disabled={!dirtyInfo || !!conflicts.length || !validBio || !playerProfileNamePattern.test(draft.name.trim()) || busy === "profile"} type="button" onClick={() => void saveProfile()}>{busy === "profile" ? t("skins.saving") : t("skins.saveProfile")}</button>
                 </div>
               </section>
               <section className="rounded-lg border border-[var(--line)] p-4">
                 <h3 className="font-black">{t("skins.textureSlots")}</h3>
                 <div className="mt-3 grid gap-3">
-                  <label className="text-sm font-bold">{t("skins.skinSlot")}<select className="field mt-1" value={skinId} onChange={(event) => setSkinId(event.target.value)}><option value="">{t("skins.none")}</option>{skins.map((item) => <option key={item.publicId} value={item.publicId}>{item.name} · {item.model === "slim" ? t("skins.modelSlim") : t("skins.modelDefault")}</option>)}</select></label>
-                  <label className="text-sm font-bold">{t("skins.capeSlot")}<select className="field mt-1" value={capeId} onChange={(event) => setCapeId(event.target.value)}><option value="">{t("skins.none")}</option>{capes.map((item) => <option key={item.publicId} value={item.publicId}>{item.name}</option>)}</select></label>
-                  <button className="button-primary focus-ring" disabled={busy === "textures"} type="button" onClick={() => void saveTextures()}>{busy === "textures" ? t("skins.saving") : t("skins.saveTextures")}</button>
+                  <label className="text-sm font-bold">{t("skins.skinSlot")}<select className="field mt-1" value={skinId} onChange={(event) => changeField("skinId", event.target.value)}><option value="">{t("skins.none")}</option>{skinId && !previewSkin && <option disabled value={skinId}>{skinId}</option>}{skins.map((item) => <option key={item.publicId} value={item.publicId}>{item.name} · {item.model === "slim" ? t("skins.modelSlim") : t("skins.modelDefault")}</option>)}</select></label>
+                  <label className="text-sm font-bold">{t("skins.capeSlot")}<select className="field mt-1" value={capeId} onChange={(event) => changeField("capeId", event.target.value)}><option value="">{t("skins.none")}</option>{capeId && !previewCape && <option disabled value={capeId}>{capeId}</option>}{capes.map((item) => <option key={item.publicId} value={item.publicId}>{item.name}</option>)}</select></label>
+                  <button className="button-primary focus-ring" disabled={!dirtyTextures || !!conflicts.length || missingTexture || busy === "textures"} type="button" onClick={() => void saveTextures()}>{busy === "textures" ? t("skins.saving") : t("skins.saveTextures")}</button>
                 </div>
               </section>
               <button className="text-sm font-bold text-[var(--red)] hover:underline" disabled={busy === "delete-profile"} type="button" onClick={() => void removeProfile()}>{t("skins.deleteProfile")}</button>
             </fieldset>
           </div> : null}
         </div>
-      </div>
+      </div>}
 
-      <section className="surface rounded-lg p-5">
+      {panel === "wardrobe" && <section className="surface min-w-0 rounded-lg p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-3"><h2 className="text-xl font-black">{t("skins.wardrobe")}</h2>{readable.wardrobe && <span className="text-xs text-[var(--muted)]">{t("skins.wardrobeLoaded", { loaded: wardrobe.length, total: wardrobeTotal })}</span>}</div>
         <p className="mt-1 text-sm text-[var(--muted)]">{t("skins.wardrobeDescription")}</p>
         {wardrobe.length ? <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{wardrobe.map((texture) => <article className="overflow-hidden rounded-lg border border-[var(--line)]" key={texture.publicId}><Link href={`/skins/${texture.publicId}`}><SkinPreview2D className="h-48 w-full p-4" kind={texture.kind} label={texture.name} model={texture.model} src={skinTextureURL(texture)} /></Link><div className="p-3"><div className="flex items-start justify-between gap-2"><span className="min-w-0"><Link className="block truncate font-black hover:text-[var(--accent)]" href={`/skins/${texture.publicId}`}>{texture.name}</Link><span className="text-xs text-[var(--muted)]">{texture.kind === "cape" ? t("skins.kindCape") : texture.model === "slim" ? t("skins.modelSlim") : t("skins.modelDefault")}</span></span><button className="text-xs font-bold text-[var(--red)]" disabled={busy === `wardrobe:${texture.publicId}`} type="button" onClick={() => void removeWardrobeItem(texture)}>{t("common.delete")}</button></div></div></article>)}</div> : readable.wardrobe ? <p className="mt-5 rounded-lg border border-dashed border-[var(--line)] p-10 text-center text-sm text-[var(--muted)]">{t("skins.wardrobeEmpty")}</p> : null}
         {wardrobeHasMore ? <div className="mt-5 text-center"><button className="button-secondary focus-ring" disabled={Boolean(busy)} type="button" onClick={() => void loadMoreWardrobe()}>{busy === "wardrobe:more" ? t("common.loading") : t("skins.wardrobeLoadMore")}</button></div> : null}
-      </section>
+      </section>}
 
-      <section className="surface rounded-lg p-5">
+      {panel === "launcher" && <section className="surface min-w-0 rounded-lg p-5 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center gap-3"><h2 className="text-xl font-black">{t("skins.launcherLogin")}</h2>{readable.service && <span className={`rounded-full px-2.5 py-1 text-xs font-black ${service?.launcher?.enabled ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-[var(--panel-subtle)] text-[var(--muted)]"}`}>{service?.launcher?.enabled ? t("skins.launcherCredentialEnabled") : t("skins.launcherCredentialDisabled")}</span>}</div>
         <p className="mt-1 max-w-4xl text-sm leading-6 text-[var(--muted)]">{t("skins.launcherDescription")}</p>
         {service?.launcher?.accountUuid ? <p className="mt-2 text-xs text-[var(--muted)]">{t("skins.launcherAccountId")}: <code>{service.launcher.accountUuid}</code></p> : null}
@@ -441,10 +536,11 @@ function UserPlayerProfilesSession({ token, canAdd, canWrite, canSetCredential }
           </div>
           <div>
             <h3 className="font-black">{t("skins.launcherSessions")}</h3>
+            {sessionError && <p role="alert">{sessionError} <button type="button" onClick={() => void refreshSessions()}>{t("common.retry")}</button></p>}
             <div className="mt-3 grid gap-2">{sessions.map((session) => <div className="rounded-lg border border-[var(--line)] p-3" key={String(session.id)}><div className="flex items-start justify-between gap-3"><span className="min-w-0"><strong className="block truncate">{session.deviceName || session.userAgent || t("skins.unknownDevice")}</strong><span className="mt-1 block text-xs text-[var(--muted)]">{t("skins.lastSeen")}: {formatTime(session.lastSeenAt || session.updatedAt || session.createdAt, locale)}{session.ip ? ` · ${session.ip}` : ""}</span></span><button className="text-xs font-bold text-[var(--red)]" disabled={busy === `session:${session.id}`} type="button" onClick={() => void revokeSession(session)}>{t("skins.revokeSession")}</button></div></div>)}{readable.sessions && sessions.length === 0 ? <p className="rounded-lg border border-dashed border-[var(--line)] p-8 text-center text-sm text-[var(--muted)]">{t("skins.noSessions")}</p> : null}</div>
           </div>
         </div>
-      </section>
+      </section>}
     </fieldset>
   );
 }

@@ -12,6 +12,7 @@ export function ContentLanguageSwitcher<TFields>({
   onChange,
   panelId,
   disabled = false,
+  errorIds,
   labels = {},
 }: {
   value: Locale;
@@ -19,6 +20,7 @@ export function ContentLanguageSwitcher<TFields>({
   onChange: (locale: Locale) => void;
   panelId?: string;
   disabled?: boolean;
+  errorIds?: Readonly<Record<string, string>>;
   labels?: LocalizationStatusLabels & { title?: string; unavailable?: string };
 }) {
   const { t } = useI18n();
@@ -51,14 +53,17 @@ export function ContentLanguageSwitcher<TFields>({
       <strong className="text-sm">{labels.title ?? t("common.language")}</strong>
       <LocalizationStatusBadge version={selectedVersion as LocalizationVersion<unknown> | undefined} labels={labels} />
     </div>
-    <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label={labels.title ?? t("common.language")}>
+    <div className="mt-3 flex flex-wrap gap-2" role={panelId ? "tablist" : "group"} aria-label={labels.title ?? t("common.language")}>
       {supportedLocales.map((item) => {
         const version = findLocalizationVersion(versions, item.code);
         const editableLocale = toEditableContentLanguage(item.code);
         const unavailable = !editableLocale || version?.editable === false;
         const selected = item.code === value;
+        const errorId = errorIds?.[item.code];
         return <button
-          aria-selected={selected}
+          aria-describedby={errorId}
+          aria-selected={panelId ? selected : undefined}
+          aria-pressed={panelId ? undefined : selected}
           aria-controls={panelId}
           className={`focus-ring rounded-md border px-3 py-2 text-left text-sm font-bold transition ${selected ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-subtle)] hover:border-[var(--accent)]"}`}
           disabled={disabled || unavailable}
@@ -68,14 +73,14 @@ export function ContentLanguageSwitcher<TFields>({
             if (node) buttonRefs.current.set(item.code, node);
             else buttonRefs.current.delete(item.code);
           }}
-          role="tab"
-          tabIndex={selected ? 0 : -1}
+          role={panelId ? "tab" : undefined}
+          tabIndex={!panelId || selected ? 0 : -1}
           title={unavailable ? labels.unavailable : undefined}
           type="button"
           onClick={() => onChange(item.code)}
           onKeyDown={(event) => moveFocus(event, item.code)}
         >
-          <span className="block">{item.label}</span>
+          <span className="block">{item.label}{errorId && <span aria-hidden="true" className="ml-1 font-black text-[var(--red)]">!</span>}</span>
           {version?.provenance === "ai" ? <small className="mt-0.5 block font-black opacity-70">AI</small> : null}
           {version?.provenance === "human_corrected" ? <small className="mt-0.5 block font-black opacity-70">{labels.humanCorrected ?? `${t("common.edit")} ✓`}</small> : null}
         </button>;

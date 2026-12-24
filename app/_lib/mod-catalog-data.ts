@@ -135,7 +135,7 @@ export function baseProjectCatalogEntry(record: BaseCatalogProjectSource): BaseC
     stats: record.stats,
     name: record.primaryName,
     localizedName: record.secondaryName || record.primaryName,
-    abbreviation: record.abbreviation || record.primaryName,
+    abbreviation: record.abbreviation?.trim() || "",
     summary: record.summary,
     primaryCategory: record.primaryCategory,
     tags: record.tags,

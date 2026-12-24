@@ -55,6 +55,7 @@ export function AntiAbuseChallengeDialog({ challenge, busy, onCancel, onSubmit }
   const { t } = useI18n();
   const [answer, setAnswer] = useState("");
   const [widgetToken, setWidgetToken] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [widgetError, setWidgetError] = useState(false);
   const widget = useRef<HTMLDivElement>(null);
   const dialog = usePickerDialog(true);
@@ -86,7 +87,7 @@ export function AntiAbuseChallengeDialog({ challenge, busy, onCancel, onSubmit }
       cancelled = true;
       removeWidget?.();
     };
-  }, [challenge]);
+  }, [challenge, attempt]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -112,7 +113,7 @@ export function AntiAbuseChallengeDialog({ challenge, busy, onCancel, onSubmit }
             <input autoFocus className="field mt-2" inputMode="numeric" value={answer} onChange={(event) => setAnswer(event.target.value)} />
           </label>
         ) : <div className="mt-4" ref={widget} />}
-        {widgetError || (challenge.provider === "turnstile" && !challenge.siteKey) ? <p className="mt-3 text-sm font-bold text-red-600" role="alert">{t("antiAbuse.verificationUnavailable")}</p> : null}
+        {widgetError || (challenge.provider === "turnstile" && !challenge.siteKey) ? <p className="mt-3 text-sm font-bold text-red-600" role="alert">{t("antiAbuse.verificationUnavailable")} {challenge.siteKey && <button type="button" className="button-secondary focus-ring" disabled={busy} onClick={() => { setWidgetToken(""); setWidgetError(false); setAttempt(value => value + 1); }}>{t("common.retry")}</button>}</p> : null}
         <div className="mt-5 flex justify-end gap-2">
           <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={onCancel}>{t("common.cancel")}</button>
           <button className="button-primary focus-ring disabled:cursor-not-allowed disabled:opacity-50" disabled={busy || (challenge.provider === "proof" ? !answer.trim() : !widgetToken)} type="submit">

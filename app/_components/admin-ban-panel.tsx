@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { datetimeLocalToRFC3339 } from "../_lib/ban-end-time";
 import {
@@ -50,6 +50,10 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
   const [cursor, setCursor] = useState("");
   const [cursorHistory, setCursorHistory] = useState<string[]>([]);
   const [message, setMessage] = useState("");
+  const lock = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [receipt, setReceipt] = useState("");
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const banReasons = useBanReasons(token, locale, canCreate);
   const load = useCallback(
     (targetCursor = cursor, signal?: AbortSignal) => {
@@ -94,7 +98,7 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
   }
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canCreate || banReasons.loading || banReasons.error) return;
+    if (lock.current || !canCreate || banReasons.loading || banReasons.error) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     let endsAt: string | null;
@@ -104,8 +108,10 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
       setMessage(t("admin.governance.invalidBanEnd"));
       return;
     }
+    lock.current = true; setBusy(true); setMessage(""); setReceipt("");
     try {
-      await apiRequest(
+    try {
+      const accepted = await apiRequest<{ publicId: string }>(
         "/api/v1/admin/bans",
         {
           method: "POST",
@@ -120,6 +126,7 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
         },
         token,
       );
+      setReceipt(t("admin.governance.createBan") + " · " + accepted.publicId);
     } catch (error) {
       setMessage(errorMessage(error));
       return;
@@ -127,22 +134,25 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
     formElement.reset();
     setCursor("");
     setCursorHistory([]);
-    await load("");
+    if (!cursor) await load("");
+    } finally { lock.current = false; setBusy(false); }
   }
   async function revoke(id: string) {
-    if (!canRevoke) return;
+    if (lock.current || !canRevoke) return;
     const reason = window.prompt(t("admin.governance.revokeReason"));
     if (!reason) return;
+    lock.current = true; setBusy(true); setMessage(""); setReceipt("");
     try {
       await apiRequest(
         `/api/v1/admin/bans/${id}/revoke`,
         { method: "POST", body: JSON.stringify({ reason }) },
         token,
       );
+      setReceipt(t("siteAffairs.released") + " · " + id);
       await load();
     } catch (error) {
       setMessage(errorMessage(error));
-    }
+    } finally { lock.current = false; setBusy(false); }
   }
   return (
     <section>
@@ -150,11 +160,13 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
         title={t("admin.governance.bans")}
         description={t("admin.governance.bansDescription")}
       />
+      {receipt && <p role="status" className="wrap-anywhere">{receipt}</p>}
       {message ? <Notice text={message} /> : null}
       {canCreate && <form
         className="mt-5 grid gap-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5 md:grid-cols-2"
         onSubmit={create}
       >
+        <fieldset disabled={busy} className="contents">
         <input
           className="field"
           name="userId"
@@ -177,17 +189,20 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
           name="customReason"
           placeholder={t("admin.governance.customReason")}
         />
-        <input className="field" name="endsAt" type="datetime-local" />
+        <label>{t("admin.governance.banEnd")} · {timezone}<input className="field" name="endsAt" type="datetime-local" /></label>
+        <label className="md:col-span-2">{t("admin.governance.publicRecord")}
         <textarea
           className="field min-h-24 md:col-span-2"
           name="publicRecordMarkdown"
           placeholder={t("admin.governance.publicRecord")}
         />
+        </label><label className="md:col-span-2">{t("admin.governance.internalNote")}
         <textarea
           className="field min-h-20 md:col-span-2"
           name="internalNote"
           placeholder={t("admin.governance.internalNote")}
         />
+        </label>
         <button
           className="button-primary focus-ring md:col-span-2"
           disabled={banReasons.loading || Boolean(banReasons.error)}
@@ -195,6 +210,7 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
         >
           {t("admin.governance.createBan")}
         </button>
+        </fieldset>
       </form>}
       <div className="mt-5 grid gap-3">
         {page.items.map((item) => (
@@ -204,11 +220,12 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
           >
             <div className="flex flex-wrap justify-between gap-3">
               <div>
-                <strong>{item.username}</strong>
+                <strong className="wrap-anywhere">{item.username} · {item.userId} · {item.id}</strong>
+                <p>{new Date(item.startsAt).toLocaleString(locale)} — {item.endsAt ? new Date(item.endsAt).toLocaleString(locale) : t("siteAffairs.permanent")} · {timezone}</p>
                 <p className="mt-1 text-sm text-[var(--muted)]">
                   {item.reasonCode}
                   {item.customReason ? ` · ${item.customReason}` : ""} ·{" "}
-                  {item.status}
+                  {t(item.status === "temporary" ? "admin.governance.temporaryBan" : item.status === "unknown" ? "siteAffairs.unknownStatus" : "siteAffairs." + item.status)}
                 </p>
                 <p className="mt-2 text-sm">
                   <span className="font-bold">
@@ -248,11 +265,11 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
                 >
                   {t("admin.governance.publicView")}
                 </Link>
-                {canRevoke && item.status !== "released" ? (
+                {canRevoke && (item.status === "permanent" || item.status === "temporary") ? (
                   <button
                     className="button-secondary focus-ring"
                     type="button"
-                    onClick={() => void revoke(item.id)}
+                    disabled={busy} onClick={() => void revoke(item.id)}
                   >
                     {t("admin.governance.revoke")}
                   </button>
@@ -265,7 +282,7 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
       <div className="mt-4 flex justify-between">
         <button
           className="button-secondary focus-ring"
-          disabled={cursorHistory.length === 0}
+          disabled={busy || cursorHistory.length === 0}
           type="button"
           onClick={previousPage}
         >
@@ -273,7 +290,7 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
         </button>
         <button
           className="button-secondary focus-ring"
-          disabled={!page.hasMore || !page.nextCursor}
+          disabled={busy || !page.hasMore || !page.nextCursor}
           type="button"
           onClick={nextPage}
         >

@@ -45,3 +45,88 @@ export function parseRevisionPreview(value: unknown, revisionId: string): Revisi
   if (!check(value.snapshot) || (check === simple && value.snapshot.projectType !== entityType)) return invalid();
   return { id: revisionId, entityType, projectId: value.projectId, status: "pending", snapshot: value.snapshot };
 }
+
+type ReviewTarget = { id: string; source: string; modSiteId: string; title: string; creatorKind?: string };
+const routes = new Map(Object.entries({
+  blueprint: "blueprints", skin: "skins", tutorial: "tutorials", issue: "issues", news: "news", discussion: "discussions",
+  revision: "mods", mod_content: "mods", entry: "mods", mod: "mods", modpack: "modpacks", plugin: "plugins",
+  map: "maps", resource_pack: "resource-packs", shader_pack: "shaders", datapack: "datapacks", addon: "addons",
+}));
+
+export function contentReviewHistoryHref(item: ReviewTarget) {
+  const { source, modSiteId } = item;
+  if (!modSiteId) return "";
+  if (source === "changelog") return /^\/(?!\/)[\w/-]+$/.test(modSiteId) ? modSiteId + "?tab=changelog" : "";
+  if (modSiteId === "." || modSiteId === "..") return "";
+  const id = encodeURIComponent(modSiteId);
+  if (source === "creator") {
+    // The queue currently projects kind as the fixed SQL title prefix.
+    const kind = item.creatorKind ?? (/^Team: /.test(item.title) ? "team" : /^Author: /.test(item.title) ? "author" : "");
+    return kind === "team" ? "/teams/" + id : kind === "author" ? "/authors/" + id : "";
+  }
+  if (source === "export") return "/mods/" + id + "/history?importRevisionId=" + encodeURIComponent(item.id);
+  const route = routes.get(source);
+  if (!route) return "";
+  const detail = ["blueprint", "skin", "tutorial", "issue", "news", "discussion"].includes(source);
+  return "/" + route + "/" + id + (detail ? "" : "/history");
+}
+
+export type ReviewChange = { field: string; path: string; before?: unknown; after?: unknown };
+
+export function reviewChanges(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const changes: ReviewChange[] = [];
+  function compare(field: string, path: string, left: unknown, right: unknown) {
+    if (Object.is(left, right)) return;
+    if (Array.isArray(left) || Array.isArray(right)) {
+      const a = Array.isArray(left) ? left : [];
+      const b = Array.isArray(right) ? right : [];
+      const localized = field === "localizations" && [...a, ...b].every(value => isObject(value) && typeof value.locale === "string");
+      if (localized && new Set(a.map(value => value.locale)).size === a.length && new Set(b.map(value => value.locale)).size === b.length) {
+        const byLanguage = (rows: Record<string, unknown>[]) => Object.fromEntries(rows.map(row => [String(row.locale), row]));
+        compare(field, path, byLanguage(a), byLanguage(b));
+      } else {
+        for (let i = 0; i < Math.max(a.length, b.length); i++) compare(field, path + "[" + (i + 1) + "]", a[i], b[i]);
+      }
+    } else if (isObject(left) || isObject(right)) {
+      const a = isObject(left) ? left : {};
+      const b = isObject(right) ? right : {};
+      for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        compare(field, path + " · " + key, a[key], b[key]);
+      }
+    } else if (!((left == null || left === "") && (right == null || right === ""))) {
+      changes.push({ field, path, before: left, after: right });
+    }
+  }
+  for (const field of new Set([...Object.keys(after), ...Object.keys(before)])) {
+    if (field !== "baseRevisionId") compare(field, "", before[field], after[field]);
+  }
+  return changes;
+}
+
+const catalogFields = new Set(["operation", "reason", "kind", "publicId", "parentPublicId", "ownerModId", "defaultLocale", "localizations", "resource", "tag", "recipeType", "template", "recipe"]);
+const localizationFields = new Set(["subjectPublicId", "subjectType", "locale", "name", "summary", "contentMarkdown", "provenance", "sourceLocale", "sourceRevisionNo", "editable", "reviewStatus", "aiTaskId"]);
+
+export function parseCatalogPreview(value: unknown, id: string, aggregate: string) {
+  const invalid = () => { throw new Error("Invalid catalog proposal"); };
+  if (!isObject(value) || value.id !== id || !/^[a-z0-9]{9}$/.test(id) || value.aggregateType !== aggregate ||
+      value.status !== "pending" || typeof value.targetId !== "string" || !/^[a-z0-9]{9}$/.test(value.targetId)) return invalid();
+  const target = value.targetId;
+  function snapshot(row: unknown) {
+    if (!isObject(row)) return invalid();
+    if (aggregate === "catalog_localization") {
+      if (row.subjectPublicId !== target || typeof row.subjectType !== "string" || typeof row.locale !== "string" ||
+          !text(row.name) || !text(row.contentMarkdown) || Object.keys(row).some(k => !localizationFields.has(k))) return invalid();
+    } else {
+      const kind = String(row.kind);
+      if (!["resource", "tag", "recipe_type", "recipe_template", "recipe"].includes(kind) || aggregate !== "catalog_editor_" + kind ||
+          row.publicId !== target || Object.keys(row).some(k => !catalogFields.has(k))) return invalid();
+      const field = kind === "recipe_type" ? "recipeType" : kind === "recipe_template" ? "template" : kind;
+      if (row.operation !== "delete" && !isObject(row[field])) return invalid();
+    }
+    return row;
+  }
+  const before = value.before === null ? null : snapshot(value.before);
+  const after = snapshot(value.after);
+  if (before && (before.locale !== after.locale || before.subjectType !== after.subjectType)) return invalid();
+  return { target, before, after };
+}

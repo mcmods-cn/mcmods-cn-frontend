@@ -1,3 +1,5 @@
+import { contrast } from "./contrast.mts";
+import { assertViewport, phone, reachable, tabReachable } from "./viewport.mts";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { ProductionBrowserFixture, type APIHandler, type APIReply } from "./fixture.mts";
@@ -28,7 +30,7 @@ test("each home search category passes the original query to its existing catalo
       const keywords = form.getByRole("searchbox", { name: "Keywords" });
       assert.equal(await keywords.evaluate((input) => input === document.activeElement), true);
       await keywords.fill("  " + query + "  ");
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await assertViewport(page, page.viewportSize()!.width);
       const observed = page.waitForResponse(response => {
         const url = new URL(response.url());
         return url.pathname === "/api/v1/" + endpoint && url.searchParams.get("q") === query && (catalog !== "tutorials" || url.searchParams.get("kind") === "tutorial");
@@ -106,7 +108,7 @@ for (const collection of ["mods", "modpacks"]) {
     try {
       const { page } = browser;
       await page.goto(`${fixture.origin}/${collection}`);
-      const card = (name: string) => page.locator('article[role="link"]').filter({ hasText: name });
+      const card = (name: string) => page.locator('article[data-catalog-item]').filter({ has: page.locator("h3 a[href]") }).filter({ hasText: name });
       const measured = card(samples[0].name);
       const unrated = card(samples[1].name);
       const unmeasured = card(samples[2].name);
@@ -141,5 +143,100 @@ for (const collection of ["mods", "modpacks"]) {
       assert.equal(await unmeasured.getByText(/Modrinth download count/i).count(), 0);
       assert.deepEqual(reads, []);
     } finally { await browser.close(); }
+  });
+}
+
+for (const locale of ["zh-CN", "en-US"]) for (const theme of ["light", "dark"] as const) {
+  test("M-1541 M-1543 mobile bilingual result, reset and empty state " + locale + " " + theme, async () => {
+    const base = {
+      secondaryName: "", abbreviation: "CAT", summary: "Synthetic public catalog item", environment: "bothRequired",
+      primaryCategory: "technology", officialStatus: "active", sourceStatus: "open", license: "MIT", defaultLocale: "en-US",
+      updatedAt: "2026-11-20T12:00:00Z", createdAt: "2026-11-20T12:00:00Z", reviewStatus: "approved",
+      modrinthProjectId: "example-provider-id", tags: [], authors: [], compatibilities: [], searchKeywords: [],
+      modIds: [], galleryImages: [], relationshipGroups: [], links: [], hasGallery: false,
+    };
+    const title = "星河铁路扩展与货运网络 " + "IntercontinentalFreightNetwork".repeat(3);
+    const item = { ...base, id: "longcard01", uniqueId: "longcard01", siteId: "railway", primaryName: title,
+      secondaryName: "跨模组物流、列车控制及线路规划工具 · Interoperable Railway Scheduling and Route Planner",
+      tags: ["technology", "adventure", "magic", "decoration", "equipment"], updatedAt: "2026-10-01T00:00:00Z" };
+    const { page, close } = await fixture.page(req => {
+      if (req.path === "/api/v1/mods") return req.url.searchParams.get("q") === "missing" ? empty :
+        { data: { items: [item], total: 1, nextCursor: "", hasMore: false } };
+      return publicCatalog(req);
+    }, { ...phone, locale, colorScheme: theme, reducedMotion: "reduce" });
+    try {
+      await page.clock.setFixedTime(new Date("2026-12-01T12:00:00Z"));
+      await page.addInitScript(value => localStorage.setItem("mcmods-theme", value), theme);
+      await page.goto(fixture.origin);
+      const search = page.getByRole("search");
+      await search.getByRole("combobox").selectOption("/mods");
+      await search.getByRole("searchbox").fill("railway");
+      await search.getByRole("searchbox").press("Enter");
+      await page.waitForURL(url => url.pathname === "/mods" && url.searchParams.get("q") === "railway");
+      const card = page.locator('[data-catalog-item="railway"]');
+      const details = card.locator("a.button-primary");
+      const screenshot = async (target: typeof details) => {
+        await page.mouse.move(0, 0);
+        await target.evaluate(async el => {
+          (document.activeElement as HTMLElement)?.blur();
+          await document.fonts.ready;
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
+        // Compare only settled frames. A continuously changing component or
+        // any difference between equivalent states still fails the test.
+        const capture = () => target.screenshot({ animations: "disabled", caret: "hide", scale: "css" });
+        let previous = await capture();
+        for (let i = 0; i < 4; i++) {
+          const current = await capture();
+          if (current.equals(previous)) return current;
+          previous = current;
+        }
+        throw new Error("Search result did not settle");
+      };
+      await details.waitFor();
+      assert.equal(await page.locator("html").getAttribute("lang"), locale);
+      assert.equal(await page.locator("html").evaluate(el => el.classList.contains("dark")), theme === "dark");
+      await assertViewport(page);
+      await reachable(details);
+      await tabReachable(details);
+      for (const label of [card.locator("h3 a:visible").first(), card.locator("p:visible").first(), details, card.locator("button[aria-pressed]")]) {
+        const sample = await contrast(label);
+        assert(sample.ratio >= 4.5, JSON.stringify({ theme, locale, ...sample }));
+      }
+      assert.equal(await card.locator("h3 a:visible").first().textContent(), "[CAT] " + (locale === "zh-CN" ? item.secondaryName : title));
+      const queriedPixels = await screenshot(card);
+      let resetPixels: Buffer | undefined;
+      let emptyPixels: Buffer | undefined;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const input = page.locator("main form input").first();
+        await input.fill("missing");
+        await input.press("Enter");
+        await page.waitForURL(url => url.searchParams.get("q") === "missing");
+        const reset = page.getByRole("button", { name: /^(Reset search and filters|重置搜索和筛选)$/ }).last();
+        await reset.waitFor();
+        assert.equal(await card.count(), 0);
+        await assertViewport(page);
+        await reachable(reset);
+        const pixels = await screenshot(reset.locator(".."));
+        if (emptyPixels) assert(pixels.equals(emptyPixels), "Empty state changed between identical queries");
+        emptyPixels = pixels;
+        await reset.tap();
+        await page.waitForURL(url => url.pathname === "/mods" && !url.searchParams.has("q"));
+        await details.waitFor();
+        assert.equal(await page.locator("[data-catalog-item]").count(), 1);
+        await assertViewport(page);
+        await tabReachable(details);
+        const settled = await screenshot(card);
+        if (resetPixels) assert(settled.equals(resetPixels), "Result card changed after resetting filters");
+        resetPixels = settled;
+      }
+      await page.locator("main form input").first().fill("railway");
+      await page.locator("main form input").first().press("Enter");
+      await page.waitForURL(url => url.searchParams.get("q") === "railway");
+      await reachable(details);
+      await tabReachable(details);
+      assert((await screenshot(card)).equals(queriedPixels), "Result card changed on returning to the original query");
+    } finally { await close(); }
   });
 }

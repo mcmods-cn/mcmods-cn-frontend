@@ -24,7 +24,8 @@ test("public section pages increment ordinary cards and use the advancement grap
 });
 
 test("layout mutations load the authenticated compact snapshot", async () => {
-  const editor = await readFile(new URL("../_components/mod-content-layout-editor.tsx", import.meta.url), "utf8");
+  const editor = await readFile(new URL("../_components/mod-content-layout-editor.tsx", import.meta.url), "utf8") +
+    await readFile(new URL("../_components/editor/layout-data.ts", import.meta.url), "utf8");
   const workspace = await readFile(new URL("../_components/mod-content-workspace.tsx", import.meta.url), "utf8");
   assert.match(editor, /loadModContentLayoutSnapshot/);
   assert.match(workspace, /patchModContentLayout/);

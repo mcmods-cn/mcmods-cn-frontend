@@ -154,7 +154,15 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
       </header>
       <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-5">
         <div className="overflow-hidden rounded-lg border border-[var(--line)] bg-[linear-gradient(45deg,#d7dbd8_25%,transparent_25%),linear-gradient(-45deg,#d7dbd8_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#d7dbd8_75%),linear-gradient(-45deg,transparent_75%,#d7dbd8_75%)] bg-[length:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0px]">
-          <canvas className="block h-auto w-full cursor-move touch-none" height={canvasHeight} ref={canvasRef} width={canvasWidth}
+          <canvas tabIndex={0} aria-label={t("interaction.pan")} className="focus-ring block h-auto w-full cursor-move touch-none" height={canvasHeight} ref={canvasRef} width={canvasWidth}
+            onKeyDown={event => {
+              if (!crop || !imageSize || busy || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+              event.preventDefault();
+              const step = event.shiftKey ? 10 : 1;
+              const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+              const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+              setCrop({ ...crop, x: clamp(crop.x + dx, 0, imageSize.width - crop.width), y: clamp(crop.y + dy, 0, imageSize.height - crop.height) });
+            }}
             onPointerCancel={() => { dragRef.current = undefined; }} onPointerMove={move}
             onPointerDown={(event) => {
               if (!crop || !imageSize) return;
@@ -168,6 +176,7 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
             }}
             onPointerUp={(event) => { dragRef.current = undefined; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} />
         </div>
+        {crop && <output className="text-sm">{t("interaction.pan")} · X {Math.round(crop.x)} / Y {Math.round(crop.y)}</output>}
         <p className="mt-3 text-xs text-[var(--muted)]">{t("resourceEditor.cropHint", { size: `${minimumWidth} × ${minimumHeight}` })}</p>
         <label className="mt-4 grid gap-2 text-sm font-bold">
           <span className="flex items-center justify-between gap-3"><span>{t("resourceEditor.cropScale")}</span><output>{cropScale}%</output></span>

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { apiRequest } from "../_lib/api";
+import { apiRequest,ApiError } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import type { BackendModRecord } from "../_lib/mod-api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -20,20 +20,22 @@ function ModContentManagerSession({ siteId, importSource, versionId, createNew }
   const { t } = useI18n();
   const { ready, token, user } = useAuthSnapshot();
   const [mod, setMod] = useState<BackendModRecord>();
+  const [attempt,setAttempt]=useState(0);
+  const [denied,setDenied]=useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!ready || !token) return;
-    let cancelled = false;
-    apiRequest<BackendModRecord>(`/api/v1/mods/${encodeURIComponent(siteId)}/editor`, {}, token)
-      .then((value) => { if (!cancelled) setMod(value); })
-      .catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason)); });
-    return () => { cancelled = true; };
-  }, [ready, siteId, token]);
+    const controller=new AbortController();
+    apiRequest<BackendModRecord>(`/api/v1/mods/${encodeURIComponent(siteId)}/editor`, {signal:controller.signal}, token)
+      .then((value) => { if (!controller.signal.aborted) setMod(value); })
+      .catch((reason) => { if (controller.signal.aborted) return; setDenied(reason instanceof ApiError && (reason.status===401 || reason.status===403)); setError(reason instanceof Error ? reason.message : String(reason)); });
+    return ()=>controller.abort();
+  }, [attempt, ready, siteId, token]);
 
   if (!ready) return <PageFeedback title={t("common.loading")} />;
   if (!token || !user) return <LoginRequiredState nextPath={`/mods/${siteId}/data/edit`} description={t("modContent.managerLoginRequired")} />;
-  if (error) return <PageFeedback title={error || t("modContent.managerDenied")} tone="danger" action={<Link className="button-secondary focus-ring" href={`/mods/${encodeURIComponent(siteId)}`}>{t("modContent.managerBack", { name: siteId })}</Link>} />;
+  if (error) return <PageFeedback title={denied?t("modContent.managerDenied"):error} tone="danger" action={<div className="flex flex-wrap gap-2">{!denied && <button type="button" className="button-primary focus-ring" onClick={()=>{setError("");setAttempt(i=>i+1);}}>{t("common.retry")}</button>}<Link className="button-secondary focus-ring" href={`/mods/${encodeURIComponent(siteId)}`}>{t("modContent.managerBack", { name: siteId })}</Link></div>} />;
   if (!mod) return <PageFeedback title={t("common.loading")} />;
 
   return <main className="min-h-screen bg-[var(--background)] px-4 py-7 text-[var(--foreground)] lg:px-6">

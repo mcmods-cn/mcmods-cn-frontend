@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import { captureAuthenticatedSession, useAuthSnapshot } from "./auth";
 import { createDraftSaveQueue, draftEditorKey, newDraftStorageKey, type DraftSnapshot } from "./auto-draft-save-state";
-import { draftRecoveryPrefix, forgetDraftRecovery, readDraftRecovery, rememberDraftRecovery } from "./auto-draft-recovery";
+import { supersedeDraftRecovery, draftRecoveryPrefix, forgetDraftRecovery, readDraftRecovery, rememberDraftRecovery } from "./auto-draft-recovery";
 import { completeUserDraft, loadUserDraft, saveUserDraft } from "./draft-api";
 
 const autosaveIntervalMilliseconds = 15_000;
@@ -13,9 +13,11 @@ export type DraftCompletion = { projectKey: string; projectTitle: string; target
 type DraftWriter<T> = {
   update: (snapshot: DraftSnapshot<T>, enabled: boolean) => void;
   markEdited: () => void;
+  retry: () => void;
+  continuePublished: () => void;
   complete: (completion: DraftCompletion) => Promise<void>;
 };
-export type DraftRestoreChoice = { apply: () => void; dismiss: () => void; local: boolean };
+export type DraftRestoreChoice = { apply: () => void; dismiss: () => void; discard?: () => void; at: string; local: boolean };
 
 export function useAutoDraft<T extends object>({
   draftKey, projectKey, editUrl, enabled, kind, title, token, value, onRestore, matchesStoredDraft,
@@ -27,6 +29,7 @@ export function useAutoDraft<T extends object>({
   const owner = user?.id;
   const resumeId = useSearchParams().get("draft");
   const [status, setStatus] = useState<AutoDraftStatus>("idle");
+  const [recovery, setRecovery] = useState<"waiting" | "failed" | "ready">(resumeId ? "waiting" : "ready");
   const [savedAt, setSavedAt] = useState("");
   const [error, setError] = useState("");
   const [restoreChoice, setRestoreChoice] = useState<DraftRestoreChoice>();
@@ -48,14 +51,18 @@ export function useAutoDraft<T extends object>({
     const scope = new AbortController();
     const visible = () => !scope.signal.aborted && session.isCurrent();
     const storageKey = newDraftStorageKey(draftKey);
+    // A fresh writer owns a new draft key. Only acknowledged writes advance
+    // the revision, so a lost completion response retries the identical tuple.
+    let writeVersion = { generation: 1, baseRevision: 0, clientSequence: 1 };
     const prefix = draftRecoveryPrefix(owner, draftKey);
     const backupKey = prefix + storageKey;
     const interrupted = readDraftRecovery<T>(prefix);
-    let adoptedBackup = "";
+    let supersededThrough = 0;
     let current = latest.current.snapshot;
     let initialized = false;
     let available = latest.current.enabled;
     let restoring = false;
+    let restoreFailed = false;
     let comparedValue = "";
     let editedDuringRestore = false;
     let captureRestoredRender = false;
@@ -63,14 +70,18 @@ export function useAutoDraft<T extends object>({
     let completed = false;
     function clearBackup() {
       forgetDraftRecovery(backupKey);
-      if (adoptedBackup) forgetDraftRecovery(adoptedBackup);
-      adoptedBackup = "";
+      if (supersededThrough) supersedeDraftRecovery(prefix, supersededThrough);
     }
     const queue = createDraftSaveQueue(current, {
       isCurrent: session.isCurrent,
       save: async (snapshot, keepalive) => {
         if (visible()) setStatus("saving");
-        const result = await saveUserDraft({ ...snapshot, draftKey: storageKey }, sessionToken, keepalive);
+        const result = await saveUserDraft({ ...snapshot, ...writeVersion, draftKey: storageKey }, sessionToken, keepalive);
+        if (!Number.isSafeInteger(result.revision) || result.revision <= writeVersion.baseRevision ||
+            result.generation !== writeVersion.generation || result.clientSequence !== writeVersion.clientSequence) {
+          throw new Error("Invalid draft save receipt");
+        }
+        writeVersion = { generation: result.generation, baseRevision: result.revision, clientSequence: result.clientSequence + 1 };
         return result.updatedAt;
       },
       saved: (at, snapshot) => {
@@ -78,14 +89,14 @@ export function useAutoDraft<T extends object>({
         if (visible()) { setSavedAt(at); setError(""); setStatus("saved"); }
       },
       failed: (cause, latestSnapshot) => {
-        rememberDraftRecovery(backupKey, latestSnapshot.payload);
+        rememberDraftRecovery(prefix, backupKey, latestSnapshot.payload);
         if (visible()) { setError(cause instanceof Error ? cause.message : String(cause)); setStatus("error"); }
       },
     });
     function restore(payload: T, at: string, localKey = "") {
       if (!visible()) return;
       if (localKey) {
-        adoptedBackup = localKey;
+        supersededThrough = interrupted?.at ?? 0;
         queue.requireSave();
       } else {
         queue.acceptBaseline(payload);
@@ -93,17 +104,35 @@ export function useAutoDraft<T extends object>({
         captureRestoredRender = true;
       }
       latest.current.onRestore(payload);
+      restoreFailed = false; setRecovery("ready"); setError("");
       setSavedAt(at);
       setStatus("restored");
       setRestoreChoice(undefined);
     }
     function offer(payload: T, at: string, localKey = "") {
-      setRestoreChoice({ local: Boolean(localKey), apply: () => restore(payload, at, localKey), dismiss: () => {
+      setRestoreChoice({ local: Boolean(localKey), at, discard: localKey ? () => {
         if (!visible()) return;
+        forgetDraftRecovery(localKey);
+        setRestoreChoice(undefined);
+      } : undefined, apply: () => restore(payload, at, localKey), dismiss: () => {
+        if (!visible()) return;
+        if (localKey) supersededThrough = interrupted?.at ?? 0;
         setRestoreChoice(undefined);
       } });
     }
     const active: DraftWriter<T> = {
+      retry() {
+        if (!visible() || restoring || completion || completed) return;
+        if (!restoreFailed) { void queue.flush(); return; }
+        restoreFailed = false;
+        restoring = true;
+        void loadInitial();
+      },
+      continuePublished() {
+        if (!visible() || !restoreFailed) return;
+        restoreFailed = false;
+        setRecovery("ready"); setStatus("idle"); setError("");
+      },
       markEdited() { if (restoring) editedDuringRestore = true; },
       update(snapshot, formReady) {
         available = formReady;
@@ -126,7 +155,7 @@ export function useAutoDraft<T extends object>({
         if (completion) return completion;
         completion = queue.complete(async snapshot => {
           scope.signal.throwIfAborted();
-          await completeUserDraft({ ...snapshot, ...input, draftKey: storageKey }, sessionToken, scope.signal);
+          await completeUserDraft({ ...snapshot, ...input, ...writeVersion, draftKey: storageKey }, sessionToken, scope.signal);
           completed = true;
           clearBackup();
           if (visible()) { setStatus("idle"); setSavedAt(""); setError(""); }
@@ -148,27 +177,29 @@ export function useAutoDraft<T extends object>({
       if (!visible()) return;
       setStatus("idle"); setError(""); setSavedAt(""); setRestoreChoice(undefined);
       if (!resumeId) {
-        if (interrupted) offer(interrupted.payload, "", interrupted.key);
+        if (interrupted) offer(interrupted.payload, new Date(interrupted.at).toISOString(), interrupted.key);
         return;
       }
-      setStatus("restoring");
+      setRecovery("waiting"); setStatus("restoring");
       try {
         const draft = await loadUserDraft<T>(resumeId, sessionToken, scope.signal);
         if (!visible() || completion || completed) return;
         const source = draftEditorKey(draft.draftKey);
         const matches = latest.current.matchesStoredDraft?.(source, draft.payload) ?? (source === draftKey);
         if (!matches) throw new Error("draft editor does not match");
+        setRecovery("ready");
         if (editedDuringRestore || !available) {
           setStatus("idle");
           offer(draft.payload, draft.updatedAt);
         } else {
           restore(draft.payload, draft.updatedAt);
-          if (interrupted) offer(interrupted.payload, "", interrupted.key);
+          if (interrupted) offer(interrupted.payload, new Date(interrupted.at).toISOString(), interrupted.key);
         }
       } catch (cause) {
         if (visible()) {
+          restoreFailed = true; setRecovery("failed");
           setError(cause instanceof Error ? cause.message : String(cause)); setStatus("error");
-          if (interrupted) offer(interrupted.payload, "", interrupted.key);
+          if (interrupted) offer(interrupted.payload, new Date(interrupted.at).toISOString(), interrupted.key);
         }
       } finally { restoring = false; }
     }
@@ -177,7 +208,7 @@ export function useAutoDraft<T extends object>({
     const tick = () => { if (available && initialized && !restoring) void queue.flush(); };
     const flushOnExit = () => {
       if (!initialized || completed || (!queue.dirty() && !queue.hasPending())) return;
-      rememberDraftRecovery(backupKey, current.payload);
+      rememberDraftRecovery(prefix, backupKey, current.payload);
       if (!session.isCurrent() || completion) return;
       void queue.flush(true);
     };
@@ -198,5 +229,7 @@ export function useAutoDraft<T extends object>({
   const completeDraft = (completion: DraftCompletion) => writer.current?.complete(completion)
     ?? Promise.reject(new DOMException("Editor closed", "AbortError"));
   const markEdited = () => writer.current?.markEdited();
-  return { completeDraft, error, savedAt, status, restoreChoice, markEdited };
+  const retry = () => writer.current?.retry();
+  const continuePublished = () => writer.current?.continuePublished();
+  return { completeDraft, error, savedAt, status, restoreChoice, markEdited, retry, recovery, continuePublished };
 }

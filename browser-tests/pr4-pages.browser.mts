@@ -274,13 +274,13 @@ test("translation manager preserves missing entries on unusable AI output and ac
   let tasks=0;
   const browser=await fixture.page(({path,method})=>{
     if (path==="/api/v1/admin/ai/tasks" && method==="POST") { tasks++;return {data:{id:"task093",status:"queued"}}; }
-    if (path==="/api/v1/admin/ai/tasks/task093") return {data:{id:"task093",status:"completed",result:{items:[{key:"common.copyFailed",text:tasks===1?"wrong {姓名}":"Suggestion in target language"}]}}};
+    if (path==="/api/v1/admin/ai/tasks/task093") return {data:{id:"task093",status:"completed",result:{items:[{key:"apiErrors.invalidLanguageTag",text:tasks===1?"wrong {姓名}":"Suggestion in target language"}]}}};
   });
   try {
     const {page}=browser;
     await panel(page,"i18n","system");
     await page.getByRole("combobox",{name:/^Target language/}).selectOption("fr-FR");
-    await page.locator('input[placeholder*="key / text"]').fill("common.copyFailed");
+    await page.locator('input[placeholder*="key / text"]').fill("apiErrors.invalidLanguageTag");
     const button=page.getByRole("button",{name:"Complete with AI",exact:true});
     await button.click();
     await page.getByText(/No usable translation was returned/).waitFor();
@@ -321,7 +321,8 @@ test("switching review queues ignores a late claims read and locks paginated edi
     assert(await page.getByRole("button",{name:"Reject",exact:true}).first().isDisabled());
     writing.resolve();
     await page.getByText("second application",{exact:true}).waitFor({state:"detached"});
-    assert.equal(patches,1);assert.deepEqual(cursors,["","after",""]);
+    assert.equal(patches,1);assert.deepEqual(cursors,["","after"]);
+    await page.getByText("first application",{exact:true}).waitFor();
   } finally {claims.resolve({data:{items:[]}});writing.resolve();await browser.close();}
 });
 

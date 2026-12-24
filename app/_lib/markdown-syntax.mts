@@ -39,18 +39,22 @@ export function remarkSiteGfm(this: Processor, config: GfmConfig) {
   }
 }
 
-export function prepareMarkdownDefinitions(source: string, config: Pick<MarkdownRendererConfig, "abbreviations" | "footnotes">) {
+export function prepareMarkdownDefinitions(source: string, config: Pick<MarkdownRendererConfig, "abbreviations" | "footnotes">, protect?: (text: string) => string) {
   const abbreviations = new Map<string, string>();
+  const custom = protect && /\[(?:icon|vedio|video|geogebra|time|bluemap|intro|recipe):/i.test(source);
+  if (!custom && !(config.abbreviations && source.includes("*[")) && (config.footnotes || !source.includes("[^"))) {
+    return { text: source, abbreviations };
+  }
   const text = transformMarkdownOutsideCode(source, segment => {
     // A disabled footnote definition would otherwise become an invisible CommonMark link definition.
     if (!config.footnotes) segment = segment.replace(/(?<!\\)\[(?=\^[^\]\n]+\])/g, "\\[");
-    if (!config.abbreviations) return segment;
-    return segment.split("\n").filter(line => {
+    if (config.abbreviations) segment = segment.split("\n").map(line => {
       const definition = line.match(/^\*\[([^\]]+)]:\s+(.+)$/);
-      if (!definition) return true;
+      if (!definition) return line;
       abbreviations.set(definition[1], definition[2]);
-      return false;
+      return "";
     }).join("\n");
+    return custom ? protect(segment) : segment;
   });
   return { text, abbreviations };
 }

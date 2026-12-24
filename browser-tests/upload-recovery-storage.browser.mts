@@ -54,11 +54,19 @@ test("upload recovery releases its database after persisting multipart checkpoin
       }, file);
       const legacy = await store.readPersistedModExportUploadTask(oldKey, oldOwner);
       const migrated = { keys: Object.keys(legacy!.task.ticket!).sort(), uploadId: legacy!.task.ticket!.multipartUploadId,
-        parts: legacy!.task.completedPartNumbers, contents: await legacy!.file.text() };
+        parts: legacy!.task.completedPartNumbers, contents: await legacy!.file!.text() };
       await store.deletePersistedModExportUploadTask(oldKey, oldOwner);
       await store.updatePersistedModExportUploadTask(key, userPublicId, { completedPartNumbers: [1] }, attempt);
       const recovered = await store.readPersistedModExportUploadTask(key, userPublicId);
-      await store.deletePersistedModExportUploadTask(key, userPublicId, attempt);
+      const next = await store.claimUploadTask(recovered!.task);
+      await Promise.all([2, 3].map(part => store.updatePersistedModExportUploadTask(key, userPublicId, { completedPartNumbers: [part] }, next.attempt)));
+      const merged = await store.readPersistedModExportUploadTask(key, userPublicId);
+      const stale = await store.deletePersistedModExportUploadTask(key, userPublicId, attempt).then(() => false, error => error.name === "AbortError");
+      let observer = false;
+      await store.withUploadOwnership(key, async () => {
+        await store.withUploadOwnership(key, async () => { throw Error("second upload"); }, () => { observer = true; });
+      }, () => { throw Error("lock unavailable"); });
+      await store.deletePersistedModExportUploadTask(key, userPublicId, next.attempt);
       const afterDeletion = await store.readPersistedModExportUploadTask(key, userPublicId);
       // Make the second put fail synchronously after the task was queued, as a
       // browser may do when it cannot clone the selected File for this store.
@@ -70,7 +78,7 @@ test("upload recovery releases its database after persisting multipart checkpoin
       };
       let failure = "";
       try {
-        await store.createPersistedModExportUploadTask(failedTask, recovered!.file);
+        await store.createPersistedModExportUploadTask(failedTask, recovered!.file!);
       } catch (error) {
         if (error instanceof DOMException) failure = error.name;
       } finally {
@@ -94,15 +102,17 @@ test("upload recovery releases its database after persisting multipart checkpoin
         request.onsuccess = () => { request.result.close(); resolve("upgraded"); };
       });
       return {
-        migrated, name: recovered?.file.name,
+        stale, observer, merged: merged?.task.completedPartNumbers,
+        migrated, name: recovered?.file?.name,
         sameUpload: recovered?.task.subjectId === userPublicId && recovered.task.attempt === attempt && recovered.task.sha256 === sha256,
-        contents: await recovered?.file.text(),
+        contents: await recovered?.file?.text(),
         parts: recovered?.task.completedPartNumbers,
         deleted: afterDeletion === undefined, failure, taskCount,
         upgrade,
       };
     });
     assert.deepEqual(observed, {
+      stale: true, observer: true, merged: [1, 2, 3],
       migrated: { keys: ["contentType", "multipartUploadId", "objectKey", "originalName", "sha256", "sizeBytes"], uploadId: "legacy-parts", parts: [3], contents: "old" },
       name: "test.zip", sameUpload: true, contents: "fixture", parts: [1], deleted: true, failure: "DataCloneError", taskCount: 0, upgrade: "upgraded",
     });

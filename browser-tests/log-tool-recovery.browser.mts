@@ -32,7 +32,7 @@ test("OCT02 log save preserves new input and a history failure cannot become a f
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/tools/logs`);
-    await page.locator('a[title="log-actor-a"]').waitFor();
+    await page.locator('header button[title="log-actor-a"]').waitFor();
     const content = page.getByRole("textbox", { name: /Log content|日志内容/ });
     await content.fill("Original synthetic log");
     await page.getByRole("button", { name: /Redact and save|脱敏并保存/ }).click();
@@ -76,7 +76,7 @@ test("OCT02 log history clears on a cookie-session account change before the new
     await page.getByText("Actor A private log title", { exact: true }).waitFor();
     account = "log-actor-b";
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:log-actor-b" })));
-    await page.locator('a[title="log-actor-b"]').waitFor();
+    await page.locator('header button[title="log-actor-b"]').waitFor();
     assert.equal(await page.getByText("Actor A private log title", { exact: true }).count(), 0);
     await changed.promise;
     newHistory.resolve({ data: emptyHistory });
@@ -138,7 +138,7 @@ for (const change of ["switching accounts", "signing out"] as const) {
         await chunkStarted.promise;
         account = "other-account";
         await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:other-account" })));
-        await page.locator('a[title="other-account"]').waitFor();
+        await page.locator('header button[title="other-account"]').waitFor();
       } else {
         const source = await page.context().newPage();
         await source.goto(`${fixture.origin}/admin`);
@@ -182,7 +182,7 @@ test("a log selected before a cookie account switch cannot request a ticket or u
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/tools/logs`);
-    await page.locator('a[title="log-actor-a"]').waitFor();
+    await page.locator('header button[title="log-actor-a"]').waitFor();
     await page.getByRole("button", { name: "Upload files", exact: true }).click();
     await page.locator('input[type="file"]').setInputFiles({ name: "private.log", mimeType: "text/plain", buffer: Buffer.from("fixture private bytes") });
     await page.evaluate(() => {

@@ -71,7 +71,7 @@ const groupLabels = {
 
 type Gate = string | ((user: AuthUser | null) => boolean) | null;
 type Access = { read: boolean; write: boolean; execute: boolean };
-type Context = { user: AuthUser | null; token: string; title: string; access: Access };
+type Context = { stickerLimits: import("../_lib/sticker-preflight.mts").StickerLimits; user: AuthUser | null; token: string; title: string; access: Access };
 type AdminPanel = {
   group: keyof typeof groupLabels;
   title: string;
@@ -122,7 +122,7 @@ const definitions = {
   "reports": {
     group: "reviews", title: "admin.governance.reports", description: "admin.governance.reportsDescription",
     read: "report.review",
-    render: ({ token, user }) => <UnifiedReportAdminPanel token={token} canBan={hasPermission(user, "report.action.ban")} canDeleteTarget={hasPermission(user, "report.action.delete")} />,
+    render: ({ token, user }) => <UnifiedReportAdminPanel token={token} canViewSnapshot={hasPermission(user, "report.snapshot.view")} canBan={hasPermission(user, "report.action.ban")} canDeleteTarget={hasPermission(user, "report.action.delete")} />,
   },
   "bans": {
     group: "reviews", title: "admin.governance.bans", description: "admin.governance.bansDescription",
@@ -187,7 +187,7 @@ const definitions = {
   "stickers": {
     group: "content", title: "admin.stickers.title", description: "admin.stickers.description",
     read: "sticker.manage",
-    render: ({ token, user }) => <AdminStickerPanel token={token} canUploadImages={hasPermission(user, "sticker.upload") && hasPermission(user, "oss.write")} />,
+    render: ({ token, user, stickerLimits }) => <AdminStickerPanel limits={stickerLimits} token={token} canUploadImages={hasPermission(user, "sticker.upload") && hasPermission(user, "oss.write")} />,
   },
   "roles": {
     group: "permission", title: "admin.roles", description: "admin.rolesDesc",
@@ -241,11 +241,13 @@ const definitions = {
   },
   "activity-monitor": {
     group: "monitoring", title: "admin.community.activity", description: "admin.community.activityDescription",
-    read: "activity.read", write: "log.write",
-    render: ({ token, user, access }) => <>
-      <ActivityMonitorPanel token={token} />
-      {hasPermission(user, "log.read") && <AdminActivityRetentionPanel token={token} canWrite={access.write} canReadUsers={hasPermission(user, "user.read")} />}
-    </>,
+    read: "activity.read",
+    render: ({ token }) => <ActivityMonitorPanel token={token} />,
+  },
+  "activity-retention": {
+    group: "logs", title: "admin.activityRetention.title", description: "admin.activityRetention.description",
+    read: "log.read", write: "log.write",
+    render: ({ token, user, access }) => <AdminActivityRetentionPanel token={token} canWrite={access.write} canReadUsers={hasPermission(user, "user.read")} />,
   },
   "anti-abuse": {
     group: "monitoring", title: "antiAbuse.navTitle", description: "antiAbuse.navDescription",
@@ -260,7 +262,7 @@ const definitions = {
   "oss-files": {
     group: "oss", title: "admin.panels.ossFiles", description: "admin.nav.ossFilesDesc",
     read: "oss.read", write: "oss.write",
-    render: ({ token, access }) => <OSSFilesPanel token={token} canWrite={access.write} />,
+    render: ({ token, access }) => <OSSFilesPanel key={token} token={token} canWrite={access.write} />,
   },
   "oss-uploads": {
     group: "oss", title: "admin.panels.ossUploads", description: "admin.nav.ossUploadsDesc",
@@ -290,32 +292,32 @@ const definitions = {
   "logs-admin": {
     group: "logs", title: "admin.panels.logsAdmin", description: "admin.nav.logsAdminDesc",
     read: "log.read",
-    render: ({ token, title }) => <LogsPanel token={token} title={title} category="admin_operation" />,
+    render: ({ token, title, user }) => <LogsPanel canInspect={hasPermission(user, "log.write")} token={token} title={title} category="admin_operation" />,
   },
   "logs-permission": {
     group: "logs", title: "admin.panels.logsPermission", description: "admin.nav.logsPermissionDesc",
     read: "log.read",
-    render: ({ token, title }) => <LogsPanel token={token} title={title} category="permission_change" />,
+    render: ({ token, title, user }) => <LogsPanel canInspect={hasPermission(user, "log.write")} token={token} title={title} category="permission_change" />,
   },
   "logs-login": {
     group: "logs", title: "admin.panels.logsLogin", description: "admin.nav.logsLoginDesc",
     read: "log.read",
-    render: ({ token, title }) => <LogsPanel token={token} title={title} category="login_security" />,
+    render: ({ token, title, user }) => <LogsPanel canInspect={hasPermission(user, "log.write")} token={token} title={title} category="login_security" />,
   },
   "logs-api": {
     group: "logs", title: "admin.panels.logsApi", description: "admin.nav.logsApiDesc",
     read: "log.read",
-    render: ({ token, title }) => <LogsPanel token={token} title={title} category="api_access" />,
+    render: ({ token, title, user }) => <LogsPanel canInspect={hasPermission(user, "log.write")} token={token} title={title} category="api_access" />,
   },
   "logs-file-upload": {
     group: "logs", title: "admin.panels.logsFileUpload", description: "admin.nav.logsFileDesc",
     read: "log.read",
-    render: ({ token, title }) => <LogsPanel token={token} title={title} category="file_upload" />,
+    render: ({ token, title, user }) => <LogsPanel canInspect={hasPermission(user, "log.write")} token={token} title={title} category="file_upload" />,
   },
   "logs-ai": {
     group: "logs", title: "admin.panels.logsAi", description: "admin.nav.logsAiDesc",
     read: "log.read",
-    render: ({ token, title }) => <LogsPanel token={token} title={title} category="ai_call" />,
+    render: ({ token, title, user }) => <LogsPanel canInspect={hasPermission(user, "log.write")} token={token} title={title} category="ai_call" />,
   },
   "ai-providers": {
     group: "ai", title: "admin.panels.aiProviders", description: "admin.nav.aiProvidersDesc",
@@ -357,6 +359,7 @@ const definitions = {
       canReadUsers={access.read}
       canWrite={access.write}
       canReadBalances={hasPermission(user, "economy.read")}
+      canDiagnose={hasPermission(user, "user.diagnostics.read")}
       canAdjustBalances={hasPermission(user, "economy.balance.write")}
       canCreateUsers={access.write}
       canAssignInitialRoles={hasPermission(user, "permission.write")}

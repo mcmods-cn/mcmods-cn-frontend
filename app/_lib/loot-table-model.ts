@@ -109,23 +109,23 @@ export function withLootEntryQuantity(entry: LootTableRecord, count: unknown): L
   const functions = Array.isArray(entry.functions) ? [...entry.functions] : [];
   const index = functions.findIndex((value) => isLootSetCountFunction(record(value)));
   if (count === undefined) {
-    if (index < 0) return entry;
-    functions.splice(index, 1);
+    if (index < 0 && entry.count === undefined) return entry;
+    if (index >= 0) functions.splice(index, 1);
   } else if (index < 0) {
     functions.push({ function: "minecraft:set_count", count });
   } else {
     functions[index] = { ...record(functions[index]), count };
   }
   const next = { ...entry };
+  delete next.count;
   if (functions.length) next.functions = functions;
   else delete next.functions;
   return next;
 }
 
 export function lootEntryQuantity(entry: LootTableRecord) {
-  if (entry.count !== undefined) return formatLootNumber(entry.count);
-  const setCount = lootSetCountFunction(entry);
-  return setCount?.count !== undefined ? formatLootNumber(setCount.count) : "";
+  const count = lootSetCountFunction(entry)?.count ?? entry.count;
+  return count !== undefined ? formatLootNumber(count) : "";
 }
 
 export function formatLootNumber(value: unknown): string {

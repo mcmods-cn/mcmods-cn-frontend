@@ -18,9 +18,11 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
   const states: Array<{ value: { ready: boolean; token: string; user: User | null; logoutStatus?: string } }> = [];
   const effects: Array<() => void | (() => void)> = [];
   const requests: string[] = [];
+  const headers: Headers[] = [];
   const writes: { url: string; options?: RequestInit }[] = [];
   const harness = { states, effects, renderedToken: "", fetch: (url: string, options?: RequestInit) => {
     requests.push(url);
+    headers.push(new Headers(options?.headers));
     if (!isLogout(url)) return new Promise<Response>((resolve) => pending.push(resolve));
     writes.push({ url, options });
     return logout();
@@ -55,6 +57,7 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
     clearAuth: () => Promise<boolean>;
     signOutCurrentBrowserSession: () => Promise<boolean>;
     acceptOAuthSession: (isCurrent: () => boolean) => Promise<User | null>;
+    continueVerifiedLogin(token: string, initial: { signal: AbortSignal }): Promise<{ isCurrent(): boolean }>;
     captureAuthenticatedSession: (token: string, subject: string) => { signal: AbortSignal; isCurrent(): boolean };
     updateAuthProfile: (previous: { isCurrent(): boolean }, fields: { username: string }) => void;
     saveAuth: (value: { user: User; token?: string; sessionMarker?: string }) => void;
@@ -65,7 +68,7 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
   Reflect.set(globalThis, "fetch", harness.fetch);
   const oldWindow = Reflect.get(globalThis, "window");
   Reflect.set(globalThis, "window", fakeWindow);
-  return { auth, api, pending, fakeWindow, states, storage, requests, writes, mount(count: number, renderedToken = "") {
+  return { auth, api, pending, fakeWindow, states, storage, requests, headers, writes, mount(count: number, renderedToken = "") {
     harness.renderedToken = renderedToken;
     for (let index = 0; index < count; index++) auth.useAuthSnapshot();
     const cleanup = effects.splice(0).map((effect) => effect());
@@ -599,3 +602,54 @@ for (const profileFirst of [true, false]) {
     } finally { f.cleanup(); }
   });
 }
+
+test("a permission save can continue only under the same login after RBAC refresh", async () => {
+  const f = await fixture();
+  try {
+    const editor = user("editor");
+    f.auth.saveAuth({ user: editor, sessionMarker: marker("editor") });
+    f.mount(1);
+    const initial = f.auth.captureAuthenticatedSession("cookie-session", editor.id);
+    const post = f.api.backendFetch("/api/v1/admin/permissions", { method: "POST" });
+    f.pending.shift()!(new Response(null, { status: 204, headers: { "X-MCMods-RBAC-Version": "2" } }));
+    await post;
+    assert.equal(initial.signal.aborted, true);
+    const continued = f.auth.continueVerifiedLogin("cookie-session", initial);
+    f.pending.shift()!(response({ ...editor, rbacVersion: 2 }));
+    assert.ok((await continued).isCurrent());
+    f.auth.saveAuth({ user: editor, sessionMarker: marker("new-login") });
+    await assert.rejects(f.auth.continueVerifiedLogin("cookie-session", initial), { name: "AbortError" });
+  } finally { f.cleanup(); }
+});
+
+test("public GET omits JSON content-type and reversed 8/9/8 responses do not regress RBAC", async () => {
+  const f = await fixture();
+  try {
+    const versions: string[] = [];
+    f.fakeWindow.addEventListener("mcmods-permissions-changed", event => versions.push((event as CustomEvent).detail.rbacVersion));
+    for (const version of ["8", "9", "8", "9"]) {
+      const read = f.api.apiRequest("/api/v1/mods");
+      f.pending.shift()!(Response.json({ data: [] }, { headers: { "X-MCMods-RBAC-Version": version } }));
+      await read;
+      assert.equal(f.headers.at(-1)?.get("Accept"), "application/json");
+      assert.equal(f.headers.at(-1)?.has("Content-Type"), false);
+    }
+    assert.deepEqual(versions, ["9"]);
+  } finally { f.cleanup(); }
+});
+
+test("an empty successful identity envelope clears the old actor and remains retryable", async () => {
+  const f = await fixture();
+  try {
+    f.auth.saveAuth({ user: user("a") });
+    f.mount(1);
+    const refresh = f.auth.bootstrapAuth(true);
+    f.pending.shift()!(Response.json({}));
+    assert.equal(await refresh, null);
+    assert.equal(f.states[0].value.ready, false);
+    assert.equal(f.states[0].value.user, null);
+    const retry = f.auth.retryAuthentication();
+    f.pending.shift()!(response(user("b")));
+    assert.equal((await retry)?.id, "b");
+  } finally { f.cleanup(); }
+});

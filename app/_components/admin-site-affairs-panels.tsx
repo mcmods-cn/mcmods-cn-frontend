@@ -18,6 +18,7 @@ import {
   errorMessage,
   today,
 } from "./admin-governance-shared";
+import { useAdminDirty } from "./admin-navigation";
 import { MarkdownRenderer } from "./markdown-renderer";
 
 type AboutDraft = {
@@ -39,6 +40,24 @@ export function AboutAdminPanel({ token }: { token: string }) {
   const [message, setMessage] = useState("");
   const loadGeneration = useRef(0);
   const selectedLocale = useRef(locale);
+  const [drafts, setDrafts] = useState<Record<string, AboutDraft>>({});
+  const [original, setOriginal] = useState<AboutDraft>();
+  const bases = useRef(new Map<string, AboutDraft>());
+  const [remote, setRemote] = useState<AboutDraft>();
+  const [conflict, setConflict] = useState(false);
+  useAdminDirty(Object.keys(drafts).length > 0);
+  function change(value: AboutDraft | undefined) {
+    if (!value) return;
+    setDraft(value);
+    if (original && !bases.current.has(locale)) bases.current.set(locale, original);
+    if (value.title === original?.title && value.bodyMarkdown === original.bodyMarkdown) bases.current.delete(locale);
+    setDrafts(previous => {
+      const next = { ...previous };
+      if (value.title === original?.title && value.bodyMarkdown === original.bodyMarkdown) delete next[locale];
+      else next[locale] = value;
+      return next;
+    });
+  }
   const load = useEffectEvent(
     async (
       requestedLocale: string,
@@ -72,7 +91,10 @@ export function AboutAdminPanel({ token }: { token: string }) {
           }
           return;
         }
-        setDraft(value);
+        const local = drafts[requestedLocale];
+        setOriginal(value);
+        setDraft(local ?? value);
+        if (local && value.revision !== local.revision) { setRemote(value); setConflict(true); }
         setLoadError("");
       } catch (error) {
         if (
@@ -119,7 +141,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
     setDraft(undefined);
     setLoading(true);
     setLoadError("");
-    setPreview(false);
+    setPreview(false); setRemote(undefined); setConflict(false);
     if (clearMessage) setMessage("");
   }
 
@@ -136,7 +158,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
 
   async function save(publish: boolean) {
     const saveDraft = draft;
-    if (!canEdit || !saveDraft) return;
+    if (!canEdit || !saveDraft || conflict) return;
     setSaving(true);
     try {
       await apiRequest(
@@ -152,6 +174,8 @@ export function AboutAdminPanel({ token }: { token: string }) {
         },
         token,
       );
+      bases.current.delete(saveDraft.locale);
+      setDrafts(previous => { const next = { ...previous }; delete next[saveDraft.locale]; return next; });
       if (selectedLocale.current === saveDraft.locale) {
         setMessage(t("admin.governance.saved"));
         prepareLoad(false);
@@ -159,6 +183,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
       }
     } catch (error) {
       if (selectedLocale.current === saveDraft.locale) {
+        if (error instanceof ApiError && error.code === "SITE_PAGE_EDIT_CONFLICT") setConflict(true);
         setMessage(
           error instanceof ApiError && error.code === "SITE_PAGE_EDIT_CONFLICT"
             ? t("admin.governance.editConflict")
@@ -190,11 +215,24 @@ export function AboutAdminPanel({ token }: { token: string }) {
           {t("common.retry")}
         </button>
       ) : null}
+      {Object.keys(drafts).length > 0 && <p>{t("admin.ai.localDraft")} · {Object.keys(drafts).join(", ")}</p>}
+      {conflict && draft && <CompareDraft current={draft} latest={remote}
+        load={() => { retryLoad(); }}
+        apply={keep => {
+          if (!remote) return;
+          const base = bases.current.get(locale);
+          bases.current.set(locale, remote);
+          change(keep ? { ...remote,
+            title: draft.title === base?.title ? remote.title : draft.title,
+            bodyMarkdown: draft.bodyMarkdown === base?.bodyMarkdown ? remote.bodyMarkdown : draft.bodyMarkdown,
+          } : remote);
+          setConflict(false); setRemote(undefined); setMessage("");
+        }} />}
       <div className="mt-5 flex flex-wrap gap-2">
         <select
           className="field w-auto"
           value={locale}
-          onChange={(event) => changeLocale(event.target.value)}
+          disabled={saving} onChange={(event) => changeLocale(event.target.value)}
         >
           {supportedLocales.map((item) => (
             <option key={item.code} value={item.code}>
@@ -212,7 +250,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
         </button>
         <button
           className="button-secondary focus-ring"
-          disabled={!canEdit}
+          disabled={!canEdit || conflict}
           type="button"
           onClick={() => void save(false)}
         >
@@ -220,7 +258,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
         </button>
         <button
           className="button-primary focus-ring"
-          disabled={!canEdit}
+          disabled={!canEdit || conflict}
           type="button"
           onClick={() => void save(true)}
         >
@@ -232,7 +270,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
         disabled={!canEdit}
         value={draft?.title || ""}
         onChange={(event) =>
-          setDraft(draft ? { ...draft, title: event.target.value } : draft)
+          change(draft ? { ...draft, title: event.target.value } : draft)
         }
         placeholder={t("admin.governance.titleField")}
       />
@@ -241,7 +279,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
         disabled={!canEdit}
         value={draft?.bodyMarkdown || ""}
         onChange={(event) =>
-          setDraft(
+          change(
             draft ? { ...draft, bodyMarkdown: event.target.value } : draft,
           )
         }
@@ -297,6 +335,19 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
   const [pageError, setPageError] = useState("");
   const savePending = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [stored, setStored] = useState<Record<string, {
+    item?: AdminChangelog; date: string; drafts: Record<string, ChangelogLocaleDraft>; locale: string;
+  }>>({});
+  const [conflict, setConflict] = useState(false);
+  const [remote, setRemote] = useState<AdminChangelog>();
+  const [comparing, setComparing] = useState(false);
+  const key = editingItem?.id ?? "new";
+  const pendingDrafts = switchChangelogLocaleDraft({
+    currentDraft: { bodyMarkdown: body, publish, title }, currentLocale: locale, drafts: localeDrafts,
+    nextLocale: locale, translations: editingItem?.translations ?? {},
+  }).drafts;
+  const dirty = Object.keys(pendingDrafts).length > 0 || date !== (editingItem?.changeDate.slice(0, 10) ?? today());
+  useAdminDirty(dirty || Object.keys(stored).length > 0);
   const pageRequest = useRef<{ generation: number; controller?: AbortController }>({ generation: 0 });
   const load = useCallback(
     async (targetCursor = cursor) => {
@@ -335,15 +386,43 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
       requestScope.generation++;
     };
   }, [load]);
-  function edit(item: AdminChangelog) {
-    const value = changelogDraftForLocale(item.translations, locale);
-    setEditingItem(item);
-    setLocaleDrafts({});
-    setBaseUpdatedAt(item.updatedAt);
-    setDate(item.changeDate.slice(0, 10));
-    setPublish(value.publish);
-    setTitle(value.title);
-    setBody(value.bodyMarkdown);
+  function edit(target?: AdminChangelog, discard = false) {
+    if (saving || comparing) return;
+    const nextKey = target?.id ?? "new";
+    if (nextKey === key && !discard) return;
+    const next = { ...stored };
+    if (dirty && !discard) next[key] = { item: editingItem, date, drafts: pendingDrafts, locale };
+    const entry = next[nextKey];
+    delete next[nextKey];
+    setStored(next);
+    const item = entry?.item ?? target;
+    const language = entry?.locale ?? locale;
+    const value = changelogDraftForLocale(item?.translations ?? {}, language, entry?.drafts);
+    setEditingItem(item); setLocale(language);
+    setLocaleDrafts(entry?.drafts ?? {});
+    setBaseUpdatedAt(item?.updatedAt ?? "");
+    setDate(entry?.date ?? item?.changeDate.slice(0, 10) ?? today());
+    setPublish(value.publish); setTitle(value.title); setBody(value.bodyMarkdown);
+    setPreview(false); setMessage(""); setConflict(false); setRemote(undefined);
+  }
+  async function compare() {
+    if (!editingItem || comparing) return;
+    setComparing(true);
+    try {
+      const next = await apiRequest<AdminChangelog>("/api/v1/admin/site-affairs/changelogs/" + encodeURIComponent(editingItem.id), {}, token);
+      if (next.id !== editingItem.id || !next.updatedAt) throw new Error(t("common.loadFailed"));
+      setRemote(next);
+    } catch (error) { setMessage(errorMessage(error)); }
+    finally { setComparing(false); }
+  }
+  function resolve(keep: boolean) {
+    if (!remote) return;
+    const drafts = keep ? pendingDrafts : {};
+    const value = changelogDraftForLocale(remote.translations, locale, drafts);
+    if (!keep || date === editingItem?.changeDate.slice(0, 10)) setDate(remote.changeDate.slice(0, 10));
+    setEditingItem(remote); setBaseUpdatedAt(remote.updatedAt); setLocaleDrafts(drafts);
+    setTitle(value.title); setBody(value.bodyMarkdown); setPublish(value.publish);
+    setRemote(undefined); setConflict(false); setMessage("");
   }
   function changeChangelogLocale(nextLocale: string) {
     const switched = switchChangelogLocaleDraft({
@@ -361,7 +440,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
   }
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (savePending.current) return;
+    if (savePending.current || conflict || comparing) return;
     savePending.current = true;
     setSaving(true);
     const path = editingItem
@@ -385,7 +464,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
         },
         token,
       );
-      const remaining = { ...localeDrafts };
+      const remaining = { ...pendingDrafts };
       delete remaining[locale];
       const nextLocale = Object.keys(remaining)[0];
       setLocaleDrafts(remaining);
@@ -409,17 +488,19 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
           setBaseUpdatedAt(saved.updatedAt);
         }
       } else {
-        setEditingItem(undefined);
-        setBaseUpdatedAt("");
-        setTitle("");
-        setBody("");
-        setPublish(false);
+        const fresh = stored.new;
+        const initial = changelogDraftForLocale({}, fresh?.locale ?? locale, fresh?.drafts);
+        setEditingItem(undefined); setBaseUpdatedAt("");
+        setStored(previous => { const next = { ...previous }; delete next.new; return next; });
+        setLocale(fresh?.locale ?? locale); setLocaleDrafts(fresh?.drafts ?? {}); setDate(fresh?.date ?? today());
+        setTitle(initial.title); setBody(initial.bodyMarkdown); setPublish(initial.publish);
       }
       setCursor("");
       setCursorHistory([]);
       await load("");
       setMessage(t("admin.governance.saved"));
     } catch (error) {
+      if (error instanceof ApiError && error.code === "SITE_CHANGELOG_EDIT_CONFLICT") setConflict(true);
       setMessage(
         error instanceof ApiError &&
           error.code === "SITE_CHANGELOG_EDIT_CONFLICT"
@@ -449,7 +530,14 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
         description={t("admin.governance.changelogsDescription")}
       />
       {message ? <Notice text={message} /> : null}
-      <div className="mt-5 grid gap-5 xl:grid-cols-[360px_1fr]">
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className="button-secondary" disabled={saving || comparing || !editingItem} onClick={() => edit()}>{t("common.create")} {stored.new && "●"}</button>
+        <button type="button" className="button-secondary" disabled={saving || comparing || (!dirty && !editingItem)}
+          onClick={() => { if (!dirty || window.confirm(t("admin.ai.discardHelp"))) edit(undefined, true); }}>{t("common.cancel")}</button>
+        {dirty && <span>{t("admin.ai.localDraft")} · {Object.keys(pendingDrafts).join(", ") || date}</span>}
+      </div>
+      {conflict && <CompareDraft current={{ date, drafts: pendingDrafts }} latest={remote} load={compare} apply={resolve} />}
+      <div className="mt-5 grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-[360px_minmax(0,1fr)]">
         <div className="grid content-start gap-2">
           {pageLoading ? <p role="status">{t("common.loading")}</p> : null}
           {pageError ? (
@@ -468,7 +556,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
               type="button"
               onClick={() => edit(item)}
             >
-              <strong>{item.changeDate.slice(0, 10)}</strong>
+              <strong>{stored[item.id] && "● "}{item.changeDate.slice(0, 10)}</strong>
               <span className="ml-2 text-xs text-[var(--muted)]">
                 {item.translations[locale]?.status || item.status}
               </span>
@@ -497,7 +585,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
           </div>
         </div>
         <form
-          className="grid gap-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"
+          className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"
           onSubmit={save}
         >
           <fieldset disabled={saving} className="contents">
@@ -557,7 +645,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
             >
               {t("admin.governance.preview")}
             </button>
-            <button className="button-primary focus-ring" type="submit">
+            <button className="button-primary focus-ring" disabled={conflict || comparing} type="submit">
               {editingItem ? t("common.save") : t("common.create")}
             </button>
           </div>
@@ -571,4 +659,20 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
       </div>
     </section>
   );
+}
+
+function CompareDraft({ current, latest, load, apply }: { current: unknown; latest?: unknown; load: () => void; apply: (keep: boolean) => void }) {
+  const { t } = useI18n();
+  return <section className="surface grid min-w-0 grid-cols-1 gap-3 p-3" role="alert">
+    <strong>{t("admin.governance.editConflict")}</strong>
+    <button type="button" className="button-secondary" onClick={load}>{t("admin.ai.compareLatest")}</button>
+    {!!latest && <>
+      <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+        {[current, latest].map((value, i) => <div key={i}>{t(i ? "admin.ai.serverVersion" : "admin.ai.localDraft")}
+          <pre className="max-h-60 overflow-auto whitespace-pre-wrap wrap-anywhere">{JSON.stringify(value, null, 2)}</pre></div>)}
+      </div>
+      <button type="button" className="button-secondary" onClick={() => apply(true)}>{t("admin.ai.applyEdits")}</button>
+      <button type="button" className="button-secondary" onClick={() => apply(false)}>{t("admin.ai.discardEdits")}</button>
+    </>}
+  </section>;
 }

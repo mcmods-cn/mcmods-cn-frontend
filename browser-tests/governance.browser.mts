@@ -13,7 +13,7 @@ test("TEST048 real report panel claims, rejects a failed resolution and then com
   const mutations: Array<{ path: string; body: Record<string, unknown> }> = [];
   const browser = await fixture.page(({ path, method, body }) => {
     if (path === "/api/v1/admin/reports") return { data: { items: resolved ? [] : [{ id: "report048", targetType: "user", targetId: "target048", reporterName: "Reporter", reasonCode: "harassment", status: claimed ? "in_review" : "pending", createdAt: "2026-09-30T12:00:00Z" }], limit: 50, hasMore: false, nextCursor: "" } };
-    if (path === "/api/v1/admin/reports/report048") return { data: { id: "report048", targetType: "user", targetId: "target048", detail: "TEST048 selected immutable report", status: claimed ? "in_review" : "pending", reasonCode: "harassment", claimedByCurrentUser: claimed, canTakeover: false, evidence: [], reviews: [], actions: [], relatedReports: [] } };
+    if (path === "/api/v1/admin/reports/report048") return { data: { id: "report048", targetType: "user", targetId: "target048", lockVersion: claimed ? 2 : 1, detail: "TEST048 selected immutable report", status: resolved ? "resolved_invalid" : claimed ? "in_review" : "pending", reasonCode: "harassment", claimedByCurrentUser: claimed, canTakeover: false, evidence: [], reviews: [], actions: [], relatedReports: [] } };
     if (method === "POST" && path.endsWith("/claim")) {
       mutations.push({ path, body: JSON.parse(body) });
       claimed = true;
@@ -30,18 +30,21 @@ test("TEST048 real report panel claims, rejects a failed resolution and then com
   try {
     const { page } = browser;
     await navigateAdminPanel(page, fixture.origin, "Report review");
-    await page.getByRole("button", { name: /user · harassment/ }).click();
+    await page.getByRole("button", { name: /target048.*harassment/i }).click();
     await page.getByRole("button", { name: "Claim report", exact: true }).click();
+    page.on("dialog", dialog => void dialog.accept());
     await page.locator('select[name="conclusion"]').selectOption("invalid");
     await page.locator('textarea[name="note"]').fill("Test invalid report");
     await page.getByRole("button", { name: "Submit decision", exact: true }).click();
-    await page.getByText("TEST048 ownership changed; reload report", { exact: true }).waitFor();
+    await page.getByText(/TEST048 ownership changed; reload report/).waitFor();
     assert.equal(await page.locator('textarea[name="note"]').inputValue(), "Test invalid report", "failed mutation must preserve editable data");
     await page.getByRole("button", { name: "Submit decision", exact: true }).click();
-    await page.getByText("Select a report to inspect its snapshot, evidence, and actions.", { exact: true }).waitFor();
+    await page.getByText("This queue is empty", { exact: true }).waitFor();
+    await page.locator("fieldset p").filter({ hasText: /Resolved · invalid.*Harassment/i }).waitFor();
     assert.equal(mutations.filter(item => item.path.endsWith("/claim")).length, 1);
     assert.equal(resolutions, 2);
     for (const item of mutations.filter(item => item.path.endsWith("/resolve"))) {
+      assert.equal(item.body.expectedVersion, 2);
       assert.equal(item.body.conclusion, "invalid");
       assert.equal(item.body.deleteTarget, false);
       assert.equal(item.body.banUserId, "");
@@ -86,12 +89,12 @@ test("TEST048 another claimant cannot submit and deleted evidence cannot be open
   const browser = await fixture.page(({ path, method }) => {
     if (method !== "GET" && path.startsWith("/api/v1/admin/reports")) mutations.push(path);
     if (path === "/api/v1/admin/reports") return { data: { items: [{ id: "report048", targetType: "user", targetId: "target048", reporterName: "Reporter", reasonCode: "harassment", status: "in_review", createdAt: "2026-09-30T12:00:00Z" }], limit: 50, hasMore: false, nextCursor: "" } };
-    if (path === "/api/v1/admin/reports/report048") return { data: { id: "report048", targetType: "user", targetId: "target048", detail: "Another reviewer's claim", status: "in_review", reasonCode: "harassment", claimedByCurrentUser: false, claimedByName: "Other moderator", canTakeover: false, evidence: [{ public_id: "evidence1", original_name: "deleted-evidence.txt", scan_status: "clean", status: "deleted" }], reviews: [], actions: [], relatedReports: [] } };
+    if (path === "/api/v1/admin/reports/report048") return { data: { id: "report048", targetType: "user", targetId: "target048", lockVersion: 2, detail: "Another reviewer's claim", status: "in_review", reasonCode: "harassment", claimedByCurrentUser: false, claimedByName: "Other moderator", canTakeover: false, evidence: [{ public_id: "evidence1", original_name: "deleted-evidence.txt", scan_status: "clean", status: "deleted" }], reviews: [], actions: [], relatedReports: [] } };
   });
   try {
     const { page } = browser;
     await navigateAdminPanel(page, fixture.origin, "Report review");
-    await page.getByRole("button", { name: /user · harassment/ }).click();
+    await page.getByRole("button", { name: /target048.*harassment/i }).click();
     await page.getByText("Another reviewer's claim", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Submit decision", exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Take over report", exact: true }).count(), 0);

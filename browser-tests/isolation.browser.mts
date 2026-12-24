@@ -66,7 +66,7 @@ test("two users and two locales isolate HTML, RSC and prefetch responses and pai
         { name: "mcmods_session", value: "session-" + name, httpOnly: true, url: fixture.origin }]);
       const navigation = await browser.page.goto(fixture.origin + "/login");
       assert.ok(navigation);
-      await browser.page.locator('a[title="' + name + '"]').waitFor();
+      await browser.page.locator('header button[title="' + name + '"]').waitFor();
       assert.equal(await browser.page.locator("html").getAttribute("lang"), locale);
     }
     for (const index of [0, 1, 0, 1]) {

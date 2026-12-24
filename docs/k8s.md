@@ -29,8 +29,8 @@ containers:
 ## 缓存和滚动发布
 
 1. 入口禁止共享缓存 HTML、RSC、预取、用户接口及签名响应，保留查询串、Vary、RSC、Next-Router-State-Tree、Next-Router-Prefetch、Next-Url 及部署版本头。每个文档使用自己的 nonce。Worker 需重验证，公开配置每次读取。仅对哈希静态文件启用 immutable。
-2. 单机可不传 `NEXT_DEPLOYMENT_ID`。多副本对同一次构建使用相同版本，发布工作流默认提交 SHA。公开配置变更也要更换版本。两架构的 BUILD_ID、静态文件清单和公开参数摘要必须一致。按 OCI index digest 跨区部署，保留上一版 digest 和对应静态目录。
-3. `STATIC_UPLOAD_URL` 指向支持条件 PUT 与 GET 的 HTTPS 发布端点，`STATIC_UPLOAD_TOKEN` 只给发布步骤。按 `/<版本>/_next/static/<路径>` 上传，逐个回读 SHA-256，最后写 manifest.json。端点必须拒绝覆盖并执行 X-Retention-Days。既有文件内容不同会终止发布。未配置地址时从 native 制品取 static、manifest.json 和 BUILD_ID，先安装到静态源再切流。可用 `node scripts/static-release.mjs .next/static manifest.json "$NEXT_DEPLOYMENT_ID"` 重建清单或上传。
+2. 单机可不传 `NEXT_DEPLOYMENT_ID`。多副本对同一次构建使用相同版本，发布版本默认由提交 SHA 与按变量名排序的公开构建参数 SHA-256 前 40 位组成。显式指定版本时，公开配置变更需另选版本。只重跑失败任务时，按运行 ID、提交和架构选择最近成功且未过期的制品，按制品 ID 下载并核对归档摘要和构建身份。配置已变时须重新运行全部任务。两架构的 BUILD_ID、静态文件清单和公开参数摘要必须一致。按 OCI index digest 跨区部署，保留上一版 digest 和对应静态目录。
+3. `STATIC_UPLOAD_URL` 指向支持条件 PUT 与 GET 的 HTTPS 发布端点，`STATIC_UPLOAD_TOKEN` 只给发布步骤。先 GET 版本清单，已有清单不一致时中止。默认六路并行按 `/<版本>/_next/static/<路径>` 上传，瞬时错误最多重试三次，逐个回读 SHA-256，最后写 manifest.json。端点必须拒绝覆盖并执行 X-Retention-Days。既有文件内容不同会终止发布。未配置地址时从 native 制品取 static、manifest.json 和 BUILD_ID，先安装到静态源再切流。可用 `node scripts/static-release.mjs .next/static manifest.json "$NEXT_DEPLOYMENT_ID"` 重建清单或上传。
 4. Nginx 或 CDN 按合法的 `?dpl=` 匹配已发布版本目录，缓存键保留版本。Next 不负责按 dpl 找文件。无 dpl 时保留过渡期旧版本的哈希文件并集，禁止同一路径不同内容。入口先验证新旧清单中的全部 URL，两区确认后再放量。回退时切回上一个 digest 并保留两个版本。静态源保留窗口 `STATIC_RETENTION_DAYS` 默认 30 天，至少覆盖最长页面会话、缓存和回滚时间，旧请求归零后才可回收。GitHub 制品留存上限需另查仓库设置。
 5. `node scripts/check-build.mjs` 扫描公开产物和 Next 构建清单。单测验证地址拒绝规则。Chrome 回归可用 `MCMODS_PREVIOUS_BUILD` 指向上次构建的 BUILD_ID 和 static 所在目录，校验两版真实字节和回退。
 

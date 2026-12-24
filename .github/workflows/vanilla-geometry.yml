@@ -1,0 +1,29 @@
+name: Licensed vanilla geometry
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  torch:
+    runs-on: [self-hosted, vanilla-geometry]
+    timeout-minutes: 25
+    environment: vanilla-geometry
+    env:
+      MCMODS_BROWSER_CHANNEL: chrome
+      MCMODS_REQUIRE_VANILLA_GEOMETRY: "1"
+      MCMODS_TEST_VANILLA_GEOMETRY_ZIP: ${{ vars.VANILLA_GEOMETRY_ZIP }}
+      MCMODS_TEST_VANILLA_GEOMETRY_VERSION: ${{ vars.VANILLA_GEOMETRY_VERSION }}
+      MCMODS_TEST_VANILLA_GEOMETRY_SHA256: ${{ vars.VANILLA_GEOMETRY_SHA256 }}
+      NEXT_PUBLIC_API_BASE_URL: https://api.example.test
+      NEXT_PUBLIC_SITE_URL: https://www.example.test
+      NEXT_PUBLIC_YGGDRASIL_API_ROOT: https://api.example.test/api/yggdrasil/
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx next build
+      - run: node --test browser-tests/recipe-slot-pixels.browser.mts

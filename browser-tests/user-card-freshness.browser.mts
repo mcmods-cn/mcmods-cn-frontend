@@ -124,3 +124,45 @@ test("closing the last consumer cancels its read and reopening starts a fresh on
     await browser.close();
   }
 });
+
+test("explicit user cards stay open for keyboard navigation and fit a short visual viewport", async () => {
+  const { page, close } = await commentPage(() => publicCard("online"));
+  try {
+    await page.setViewportSize({ width: 390, height: 260 });
+    await page.goto(fixture.origin + "/discussions/" + postId);
+    const trigger = openCard(page, "comment01");
+    await page.getByRole("button", { name: "Test reviewer", exact: true }).waitFor();
+    await trigger.focus();
+    const panel = card(page, "comment01");
+    const profile = panel.getByRole("link");
+    await profile.waitFor();
+    await trigger.press("Enter");
+    await page.keyboard.press("Tab");
+    assert.ok(await profile.evaluate(el => document.activeElement === el));
+    assert.ok(await panel.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= visualViewport!.width && rect.top >= 0 && rect.bottom <= visualViewport!.height
+        && getComputedStyle(el).overflowY === "auto";
+    }));
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    assert.ok(await trigger.evaluate(el => document.activeElement === el));
+    assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+  } finally { await close(); }
+});
+
+test("preview activation dismisses an open sticker picker and disables insertion", async () => {
+  const { page, close } = await commentPage(() => publicCard("online"));
+  try {
+    await page.goto(fixture.origin + "/discussions/" + postId);
+    const trigger = page.getByRole("button", { name: "Stickers", exact: true }).first();
+    await trigger.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    // The native modal prevents pointer access to the toolbar. Trigger the
+    // same state transition programmatically while it is still on screen.
+    await page.getByRole("button", { name: "Preview", exact: true, includeHidden: true }).first().evaluate(el => (el as HTMLButtonElement).click());
+    await dialog.waitFor({ state: "hidden" });
+    assert.ok(await trigger.isDisabled());
+  } finally { await close(); }
+});

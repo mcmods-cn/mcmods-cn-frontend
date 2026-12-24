@@ -9,8 +9,6 @@ export async function createAITask(token: string, payload: object, signal?: Abor
   const lifetime = signal ? AbortSignal.any([signal, session.signal]) : session.signal;
   const intent = await pendingWrite(sessionStorage, session.subjectId, path, payload);
   const result = await withVerifiedSession(token, session, async () => {
-    // The list has no lookup by key. Only a same-key response can recover the receipt.
-    if (intent.replay) await apiRequest(path + "?limit=1", { signal: lifetime }, token);
     if (!session.isCurrent() || !intent.current()) throw new DOMException("Expired intent", "AbortError");
     return apiRequest<{ id: string; taskUid: string; status: string }>(path, {
       method: "POST", headers: { "Idempotency-Key": intent.key }, body: JSON.stringify(payload), signal: lifetime,
@@ -37,4 +35,33 @@ export async function resolveReport(token: string, reportId: string, payload: ob
     }, token);
   });
   intent.settle();
+}
+
+export async function submitAdminIntent<T>(token: string, path: string, payload: object) {
+  const session = captureAuthenticatedSession(token);
+  const intent = await pendingWrite(sessionStorage, session.subjectId, path, payload);
+  const receipt = await withVerifiedSession(token, session, async () => {
+    if (!intent.current()) throw new DOMException("Expired intent", "AbortError");
+    return apiRequest<T>(path, {
+      method: "POST", headers: { "Idempotency-Key": intent.key }, body: JSON.stringify(payload), signal: session.signal,
+    }, token);
+  });
+  intent.settle();
+  return receipt;
+}
+
+export async function runSeedCrawler(token: string, payload: object, signal?: AbortSignal) {
+  const session = captureAuthenticatedSession(token);
+  const path = "/api/v1/admin/seed-crawler/runs";
+  const lifetime = signal ? AbortSignal.any([signal, session.signal]) : session.signal;
+  const intent = await pendingWrite(sessionStorage, session.subjectId, path, payload);
+  const result = await withVerifiedSession(token, session, async () => {
+    if (!session.isCurrent() || !intent.current()) throw new DOMException("Expired intent", "AbortError");
+    return apiRequest<{ id: string; configRevision: number; dryRun: boolean; status: string }>(path, {
+      method: "POST", headers: { "Idempotency-Key": intent.key }, body: JSON.stringify(payload), signal: lifetime,
+    }, token);
+  }, lifetime);
+  if (!result.id || !Number.isSafeInteger(result.configRevision)) throw new Error("Missing task receipt");
+  intent.settle();
+  return result;
 }

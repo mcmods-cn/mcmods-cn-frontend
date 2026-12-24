@@ -35,67 +35,151 @@ export function CreatorPicker({
   const { t } = useI18n();
   const { token } = useAuthSnapshot();
   const [open, setOpen] = useState(false);
-  const [loadedRoles, setLoadedRoles] = useState<CreatorRole[]>([]);
-  const roles = initialRoles.length ? initialRoles : loadedRoles;
+  const [loadedRoles, setLoadedRoles] = useState<CreatorRole[]>();
+  const [roleError, setRoleError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const teams = useRef(new Map<string, BackendModAuthor["members"]>());
+  const roles = initialRoles.length ? initialRoles : (loadedRoles ?? []);
+
+  useEffect(() => {
+    teams.current.clear();
+  }, [open, token]);
 
   useEffect(() => {
     let cancelled = false;
     if (initialRoles.length) return;
-    apiRequest<{ items: CreatorRole[] }>("/api/v1/creator-roles")
+    const controller = new AbortController();
+    apiRequest<{ items: CreatorRole[] }>("/api/v1/creator-roles", { signal: controller.signal }, token || undefined)
       .then((result) => {
-        if (!cancelled) setLoadedRoles(result.items);
+        if (!cancelled) {
+          setLoadedRoles(result.items);
+          setRoleError(false);
+        }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setRoleError(true);
+      });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [initialRoles]);
+  }, [initialRoles.length, attempt, token]);
 
   function update(index: number, next: BackendModAuthor) {
-    onChange(value.map((item, itemIndex) => itemIndex === index ? next : item));
+    onChange(value.map((item, itemIndex) => (itemIndex === index ? next : item)));
   }
 
   return (
     <div className="@container grid min-w-0 gap-3">
+      {!initialRoles.length &&
+        (roleError ? (
+          <p role="alert">
+            {t("creators.loadFailed")}{" "}
+            <button
+              type="button"
+              className="button-secondary focus-ring"
+              onClick={() => {
+                setRoleError(false);
+                setAttempt(attempt + 1);
+              }}
+            >
+              {t("common.retry")}
+            </button>
+          </p>
+        ) : !loadedRoles ? (
+          <p role="status">{t("common.loading")}</p>
+        ) : !roles.length ? (
+          <p>{t("creators.noRole")}</p>
+        ) : null)}
       {value.length ? (
         <div className="grid gap-2">
           {value.map((author, index) => (
-            <div className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3" key={`${author.creatorId || author.name}:${index}`}>
-              <div className={`grid min-w-0 gap-3 ${allowTitle ? "@min-[760px]:grid-cols-[minmax(180px,1fr)_200px_minmax(180px,1fr)_auto]" : "@min-[620px]:grid-cols-[minmax(180px,1fr)_240px_auto]"}`}>
-                <div className="flex min-w-0 items-center gap-3">
-                <CreatorIdentityAvatar creator={{ avatarUrl: author.avatarUrl || "", name: author.name }} />
-                <div className="min-w-0">
-                  <p className="truncate font-black">{author.name}</p>
-                  <p className="truncate font-mono text-xs text-[var(--muted)]">
-                    {author.creatorId || t("creators.pendingEntity")} · {t(`creators.kinds.${author.kind || "author"}`)}
-                  </p>
-                </div>
-                </div>
-              <select
-                className="field min-w-0"
-                value={author.roleId ?? ""}
-                onChange={(event) => {
-                  const roleId = event.target.value || undefined;
-                  const role = roles.find((item) => item.id === roleId);
-                  update(index, { ...author, roleId, role: role?.name || "" });
-                }}
+            <div
+              className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3"
+              key={`${author.creatorId || author.name}:${index}`}
+            >
+              <div
+                className={`grid min-w-0 gap-3 ${allowTitle ? "@min-[760px]:grid-cols-[minmax(180px,1fr)_200px_minmax(180px,1fr)_auto]" : "@min-[620px]:grid-cols-[minmax(180px,1fr)_240px_auto]"}`}
               >
-                <option value="">{t("creators.noRole")}</option>
-                {roles.map((role) => <option disabled={allowMultipleRoles && value.some((member, i) => i !== index && member.creatorId === author.creatorId && member.roleId === role.id)} key={role.id} value={role.id}>{role.name}</option>)}
-              </select>
-              {allowTitle ? (
-                <input className="field min-w-0" placeholder={t("creators.memberTitle")} value={author.title ?? ""} onChange={(event) => update(index, { ...author, title: event.target.value })} />
-              ) : null}
-              <button className="button-secondary focus-ring" type="button" onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))}>
-                {t("common.delete")}
-              </button>
-              </div>
-              {allowMultipleRoles && author.roleId && roles.some((role) => !value.some((member) => member.creatorId === author.creatorId && (!member.roleId || member.roleId === role.id))) && (
-                <button className="button-secondary focus-ring mt-2" type="button" onClick={() => onChange([...value, { ...author, roleId: undefined, role: "", title: "" }])}>
-                  + {t("creators.addMemberRole")}
+                <div className="flex min-w-0 items-center gap-3">
+                  <CreatorIdentityAvatar creator={{ avatarUrl: author.avatarUrl || "", name: author.name }} />
+                  <div className="min-w-0">
+                    <p className="truncate font-black">{author.name}</p>
+                    <p className="truncate font-mono text-xs text-[var(--muted)]">
+                      {author.creatorId || t("creators.pendingEntity")} ·{" "}
+                      {t(`creators.kinds.${author.kind || "author"}`)}
+                    </p>
+                  </div>
+                </div>
+                <select
+                  className="field min-w-0"
+                  aria-label={author.name + " · " + t("creators.noRole")}
+                  disabled={!roles.length}
+                  value={author.roleId ?? ""}
+                  onChange={(event) => {
+                    const roleId = event.target.value || undefined;
+                    const role = roles.find((item) => item.id === roleId);
+                    update(index, { ...author, roleId, role: role?.name || "" });
+                  }}
+                >
+                  <option value="">{t("creators.noRole")}</option>
+                  {author.roleId && !roles.some((role) => role.id === author.roleId) && (
+                    <option value={author.roleId}>{author.role || author.roleId}</option>
+                  )}
+                  {roles.map((role) => (
+                    <option
+                      disabled={
+                        allowMultipleRoles &&
+                        value.some(
+                          (member, i) =>
+                            i !== index && member.creatorId === author.creatorId && member.roleId === role.id,
+                        )
+                      }
+                      key={role.id}
+                      value={role.id}
+                    >
+                      {role.name}
+                    </option>
+                  ))}
+                </select>
+                {allowTitle ? (
+                  <input
+                    className="field min-w-0"
+                    placeholder={t("creators.memberTitle")}
+                    value={author.title ?? ""}
+                    onChange={(event) => update(index, { ...author, title: event.target.value })}
+                  />
+                ) : null}
+                <button
+                  className="button-secondary focus-ring"
+                  type="button"
+                  onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))}
+                >
+                  {t("common.delete")}
                 </button>
-              )}
-              {author.kind === "team" && author.members?.length ? <div className="mt-3 border-t border-[var(--line)] pt-3"><CreatorTeamMemberGroup linkMembers={false} members={author.members} /></div> : null}
+              </div>
+              {allowMultipleRoles &&
+                author.roleId &&
+                roles.some(
+                  (role) =>
+                    !value.some(
+                      (member) =>
+                        member.creatorId === author.creatorId && (!member.roleId || member.roleId === role.id),
+                    ),
+                ) && (
+                  <button
+                    className="button-secondary focus-ring mt-2"
+                    type="button"
+                    onClick={() => onChange([...value, { ...author, roleId: undefined, role: "", title: "" }])}
+                  >
+                    + {t("creators.addMemberRole")}
+                  </button>
+                )}
+              {author.kind === "team" && author.members?.length ? (
+                <div className="mt-3 border-t border-[var(--line)] pt-3">
+                  <CreatorTeamMemberGroup linkMembers={false} members={author.members} />
+                </div>
+              ) : null}
             </div>
           ))}
         </div>
@@ -109,31 +193,55 @@ export function CreatorPicker({
       </button>
       {open ? (
         <CreatorPickerDialog
+          key={token}
           allowedKinds={allowedKinds}
           existing={new Set(value.map((item) => item.creatorId).filter(Boolean))}
           onClose={() => setOpen(false)}
           onInsert={async (creators, signal) => {
-            const additions = await Promise.all(creators.map(async (creator): Promise<BackendModAuthor> => {
-              const detail = creator.kind === "team"
-                ? await apiRequest<CreatorDetail>(`/api/v1/creators/${encodeURIComponent(creator.publicId)}`, { signal }, token || undefined)
-                : null;
+            const pending = creators.filter((c) => c.kind === "team" && !teams.current.has(c.publicId));
+            const failed: string[] = [];
+            const cache = teams.current;
+            await Promise.all(
+              Array.from({ length: Math.min(pending.length, 3) }, async () => {
+                while (!signal.aborted) {
+                  const creator = pending.shift();
+                  if (!creator) return;
+                  try {
+                    const detail = await apiRequest<CreatorDetail>(
+                      `/api/v1/creators/${encodeURIComponent(creator.publicId)}?limit=1`,
+                      { signal },
+                      token || undefined,
+                    );
+                    if (!signal.aborted)
+                      cache.set(
+                        creator.publicId,
+                        detail.members.map((member) => ({
+                          creatorId: member.creatorId,
+                          kind: "author",
+                          name: member.name,
+                          avatarUrl: member.avatarUrl,
+                          roleId: member.role.id,
+                          role: member.role.name,
+                          title: member.title,
+                        })),
+                      );
+                  } catch {
+                    failed.push(creator.name);
+                  }
+                }
+              }),
+            );
+            if (failed.length) throw new Error(t("creators.loadFailed") + " " + failed.join("、"));
+            const additions = creators.map((creator): BackendModAuthor => {
               return {
-              creatorId: creator.publicId,
-              kind: creator.kind,
-              name: creator.name,
-              avatarUrl: creator.avatarUrl,
-              role: "",
-              members: detail?.members.map((member) => ({
-                creatorId: member.creatorId,
-                kind: "author",
-                name: member.name,
-                avatarUrl: member.avatarUrl,
-                roleId: member.role.id,
-                role: member.role.name,
-                title: member.title,
-              })),
-            };
-            }));
+                creatorId: creator.publicId,
+                kind: creator.kind,
+                name: creator.name,
+                avatarUrl: creator.avatarUrl,
+                role: "",
+                members: cache.get(creator.publicId),
+              };
+            });
             if (signal.aborted) return;
             onChange([...value, ...additions]);
             setOpen(false);
@@ -160,16 +268,53 @@ function CreatorPickerDialog({
   const [kind, setKind] = useState<"" | CreatorKind>(allowedKinds.length === 1 ? allowedKinds[0] : "");
   const [query, setQuery] = useState("");
   const scope = JSON.stringify([allowedKinds, kind, query, token]);
-  const loadPage = useCallback((cursor: string, signal: AbortSignal) => loadCreatorPage<CreatorSummary>(
-    (path, requestSignal) => apiRequest(path, { signal: requestSignal }, token || undefined),
-    { limit: 40, kind, query, sort: "name", order: "asc" }, cursor, signal,
-  ), [kind, query, token]);
+  const loadPage = useCallback(
+    (cursor: string, signal: AbortSignal) =>
+      loadCreatorPage<CreatorSummary>(
+        (path, requestSignal) => apiRequest(path, { signal: requestSignal }, token || undefined),
+        { limit: 40, kind, query, sort: "name", order: "asc" },
+        cursor,
+        signal,
+      ),
+    [kind, query, token],
+  );
   const { page, error, refresh, loading, loadingMore, loadMore } = useCursorCollection({
-    scope, loadPage, debounceMs: 180, mergeItems: mergeCreatorPageItems<CreatorSummary>,
+    scope,
+    loadPage,
+    debounceMs: 180,
+    mergeItems: mergeCreatorPageItems<CreatorSummary>,
   });
   const [selected, setSelected] = useState<CreatorSummary[]>([]);
-  const [inserting, setInserting] = useState(false);
   const [insertError, setInsertError] = useState("");
+  const [created, setCreated] = useState<CreatorSummary>();
+  const [pending, setPending] = useState(false);
+  const [picker] = useState(() => crypto.randomUUID());
+  useEffect(() => {
+    if (!token || !("BroadcastChannel" in window)) return;
+    const channel = new BroadcastChannel("creator-picker:" + picker);
+    let active: AbortController | undefined;
+    channel.onmessage = ({ data }) => {
+      if (!/^[a-z0-9]{9}$/.test(data?.publicId) || !["pending", "approved"].includes(data.status)) return;
+      active?.abort();
+      setCreated(undefined);
+      setPending(data.status === "pending");
+      refresh();
+      if (data.status !== "approved") return;
+      const controller = (active = new AbortController());
+      apiRequest<CreatorDetail>(`/api/v1/creators/${data.publicId}`, { signal: controller.signal }, token)
+        .then(({ creator }) => {
+          if (!controller.signal.aborted && creator.publicId === data.publicId) setCreated(creator);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setInsertError(t("creators.loadFailed"));
+        });
+    };
+    return () => {
+      active?.abort();
+      channel.close();
+    };
+  }, [picker, refresh, t, token]);
+  const [inserting, setInserting] = useState(false);
   const message = insertError || (error ? apiErrorMessage(error, t, t("creators.loadFailed")) : "");
   const insertRequest = useRef<AbortController | null>(null);
 
@@ -179,17 +324,22 @@ function CreatorPickerDialog({
     if (!selected.length || insertRequest.current) return;
     const controller = new AbortController();
     insertRequest.current = controller;
-    setInserting(true); setInsertError("");
-    try { await onInsert(selected, controller.signal); }
-    catch (error) { if (!controller.signal.aborted) setInsertError(apiErrorMessage(error, t, t("creators.loadFailed"))); }
-    finally {
+    setInserting(true);
+    setInsertError("");
+    try {
+      await onInsert(selected, controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted) setInsertError(apiErrorMessage(error, t, t("creators.loadFailed")));
+    } finally {
       insertRequest.current = null;
       if (!controller.signal.aborted) setInserting(false);
     }
   }
 
   const selectedIDs = useMemo(() => new Set(selected.map((item) => item.publicId)), [selected]);
-  const available = useMemo(() => page?.items.filter(item => allowedKinds.includes(item.kind) && !existing.has(item.publicId)) ?? [], [allowedKinds, existing, page]);
+  const available = [created, ...(page?.items ?? []).filter((item) => item.publicId !== created?.publicId)].filter(
+    (item): item is CreatorSummary => !!item && allowedKinds.includes(item.kind) && !existing.has(item.publicId),
+  );
 
   return (
     <PickerDialog aria-label={t("creators.selectTitle")} className="p-4 backdrop:bg-black/50" onDismiss={onClose}>
@@ -199,41 +349,96 @@ function CreatorPickerDialog({
             <h2 className="text-xl font-black">{t("creators.selectTitle")}</h2>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("creators.selectDescription")}</p>
           </div>
-          <button className="button-secondary focus-ring" type="button" onClick={onClose}>{t("common.close")}</button>
+          <button className="button-secondary focus-ring" type="button" onClick={onClose}>
+            {t("common.close")}
+          </button>
         </header>
         <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4">
           <div className={`grid gap-2 ${allowedKinds.length > 1 ? "sm:grid-cols-[180px_1fr]" : ""}`}>
-            {allowedKinds.length > 1 ? <select className="field" value={kind} onChange={(event) => setKind(event.target.value as "" | CreatorKind)}>
-              <option value="">{t("creators.allKinds")}</option>
-              {allowedKinds.map((item) => <option key={item} value={item}>{t(`creators.kinds.${item}`)}</option>)}
-            </select> : null}
-            <input className="field" value={query} placeholder={t("creators.searchPlaceholder")} onChange={(event) => setQuery(event.target.value)} />
+            {allowedKinds.length > 1 ? (
+              <select
+                className="field"
+                value={kind}
+                onChange={(event) => setKind(event.target.value as "" | CreatorKind)}
+              >
+                <option value="">{t("creators.allKinds")}</option>
+                {allowedKinds.map((item) => (
+                  <option key={item} value={item}>
+                    {t(`creators.kinds.${item}`)}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <input
+              className="field"
+              value={query}
+              placeholder={t("creators.searchPlaceholder")}
+              onChange={(event) => setQuery(event.target.value)}
+            />
           </div>
+          {(pending || created) && (
+            <p role="status">{t(pending ? "creators.createdPending" : "creators.createdReady")}</p>
+          )}
           <div className="grid gap-2 sm:grid-cols-2">
             {available.map((creator) => (
-              <button className={`focus-ring flex min-w-0 items-center gap-3 rounded-lg border p-3 text-left ${selectedIDs.has(creator.publicId) ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] hover:border-[var(--accent)]"}`} key={creator.publicId} type="button" onClick={() => setSelected((current) => current.some((item) => item.publicId === creator.publicId) ? current.filter((item) => item.publicId !== creator.publicId) : [...current, creator])}>
+              <button
+                className={`focus-ring flex min-w-0 items-center gap-3 rounded-lg border p-3 text-left ${created?.publicId === creator.publicId ? "ring-2 ring-[var(--focus)]" : ""} ${selectedIDs.has(creator.publicId) ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] hover:border-[var(--accent)]"}`}
+                disabled={inserting}
+                key={creator.publicId}
+                type="button"
+                onClick={() =>
+                  setSelected((current) =>
+                    current.some((item) => item.publicId === creator.publicId)
+                      ? current.filter((item) => item.publicId !== creator.publicId)
+                      : [...current, creator],
+                  )
+                }
+              >
                 <CreatorIdentityAvatar creator={creator} />
                 <span className="min-w-0">
                   <span className="block truncate font-black">{creator.name}</span>
-                  <span className="block truncate text-xs text-[var(--muted)]">{t(`creators.kinds.${creator.kind}`)} · {creator.publicId}</span>
+                  <span className="block truncate text-xs text-[var(--muted)]">
+                    {t(`creators.kinds.${creator.kind}`)} · {creator.publicId}
+                  </span>
                 </span>
               </button>
             ))}
           </div>
-          {page?.nextCursor ? <button className="button-secondary focus-ring w-full" disabled={loadingMore} type="button" onClick={() => void loadMore()}>{loadingMore ? t("common.loading") : t("creators.loadMore")}</button> : null}
-          {!loading && !message && available.length === 0 ? <p className="py-5 text-center text-sm text-[var(--muted)]">{t("creators.noResults")}</p> : null}
-          {loading ? <p className="py-5 text-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
+          {page?.nextCursor ? (
+            <button
+              className="button-secondary focus-ring w-full"
+              disabled={loadingMore}
+              type="button"
+              onClick={() => void loadMore()}
+            >
+              {loadingMore ? t("common.loading") : t("creators.loadMore")}
+            </button>
+          ) : null}
+          {!loading && !message && available.length === 0 ? (
+            <p className="py-5 text-center text-sm text-[var(--muted)]">{t("creators.noResults")}</p>
+          ) : null}
+          {loading ? (
+            <p className="py-5 text-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p>
+          ) : null}
           <section className="border-t border-[var(--line)] pt-4">
             <h3 className="font-black">{t("creators.selected", { count: selected.length })}</h3>
             <div className="mt-3 flex min-h-14 gap-2 overflow-x-auto rounded-lg border border-dashed border-[var(--line)] p-2">
               {selected.map((creator) => (
-                <button className="focus-ring flex shrink-0 items-center gap-2 rounded-md bg-[var(--panel-subtle)] px-2 py-1 text-sm font-bold" key={creator.publicId} type="button" onClick={() => setSelected((current) => current.filter((item) => item.publicId !== creator.publicId))}>
+                <button
+                  className="focus-ring flex shrink-0 items-center gap-2 rounded-md bg-[var(--panel-subtle)] px-2 py-1 text-sm font-bold"
+                  disabled={inserting}
+                  key={creator.publicId}
+                  type="button"
+                  onClick={() => setSelected((current) => current.filter((item) => item.publicId !== creator.publicId))}
+                >
                   <CreatorIdentityAvatar creator={creator} />
                   <span>{creator.name}</span>
                   <span aria-hidden="true">×</span>
                 </button>
               ))}
-              {!selected.length ? <span className="self-center px-2 text-sm text-[var(--muted)]">{t("creators.noneSelected")}</span> : null}
+              {!selected.length ? (
+                <span className="self-center px-2 text-sm text-[var(--muted)]">{t("creators.noneSelected")}</span>
+              ) : null}
             </div>
           </section>
           {token ? (
@@ -241,19 +446,47 @@ function CreatorPickerDialog({
               <h3 className="font-black">{t("creators.quickCreate")}</h3>
               <p className="mt-1 text-sm text-[var(--muted)]">{t("creators.quickCreateDescription")}</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <Link className="button-primary focus-ring" href={allowedKinds.length === 1 && allowedKinds[0] === "team" ? "/teams/new" : "/authors/new"} rel="noopener noreferrer" target="_blank">
+                <Link
+                  className="button-primary focus-ring"
+                  href={
+                    (allowedKinds.length === 1 && allowedKinds[0] === "team" ? "/teams/new" : "/authors/new") +
+                    "#picker=" +
+                    picker
+                  }
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
                   {t("creators.openCreatePage")}
                 </Link>
-                <button className="button-secondary focus-ring" type="button" onClick={refresh}>{t("common.refresh")}</button>
+                <button className="button-secondary focus-ring" type="button" onClick={refresh}>
+                  {t("common.refresh")}
+                </button>
               </div>
             </section>
           ) : null}
-          {message ? <div className="rounded-lg border border-[var(--red)] p-3" role="alert"><p>{message}</p>
-            {!page && <button className="button-secondary focus-ring mt-2" type="button" onClick={refresh}>{t("common.retry")}</button>}</div> : null}
+          {message ? (
+            <div className="rounded-lg border border-[var(--red)] p-3" role="alert">
+              <p>{message}</p>
+              {!page && (
+                <button className="button-secondary focus-ring mt-2" type="button" onClick={refresh}>
+                  {t("common.retry")}
+                </button>
+              )}
+            </div>
+          ) : null}
         </div>
         <footer className="flex justify-end gap-2 border-t border-[var(--line)] p-4">
-          <button className="button-secondary focus-ring" type="button" onClick={onClose}>{t("common.cancel")}</button>
-          <button className="button-primary focus-ring" disabled={!selected.length || inserting} type="button" onClick={() => void insert()}>{inserting ? t("common.loading") : t("creators.insertSelected")}</button>
+          <button className="button-secondary focus-ring" type="button" onClick={onClose}>
+            {t("common.cancel")}
+          </button>
+          <button
+            className="button-primary focus-ring"
+            disabled={!selected.length || inserting}
+            type="button"
+            onClick={() => void insert()}
+          >
+            {inserting ? t("common.loading") : t(insertError ? "common.retry" : "creators.insertSelected")}
+          </button>
         </footer>
       </section>
     </PickerDialog>

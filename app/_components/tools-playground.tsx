@@ -1,8 +1,10 @@
 "use client";
 
-import { ChangeEvent, ClipboardEvent, DragEvent, FormEvent, RefObject, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import Image from "next/image";
 import { createPortal } from "react-dom";
+import { memo, useMemo, ChangeEvent, ClipboardEvent, DragEvent, FormEvent, RefObject, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import Image from "next/image";
+import { PickerDialog, dialogBody, dialogFooter } from "./picker-dialog";
+import { useToolPreview } from "./use-tool-preview";
 import { ApiError, apiRequest } from "../_lib/api";
 import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage.mts";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -20,7 +22,7 @@ import { createMarkdownEditorSession, editMarkdownEditorSession, synchronizeMark
 import { markdownForUploadedFile, uploadUserFileToOSS } from "../_lib/oss-upload";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { StickerPicker } from "./sticker-picker";
-import { indexMarkdownPreview, previewTargetForLine, markdownLineStarts, markdownLineAtOffset } from "../_lib/markdown-preview-position.mts";
+import { previewBlocks, indexMarkdownPreview, previewTargetForLine, markdownLineStarts, markdownLineAtOffset } from "../_lib/markdown-preview-position.mts";
 import { useTextareaSelection } from "../_lib/use-textarea-selection";
 
 type ViewMode = "edit" | "preview";
@@ -105,124 +107,79 @@ export function ToolsPlayground(props: ToolsPlaygroundProps = {}) {
   return <ToolsPlaygroundSession key={`${user?.id || "guest"}:${token || "guest"}:${props.embedded ? props.documentId : "standalone"}`} {...props} />;
 }
 
-function ToolsPlaygroundSession({ documentId, embedded = false, editorDescription, editorTitle, onBusyChange, onChange, uploadSource = "playground", value }: ToolsPlaygroundProps = {}) {
-  const { locale, t } = useI18n();
-  const { token, ready: authReady } = useAuthSnapshot();
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const selectAfterChange = useTextareaSelection(textareaRef);
-  const blueprintInputRef = useRef<HTMLInputElement | null>(null);
-  const previewRef = useRef<HTMLElement | null>(null);
-  const previewIndex = useRef<ReturnType<typeof indexMarkdownPreview> | null>(null);
-  const sourceIndex = useRef<{ text: string; starts: number[] } | null>(null);
-  useEffect(() => {
-    const preview = previewRef.current;
-    if (!preview) return;
-    const observer = new MutationObserver(() => { previewIndex.current = null; });
-    observer.observe(preview, {
-      subtree: true, childList: true, attributes: true,
-      attributeFilter: ["data-source-start-line", "data-source-end-line"],
-    });
-    return () => observer.disconnect();
-  }, []);
-  const previewPositionFrameRef = useRef<number | null>(null);
-  const drawioFrameRef = useRef<HTMLIFrameElement | null>(null);
-  const onChangeRef = useRef(onChange);
-  const onBusyChangeRef = useRef(onBusyChange);
-  const fileTransfer = useRef<AbortController | null>(null);
-  const uploadBatch = useRef(0);
-  const sessionActive = useRef(true);
-  useEffect(() => {
-    sessionActive.current = true;
-    return () => {
-      sessionActive.current = false;
-      if (fileTransfer.current) {
-        fileTransfer.current.abort();
-        onBusyChangeRef.current?.(false);
-      }
-    };
-  }, []);
+function usePlaygroundDraft(embedded: boolean, uploading: boolean, transfer: RefObject<AbortController | null>, markdown: string, markdownRef: RefObject<string>, replaceMarkdownState: (text: string) => void, setEditorMessage: (message: string) => void) {
+  const { t } = useI18n();
+  const { token, user, ready: authReady } = useAuthSnapshot();
+  const key = "mcmods:recovery:playground:" + (user?.id || "guest");
+  const dirty = useRef(false);
+  const pendingFiles = useRef<string[]>([]);
+  const [editedAt, setEditedAt] = useState("");
+  const [unsaved, setUnsaved] = useState(false);
   const draftSaveSessionIDRef = useRef("");
   const draftSaveCoordinatorRef = useRef(createMarkdownDraftSaveCoordinator(0));
   const draftSaveAbortRef = useRef<AbortController | null>(null);
   const saveTimer = useRef<number | undefined>(undefined);
   const failedMarkdown = useRef<string | null>(null);
   const lastPersistedMarkdownRef = useRef<string | null>(null);
-  const [markdown, setMarkdown] = useState(() => value ?? t("tools.playground.defaultMarkdown"));
-  const markdownRef = useRef(markdown);
-  const controlledSessionRef = useRef(createMarkdownEditorSession(documentId ?? "", markdown));
-  const [viewMode, setViewMode] = useState<ViewMode>("edit");
-  const [editorMessage, setEditorMessage] = useState("");
-  const [drawioSession, setDrawioSession] = useState<DrawioEditSession | null>(null);
-  const [mediaInsertSession, setMediaInsertSession] = useState<MediaInsertSession | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(embedded);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [savedAt, setSavedAt] = useState("");
   const [draftConflict, setDraftConflict] = useState<MarkdownDraftConflict | null>(null);
   const [draftLoadFailed, setDraftLoadFailed] = useState(false);
   const [draftLoadRetry, setDraftLoadRetry] = useState(0);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [cursorPosition, setCursorPosition] = useState(0);
-  const activeDrawioFence = findDrawioFence(markdown, cursorPosition, cursorPosition);
   const showDraftLoadError = useEffectEvent((error: unknown) => {
     setEditorMessage(cleanPlaygroundError(error, t("tools.playground.operationFailed")));
   });
 
-  const replaceMarkdownState = useCallback((nextMarkdown: string) => {
-    markdownRef.current = nextMarkdown;
-    setMarkdown(nextMarkdown);
-  }, []);
+  const snapshot = useCallback((text: string, files?: string[]) => {
+    if (embedded) return;
+    if (files) pendingFiles.current = files;
+    const at = new Date().toISOString();
+    setEditedAt(at);
+    dirty.current = true;
+    setUnsaved(true);
+    try {
+      sessionStorage.setItem(key, JSON.stringify({ text, files: pendingFiles.current, at, revision: draftSaveCoordinatorRef.current.revision }));
+    } catch { setEditorMessage(t("tools.playground.savedTemporary")); }
+  }, [embedded, key, setEditorMessage, t]);
 
-  const commitMarkdown = useCallback((nextValue: string | ((current: string) => string)) => {
-    if (!sessionActive.current || !draftLoaded) return;
-    const nextMarkdown = typeof nextValue === "function" ? nextValue(markdownRef.current) : nextValue;
-    markdownRef.current = nextMarkdown;
-    if (embedded) controlledSessionRef.current = editMarkdownEditorSession(controlledSessionRef.current, nextMarkdown);
-    setMarkdown(nextMarkdown);
-    if (embedded) onChangeRef.current?.(nextMarkdown);
-  }, [draftLoaded, embedded]);
-
+  const acknowledge = useCallback((text: string) => {
+    if (markdownRef.current !== text || transfer.current) return;
+    dirty.current = false;
+    setUnsaved(false);
+    try { sessionStorage.removeItem(key); } catch { /* Storage denied. */ }
+  }, [key, markdownRef, transfer]);
+  const restore = useEffectEvent((server: MarkdownDraftConflict) => {
+    let draft;
+    try { draft = JSON.parse(sessionStorage.getItem(key) || "null"); } catch { return; }
+    if (typeof draft?.text !== "string" || !Array.isArray(draft.files) || typeof draft.at !== "string") return;
+    const pending = draft.files.filter((name: unknown) => typeof name === "string");
+    if (pending.length) setEditorMessage(t("interaction.pending", { files: pending.join(", ") }));
+    if (draft.text === server.content && token) { acknowledge(server.content); return; }
+    dirty.current = true;
+    setUnsaved(true);
+    setEditedAt(draft.at);
+    replaceMarkdownState(draft.text);
+    if (!token) lastPersistedMarkdownRef.current = null;
+    if (token && draft.revision !== server.revision) setDraftConflict(server);
+  });
   useEffect(() => {
-    onChangeRef.current = onChange;
-  }, [onChange]);
-
-  useEffect(() => {
-    onBusyChangeRef.current = onBusyChange;
-  }, [onBusyChange]);
-
-  useEffect(() => {
-    if (!embedded) return;
-    const previousSession = controlledSessionRef.current;
-    const nextSession = synchronizeMarkdownEditorSession(previousSession, documentId ?? "", value ?? "");
-    const documentChanged = previousSession.documentId !== nextSession.documentId;
-    controlledSessionRef.current = nextSession;
-    if (markdownRef.current !== nextSession.markdown) replaceMarkdownState(nextSession.markdown);
-    if (documentChanged) {
-      setCursorPosition(0);
-      setDrawioSession(null);
-      setMediaInsertSession(null);
+    if (embedded) return;
+    function beforeUnload(event: BeforeUnloadEvent) {
+      if (dirty.current) { event.preventDefault(); event.returnValue = true; }
     }
-  }, [documentId, embedded, replaceMarkdownState, value]);
-
-  useEffect(() => () => {
-    if (previewPositionFrameRef.current !== null) window.cancelAnimationFrame(previewPositionFrameRef.current);
-  }, []);
-
-  useEffect(() => {
-    if (!isFullscreen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    function exitOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setIsFullscreen(false);
+    function checkLink(event: MouseEvent) {
+      const anchor = event.target instanceof Element && event.target.closest("a[href]");
+      if (!dirty.current || !(anchor instanceof HTMLAnchorElement) || anchor.target === "_blank" || anchor.download || event.ctrlKey || event.metaKey || anchor.href.startsWith(location.href.split("#")[0] + "#")) return;
+      if (!window.confirm(t("interaction.leave"))) { event.preventDefault(); event.stopPropagation(); }
     }
-    window.addEventListener("keydown", exitOnEscape);
+    window.addEventListener("beforeunload", beforeUnload);
+    document.addEventListener("click", checkLink, true);
     return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", exitOnEscape);
+      window.removeEventListener("beforeunload", beforeUnload);
+      document.removeEventListener("click", checkLink, true);
     };
-  }, [isFullscreen]);
-
-
+  }, [embedded, t]);
   useEffect(() => {
     if (embedded || !authReady) return;
     let cancelled = false;
@@ -249,6 +206,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
           replaceMarkdownState(localDraft);
           lastPersistedMarkdownRef.current = localDraft;
         }
+        restore({ content: localDraft ?? markdownRef.current, updatedAt: null, clientSequence: 1, revision: 0 });
         setDraftLoaded(true);
       });
       return () => {
@@ -264,6 +222,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
           replaceMarkdownState(draft.content);
           lastPersistedMarkdownRef.current = draft.content;
         }
+        restore({ ...draft, updatedAt: draft.updatedAt ?? null, clientSequence: 1 });
         if (draft.updatedAt) setSavedAt(draft.updatedAt);
         setDraftLoadFailed(false);
         setDraftLoaded(true);
@@ -280,19 +239,21 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
       loadController.abort();
       draftSaveAbortRef.current?.abort();
     };
-  }, [authReady, draftLoadRetry, embedded, replaceMarkdownState, token]);
+  }, [authReady, draftLoadRetry, embedded, markdownRef, replaceMarkdownState, token]);
 
   const saveDraft = useCallback(async (automatic = false) => {
     window.clearTimeout(saveTimer.current);
     if (embedded) return;
-    if (!draftLoaded) return;
+    if (!draftLoaded || transfer.current || uploading) return;
     const requestedMarkdown = markdownRef.current;
-    if (draftSaveAbortRef.current || requestedMarkdown === lastPersistedMarkdownRef.current
+    if (requestedMarkdown === lastPersistedMarkdownRef.current && !draftSaveAbortRef.current) { acknowledge(requestedMarkdown); return; }
+    if (draftSaveAbortRef.current
       || (automatic && requestedMarkdown === failedMarkdown.current)) return;
     failedMarkdown.current = null;
     if (!token) {
       const persisted = writeBrowserStorage("mcmods-markdown-playground-draft", requestedMarkdown);
-      lastPersistedMarkdownRef.current = requestedMarkdown;
+      if (persisted) { lastPersistedMarkdownRef.current = requestedMarkdown; acknowledge(requestedMarkdown); }
+      else failedMarkdown.current = requestedMarkdown;
       setEditorMessage(t(persisted ? "tools.playground.savedLocal" : "tools.playground.savedTemporary"));
       return;
     }
@@ -313,6 +274,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
       if (!applied.isLatest) return;
       lastPersistedMarkdownRef.current = requestedMarkdown;
       if (markdownRef.current !== requestedMarkdown) return;
+      acknowledge(requestedMarkdown);
       setSavedAt(result.updatedAt);
       setDraftConflict(null);
       setEditorMessage(t("tools.playground.saved"));
@@ -337,48 +299,184 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
         setSaving(false);
       }
     }
-  }, [draftLoaded, embedded, t, token]);
+  }, [acknowledge, draftLoaded, embedded, markdownRef, setEditorMessage, t, token, transfer, uploading]);
 
   useEffect(() => {
     if (embedded) return;
     if (!draftLoaded) return;
     if (draftConflict) return;
-    if (saving || lastPersistedMarkdownRef.current === markdown || failedMarkdown.current === markdown) return;
+    if (saving || uploading || transfer.current || failedMarkdown.current === markdown) return;
+    if (lastPersistedMarkdownRef.current === markdown) {
+      if (dirty.current) queueMicrotask(() => acknowledge(markdown));
+      return;
+    }
     saveTimer.current = window.setTimeout(() => { void saveDraft(true); }, 1800);
     return () => window.clearTimeout(saveTimer.current);
-  }, [draftConflict, draftLoaded, embedded, markdown, saveDraft, saving]);
+  }, [draftConflict, draftLoaded, embedded, markdown, saveDraft, saving, uploading, transfer, acknowledge]);
 
   const keepLocalDraft = useCallback(() => {
     if (!draftConflict) return;
     draftSaveCoordinatorRef.current = rebaseMarkdownDraftSaveCoordinator(draftSaveCoordinatorRef.current, draftConflict.revision);
+    lastPersistedMarkdownRef.current = draftConflict.content;
     setDraftConflict(null);
     void saveDraft();
   }, [draftConflict, saveDraft]);
 
-  const useServerDraft = useCallback(() => {
+  const selectServerDraft = useCallback(() => {
     if (!draftConflict) return;
     draftSaveAbortRef.current?.abort();
     draftSaveCoordinatorRef.current = rebaseMarkdownDraftSaveCoordinator(draftSaveCoordinatorRef.current, draftConflict.revision);
     replaceMarkdownState(draftConflict.content);
+    acknowledge(draftConflict.content);
     lastPersistedMarkdownRef.current = draftConflict.content;
     if (draftConflict.updatedAt) setSavedAt(draftConflict.updatedAt);
     setDraftConflict(null);
     setSaving(false);
     setEditorMessage(t("tools.playground.serverDraftLoaded"));
-  }, [draftConflict, replaceMarkdownState, t]);
+  }, [acknowledge, draftConflict, replaceMarkdownState, setEditorMessage, t]);
 
-  const replaceSelection = useCallback((nextValue: string, selectionStart: number, selectionEnd = selectionStart) => {
-    selectAfterChange(nextValue, selectionStart, selectionEnd);
-    commitMarkdown(nextValue);
-    setCursorPosition(selectionStart);
-  }, [commitMarkdown, selectAfterChange]);
+  return { snapshot, unsaved, editedAt, draftLoaded, saving, savedAt, draftConflict, draftLoadFailed, setDraftLoadRetry, saveDraft, keepLocalDraft, selectServerDraft };
+}
 
-  const closeDrawioEditor = useCallback(() => {
-    setDrawioSession(null);
-  }, []);
-
+function usePreviewPosition(setCursorPosition: (value: number) => void) {
+  const previewRef = useRef<HTMLElement | null>(null);
+  const previewIndex = useRef<ReturnType<typeof indexMarkdownPreview> | null>(null);
+  const sourceIndex = useRef<{ text: string; starts: number[] } | null>(null);
   useEffect(() => {
-    if (!drawioSession?.open) return;
+    const preview = previewRef.current;
+    if (!preview) return;
+    const observer = new MutationObserver(() => { previewIndex.current = null; });
+    observer.observe(preview, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ["data-source-start-line", "data-source-end-line"],
+    });
+    return () => observer.disconnect();
+  }, []);
+  const previewPositionFrameRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (previewPositionFrameRef.current !== null) window.cancelAnimationFrame(previewPositionFrameRef.current);
+  }, []);
+  function revealPreviewAtCursor(editor: HTMLTextAreaElement, pointerViewportY?: number) {
+    setCursorPosition(editor.selectionStart);
+    const preview = previewRef.current;
+    if (!preview?.getClientRects().length) return;
+    if (previewPositionFrameRef.current !== null) window.cancelAnimationFrame(previewPositionFrameRef.current);
+    previewPositionFrameRef.current = window.requestAnimationFrame(() => {
+      previewPositionFrameRef.current = null;
+      const text = editor.value;
+      if (sourceIndex.current?.text !== text) sourceIndex.current = { text, starts: markdownLineStarts(text) };
+      const sourceLine = markdownLineAtOffset(sourceIndex.current.starts, editor.selectionStart);
+      const entries = previewIndex.current ??= indexMarkdownPreview(preview);
+      const target = previewTargetForLine(entries, sourceLine);
+      if (!target) return;
+
+      const editorRect = editor.getBoundingClientRect();
+      const targetRect = target.element.getBoundingClientRect();
+      const targetLineCount = Math.max(1, target.end - target.start + 1);
+      const targetLineProgress = Math.min(1, Math.max(0, (sourceLine - target.start + 0.5) / targetLineCount));
+      const targetViewportY = targetRect.top + targetRect.height * targetLineProgress;
+      const desiredViewportY = Number.isFinite(pointerViewportY)
+        ? Math.min(editorRect.bottom, Math.max(editorRect.top, pointerViewportY as number))
+        : measureCaret(editor, editorRect);
+      const top = preview.scrollTop + targetViewportY - desiredViewportY;
+      preview.scrollTo({ top: Math.max(0, top) });
+    });
+  }
+
+  return { previewRef, revealPreviewAtCursor };
+}
+
+function measureCaret(editor: HTMLTextAreaElement, rect: DOMRect) {
+  const style = getComputedStyle(editor);
+  const mirror = document.createElement("div");
+  for (const name of ["font", "letter-spacing", "word-spacing", "line-height", "white-space", "overflow-wrap", "word-break", "tab-size", "padding", "text-indent", "direction"]) {
+    mirror.style.setProperty(name, style.getPropertyValue(name));
+  }
+  Object.assign(mirror.style, { position: "fixed", visibility: "hidden", boxSizing: "border-box", width: editor.clientWidth + "px" });
+  const caret = document.createElement("span");
+  caret.textContent = editor.value.slice(editor.selectionStart) || "\u200b";
+  mirror.append(editor.value.slice(0, editor.selectionStart), caret);
+  document.body.append(mirror);
+  const top = caret.getClientRects()[0]?.top ?? mirror.getBoundingClientRect().top;
+  const y = rect.top + editor.clientTop + top - mirror.getBoundingClientRect().top + (parseFloat(style.lineHeight) || 24) / 2 - editor.scrollTop;
+  mirror.remove();
+  return Math.max(rect.top, Math.min(rect.bottom, y));
+}
+
+type Commit = (next: string | ((previous: string) => string)) => void;
+function useEditorUploads({ token, uploadSource, textareaRef, markdownRef, fileTransferRef, sessionActive, onBusyChangeRef, commitMarkdown, setUploading, setEditorMessage, snapshot }: {
+  token: string; uploadSource: string; textareaRef: RefObject<HTMLTextAreaElement | null>; markdownRef: RefObject<string>;
+  fileTransferRef: RefObject<AbortController | null>; sessionActive: RefObject<boolean>;
+  onBusyChangeRef: RefObject<ToolsPlaygroundSharedProps["onBusyChange"]>;
+  commitMarkdown: Commit; setUploading: (busy: boolean) => void; setEditorMessage: (value: string) => void;
+  snapshot: (text: string, files?: string[]) => void;
+}) {
+  const { t } = useI18n();
+  const [loose, setLoose] = useState<{ name: string; snippet: string }[]>([]);
+  async function uploadFiles(files: File[]) {
+    if (!files.length || fileTransferRef.current) return;
+    if (!token) { setEditorMessage(t("tools.playground.loginBeforeUpload")); return; }
+    const controller = new AbortController();
+    fileTransferRef.current = controller;
+    setUploading(true);
+    onBusyChangeRef.current?.(true);
+    setEditorMessage(t("tools.playground.uploadingFiles", { count: files.length }));
+    // A range is meaningful only for its captured document. Never persist a marker.
+    const original = markdownRef.current;
+    const start = textareaRef.current?.selectionStart ?? original.length;
+    const end = textareaRef.current?.selectionEnd ?? start;
+    const inserts: { name: string; snippet: string }[] = [];
+    snapshot(original, files.map(file => file.name));
+    try {
+      for (const file of files) {
+        if (controller.signal.aborted) return;
+        try {
+          const record = await uploadUserFileToOSS(file, token, uploadSource, undefined, controller.signal);
+          const blueprint = isBlueprintFile(file);
+          const id = blueprint ? record.blueprintId || record.blueprint?.id : record.id;
+          if (!id) throw new Error(t(blueprint ? "tools.playground.blueprintMissingId" : "tools.playground.uploadMissingUrl"));
+          const snippet = blueprint ? `[Bluemap:${id}]` : markdownForUploadedFile(file, `/api/v1/oss/files/${encodeURIComponent(id)}/content`);
+          inserts.push({ name: file.name, snippet });
+        } catch (error) {
+          if (!controller.signal.aborted) setEditorMessage(cleanPlaygroundError(error, t("tools.playground.operationFailed")));
+        }
+      }
+      if (!sessionActive.current || controller.signal.aborted) return;
+      const failed = files.length - inserts.length;
+      if (original !== markdownRef.current && inserts.length) {
+        setLoose(current => [...current, ...inserts]);
+        setEditorMessage(t("interaction.loose"));
+      } else {
+        if (inserts.length) commitMarkdown(original.slice(0, start) + "\n" + inserts.map(item => item.snippet).join("\n\n") + "\n" + original.slice(end));
+        setEditorMessage(failed ? t("tools.playground.uploadFailedCount", { count: failed }) : t("tools.playground.uploadInserted"));
+      }
+      snapshot(markdownRef.current, []);
+    } finally {
+      fileTransferRef.current = null;
+      if (sessionActive.current) { setUploading(false); onBusyChangeRef.current?.(false); }
+    }
+  }
+  return { uploadFiles, loose, setLoose };
+}
+
+function useDiagramEditor(markdown: string, replaceSelection: (text: string, start: number, end?: number) => void, setEditorMessage: (message: string) => void) {
+  const { t } = useI18n();
+  const initialized = useRef<Window | null>(null);
+  const drawioFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const [drawioSession, setDrawioSession] = useState<DrawioEditSession | null>(null);
+  const [authorized, setAuthorized] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const closeDrawioEditor = useCallback(() => {
+    initialized.current = null;
+    setDrawioSession(null);
+    setAuthorized(false);
+    setFailed(false);
+  }, []);
+  useEffect(() => {
+    if (!drawioSession?.open || !authorized || failed) return;
+    const timer = initialized.current && initialized.current === drawioFrameRef.current?.contentWindow
+      ? undefined : window.setTimeout(() => setFailed(true), 15000);
     // Capture the validated session for the asynchronous message handler.
     const activeSession = drawioSession;
 
@@ -386,7 +484,10 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
       if (event.origin !== DRAWIO_ORIGIN || event.source !== drawioFrameRef.current?.contentWindow) return;
       const message = parseDrawioMessage<DrawioEditorMessage>(event.data);
       if (!message) return;
+      if (message.error || message.event === "error") { setFailed(true); return; }
       if (message.event === "init") {
+        clearTimeout(timer);
+        initialized.current = drawioFrameRef.current?.contentWindow ?? null;
         drawioFrameRef.current?.contentWindow?.postMessage(
           JSON.stringify({
             action: "load",
@@ -407,18 +508,122 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
         const cursor = activeSession.replaceStart + block.length;
         replaceSelection(nextMarkdown, cursor, cursor);
         setEditorMessage(t("tools.playground.drawioSavedBack"));
-        setDrawioSession(message.exit ? null : { ...activeSession, xml: message.xml, replaceEnd: activeSession.replaceStart + block.length });
+        if (message.exit) closeDrawioEditor();
+        else setDrawioSession({ ...activeSession, xml: message.xml, replaceEnd: activeSession.replaceStart + block.length });
       }
       if (message.event === "exit") {
         closeDrawioEditor();
       }
-      if (message.error) setEditorMessage(message.error);
+
     }
 
     window.addEventListener("message", receiveMessage);
-    return () => window.removeEventListener("message", receiveMessage);
-  }, [closeDrawioEditor, drawioSession, markdown, replaceSelection, t]);
+    return () => { clearTimeout(timer); window.removeEventListener("message", receiveMessage); };
+  }, [attempt, authorized, closeDrawioEditor, drawioSession, failed, markdown, replaceSelection, setEditorMessage, t]);
 
+  return { drawioFrameRef, drawioSession, setDrawioSession, closeDrawioEditor, authorized, setAuthorized, attempt, failed, setFailed, retry: () => { setFailed(false); setAttempt(x => x + 1); } };
+}
+
+const MemoMarkdown = memo(MarkdownRenderer);
+function PlaygroundPreview({ text }: { text: string }) {
+  const { t } = useI18n();
+  const blocks = useMemo(() => previewBlocks(text), [text]);
+  return blocks.map(({ markdown, offset }, index) => <div data-line-offset={offset} key={index}><MemoMarkdown markdown={markdown} emptyText={t("tools.playground.empty")} /></div>);
+}
+
+function ToolsPlaygroundSession({ documentId, embedded = false, editorDescription, editorTitle, onBusyChange, onChange, uploadSource = "playground", value }: ToolsPlaygroundProps = {}) {
+  const { locale, t } = useI18n();
+  const { token } = useAuthSnapshot();
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const selectAfterChange = useTextareaSelection(textareaRef);
+  const blueprintInputRef = useRef<HTMLInputElement | null>(null);
+  const onChangeRef = useRef(onChange);
+  const onBusyChangeRef = useRef(onBusyChange);
+  const fileTransferRef = useRef<AbortController | null>(null);
+  const sessionActive = useRef(true);
+  useEffect(() => {
+    sessionActive.current = true;
+    return () => {
+      sessionActive.current = false;
+      const transfer = fileTransferRef.current;
+      if (transfer) {
+        transfer.abort();
+        fileTransferRef.current = null;
+        onBusyChangeRef.current?.(false);
+      }
+    };
+  }, []);
+  const [markdown, setMarkdown] = useState(() => value ?? t("tools.playground.defaultMarkdown"));
+  const markdownRef = useRef(markdown);
+  const controlledSessionRef = useRef(createMarkdownEditorSession(documentId ?? "", markdown));
+  const [viewMode, setViewMode] = useState<ViewMode>("edit");
+  const [editorMessage, setEditorMessage] = useState("");
+  const [mediaInsertSession, setMediaInsertSession] = useState<MediaInsertSession | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [cursorPosition, setCursorPosition] = useState(0);
+  const activeDrawioFence = findDrawioFence(markdown, cursorPosition, cursorPosition);
+  const replaceMarkdownState = useCallback((nextMarkdown: string) => {
+    markdownRef.current = nextMarkdown;
+    setMarkdown(nextMarkdown);
+  }, []);
+
+
+  const { snapshot, unsaved, editedAt, draftLoaded, saving, savedAt, draftConflict, draftLoadFailed, setDraftLoadRetry, saveDraft, keepLocalDraft, selectServerDraft } = usePlaygroundDraft(embedded, uploading, fileTransferRef, markdown, markdownRef, replaceMarkdownState, setEditorMessage);
+  const { previewRef, revealPreviewAtCursor } = usePreviewPosition(setCursorPosition);
+  const preview = useToolPreview(viewMode, markdown, 220);
+  const commitMarkdown = useCallback((nextValue: string | ((current: string) => string)) => {
+    if (!sessionActive.current || !draftLoaded) return;
+    const nextMarkdown = typeof nextValue === "function" ? nextValue(markdownRef.current) : nextValue;
+    snapshot(nextMarkdown);
+    markdownRef.current = nextMarkdown;
+    if (embedded) controlledSessionRef.current = editMarkdownEditorSession(controlledSessionRef.current, nextMarkdown);
+    setMarkdown(nextMarkdown);
+    if (embedded) onChangeRef.current?.(nextMarkdown);
+  }, [draftLoaded, embedded, snapshot]);
+  const replaceSelection = useCallback((nextValue: string, selectionStart: number, selectionEnd = selectionStart) => {
+    selectAfterChange(nextValue, selectionStart, selectionEnd);
+    commitMarkdown(nextValue);
+    setCursorPosition(selectionStart);
+  }, [commitMarkdown, selectAfterChange]);
+
+  const diagram = useDiagramEditor(markdown, replaceSelection, setEditorMessage);
+  const { drawioSession, setDrawioSession } = diagram;
+  const { loose, setLoose, uploadFiles } = useEditorUploads({ token, uploadSource, textareaRef, markdownRef, fileTransferRef, sessionActive, onBusyChangeRef, commitMarkdown, setUploading, setEditorMessage, snapshot });
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
+  useEffect(() => {
+    onBusyChangeRef.current = onBusyChange;
+  }, [onBusyChange]);
+
+  useEffect(() => {
+    if (!embedded) return;
+    const previousSession = controlledSessionRef.current;
+    const nextSession = synchronizeMarkdownEditorSession(previousSession, documentId ?? "", value ?? "");
+    const documentChanged = previousSession.documentId !== nextSession.documentId;
+    controlledSessionRef.current = nextSession;
+    if (markdownRef.current !== nextSession.markdown) replaceMarkdownState(nextSession.markdown);
+    if (documentChanged) {
+      setCursorPosition(0);
+      setDrawioSession(null);
+      setMediaInsertSession(null);
+    }
+  }, [documentId, embedded, replaceMarkdownState, setDrawioSession, value]);
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function exitOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape" && !event.defaultPrevented && !(event.target instanceof Element && event.target.closest("dialog[open]"))) setIsFullscreen(false);
+    }
+    window.addEventListener("keydown", exitOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", exitOnEscape);
+    };
+  }, [isFullscreen]);
   function applyCommand(command: MarkdownCommand) {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -486,6 +691,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
   }
 
   function openDrawioEditor() {
+    if (uploading) { setEditorMessage(t("interaction.waitUpload")); return; }
     const textarea = textareaRef.current;
     if (!textarea) return;
     const range = findDrawioFence(markdown, textarea.selectionStart, textarea.selectionEnd);
@@ -499,35 +705,9 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
   }
 
   function editDrawioFence(range: { start: number; end: number; xml: string }) {
+    if (uploading) { setEditorMessage(t("interaction.waitUpload")); return; }
     setDrawioSession({ open: true, xml: range.xml, replaceStart: range.start, replaceEnd: range.end });
     setEditorMessage(t("tools.playground.drawioEditing"));
-  }
-
-  function revealPreviewAtCursor(editor: HTMLTextAreaElement, pointerViewportY?: number) {
-    setCursorPosition(editor.selectionStart);
-    const preview = previewRef.current;
-    if (!preview) return;
-    if (previewPositionFrameRef.current !== null) window.cancelAnimationFrame(previewPositionFrameRef.current);
-    previewPositionFrameRef.current = window.requestAnimationFrame(() => {
-      previewPositionFrameRef.current = null;
-      const text = editor.value;
-      if (sourceIndex.current?.text !== text) sourceIndex.current = { text, starts: markdownLineStarts(text) };
-      const sourceLine = markdownLineAtOffset(sourceIndex.current.starts, editor.selectionStart);
-      const entries = previewIndex.current ??= indexMarkdownPreview(preview);
-      const target = previewTargetForLine(entries, sourceLine);
-      if (!target) return;
-
-      const editorRect = editor.getBoundingClientRect();
-      const targetRect = target.element.getBoundingClientRect();
-      const targetLineCount = Math.max(1, target.end - target.start + 1);
-      const targetLineProgress = Math.min(1, Math.max(0, (sourceLine - target.start + 0.5) / targetLineCount));
-      const targetViewportY = targetRect.top + targetRect.height * targetLineProgress;
-      const desiredViewportY = Number.isFinite(pointerViewportY)
-        ? Math.min(editorRect.bottom, Math.max(editorRect.top, pointerViewportY as number))
-        : estimateTextareaCaretViewportY(editor, sourceLine, editorRect);
-      const top = preview.scrollTop + targetViewportY - desiredViewportY;
-      preview.scrollTo({ top: Math.max(0, top) });
-    });
   }
 
   function insertIconSyntax(template: string) {
@@ -549,6 +729,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
   }
 
   function openMediaDialog(preset: MediaPreset) {
+    if (uploading) { setEditorMessage(t("interaction.waitUpload")); return; }
     const textarea = textareaRef.current;
     const start = textarea?.selectionStart ?? markdown.length;
     const end = textarea?.selectionEnd ?? markdown.length;
@@ -567,70 +748,6 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
     replaceSelection(nextMarkdown, cursor, cursor);
   }
 
-  async function uploadFiles(files: File[]) {
-    if (!draftLoaded || files.length === 0 || fileTransfer.current) return;
-    if (!token) {
-      setEditorMessage(t("tools.playground.loginBeforeUpload"));
-      return;
-    }
-    const placeholders = insertUploadPlaceholders(files);
-    const controller = new AbortController();
-    fileTransfer.current = controller;
-    setUploading(true);
-    onBusyChangeRef.current?.(true);
-    setEditorMessage(t("tools.playground.uploadingFiles", { count: files.length }));
-    let failed = 0;
-    try {
-      for (const [index, file] of files.entries()) {
-        if (!sessionActive.current) return;
-        const marker = placeholders[index];
-        try {
-          const record = await uploadUserFileToOSS(file, token, uploadSource, undefined, controller.signal);
-          if (!sessionActive.current) return;
-          if (isBlueprintFile(file)) {
-            const publicId = record.blueprintId || record.blueprint?.id;
-            if (!publicId) throw new Error(t("tools.playground.blueprintMissingId"));
-            replaceMarkdownSnippet(marker, `[Bluemap:${publicId}]`);
-          } else {
-            if (!record.id) throw new Error(t("tools.playground.uploadMissingUrl"));
-            replaceMarkdownSnippet(marker, markdownForUploadedFile(file, `/api/v1/oss/files/${encodeURIComponent(record.id)}/content`));
-          }
-        } catch (error) {
-          if (!sessionActive.current) return;
-          failed += 1;
-          replaceMarkdownSnippet(marker, `<!-- Upload failed "${safeUploadCommentName(file.name)}": ${cleanPlaygroundError(error, t("tools.playground.operationFailed"))} -->`);
-        }
-      }
-    } finally {
-      fileTransfer.current = null;
-      if (sessionActive.current) {
-        setUploading(false);
-        onBusyChangeRef.current?.(false);
-      }
-    }
-    if (!sessionActive.current) return;
-    setEditorMessage(failed > 0 ? t("tools.playground.uploadFailedCount", { count: failed }) : t("tools.playground.uploadInserted"));
-  }
-
-  function insertUploadPlaceholders(files: File[]) {
-    let batch: string;
-    do { batch = `mcmods-upload:${++uploadBatch.current}/`; } while (markdownRef.current.includes(batch));
-    const markers = files.map((file, index) => `<!-- Uploading "${safeUploadCommentName(file.name)}" (${batch}${index + 1})... -->`);
-    insertMarkdownSnippet(`\n${markers.join("\n\n")}\n`);
-    return markers;
-  }
-
-  function insertMarkdownSnippet(snippet: string) {
-    const textarea = textareaRef.current;
-    const start = textarea?.selectionStart ?? markdown.length;
-    const end = textarea?.selectionEnd ?? markdown.length;
-    const nextMarkdown = markdown.slice(0, start) + snippet + markdown.slice(end);
-    replaceSelection(nextMarkdown, start + snippet.length, start + snippet.length);
-  }
-
-  function replaceMarkdownSnippet(marker: string, replacement: string) {
-    commitMarkdown((current) => current.replace(marker, () => replacement));
-  }
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const files = Array.from(event.clipboardData.files);
     if (files.length === 0) return;
@@ -700,11 +817,22 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
           <div className="w-full md:hidden">{viewModeSwitch}</div>
         </div>
 
-        {!embedded && draftConflict ? <section className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--warning)] bg-[var(--panel)] p-3" role="alert">
+        {unsaved && <div className="mb-2 flex flex-wrap items-center gap-3 text-sm">
+          <span role="status">{t("interaction.unsaved")}</span>
+          <button type="button" className="focus-ring underline" onClick={() => {
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(new Blob([markdown], { type: "text/markdown" }));
+            link.download = "draft.md";
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          }}>{t("interaction.export")}</button>
+        </div>}
+        {!embedded && draftConflict ? <section className="mb-4 flex max-h-[38dvh] shrink-0 overflow-y-auto flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--warning)] bg-[var(--panel)] p-3" role="alert">
           <p className="text-sm font-bold">{t("tools.playground.draftConflict")}</p>
-          <div className="flex gap-2">
-            <button className="button-secondary focus-ring" type="button" onClick={useServerDraft}>{t("tools.playground.useServerDraft")}</button>
-            <button className="button-primary focus-ring" type="button" onClick={keepLocalDraft}>{t("tools.playground.keepLocalDraft")}</button>
+          <DraftComparison local={markdown} localTime={editedAt} server={draftConflict} />
+          <div className="flex flex-wrap gap-2">
+            <button className="button-secondary focus-ring" disabled={uploading} type="button" onClick={() => { if (window.confirm(t("interaction.replaceLocal"))) selectServerDraft(); }}>{t("tools.playground.useServerDraft")}</button>
+            <button className="button-primary focus-ring" disabled={uploading} type="button" onClick={keepLocalDraft}>{t("tools.playground.keepLocalDraft")}</button>
           </div>
         </section> : null}
 
@@ -713,7 +841,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
           <button className="button-secondary focus-ring" type="button" onClick={() => setDraftLoadRetry((current) => current + 1)}>{t("tools.playground.retryDraftLoad")}</button>
         </section> : null}
 
-        <div className={`grid gap-4 md:min-h-0 md:flex-1 md:grid-cols-2 ${isFullscreen ? "min-h-0 flex-1" : "min-h-[28rem]"}`}>
+        <div className={`grid min-w-0 grid-cols-1 gap-4 md:min-h-0 md:flex-1 md:grid-cols-2 ${isFullscreen ? "min-h-0 flex-1" : "min-h-[28rem]"}`}>
           <section
             className={`${viewMode === "preview" ? "hidden md:flex" : "flex"} surface flex-col overflow-hidden rounded-lg [contain:layout_paint] md:min-h-0 ${isFullscreen ? "min-h-0" : "min-h-[28rem]"}`}
           >
@@ -747,6 +875,13 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
                 void uploadFiles(files);
               }}
             />
+            {loose.length > 0 && <div className="max-h-28 overflow-auto">
+              {loose.map((entry, index) => <button key={index} className="button-secondary focus-ring" type="button" onClick={() => {
+                const start = textareaRef.current?.selectionStart ?? markdown.length;
+                replaceSelection(markdown.slice(0, start) + entry.snippet + markdown.slice(start), start + entry.snippet.length);
+                setLoose(current => current.filter(item => item !== entry));
+              }}>{t("interaction.insert", { name: entry.name })}</button>)}
+            </div>}
             {activeDrawioFence ? (
               <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-2 text-sm">
                 <span className="truncate font-mono text-xs text-[var(--muted)]">
@@ -782,42 +917,31 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
               <span className="text-xs font-semibold text-[var(--muted)]">{t("tools.playground.safeRender")}</span>
             </div>
             <article ref={previewRef} className="markdown-preview min-h-0 flex-1 overflow-auto p-4">
-              <MarkdownRenderer emptyText={t("tools.playground.empty")} markdown={markdown} />
+              {preview !== undefined && <PlaygroundPreview text={preview} />}
             </article>
           </section>
         </div>
       </section>
       {drawioSession?.open ? (
         <DrawioModal
-          frameRef={drawioFrameRef}
+          diagram={diagram}
           src={drawioEditorUrl(locale)}
           title={t("tools.playground.drawioModalTitle")}
         />
       ) : null}
-      {mediaInsertSession ? (
+      {mediaInsertSession ? createPortal(
         <MediaInsertModal
           key={mediaInsertSession.preset.id}
           initialValue={mediaInsertSession.initialValue}
           preset={mediaInsertSession.preset}
           onCancel={() => setMediaInsertSession(null)}
           onInsert={insertMediaSyntax}
-        />
+        />, document.body
       ) : null}
     </main>
   );
 }
 
-function estimateTextareaCaretViewportY(editor: HTMLTextAreaElement, sourceLine: number, editorRect: DOMRect) {
-  const style = window.getComputedStyle(editor);
-  const lineHeight = Number.parseFloat(style.lineHeight) || 24;
-  const paddingTop = Number.parseFloat(style.paddingTop) || 0;
-  const paddingBottom = Number.parseFloat(style.paddingBottom) || 0;
-  const lineCenter = editorRect.top + paddingTop + (sourceLine - 0.5) * lineHeight - editor.scrollTop;
-  return Math.min(
-    editorRect.bottom - paddingBottom - lineHeight / 2,
-    Math.max(editorRect.top + paddingTop + lineHeight / 2, lineCenter),
-  );
-}
 
 function MarkdownToolbar({
   message,
@@ -1010,31 +1134,17 @@ function MediaInsertModal({
   }));
   const canInsert = preset.fields.every((field) => values[field].trim());
 
-  useEffect(() => {
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") onCancel();
-    }
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onCancel]);
-
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     event.stopPropagation();
     if (canInsert) onInsert(values);
   }
 
-  if (typeof document === "undefined") return null;
-  return createPortal(
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" role="presentation" onMouseDown={onCancel}>
-      <form
-        className="surface w-full max-w-xl rounded-lg border border-[var(--line)] p-5 shadow-2xl"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="media-insert-title"
-        onMouseDown={(event) => event.stopPropagation()}
-        onSubmit={submit}
-      >
+
+  return (
+    <PickerDialog layout="form" aria-labelledby="media-insert-title" onDismiss={onCancel} className="max-w-xl">
+      <form className="flex min-h-0 flex-col" onSubmit={submit}>
+        <div className={dialogBody}>
         <h2 id="media-insert-title" className="text-lg font-bold">
           {t("tools.playground.mediaDialogTitle", { type: t(preset.labelKey) })}
         </h2>
@@ -1048,12 +1158,13 @@ function MediaInsertModal({
                 className="input focus-ring w-full"
                 placeholder={t(`tools.playground.mediaPlaceholder${capitalize(field)}`)}
                 value={values[field]}
-                onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))}
+                onChange={(event) => { const value = event.currentTarget.value; setValues(current => ({ ...current, [field]: value })); }}
               />
             </label>
           ))}
         </div>
-        <div className="mt-6 flex justify-end gap-2">
+        </div>
+        <div className={dialogFooter}>
           <button className="button-secondary focus-ring" type="button" onClick={onCancel}>
             {t("common.cancel")}
           </button>
@@ -1062,8 +1173,7 @@ function MediaInsertModal({
           </button>
         </div>
       </form>
-    </div>,
-    document.body,
+    </PickerDialog>
   );
 }
 
@@ -1071,27 +1181,32 @@ function isBlueprintFile(file: File) {
   return /\.(?:nbt|schem|schematic|litematic)$/i.test(file.name);
 }
 
-function DrawioModal({
-  frameRef,
-  src,
-  title,
-}: {
-  frameRef: RefObject<HTMLIFrameElement | null>;
-  src: string;
-  title: string;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 bg-white">
-      <iframe
-        ref={frameRef}
-        className="h-screen w-screen border-0 bg-white"
+
+function DrawioModal({ diagram, src, title }: { diagram: ReturnType<typeof useDiagramEditor>; src: string; title: string }) {
+  const { t } = useI18n();
+  const { closeDrawioEditor, drawioFrameRef, authorized, failed, attempt, setAuthorized, setFailed, retry } = diagram;
+  return <PickerDialog layout="form" aria-label={title} className={authorized ? "h-[96dvh] max-w-none" : "max-w-lg"} dismissOnBackdrop={false} onDismiss={closeDrawioEditor}>
+    <header className="flex flex-wrap items-center justify-between gap-2 p-3">
+      <h2 className="font-bold">{title}</h2>
+      <button className="button-secondary focus-ring" onClick={closeDrawioEditor} type="button">{t("common.close")}</button>
+    </header>
+    {!authorized ? <div className={dialogBody}>
+      <p>{t("interaction.diagramConsent", { origin: DRAWIO_ORIGIN })}</p>
+      <button type="button" className="button-primary focus-ring mt-4" onClick={() => setAuthorized(true)}>{t("interaction.continueDiagram")}</button>
+    </div> : <>
+      <div className="flex flex-wrap items-center gap-2 px-3 pb-2">
+        {failed && <p role="alert">{t("interaction.diagramError")}</p>}
+        <button type="button" className="button-secondary focus-ring" onClick={retry}>{t("common.retry")}</button>
+        <button type="button" className="button-secondary focus-ring" onClick={closeDrawioEditor}>{t("interaction.toSource")}</button>
+      </div>
+      {!failed && <iframe key={attempt} ref={drawioFrameRef} className="min-h-0 w-full flex-1 border-0 bg-white" onError={() => setFailed(true)}
         src={src}
         title={title}
         referrerPolicy="no-referrer"
         sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
-      />
-    </div>
-  );
+      />}
+    </>}
+  </PickerDialog>;
 }
 
 function capitalize(value: string) {
@@ -1138,6 +1253,24 @@ function isRequestAbort(error: unknown) {
   return typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
 }
 
-function safeUploadCommentName(name: string) {
-  return (name || "file").replaceAll("--", "- -").replaceAll("\n", " ").replaceAll("\r", " ");
+
+function DraftComparison({ local, localTime, server }: { local: string; localTime: string; server: MarkdownDraftConflict }) {
+  const { t, locale } = useI18n();
+  const [notice, setNotice] = useState("");
+  const rows = local.split("\n");
+  const remote = server.content.split("\n");
+  return <div className="min-w-0 w-full">
+    <div className="grid grid-cols-2 gap-2 text-sm">
+      {[[t("interaction.local"), localTime, rows, remote], [t("interaction.remote"), server.updatedAt, remote, rows]].map(([label, time, lines, other]) => (
+        <section key={String(label)} className="min-w-0">
+          <strong>{String(label)}</strong> · {time && new Date(String(time)).toLocaleString(locale)}
+          <pre className="max-h-36 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{(lines as string[]).map((line, i) => line === other?.[i] ? line + "\n" : <mark key={i}>{line + "\n"}</mark>)}</pre>
+        </section>
+      ))}
+    </div>
+    <button className="focus-ring underline" type="button" onClick={async () => {
+      try { await navigator.clipboard.writeText(local); setNotice(t("interaction.copied")); }
+      catch { setNotice(t("common.copyFailed")); }
+    }}>{t("interaction.copyLocal")}</button> <span role="status">{notice}</span>
+  </div>;
 }

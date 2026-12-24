@@ -1,11 +1,4 @@
-import { appendUniquePage } from "./append-unique-page.mts";
+import { reviewPagePath } from "./review-page.mts";
 
-export function projectAuthorshipPagePath(status: string, limit: number, cursor = "") {
-  const query = new URLSearchParams({ status, limit: String(limit) });
-  if (cursor) query.set("cursor", cursor);
-  return `/api/v1/admin/project-authorship-relations?${query.toString()}`;
-}
-
-export function mergeProjectAuthorshipPage<T extends { id: string }>(current: T[], incoming: T[]) {
-  return appendUniquePage(current, incoming, (item) => item.id);
-}
+export const projectAuthorshipPagePath = reviewPagePath("/api/v1/admin/project-authorship-relations");
+export { mergeReviewPage as mergeProjectAuthorshipPage } from "./review-page.mts";

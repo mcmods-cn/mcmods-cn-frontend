@@ -1,8 +1,11 @@
 "use client";
 
+import { durationLabel } from "../_lib/localized-units.mts";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { deleteUserDraft, draftResumeURL, loadUserDrafts, type UserDraftCategory, type UserDraftSummary } from "../_lib/draft-api";
+import { useCursorCollection } from "./use-cursor-collection";
+import { SectionStatus } from "./section-status";
+import { useCallback, useState } from "react";
+import { deleteUserDraft, draftResumeURL, loadUserDrafts, type UserDraftList, type UserDraftCategory, type UserDraftSummary } from "../_lib/draft-api";
 import { draftProjectURL } from "../_lib/draft-project-link.mts";
 import { useI18n } from "../_lib/i18n-provider";
 
@@ -15,80 +18,53 @@ type DraftProject = {
 };
 
 export function UserDraftsPanel({ token }: { token: string }) {
+  const { t } = useI18n();
+  return <section className="surface min-w-0 rounded-lg p-4">
+    <h2 className="text-xl font-black">{t("drafts.title")}</h2>
+    <p className="mt-1 text-sm text-[var(--muted)]">{t("drafts.description")}</p>
+    <nav className="my-4 flex flex-wrap gap-3">
+      {(["active", "completed"] as const).map(category => <a key={category} className="button-secondary focus-ring" href={"#drafts-" + category}>{t("social." + category)}</a>)}
+    </nav>
+    <DraftGroup token={token} category="active" />
+    <DraftGroup token={token} category="completed" />
+  </section>;
+}
+
+function DraftGroup({ token, category }: { token: string; category: UserDraftCategory }) {
   const { locale, t } = useI18n();
-  const [items, setItems] = useState<UserDraftSummary[]>([]);
-  const [retentionSeconds, setRetentionSeconds] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [message, setMessage] = useState("");
-  const [nextCursors, setNextCursors] = useState<Record<UserDraftCategory, string>>({ active: "", completed: "" });
-  const projects = useMemo(() => groupDraftsByProject(items), [items]);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setMessage("");
-    try {
-      const [active, completed] = await Promise.all([
-        loadUserDrafts(token, "active"),
-        loadUserDrafts(token, "completed"),
-      ]);
-      setItems([...active.items, ...completed.items]);
-      setNextCursors({ active: active.nextCursor, completed: completed.nextCursor });
-      setRetentionSeconds(active.retentionSeconds);
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : t("drafts.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [t, token]);
-
-  async function loadMore() {
-    const category: UserDraftCategory | undefined = nextCursors.active ? "active" : nextCursors.completed ? "completed" : undefined;
-    if (!category || loadingMore) return;
-    setLoadingMore(true);
-    setMessage("");
-    try {
-      const result = await loadUserDrafts(token, category, nextCursors[category]);
-      setItems((current) => {
-        const byID = new Map(current.map((item) => [item.id, item]));
-        for (const item of result.items) byID.set(item.id, item);
-        return [...byID.values()];
-      });
-      setNextCursors((current) => ({ ...current, [category]: result.nextCursor }));
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : t("drafts.loadFailed"));
-    } finally {
-      setLoadingMore(false);
-    }
-  }
-
-  useEffect(() => {
-    let cancelled = false;
-    queueMicrotask(() => { if (!cancelled) void refresh(); });
-    return () => { cancelled = true; };
-  }, [refresh]);
+  const [removed, setRemoved] = useState(new Set<string>());
+  const { page, refresh, loading, error, loadingMore, loadMore } = useCursorCollection<UserDraftSummary, UserDraftList>({
+    scope: JSON.stringify([token, category]),
+    retainOnResume: true,
+    loadPage: useCallback((cursor, signal) => loadUserDrafts(token, category, cursor, signal), [category, token]),
+    mergeItems: useCallback((existing, incoming) => [...new Map([...existing, ...incoming].map(item => [item.id, item])).values()], []),
+  });
+  const items = page?.items.filter(item => !removed.has(item.id)) ?? [];
+  const projects = groupDraftsByProject(items);
+  const retentionSeconds = page?.retentionSeconds ?? 0;
 
   async function removeDraft(draft: UserDraftSummary) {
     if (!window.confirm(t("drafts.deleteConfirm", { title: draft.title || t("drafts.untitled") }))) return;
     try {
       await deleteUserDraft(draft.id, token);
-      setItems((current) => current.filter((item) => item.id !== draft.id));
+      setRemoved(current => new Set(current).add(draft.id));
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : t("drafts.deleteFailed"));
     }
   }
 
-  return <section className="surface rounded-lg p-4">
+  return <section id={"drafts-" + category} className="mt-5 scroll-mt-24 border-t border-[var(--line)] py-4">
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h2 className="text-xl font-black">{t("drafts.title")}</h2>
-        <p className="mt-1 text-sm text-[var(--muted)]">{t("drafts.description")}</p>
-        {retentionSeconds > 0 ? <p className="mt-1 text-xs font-bold text-[var(--muted)]">{t("drafts.retentionSeconds", { count: retentionSeconds })}</p> : null}
+        <h3 className="text-lg font-black">{t("social." + category)} {page && t("social.loaded", { count: items.length })}</h3>
+        {retentionSeconds > 0 ? <p className="mt-1 text-xs font-bold text-[var(--muted)]">{t("drafts.retentionSeconds", { count: durationLabel(locale, retentionSeconds) })}</p> : null}
       </div>
       <button className="button-secondary focus-ring" disabled={loading} type="button" onClick={() => void refresh()}>{t("user.refresh")}</button>
     </div>
     {message ? <p className="mt-4 rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]">{message}</p> : null}
-    {loading ? <p className="py-14 text-center font-bold text-[var(--muted)]">{t("common.loading")}</p> : projects.length ? (
+    <SectionStatus loading={loading} error={error} retry={page ? loadMore : refresh} />
+    {page && (projects.length ? (
       <div className="mt-5 space-y-4">
         {projects.map((project) => <article className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)]" key={project.key}>
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-3">
@@ -124,9 +100,9 @@ export function UserDraftsPanel({ token }: { token: string }) {
             </li>)}
           </ol>
         </article>)}
-        {nextCursors.active || nextCursors.completed ? <button className="button-secondary focus-ring w-full" disabled={loadingMore} type="button" onClick={() => void loadMore()}>{loadingMore ? t("common.loading") : t("drafts.loadMore")}</button> : null}
       </div>
-    ) : <p className="mt-5 rounded-lg border border-dashed border-[var(--line)] py-14 text-center text-sm font-bold text-[var(--muted)]">{t("drafts.empty")}</p>}
+    ) : !error && !page.nextCursor ? <p className="py-6 text-center text-sm">{t("drafts.empty")}</p> : null)}
+    {page?.nextCursor && !error && <button type="button" className="button-secondary focus-ring mt-3" disabled={loadingMore} onClick={loadMore}>{t(loadingMore ? "common.loading" : "drafts.loadMore")}</button>}
   </section>;
 
   function DraftStatusBadge({ status }: { status: UserDraftSummary["status"] }) {

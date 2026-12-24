@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { advancementConnectedGroups, advancementOrigin } from "../_lib/advancement-graph";
+import { advancementConnectedGroups, advancementLayout } from "../_lib/advancement-graph";
 import { clusterSimilarResources } from "../_lib/similar-resource-groups";
 import { SectionResourceIcon } from "./resource-icons";
 
@@ -17,6 +17,7 @@ export type ResourceIndexEntry = {
   x?: number;
   y?: number;
   frame?: string;
+  groupId?: string;
   similarGroupId?: string;
 };
 
@@ -28,12 +29,21 @@ export type CompactResourceGroup = {
 };
 
 export function CompactResourceIndex({ groups, openInNewTab = false }: { groups: CompactResourceGroup[]; openInNewTab?: boolean }) {
+  const ancestors: string[] = [];
+  const paths = groups.map(group => {
+    const depth = Math.max(0, group.depth ?? 0);
+    ancestors.splice(depth);
+    ancestors[depth] = group.label;
+    return ancestors.filter(Boolean).join(" › ");
+  });
   return <div className="mt-6 divide-y divide-[var(--line)] overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]">
-    {groups.map((group) => <section className="grid lg:grid-cols-[140px_minmax(0,1fr)]" key={group.key}>
+    {groups.map((group, index) => <section className="grid grid-cols-1 lg:grid-cols-[minmax(12rem,25%)_minmax(0,1fr)]" key={group.key}>
       <h2
-        className="bg-[var(--panel-subtle)] p-4 font-black text-[var(--accent)]"
-        style={{ paddingInlineStart: `${16 + (group.depth ?? 0) * 16}px` }}
+        title={paths[index]}
+        className="min-w-0 [overflow-wrap:anywhere] bg-[var(--panel-subtle)] p-4 font-black text-[var(--accent)]"
+        style={{ paddingInlineStart: `${16 + Math.max(0, Math.min(3, group.depth ?? 0)) * 12}px` }}
       >
+        {(group.depth ?? 0) > 3 && <small className="block font-normal text-[var(--muted)]">{paths[index]}</small>}
         {group.label}
       </h2>
       <div className="flex flex-wrap content-start gap-x-3 gap-y-2 p-4">
@@ -57,23 +67,22 @@ function AdvancementBoard({ entries, openInNewTab }: { entries: ResourceIndexEnt
     x: entry.x ?? advancementDepth(entry, byId),
     y: entry.y ?? index,
   }));
-  const origin = advancementOrigin(coordinates);
-  const positions = coordinates.map(({ entry, x, y }) => ({
-    entry,
-    x: (x - origin.x) * 170 + 70,
-    y: (y - origin.y) * 74 + 60,
-  }));
-  const width = Math.max(760, ...positions.map((item) => item.x + 170));
-  const height = Math.max(260, ...positions.map((item) => item.y + 90));
+  const { positions, width, height, nodeWidth, nodeHeight, gap } = advancementLayout(coordinates);
   const points = new Map(positions.map((item) => [item.entry.id, item]));
 
-  return <section className="overflow-auto rounded-lg border border-[#4a4335] bg-[#2b261f] shadow-inner">
-    <div className="relative" style={{ width, height, backgroundImage: "linear-gradient(#ffffff08 1px, transparent 1px), linear-gradient(90deg, #ffffff08 1px, transparent 1px)", backgroundSize: "24px 24px" }}>
+  return <section className="@container min-w-0 overflow-auto rounded-lg border border-[#4a4335] bg-[#2b261f] shadow-inner">
+    <ul className="grid gap-3 p-3 @min-[620px]:hidden">
+      {positions.map(({ entry }) => <li className="min-w-0 text-sm text-white [overflow-wrap:anywhere]" key={entry.key}>
+        {entry.parentId && <span>{byId.get(entry.parentId)?.name || entry.parentId} → </span>}
+        <CompactResourceLink entry={entry} openInNewTab={openInNewTab} />
+      </li>)}
+    </ul>
+    <div className="relative hidden @min-[620px]:block" style={{ width, height, backgroundImage: "linear-gradient(#ffffff08 1px, transparent 1px), linear-gradient(90deg, #ffffff08 1px, transparent 1px)", backgroundSize: "24px 24px" }}>
       <svg className="pointer-events-none absolute inset-0" height={height} width={width}>{positions.map(({ entry, x, y }) => {
         const parent = entry.parentId ? points.get(entry.parentId) : undefined;
-        return parent ? <path d={`M ${parent.x + 24} ${parent.y + 24} H ${x - 18} V ${y + 24} H ${x}`} fill="none" key={entry.key} stroke="#8b8b8b" strokeWidth="3" /> : null;
+        return parent ? <path d={`M ${parent.x + nodeWidth} ${parent.y + nodeHeight / 2} H ${x - gap / 2} V ${y + nodeHeight / 2} H ${x}`} fill="none" key={entry.key} stroke="#8b8b8b" strokeWidth="3" /> : null;
       })}</svg>
-      {positions.map(({ entry, x, y }) => <div className="absolute" key={entry.key} style={{ left: x, top: y }}>
+      {positions.map(({ entry, x, y }) => <div className="absolute [&>a]:h-full [&>a]:w-full [&>a]:max-w-none" key={entry.key} style={{ left: x, top: y, width: nodeWidth, height: nodeHeight }}>
         <CompactResourceLink entry={entry} openInNewTab={openInNewTab} />
         <span className={`pointer-events-none absolute -inset-1 rounded border-2 ${entry.frame === "challenge" ? "border-fuchsia-500" : entry.frame === "goal" ? "border-amber-400" : "border-slate-400"}`} />
       </div>)}
@@ -83,7 +92,7 @@ function AdvancementBoard({ entries, openInNewTab }: { entries: ResourceIndexEnt
 
 function CompactResourceLink({ entry, openInNewTab }: { entry: ResourceIndexEntry; openInNewTab: boolean }) {
   return <Link
-    className="focus-ring flex max-w-72 items-center gap-2 rounded bg-[var(--panel)] px-1.5 py-1 text-left text-[var(--accent)] hover:bg-[var(--panel-subtle)]"
+    className="focus-ring flex min-w-0 max-w-[min(100%,18rem)] items-center gap-2 rounded bg-[var(--panel)] px-1.5 py-1 text-left text-[var(--accent)] hover:bg-[var(--panel-subtle)]"
     href={entry.href}
     rel={openInNewTab ? "noopener noreferrer" : undefined}
     target={openInNewTab ? "_blank" : undefined}
@@ -95,7 +104,15 @@ function CompactResourceLink({ entry, openInNewTab }: { entry: ResourceIndexEntr
 }
 
 function advancementGroups(entries: ResourceIndexEntry[]) {
-  return advancementConnectedGroups(entries, (entry) => entry.id, (entry) => entry.parentId ?? "");
+  const groups = new Map<string, ResourceIndexEntry[]>();
+  const ungrouped: ResourceIndexEntry[] = [];
+  for (const entry of entries) {
+    if (!entry.groupId) { ungrouped.push(entry); continue; }
+    const group = groups.get(entry.groupId) ?? [];
+    group.push(entry);
+    groups.set(entry.groupId, group);
+  }
+  return [...groups.values(), ...advancementConnectedGroups(ungrouped, entry => entry.id, entry => entry.parentId ?? "")];
 }
 
 function advancementDepth(entry: ResourceIndexEntry, entries: Map<string, ResourceIndexEntry>) {

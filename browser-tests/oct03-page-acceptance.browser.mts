@@ -295,6 +295,8 @@ test("BUG047 conversation switches reject late initial and older-page bodies wit
       if (path === "/api/v1/notifications") return { data: { items: [], hasMore: false, nextCursor: "", limit: 50 } };
       if (path === "/api/v1/messages/conversations") return { data: { items: ["a", "b"].map(name => ({ id: `conv-${name}`, partnerId: `partner-${name}`, username: `Partner ${name.toUpperCase()}`, avatarUrl: "", onlineStatus: "offline", lastMessage: "Preview", unreadCount: 0, canMessage: true })), hasMore: false, nextCursor: "", limit: 30 } };
       if (method === "PUT" && path.endsWith("/presence")) return { data: { online: true } };
+      if (/^\/api\/v1\/users\/partner-[ab]\/profile$/.test(path)) return { data: { id: path.split("/")[4], canMessage: true } };
+      if (/^\/api\/v1\/messages\/conversations\/conv-[ab]\/read$/.test(path) && method === "POST") return { data: { updated: 1, readAt: timestamp } };
       if (path === "/api/v1/messages/conversations/conv-a" && method === "POST") { started.resolve(); return held.promise; }
       if (path === "/api/v1/messages/conversations/conv-a" && method === "GET") {
         assert.equal(url.searchParams.get("limit"), "100");

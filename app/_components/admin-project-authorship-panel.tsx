@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminDirty } from "./admin-navigation";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -28,6 +29,8 @@ export function AdminProjectAuthorshipPanel({ token }: { token: string }) {
   const [status, setStatus] = useState<RelationStatus>("pending");
   const [items, setItems] = useState<ProjectAuthorshipRelation[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  useAdminDirty(Object.values(notes).some(Boolean));
+  const [receipt, setReceipt] = useState("");
   const [message, setMessage] = useState("");
   const [nextCursor, setNextCursor] = useState("");
   const [loading, setLoading] = useState(true);
@@ -60,6 +63,7 @@ export function AdminProjectAuthorshipPanel({ token }: { token: string }) {
       setItems((current) => append ? mergeProjectAuthorshipPage(current, result.items) : result.items);
       setNextCursor(result.hasMore ? result.nextCursor : "");
       setMessage("");
+      return result.items[0];
     } catch (error) {
       if (generation !== requestGeneration.current || (error as { name?: string }).name === "AbortError") return;
       setMessage(error instanceof Error ? error.message : t("admin.projectAuthorship.loadFailed"));
@@ -81,7 +85,8 @@ export function AdminProjectAuthorshipPanel({ token }: { token: string }) {
   }, [load, refreshVersion]);
 
   async function review(item: ProjectAuthorshipRelation, nextStatus: "approved" | "rejected" | "revoked") {
-    if (reviewInFlight.current) return;
+    if (reviewInFlight.current || loading || loadingMore) return;
+    const generation = requestGeneration.current;
     reviewInFlight.current = true;
     setReviewing(true);
     try {
@@ -89,7 +94,17 @@ export function AdminProjectAuthorshipPanel({ token }: { token: string }) {
         method: "PATCH",
         body: JSON.stringify({ status: nextStatus, note: notes[item.id] ?? "" }),
       }, token);
-      setRefreshVersion(version => version + 1);
+      setNotes(current => ({ ...current, [item.id]: "" }));
+      if (generation !== requestGeneration.current) {
+        setRefreshVersion(version => version + 1);
+        return;
+      }
+      const index = items.indexOf(item);
+      setItems(current => current.filter(row => row.id !== item.id));
+      setMessage("");
+      setReceipt(t("admin.flow.accepted", { id: item.id }));
+      const anchor = items[index + 1] ?? (nextCursor ? await load(nextCursor) : undefined) ?? items[index - 1];
+      if (anchor) requestAnimationFrame(() => document.getElementById("relation-" + anchor.id)?.focus());
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("admin.projectAuthorship.reviewFailed"));
     } finally {
@@ -106,14 +121,15 @@ export function AdminProjectAuthorshipPanel({ token }: { token: string }) {
     <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label={t("admin.projectAuthorship.statusFilter")}>
       {statuses.map((value) => <button key={value} className={value === status ? "button-primary focus-ring" : "button-secondary focus-ring"} type="button" aria-pressed={value === status} onClick={() => { if (value !== status) { setItems([]); setNextCursor(""); setLoading(true); setStatus(value); } }}>{t(`admin.projectAuthorship.statuses.${value}`)}</button>)}
     </div>
+    {receipt && <p role="status" className="mt-3">{receipt}</p>}
     {message ? <p className="mt-4 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]">{message}</p> : null}
     <div className="mt-5 grid gap-4">
-      {items.map((item) => <article className="surface p-5" key={item.id}>
+      {items.map((item) => <article tabIndex={-1} id={"relation-" + item.id} className="surface focus-ring p-5" key={item.id}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap gap-2 text-xs font-black"><span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[var(--accent)]">{t(`creators.kinds.${item.creatorKind}`)}</span>{item.permissionGranting ? <span className="rounded-full border border-[var(--warning)] px-2.5 py-1 text-[var(--warning)]">{t("admin.projectAuthorship.grantsAccess")}</span> : <span className="rounded-full border border-[var(--line)] px-2.5 py-1 text-[var(--muted)]">{t("admin.projectAuthorship.attributionOnly")}</span>}</div>
-            <h3 className="mt-2 text-lg font-black"><Link className="hover:text-[var(--accent)]" href={`${item.creatorKind === "team" ? "/teams" : "/authors"}/${item.creatorId}`}>{item.creatorName}</Link> · {item.roleName}</h3>
-            <p className="mt-1 font-mono text-xs text-[var(--muted)]">{item.projectType}: {item.projectId}</p>
+            <h3 className="mt-2 text-lg font-black"><Link className="hover:text-[var(--accent)]" target="_blank" rel="noopener noreferrer" href={`${item.creatorKind === "team" ? "/teams" : "/authors"}/${item.creatorId}`}>{item.creatorName}</Link> · {item.roleName}</h3>
+            <p className="mt-1 font-mono text-xs text-[var(--muted)]"><Link className="focus-ring underline" target="_blank" rel="noopener noreferrer" href={"/" + encodeURIComponent(item.projectId)}>{item.projectType} · {item.projectId}</Link></p>
           </div>
           <time className="text-sm text-[var(--muted)]">{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAt))}</time>
         </div>
@@ -127,6 +143,6 @@ export function AdminProjectAuthorshipPanel({ token }: { token: string }) {
       {loading ? <div className="surface grid min-h-48 place-items-center p-6 text-center font-bold text-[var(--muted)]">{t("common.loading")}</div> : null}
       {!loading && !items.length ? <div className="surface grid min-h-48 place-items-center p-6 text-center font-bold text-[var(--muted)]">{t("admin.projectAuthorship.empty")}</div> : null}
     </div>
-    {nextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={loadingMore} type="button" onClick={() => void load(nextCursor)}>{loadingMore ? t("common.loading") : t("admin.projectAuthorship.loadMore")}</button> : null}
+    {nextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={loadingMore || reviewing} type="button" onClick={() => void load(nextCursor)}>{loadingMore ? t("common.loading") : t("admin.projectAuthorship.loadMore")}</button> : null}
   </section>;
 }

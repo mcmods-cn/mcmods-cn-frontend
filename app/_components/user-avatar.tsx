@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CSSProperties, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { CSSProperties, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import { loadPublicUserCard, type OnlineStatus, type PublicUserCard } from "../_lib/user-api";
@@ -41,16 +41,17 @@ export function UserAvatar({
   size?: number;
   className?: string;
 }) {
+  const [failedUrl, setFailedUrl] = useState<string>();
   const dotSize = Math.max(10, Math.round(size * 0.28));
   return (
     <span
-      className={`relative inline-grid shrink-0 place-items-center rounded-full bg-[var(--panel-subtle)] font-black text-[var(--accent)] ${className}`}
+      className={`relative inline-grid shrink-0 place-items-center rounded-full bg-[var(--panel-subtle)] font-black text-[var(--foreground)] ${className}`}
       style={{ height: size, width: size, fontSize: Math.max(12, Math.round(size * 0.4)) }}
     >
-      {avatarUrl ? (
+      {avatarUrl && failedUrl !== avatarUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img alt="" className="h-full w-full rounded-[inherit] object-cover" src={avatarUrl} />
-      ) : username.slice(0, 1).toUpperCase()}
+        <img alt="" className="h-full w-full rounded-[inherit] object-cover" src={avatarUrl} onError={() => setFailedUrl(avatarUrl)} />
+      ) : Array.from(username)[0]?.toUpperCase()}
       <OnlineStatusDot
         className="absolute bottom-0 right-0"
         status={onlineStatus}
@@ -91,7 +92,9 @@ function UserCardAvatarSession({
   const [open, setOpen] = useState(false);
   const [card, setCard] = useState<PublicUserCard | null>(null);
   const [error, setError] = useState("");
-  const [position, setPosition] = useState({ left: 16, top: 16 });
+  const cardRef = useRef<HTMLSpanElement>(null);
+  const explicit = useRef(false);
+  const returning = useRef(false);
   const describeError = useEffectEvent((reason: unknown) => reason instanceof Error ? reason.message : t("user.userCardLoadFailed"));
 
   const clearTimers = useCallback(() => {
@@ -102,28 +105,37 @@ function UserCardAvatarSession({
   }, []);
 
   function placeCard() {
-    const rectangle = triggerRef.current?.getBoundingClientRect();
-    if (!rectangle) return;
-    const width = Math.min(320, window.innerWidth - 32);
-    const estimatedHeight = 330;
-    const left = Math.max(16, Math.min(rectangle.left, window.innerWidth - width - 16));
-    const below = rectangle.bottom + 8;
-    const top = below + estimatedHeight <= window.innerHeight
-      ? below
-      : Math.max(16, rectangle.top - estimatedHeight - 8);
-    setPosition({ left, top });
+    const rect = triggerRef.current?.getBoundingClientRect();
+    const panel = cardRef.current;
+    if (!rect || !panel) return;
+    const viewport = window.visualViewport;
+    const y = (viewport?.offsetTop ?? 0) + 12;
+    const x = (viewport?.offsetLeft ?? 0) + 12;
+    const width = Math.min(320, (viewport?.width ?? window.innerWidth) - 24);
+    const bottom = y + (viewport?.height ?? window.innerHeight) - 24;
+    const below = bottom - rect.bottom - 8;
+    const above = rect.top - y - 8;
+    const height = panel.scrollHeight + 2;
+    const flip = height > below && above > below;
+    const available = Math.min(bottom - y, Math.max(100, flip ? above : below));
+    const top = flip ? rect.top - Math.min(height, available) - 8 : rect.bottom + 8;
+    Object.assign(panel.style, {
+      width: width + "px", maxHeight: available + "px",
+      left: Math.max(x, Math.min(rect.left, x + (viewport?.width ?? window.innerWidth) - 24 - width)) + "px",
+      top: Math.max(y, Math.min(top, bottom - Math.min(height, available))) + "px",
+    });
   }
 
   function show(delay = 0) {
     clearTimers();
     openTimer.current = window.setTimeout(() => {
-      placeCard();
       setOpen(true);
     }, delay);
   }
 
   const dismiss = useCallback(() => {
     clearTimers();
+    explicit.current = false;
     setOpen(false);
     setCard(null);
     setError("");
@@ -131,7 +143,9 @@ function UserCardAvatarSession({
 
   function hide(delay = 150) {
     clearTimers();
-    closeTimer.current = window.setTimeout(dismiss, delay);
+    closeTimer.current = window.setTimeout(() => {
+      if (!cardRef.current?.contains(document.activeElement) && document.activeElement !== triggerRef.current) dismiss();
+    }, delay);
   }
 
   useEffect(() => {
@@ -143,22 +157,30 @@ function UserCardAvatarSession({
     return () => controller.abort();
   }, [open, ready, token, userId, viewerScope]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const close = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!triggerRef.current?.parentElement?.contains(target)) dismiss();
     };
     const reposition = () => placeCard();
+    const observer = new ResizeObserver(reposition);
+    if (cardRef.current) observer.observe(cardRef.current);
+    reposition();
+    window.visualViewport?.addEventListener("resize", reposition);
+    window.visualViewport?.addEventListener("scroll", reposition);
     document.addEventListener("pointerdown", close);
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", reposition, true);
     return () => {
+      observer.disconnect();
+      window.visualViewport?.removeEventListener("resize", reposition);
+      window.visualViewport?.removeEventListener("scroll", reposition);
       document.removeEventListener("pointerdown", close);
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", reposition, true);
     };
-  }, [dismiss, open]);
+  }, [card, dismiss, error, open]);
 
   useEffect(() => clearTimers, [clearTimers]);
 
@@ -166,7 +188,15 @@ function UserCardAvatarSession({
     <span
       className="relative inline-flex"
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) hide(0); }}
-      onFocus={() => show(0)}
+      onFocus={() => { if (!returning.current) show(0); }}
+      onKeyDown={event => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        returning.current = true;
+        dismiss();
+        triggerRef.current?.focus({ preventScroll: true });
+        returning.current = false;
+      }}
       onMouseEnter={() => show(250)}
       onMouseLeave={() => hide()}
     >
@@ -177,16 +207,19 @@ function UserCardAvatarSession({
         aria-label={t("user.openUserCard", { name: username })}
         className="focus-ring rounded-full"
         type="button"
-        onClick={() => open ? dismiss() : show(0)}
+        onClick={() => {
+          if (explicit.current) dismiss();
+          else { explicit.current = true; show(); }
+        }}
       >
         <UserAvatar avatarUrl={avatarUrl} onlineStatus={open ? card?.onlineStatus ?? "hidden" : onlineStatus} size={size} username={username} />
       </button>
       {open ? (
         <span
           aria-label={t("user.userCardTitle", { name: username })}
-          className="fixed z-[80] block w-[min(320px,calc(100vw-2rem))] rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 text-left shadow-2xl"
+          className="fixed z-[80] block overflow-y-auto overscroll-contain w-[min(320px,calc(100vw-2rem))] rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 text-left shadow-2xl"
           role="dialog"
-          style={position}
+          ref={cardRef}
           onMouseEnter={clearTimers}
           onMouseLeave={() => hide()}
         >

@@ -10,8 +10,6 @@ type TranslationFields = {
   description: string;
 };
 
-const emptyTranslation: TranslationFields = { name: "", description: "" };
-
 export function LocalizedFieldsEditor({
   readOnly,
   translations,
@@ -106,22 +104,30 @@ function setTranslationFields(
   return { ...translations, [locale]: value };
 }
 
-export function localizedPersistenceFields(translations: Record<string, unknown>, preferredLocale: Locale): TranslationFields {
-  const localeOrder = [preferredLocale, "zh-CN", "en-US", ...supportedLocales.map((item) => item.code)];
-  for (const locale of new Set(localeOrder)) {
-    const fields = translationFields(translations, locale as Locale);
-    if (fields.name.trim()) {
-      return { name: fields.name.trim(), description: fields.description.trim() };
-    }
-  }
-  return emptyTranslation;
+type LocalizedItem = TranslationFields & { translations: Record<string, unknown> };
+
+export function localizedPersistenceFields(translations: Record<string, unknown>): TranslationFields {
+  const order = new Set<Locale>(["zh-CN", "en-US", ...supportedLocales.map(item => item.code)]);
+  const fields = [...order].map(locale => translationFields(translations, locale));
+  const first = (key: keyof TranslationFields) => fields.map(item => item[key].trim()).find(Boolean) ?? "";
+  return { name: first("name"), description: first("description") };
 }
 
-export function withLocalizedPersistenceFields<
-  T extends { name: string; description: string; translations: Record<string, unknown> },
->(value: T, preferredLocale: Locale): T {
-  // The API and database still require scalar fields; the multilingual record is the editor's sole source of truth.
-  return { ...value, ...localizedPersistenceFields(value.translations, preferredLocale) };
+export function withLocalizedPersistenceFields<T extends LocalizedItem>(value: T, original?: LocalizedItem): T {
+  const fields = localizedPersistenceFields(value.translations);
+  if (!original) return { ...value, ...fields };
+  // Compare with the same basis used by the editor. Changing a translation outside
+  // the fallback chain must not rewrite unrelated stored scalar fields.
+  const initial = ensureBaseTranslation(original.translations, original.name, original.description);
+  if (JSON.stringify(value.translations) === JSON.stringify(initial)) {
+    return { ...value, translations: original.translations, name: original.name, description: original.description };
+  }
+  const before = localizedPersistenceFields(initial);
+  return {
+    ...value,
+    name: fields.name === before.name ? original.name : fields.name,
+    description: fields.description === before.description ? original.description : fields.description,
+  };
 }
 
 export function ensureBaseTranslation(

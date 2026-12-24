@@ -2,13 +2,18 @@
 
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
-import { PointerEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { apiRequest } from "../_lib/api";
-import { type AuthSnapshot, useAuthSnapshot } from "../_lib/auth";
+import { type AuthSnapshot, hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import { formatMinecraftLanguages } from "../_lib/minecraft-languages";
-import { ServerDetail as ServerDetailRecord, ServerHistory, ServerHistoryPoint } from "../_lib/server-api";
+import { type ServerDetail as ServerDetailRecord, type ServerHistory, type ServerMod, serverIconURL } from "../_lib/server-api";
+import { nearestSample, chartSeries } from "../_lib/server-history.mts";
+import { serverReturnHref } from "../_lib/server-cursor-pagination.mts";
+import { useNearViewport } from "./use-near-viewport";
+import type { ServerPreview } from "../_lib/server-preview.mts";
+import { ProjectModList } from "./project-mod-list";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { ServerSubmissionWizard } from "./server-submission-wizard";
 import { RatingPanel } from "./rating-panel";
@@ -22,12 +27,18 @@ import { ProjectDetailLoadFeedback, useProjectDetailQuery } from "./project-deta
 type HistoryRange = ServerHistory["range"];
 const ranges: HistoryRange[] = ["24h", "7d", "30d", "90d"];
 
-export function ServerDetail(props: { serverId: string }) {
+function serverModText(mod: ServerMod) {
+  return [mod.modName, mod.modSlug, mod.modId, mod.id, mod.version].join(" ");
+}
+
+type ServerDetailProps = { serverId: string; preview?: ServerPreview };
+
+export function ServerDetail(props: ServerDetailProps) {
   const auth = useAuthSnapshot();
   return <ServerDetailSession auth={auth} key={`${auth.generation}:${auth.user?.id || "guest"}:${props.serverId}`} {...props} />;
 }
 
-function ServerDetailSession({ auth, serverId }: { auth: AuthSnapshot; serverId: string }) {
+function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { auth: AuthSnapshot }) {
   const { locale, t } = useI18n();
   const { token } = auth;
   const router = useRouter();
@@ -39,22 +50,32 @@ function ServerDetailSession({ auth, serverId }: { auth: AuthSnapshot; serverId:
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [editOpen, setEditOpen] = useState(() => searchParams.has("draft"));
-  const load = useCallback((signal: AbortSignal) => (
-    apiRequest<ServerDetailRecord>(`/api/v1/servers/${encodeURIComponent(serverId)}`, { signal }, token)
-  ), [serverId, token]);
+  const readDetail = useCallback((signal: AbortSignal) =>
+    apiRequest<ServerDetailRecord>(`/api/v1/servers/${encodeURIComponent(serverId)}`, { signal }, token), [serverId, token]);
+  // A public preview never grants permission. Editors and restored drafts
+  // need the authoritative authenticated record and optimistic edit version.
+  const needsDetail = editOpen || ["project.edit." + serverId, "server.edit." + serverId, "server.review", "admin.*"]
+    .some(permission => hasPermission(auth.user, permission));
+  const load = useCallback(async (signal: AbortSignal) =>
+    preview && !needsDetail ? preview : readDetail(signal), [preview, needsDetail, readDetail]);
+  const loadMods = useCallback(async (signal: AbortSignal) => {
+    const current = await readDetail(signal);
+    if (current.id !== serverId || current.reviewStatus !== "approved") throw new Error(t("servers.detail.loadFailed"));
+    return current.mods;
+  }, [readDetail, serverId, t]);
   const { state, retry } = useProjectDetailQuery(auth, serverId, load);
-  const canReadHistory = state.status === "ready";
+  const published = state.status === "ready" && state.data.reviewStatus === "approved";
 
   useEffect(() => {
-    if (!canReadHistory) return;
+    if (!published) return;
     const controller = new AbortController();
     const { signal } = controller;
     queueMicrotask(() => { if (!signal.aborted) { setHistory(null); setHistoryError(null); } });
-    apiRequest<ServerHistory>(`/api/v1/servers/${encodeURIComponent(serverId)}/history?range=${range}`, { signal }, token)
+    apiRequest<ServerHistory>(`/api/v1/servers/${encodeURIComponent(serverId)}/history?range=${range}&resolution=900`, { signal }, token)
       .then((result) => { if (!signal.aborted) setHistory(result); })
       .catch((reason) => { if (!signal.aborted) setHistoryError(reason instanceof Error ? reason.message : ""); });
     return () => controller.abort();
-  }, [canReadHistory, historyAttempt, range, serverId, token]);
+  }, [published, historyAttempt, range, serverId, token]);
 
   function changeRange(nextRange: HistoryRange) {
     const next = new URLSearchParams(searchParams.toString());
@@ -66,16 +87,17 @@ function ServerDetailSession({ auth, serverId }: { auth: AuthSnapshot; serverId:
   if (state.status !== "ready") return <ProjectDetailLoadFeedback errorTitle={t("servers.detail.loadFailed")} notFoundTitle={t("servers.detail.notFound")} onRetry={retry} state={state} />;
   const record = state.data;
   const canEdit = Boolean(token && record.canEdit);
+  const modCount = "modCount" in record ? record.modCount : record.mods.length;
 
   return (
-    <main className="min-h-screen bg-[var(--background)]">
+    <main className="min-h-screen bg-[var(--background)] [overflow-wrap:anywhere]">
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <Link className="font-bold text-[var(--accent)]" href="/servers">← {t("servers.detail.back")}</Link>
+        <Link className="font-bold text-[var(--accent)]" href={serverReturnHref(searchParams.get("from"), serverId)}>← {t("servers.detail.back")}</Link>
         {record.reviewStatus !== "approved" ? <div className="mt-5 rounded-lg border border-[var(--warning)] bg-[var(--warning-soft)] p-4 text-sm font-bold">{t(`servers.reviewStatus.${record.reviewStatus}`)}</div> : null}
 
-        <header className="mt-5 grid gap-5 border-b border-[var(--line)] pb-7 sm:grid-cols-[96px_minmax(0,1fr)_auto] sm:items-center">
-          {record.iconDataUri
-            ? <img alt="" className="h-24 w-24 rounded-xl border border-[var(--line)] object-cover [image-rendering:pixelated]" height={96} src={record.iconDataUri} width={96} />
+        <header className="mt-5 grid grid-cols-1 gap-5 border-b border-[var(--line)] pb-7 sm:grid-cols-[96px_minmax(0,1fr)_auto] sm:items-center">
+          {record.iconUrl
+            ? <img alt="" className="h-24 w-24 rounded-xl border border-[var(--line)] object-cover [image-rendering:pixelated]" height={96} src={serverIconURL(record.iconUrl)} width={96} />
             : <span className="grid h-24 w-24 place-items-center rounded-xl bg-[var(--panel-subtle)] text-4xl font-black text-[var(--muted)]">?</span>}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -86,23 +108,23 @@ function ServerDetailSession({ auth, serverId }: { auth: AuthSnapshot; serverId:
               {record.modded ? <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-black text-[var(--accent)]">{record.loader || t("servers.modded")}</span> : null}
             </div>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{record.shortDescription || t("servers.noSummary")}</p>
-            <p className="mt-2 font-mono text-sm">{record.address}</p>
+            <ServerAddress address={record.address} />
           </div>
           <div>
-            <ProjectFollowButton publicId={record.id} />
+            {published && <><ProjectFollowButton publicId={record.id} />
             <UnifiedReportButton className="button-secondary focus-ring mb-3 w-full" targetId={record.id} targetSummary={record.name} targetType="server" />
-            <ProjectEditorApplicationButton canEdit={canEdit} projectId={record.id} projectName={record.name} projectType="minecraft_server" returnPath={`/servers/${serverId}`} />
+            <ProjectEditorApplicationButton canEdit={canEdit} projectId={record.id} projectName={record.name} projectType="minecraft_server" returnPath={`/servers/${serverId}`} /></>}
             {canEdit ? <button className="button-secondary focus-ring mb-3 w-full" type="button" onClick={() => setEditOpen(true)}>{t("common.edit")}</button> : null}
             <div className="grid grid-cols-2 gap-5 text-center sm:grid-cols-1 sm:text-right">
-            <span><strong className="block text-2xl">{record.online ? `${record.playersOnline}/${record.playersMax}` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.players")}</small></span>
+            <span><strong className="block text-2xl">{record.online && typeof record.playersOnline === "number" ? `${record.playersOnline}/${record.playersMax ?? "?"}` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.players")}</small></span>
             <span><strong className="block text-2xl">{typeof record.latencyMs === "number" ? `${record.latencyMs} ms` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.latency")}</small></span>
             </div>
           </div>
         </header>
 
-        <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_330px]">
+        <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_330px]">
           <div className="min-w-0 space-y-8">
-            <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-sm sm:p-6">
+            {published && <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-sm sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-black">{t("servers.detail.playerHistory")}</h2>
@@ -113,7 +135,7 @@ function ServerDetailSession({ auth, serverId }: { auth: AuthSnapshot; serverId:
                 </div>
               </div>
               {historyError !== null ? <div className="mt-4 flex flex-wrap items-center gap-3"><p role="alert" className="text-sm font-bold text-[var(--red)]">{historyError || t("servers.detail.loadFailed")}</p><button className="button-secondary focus-ring" type="button" onClick={() => setHistoryAttempt((attempt) => attempt + 1)}>{t("common.retry")}</button></div> : <PlayerHistoryChart history={history} locale={locale} />}
-            </section>
+            </section>}
 
             <section>
               <h2 className="text-2xl font-black">{t("servers.detail.introduction")}</h2>
@@ -128,22 +150,20 @@ function ServerDetailSession({ auth, serverId }: { auth: AuthSnapshot; serverId:
                   <h2 className="text-2xl font-black">{t("servers.detail.mods")}</h2>
                   <p className="mt-1 text-sm text-[var(--muted)]">{t(record.modListComplete ? "servers.detail.modListComplete" : "servers.detail.modListInferred")}</p>
                 </div>
-                <span className="text-sm font-bold text-[var(--muted)]">{record.mods.length}</span>
               </div>
-              <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                {record.mods.map((mod) => {
+              {record.mods.length ? <ProjectModList mods={record.mods} total={modCount} loadAll={loadMods} searchText={serverModText}>
+                {mod => {
                   const content = (
                     <>
-                      {mod.iconUrl ? <img alt="" className="h-10 w-10 rounded object-cover [image-rendering:pixelated]" height={40} src={mod.iconUrl} width={40} /> : <span className="grid h-10 w-10 place-items-center rounded bg-[var(--panel-subtle)] text-lg font-black text-[var(--muted)]">?</span>}
-                      <span className="min-w-0"><strong className="block truncate">{mod.modName || mod.id}</strong><small className="block truncate font-mono text-[var(--muted)]">{mod.id}{mod.version ? ` · ${mod.version}` : ""}</small></span>
+                      <ServerModIcon src={mod.iconUrl} />
+                      <span className="min-w-0"><strong className="block">{mod.modName || mod.id}</strong><small className="block font-mono text-[var(--muted)]">{mod.id}{mod.version ? ` · ${mod.version}` : ""}</small></span>
                     </>
                   );
                   return mod.resolved && mod.modSlug
-                    ? <Link key={mod.id} className="flex items-center gap-3 rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={`/mods/${mod.modSlug}`}>{content}</Link>
+                    ? <Link prefetch={false} key={mod.id} className="flex items-center gap-3 rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={`/mods/${mod.modSlug}`}>{content}</Link>
                     : <div key={mod.id} className="flex items-center gap-3 rounded-lg border border-dashed border-[var(--line)] p-3" title={t("servers.detail.uncollectedMod")}>{content}</div>;
-                })}
-                {!record.mods.length ? <p className="col-span-full rounded-lg border border-dashed border-[var(--line)] p-8 text-center text-[var(--muted)]">{t("servers.detail.noMods")}</p> : null}
-              </div>
+                }}
+              </ProjectModList> : <p className="col-span-full rounded-lg border border-dashed border-[var(--line)] p-8 text-center text-[var(--muted)]">{t("servers.detail.noMods")}</p>}
             </section>
           </div>
 
@@ -159,11 +179,11 @@ function ServerDetailSession({ auth, serverId }: { auth: AuthSnapshot; serverId:
             ) : null}
           </aside>
         </div>
-        <div className="mt-8"><ProjectChangelog targetId={record.id} targetType="minecraft_server" /></div>
+        {published && <><div className="mt-8"><ProjectChangelog targetId={record.id} targetType="minecraft_server" /></div>
         <ContentMetricsPanel publicId={record.id} />
-        <RatingPanel targetId={record.id} targetName={record.name} targetType="minecraft_server" />
+        <RatingPanel targetId={record.id} targetName={record.name} targetType="minecraft_server" /></>}
       </div>
-      {editOpen && canEdit ? (
+      {editOpen && canEdit && "declaredMods" in record ? (
         <ServerSubmissionWizard
           initialServer={record}
           token={token}
@@ -178,7 +198,27 @@ function ServerDetailSession({ auth, serverId }: { auth: AuthSnapshot; serverId:
   );
 }
 
-function InfoPanel({ record }: { record: ServerDetailRecord }) {
+function ServerAddress({ address }: { address: string }) {
+  const { t } = useI18n();
+  const [result, setResult] = useState("");
+  return <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+    <code className="select-all">{address}</code>
+    <button className="button-secondary focus-ring" type="button" onClick={async () => {
+      try { await navigator.clipboard.writeText(address); setResult(t("interaction.copied")); }
+      catch { setResult(t("common.copyFailed")); }
+    }}>{t("interaction.copyAddress")}</button>
+    <span role="status">{result}</span>
+  </div>;
+}
+
+function ServerModIcon({ src }: { src?: string }) {
+  const { ref, near } = useNearViewport<HTMLSpanElement>();
+  return <span ref={ref} className="grid h-10 w-10 shrink-0 place-items-center rounded bg-[var(--panel-subtle)]">
+    {near && src ? <img alt="" loading="lazy" decoding="async" className="rounded object-cover [image-rendering:pixelated]" height={40} width={40} src={serverIconURL(src)} /> : "?"}
+  </span>;
+}
+
+function InfoPanel({ record }: { record: ServerDetailRecord | ServerPreview }) {
   const { t } = useI18n();
   const rows = [
     [t("servers.version"), record.minecraftVersions.join(" · ") || record.minecraftVersion || "—"],
@@ -201,8 +241,28 @@ function InfoPanel({ record }: { record: ServerDetailRecord }) {
 
 function PlayerHistoryChart({ history, locale }: { history: ServerHistory | null; locale: string }) {
   const { t } = useI18n();
-  const { points, segments, maxPlayers } = useMemo(() => chartSeries(history?.points ?? [], 900), [history?.points]);
+  const [width, setWidth] = useState(320);
+  const host = useRef<HTMLDivElement>(null);
+  const ready = !!history?.points.length;
+  useEffect(() => {
+    if (!host.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(1, entry.contentRect.width)));
+    observer.observe(host.current);
+    return () => observer.disconnect();
+  }, [ready]);
+  const { points, timestamps, segments, maxPlayers, firstTime, timeSpan } = useMemo(() => chartSeries(history, Math.ceil(width)), [history, width]);
+  const height = 280;
+  const margin = { left: 54, right: 12, top: 18, bottom: 38 };
+  const plotWidth = Math.max(1, width - margin.left - margin.right);
+  const plotHeight = height - margin.top - margin.bottom;
   const chartMax = niceMaximum(maxPlayers);
+  const x = useCallback((index: number) => margin.left + (timestamps[index] - firstTime) / timeSpan * plotWidth, [firstTime, margin.left, plotWidth, timeSpan, timestamps]);
+  const y = useCallback((value: number) => margin.top + plotHeight - (value / chartMax) * plotHeight, [chartMax, margin.top, plotHeight]);
+  const plot = useMemo(() => segments.map((segment, index) => {
+    if (segment.length === 1) return <circle key={index} cx={x(segment[0])} cy={y(points[segment[0]].playersOnline!)} r="2" fill="var(--accent)" />;
+    const path = segment.map((i, j) => `${j ? "L" : "M"}${x(i).toFixed(2)},${y(points[i].playersOnline!).toFixed(2)}`).join(" ");
+    return <path key={index} d={path} fill="none" stroke="var(--accent)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />;
+  }), [points, segments, x, y]);
   const [selected, setSelected] = useState(-1);
   const activeIndex = points.length ? Math.min(selected < 0 ? points.length - 1 : selected, points.length - 1) : -1;
   const active = activeIndex >= 0 ? points[activeIndex] : null;
@@ -210,37 +270,23 @@ function PlayerHistoryChart({ history, locale }: { history: ServerHistory | null
   if (!history) return <div className="mt-5 h-64 animate-pulse rounded-lg bg-[var(--panel-subtle)]" />;
   if (!points.length) return <div className="mt-5 rounded-lg border border-dashed border-[var(--line)] py-20 text-center text-sm font-bold text-[var(--muted)]">{t("servers.detail.noHistory")}</div>;
 
-  const width = 800;
-  const height = 280;
-  const margin = { left: 52, right: 18, top: 18, bottom: 38 };
-  const plotWidth = width - margin.left - margin.right;
-  const plotHeight = height - margin.top - margin.bottom;
-  const timestamps = points.map((point) => new Date(point.checkedAt).getTime());
-  const firstTime = timestamps[0];
-  const lastTime = timestamps[timestamps.length - 1];
-  const timeSpan = Math.max(1, lastTime - firstTime);
-  const x = (point: ServerHistoryPoint) => margin.left + ((new Date(point.checkedAt).getTime() - firstTime) / timeSpan) * plotWidth;
-  const y = (value: number) => margin.top + plotHeight - (value / chartMax) * plotHeight;
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => Math.round(chartMax * ratio));
-  const xTicks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => firstTime + timeSpan * ratio);
+  const intervals = Math.max(1, Math.min(5, Math.floor(plotWidth / 82)));
+  const xTicks = Array.from({ length: intervals + 1 }, (_, index) => firstTime + timeSpan * index / intervals);
 
   function chooseFromPointer(event: PointerEvent<SVGSVGElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
     const svgX = ((event.clientX - bounds.left) / bounds.width) * width;
     const targetTime = firstTime + Math.max(0, Math.min(1, (svgX - margin.left) / plotWidth)) * timeSpan;
-    let closest = 0;
-    for (let index = 1; index < timestamps.length; index += 1) {
-      if (Math.abs(timestamps[index] - targetTime) < Math.abs(timestamps[closest] - targetTime)) closest = index;
-    }
-    setSelected(closest);
+    setSelected(nearestSample(timestamps, targetTime));
   }
 
   return (
     <div className="mt-5">
-      <div className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]">
+      <div ref={host} className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]">
         <svg
           aria-label={t("servers.detail.chartAria")}
-          className="block h-auto min-h-56 w-full touch-pan-y outline-none"
+          className="focus-ring block h-auto w-full touch-pan-y"
           role="img"
           tabIndex={0}
           viewBox={`0 0 ${width} ${height}`}
@@ -252,16 +298,12 @@ function PlayerHistoryChart({ history, locale }: { history: ServerHistory | null
           onPointerMove={(event) => { if (event.pointerType === "mouse") chooseFromPointer(event); }}
         >
           {yTicks.map((tick) => <g key={tick}><line stroke="var(--line)" strokeWidth="1" x1={margin.left} x2={width - margin.right} y1={y(tick)} y2={y(tick)} /><text fill="var(--muted)" fontSize="12" textAnchor="end" x={margin.left - 9} y={y(tick) + 4}>{tick}</text></g>)}
-          {xTicks.map((tick, index) => <text key={tick} fill="var(--muted)" fontSize="11" textAnchor={index === 0 ? "start" : index === xTicks.length - 1 ? "end" : "middle"} x={margin.left + (plotWidth * index) / (xTicks.length - 1)} y={height - 12}>{formatChartTime(tick, locale, history.range)}</text>)}
-          {segments.map((segment, index) => {
-            if (segment.length === 1) return <circle key={index} cx={x(segment[0])} cy={y(segment[0].playersOnline)} r="2" fill="var(--accent)" />;
-              const path = segment.map((point, pointIndex) => `${pointIndex ? "L" : "M"}${x(point).toFixed(2)},${y(point.playersOnline).toFixed(2)}`).join(" ");
-            return <path key={index} d={path} fill="none" stroke="var(--accent)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />;
-          })}
+          {xTicks.map((tick, index) => <text key={tick} fill="var(--muted)" fontSize="12" textAnchor={index === 0 ? "start" : index === xTicks.length - 1 ? "end" : "middle"} x={margin.left + (plotWidth * index) / (xTicks.length - 1)} y={height - 12}>{formatChartTime(tick, locale, history.range)}</text>)}
+          {plot}
           {active ? (
             <>
-              <line stroke="var(--accent)" strokeDasharray="4 4" x1={x(active)} x2={x(active)} y1={margin.top} y2={margin.top + plotHeight} />
-              {active.online && typeof active.playersOnline === "number" ? <circle cx={x(active)} cy={y(active.playersOnline)} fill="var(--panel)" r="5" stroke="var(--accent)" strokeWidth="3" /> : active.online ? null : <circle cx={x(active)} cy={margin.top + plotHeight} fill="var(--danger)" r="4" />}
+              <line stroke="var(--accent)" strokeDasharray="4 4" x1={x(activeIndex)} x2={x(activeIndex)} y1={margin.top} y2={margin.top + plotHeight} />
+              {active.online && typeof active.playersOnline === "number" ? <circle cx={x(activeIndex)} cy={y(active.playersOnline)} fill="var(--panel)" r="5" stroke="var(--accent)" strokeWidth="3" /> : active.online ? null : <circle cx={x(activeIndex)} cy={margin.top + plotHeight} fill="var(--danger)" r="4" />}
             </>
           ) : null}
         </svg>
@@ -274,36 +316,6 @@ function PlayerHistoryChart({ history, locale }: { history: ServerHistory | null
       </div>
     </div>
   );
-}
-
-// Detect missing data on adjacent source samples. Decimation changes distances between displayed points.
-function chartSeries(samples: ServerHistoryPoint[], target: number) {
-  const points: ServerHistoryPoint[] = [];
-  type MeasuredPoint = ServerHistoryPoint & { playersOnline: number };
-  const segments: MeasuredPoint[][] = [];
-  let segment: MeasuredPoint[] = [];
-  let maxPlayers = 1;
-  const stride = Math.max(1, Math.ceil(samples.length / target));
-  const measured = (sample: ServerHistoryPoint): sample is MeasuredPoint => sample.online && typeof sample.playersOnline === "number";
-  const differentRun = (a: ServerHistoryPoint, b: ServerHistoryPoint) =>
-    a.online !== b.online || measured(a) !== measured(b) || Date.parse(b.checkedAt) - Date.parse(a.checkedAt) > 15 * 60_000;
-
-  for (let i = 0; i < samples.length; i++) {
-    const point = samples[i];
-    const endsRun = i + 1 === samples.length || differentRun(point, samples[i + 1]);
-    const startsRun = i === 0 || differentRun(samples[i - 1], point);
-    const show = startsRun || endsRun || i % stride === 0;
-    if (show) points.push(point);
-    if (measured(point)) {
-      maxPlayers = Math.max(maxPlayers, point.playersOnline, point.playersMax ?? 0);
-      if (show) segment.push(point);
-    }
-    if (endsRun && segment.length) {
-      segments.push(segment);
-      segment = [];
-    }
-  }
-  return { points, segments, maxPlayers };
 }
 
 function niceMaximum(value: number) {

@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useAdminDirty } from "./admin-navigation";
+
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { ApiError, apiErrorMessage } from "../_lib/api-error.mts";
 import { aiProviderProtocols, type AIConfig, type AIProviderProtocol, type AIProviderConfig, type AIModelConfig, type AITaskModelConfig, type AISection, aiConfigSnapshot, aiConfigWrite, changedCredentialDestination, mergeAIDraft } from "../_lib/admin-ai-config.mts";
@@ -14,7 +16,7 @@ function AIProvidersForm({ draft, setDraft }: FormProps) {
   return (
     <div className="grid gap-4">
       <div className="surface min-w-0 rounded-lg p-4">
-        <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-bold">{t("admin.ai.providerList")}</h3>
           <button className="button-secondary focus-ring" type="button" onClick={() => setDraft({ ...draft, providers: [...draft.providers, { code: "", name: "", enabled: false, baseUrl: "", apiKey: "", protocol: "openai-compatible", notes: "" }] })}>
             {t("admin.ai.addProvider")}
@@ -66,43 +68,32 @@ function AIModelsForm({ draft, setDraft }: FormProps) {
   return (
     <div className="grid gap-4">
       <div className="surface min-w-0 rounded-lg p-4">
-        <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-bold">{t("admin.ai.modelList")}</h3>
           <button className="button-secondary focus-ring" type="button" onClick={() => setDraft({ ...draft, models: [...draft.models, { provider: availableProviders[0]?.code ?? "", model: "", displayName: "", enabled: false, contextTokens: 0, maxOutputTokens: 0, inputPricePerMillion: 0, outputPricePerMillion: 0 }] })}>
             {t("admin.ai.addModel")}
           </button>
         </div>
         <div className="grid gap-3">
-          <div className="hidden gap-3 px-3 text-xs font-bold text-[var(--muted)] xl:grid xl:grid-cols-[90px_repeat(7,minmax(0,1fr))_80px]">
-            <span>{t("common.enabled")}</span>
-            <span>{t("admin.ai.provider")}</span>
-            <span>{t("admin.ai.modelId")}</span>
-            <span>{t("admin.displayName")}</span>
-            <span>{t("admin.ai.contextTokens")}</span>
-            <span>{t("admin.ai.maxOutputTokens")}</span>
-            <span>{t("admin.ai.inputPrice")}</span>
-            <span>{t("admin.ai.outputPrice")}</span>
-            <span>{t("admin.operation")}</span>
-          </div>
           {draft.models.map((model, index) => (
-            <div key={`ai-model-${index}`} className="grid gap-3 rounded-lg border border-[var(--line)] p-3 xl:grid-cols-[90px_repeat(7,minmax(0,1fr))_80px]">
+            <div key={`ai-model-${index}`} className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-[var(--line)] p-3 text-sm sm:grid-cols-2 xl:grid-cols-4 [&_label]:min-w-0">
               <label className="flex items-center gap-2 text-sm font-semibold">
                 <input checked={model.enabled} type="checkbox" onChange={(event) => setAIModel(draft, setDraft, index, { enabled: event.target.checked })} />
                 {t("common.enabled")}
               </label>
-              <select className="field" value={model.provider} onChange={(event) => setAIModel(draft, setDraft, index, { provider: event.target.value })}>
+              <label>{t("admin.ai.provider")}<select className="field" value={model.provider} onChange={(event) => setAIModel(draft, setDraft, index, { provider: event.target.value })}>
                 <option disabled value="">{t("admin.ai.selectProvider")}</option>
                 {model.provider && !availableProviders.some(provider => provider.code === model.provider) && <option value={model.provider}>{model.provider}</option>}
                 {availableProviders.map((provider) => (
                   <option key={provider.code} value={provider.code}>{provider.name ? `${provider.name} (${provider.code})` : provider.code}</option>
                 ))}
-              </select>
-              <input className="field" value={model.model} placeholder={t("admin.ai.modelId")} onChange={(event) => setAIModel(draft, setDraft, index, { model: event.target.value })} />
-              <input className="field" value={model.displayName} placeholder={t("admin.displayName")} onChange={(event) => setAIModel(draft, setDraft, index, { displayName: event.target.value })} />
-              <input className="field" type="number" value={model.contextTokens} placeholder={t("admin.ai.contextTokens")} onChange={(event) => setAIModel(draft, setDraft, index, { contextTokens: Number(event.target.value) })} />
-              <input className="field" type="number" value={model.maxOutputTokens} placeholder={t("admin.ai.maxOutputTokens")} onChange={(event) => setAIModel(draft, setDraft, index, { maxOutputTokens: Number(event.target.value) })} />
-              <input className="field" type="number" value={model.inputPricePerMillion} placeholder={t("admin.ai.inputPrice")} onChange={(event) => setAIModel(draft, setDraft, index, { inputPricePerMillion: Number(event.target.value) })} />
-              <input className="field" type="number" value={model.outputPricePerMillion} placeholder={t("admin.ai.outputPrice")} onChange={(event) => setAIModel(draft, setDraft, index, { outputPricePerMillion: Number(event.target.value) })} />
+              </select></label>
+              <label>{t("admin.ai.modelId")}<input className="field" value={model.model} placeholder={t("admin.ai.modelId")} onChange={(event) => setAIModel(draft, setDraft, index, { model: event.target.value })} /></label>
+              <label>{t("admin.displayName")}<input className="field" value={model.displayName} placeholder={t("admin.displayName")} onChange={(event) => setAIModel(draft, setDraft, index, { displayName: event.target.value })} /></label>
+              <label>{t("admin.ai.contextTokens")}<input className="field" type="number" min={0} step="1" value={model.contextTokens} placeholder={t("admin.ai.contextTokens")} onChange={(event) => setAIModel(draft, setDraft, index, { contextTokens: Number(event.target.value) })} /></label>
+              <label>{t("admin.ai.maxOutputTokens")}<input className="field" type="number" min={0} step="1" value={model.maxOutputTokens} placeholder={t("admin.ai.maxOutputTokens")} onChange={(event) => setAIModel(draft, setDraft, index, { maxOutputTokens: Number(event.target.value) })} /></label>
+              <label>{t("admin.ai.inputPrice")} (CNY)<input className="field" type="number" min={0} step="any" value={model.inputPricePerMillion} placeholder={t("admin.ai.inputPrice")} onChange={(event) => setAIModel(draft, setDraft, index, { inputPricePerMillion: Number(event.target.value) })} /></label>
+              <label>{t("admin.ai.outputPrice")} (CNY)<input className="field" type="number" min={0} step="any" value={model.outputPricePerMillion} placeholder={t("admin.ai.outputPrice")} onChange={(event) => setAIModel(draft, setDraft, index, { outputPricePerMillion: Number(event.target.value) })} /></label>
               <button className="button-secondary focus-ring" type="button" onClick={() => setDraft({ ...draft, models: draft.models.filter((_, itemIndex) => itemIndex !== index) })}>
                 {t("common.delete")}
               </button>
@@ -123,30 +114,24 @@ function AITaskModelsForm({ draft, setDraft }: FormProps) {
     <div className="grid gap-4">
       <div className="surface min-w-0 rounded-lg p-4">
         <div className="grid gap-3">
-          <div className="hidden gap-3 px-3 text-xs font-bold text-[var(--muted)] xl:grid xl:grid-cols-[minmax(190px,1.2fr)_minmax(240px,1.4fr)_120px_minmax(300px,2fr)]">
-            <span>{t("admin.ai.taskType")}</span>
-            <span>{t("admin.ai.model")}</span>
-            <span>{t("admin.ai.timeoutSeconds")}</span>
-            <span>{t("admin.ai.prompt")}</span>
-          </div>
           {draft.taskModels.map((item, index) => (
-            <div key={item.taskType} className="grid gap-3 rounded-lg border border-[var(--line)] p-3 xl:grid-cols-[minmax(190px,1.2fr)_minmax(240px,1.4fr)_120px_minmax(300px,2fr)]">
+            <div key={item.taskType} className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-[var(--line)] p-3 text-sm sm:grid-cols-2 xl:grid-cols-4 [&_label]:min-w-0">
               <div className="flex min-h-11 items-center font-semibold">{aiTaskTypeLabel(item.taskType, t)}</div>
-              <select className="field" value={item.modelKey} onChange={(event) => setAITaskModel(draft, setDraft, index, { modelKey: event.target.value })}>
+              <label>{t("admin.ai.model")}<select className="field" value={item.modelKey} onChange={(event) => setAITaskModel(draft, setDraft, index, { modelKey: event.target.value })}>
                 <option value="">{t("admin.ai.selectModel")}</option>
                 {item.modelKey && !availableModels.some(model => `${model.provider}/${model.model}` === item.modelKey) && <option value={item.modelKey}>{item.modelKey}</option>}
                 {availableModels.map((model) => {
                   const key = `${model.provider}/${model.model}`;
                   return <option key={key} value={key}>{model.displayName ? `${model.displayName} (${key})` : key}</option>;
                 })}
-              </select>
-              <input className="field" type="number" value={item.timeoutSeconds} placeholder={t("admin.ai.timeoutSeconds")} onChange={(event) => setAITaskModel(draft, setDraft, index, { timeoutSeconds: Number(event.target.value) })} />
-              <textarea
+              </select></label>
+              <label>{t("admin.ai.timeoutSeconds")}<input className="field" type="number" min={1} max={item.modelKey ? Math.min(600, (draft.queueTimeoutSeconds ?? 610) - 10) : 600} value={item.timeoutSeconds} placeholder={t("admin.ai.timeoutSeconds")} onChange={(event) => setAITaskModel(draft, setDraft, index, { timeoutSeconds: Number(event.target.value) })} /></label>
+              <label>{t("admin.ai.prompt")}<textarea
                 className="field min-h-24 resize-y py-2"
                 value={item.prompt ?? ""}
                 placeholder={t("admin.ai.promptPlaceholder")}
                 onChange={(event) => setAITaskModel(draft, setDraft, index, { prompt: event.target.value })}
-              />
+              /></label>
             </div>
           ))}
         </div>
@@ -181,6 +166,18 @@ export function AISettingsPanel({ section, token, canWrite }: { section: AISecti
   const [busy, setBusy] = useState<"load" | "save" | null>("load");
   const pending = useRef<AbortController | null>(null);
   const Form = forms[section];
+  const editor = useRef<HTMLFieldSetElement>(null);
+  const [difference, setDifference] = useState(0);
+  const [validation, setValidation] = useState("");
+  const rows = (data?: AIConfig) => data?.[section] ?? [];
+  const changed = (a?: AIConfig, b?: AIConfig) => Array.from({ length: Math.max(rows(a).length, rows(b).length) }, (_, i) => i)
+    .filter(i => JSON.stringify(rows(a)[i]) !== JSON.stringify(rows(b)[i]));
+  const changes = changed(base, draft);
+  useAdminDirty(changes.length > 0 || busy === "save");
+  const needsInitialRead = useEffectEvent(() => !base);
+  const differences = changed(draft, latest);
+  const index = differences[difference % differences.length];
+  const redact = (key: string, value: unknown) => key === "apiKey" ? undefined : value;
   const canEdit = canWrite && !!base?.revision && !denied && !busy && !conflict;
 
   function accept(snapshot: AIConfig, nextDraft = snapshot) {
@@ -214,12 +211,16 @@ export function AISettingsPanel({ section, token, canWrite }: { section: AISecti
   }
 
   useEffect(() => {
+    if (!needsInitialRead()) return;
     const timer = window.setTimeout(() => { void read(false); }, 0);
     return () => { window.clearTimeout(timer); pending.current?.abort(); pending.current = null; };
   }, [read]);
 
   async function save() {
     if (!canEdit || !draft || pending.current) return;
+    const invalid = editor.current?.querySelector<HTMLInputElement>(":invalid");
+    if (invalid) { invalid.reportValidity(); invalid.focus(); return; }
+    setValidation("");
     const controller = new AbortController();
     pending.current = controller; setBusy("save");
     try {
@@ -247,6 +248,10 @@ export function AISettingsPanel({ section, token, canWrite }: { section: AISecti
           const provider = details && typeof details === "object" && "provider" in details && typeof details.provider === "string" ? details.provider : "";
           message = t("admin.ai.keyActionRequired", { provider });
         }
+        if (error instanceof ApiError && error.code === "AI_BINDING_INVALID") {
+          setValidation(JSON.stringify(error.details) || message);
+          return;
+        }
         notifyAdminNotice(message, t("admin.noticeTitle"), "danger");
       }
     } finally {
@@ -257,10 +262,12 @@ export function AISettingsPanel({ section, token, canWrite }: { section: AISecti
   const merged = base && draft && latest ? mergeAIDraft(section, base, draft, latest) : undefined;
   const movedKey = merged && draft ? changedCredentialDestination(draft, merged) : undefined;
   return <div className="grid min-w-0 gap-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 bg-[var(--panel)] p-2">
+      <span>{t("admin.ai.localDraft")} · {changes.length}</span>
       <p className="text-sm text-[var(--muted)]">{t(`admin.ai.${section}Desc`)}</p>
       <button className="button-primary focus-ring disabled:cursor-not-allowed disabled:opacity-50" disabled={!canEdit} onClick={save} type="button">{busy === "save" ? t("admin.saving") : t("admin.ai.saveConfig")}</button>
     </div>
+    {validation && <p role="alert" className="wrap-anywhere">{validation}</p>}
     {busy === "load" && <p role="status" className="text-sm text-[var(--muted)]">{t("common.loading")}</p>}
     {loadError !== null && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-[var(--danger)]">
       {apiErrorMessage(loadError, t, t("common.loadFailed"))}
@@ -273,18 +280,27 @@ export function AISettingsPanel({ section, token, canWrite }: { section: AISecti
       {!latest ? <button className="button-secondary focus-ring justify-self-start" type="button" disabled={!!busy} onClick={() => requestRead(true)}>{t("admin.ai.compareLatest")}</button> :
         <>
           <details open className="min-w-0"><summary className="focus-ring cursor-pointer font-semibold">{t("admin.ai.serverVersion")}</summary>
-            <fieldset disabled className="mt-2 min-w-0"><Form draft={latest} setDraft={() => {}} /></fieldset>
+            {index !== undefined && <>
+              <p>{section} #{index + 1} · {difference % differences.length + 1} / {differences.length}</p>
+              <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+                {[latest, draft].map((source, i) => <div key={i}>{t(i ? "admin.ai.localDraft" : "admin.ai.serverVersion")}
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere">{JSON.stringify(rows(source)[index], redact, 2) ?? "—"}</pre>
+                </div>)}
+              </div>
+              {differences.length > 1 && <button type="button" className="button-secondary" onClick={() => setDifference(n => n + 1)}>{t("common.next")}</button>}
+            </>}
           </details>
           {draft?.providers.some(provider => provider.apiKey || provider.clearApiKey) && <p className="text-sm">{t("admin.ai.reviewHiddenKey")}</p>}
           {movedKey && <p className="text-sm">{t("admin.ai.reviewKeyDestination", movedKey)}</p>}
           {!merged && <p className="text-sm">{t(latest.revision ? "admin.ai.structuralConflict" : "admin.ai.noRevision")}</p>}
-          <div className="flex flex-wrap gap-2">
+          <p className="text-sm">{t("admin.ai.discardHelp")}</p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {merged && !movedKey && <button type="button" className="button-secondary focus-ring" onClick={() => accept(latest, merged)}>{t("admin.ai.applyEdits")}</button>}
-            <button type="button" className="button-secondary focus-ring" onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
+            <button type="button" className="button-secondary focus-ring text-[var(--red)]" onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
           </div>
         </>}
     </section>}
-    <fieldset className="grid min-w-0 gap-3" disabled={!canEdit}>
+    <fieldset ref={editor} className="grid min-w-0 grid-cols-1 gap-3" disabled={!canEdit}>
       {conflict && <legend className="mb-2 font-semibold">{t("admin.ai.localDraft")}</legend>}
       {draft && <Form draft={draft} setDraft={value => { if (canEdit) setDraft(value); }} />}
     </fieldset>

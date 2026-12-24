@@ -18,7 +18,7 @@ test("creator claims reuse the shared file selection boundary", async () => {
   assert.match(source, /import \{ FileDropZone \} from "\.\/file-drop-zone";/);
   assert.equal(source.match(/<FileDropZone\b/g)?.length, 1);
   assert.match(source, /disabled=\{uploading \|\| submitting \|\| submittedSuccessfully \|\| proofFiles\.length >= claimMaximumFiles\}/);
-  assert.match(source, /multiple title=/);
+  assert.match(source, /<FileDropZone\s+[\s\S]*?\bmultiple\s+title=/);
   assert.equal(source.includes('type="file"'), false);
   assert.equal(source.includes("fileInput"), false);
   assert.equal(source.match(/ownedFiles\.upload\(/g)?.length, 1);

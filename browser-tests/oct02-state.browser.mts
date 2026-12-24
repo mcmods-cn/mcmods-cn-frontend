@@ -89,12 +89,14 @@ test("OCT02 private messages preserve new input during a send and clear bodies o
   const newActorStarted = Promise.withResolvers<void>();
   const conversation = { id: "conv-private", partnerId: "partner", username: "Private partner", avatarUrl: "", onlineStatus: "offline", lastMessage: "Private preview", unreadCount: 0, canMessage: true };
   const browser = await controlledPage(({ path, method }) => {
-    if (path === "/api/v1/auth/me") return { data: { id: actor, username: actor, email: `${actor}@example.invalid`, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [] } };
+    if (path === "/api/v1/auth/me") return { data: { id: actor, username: actor, email: `${actor}@example.invalid`, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [{ code: "user.message.send", priority: 100, allow: true }] } };
     if (path === "/api/v1/notifications") return { data: pageOf([], 50) };
     if (path === "/api/v1/messages/conversations") {
       if (actor === "actor-b") { newActorStarted.resolve(); return newActorConversations.promise; }
       return { data: pageOf([conversation], 30) };
     }
+    if (path === "/api/v1/users/partner/profile") return { data: { id: "partner", canMessage: true } };
+    if (path === "/api/v1/messages/conversations/conv-private/read" && method === "POST") return { data: { updated: 1, readAt: timestamp } };
     if (path === "/api/v1/messages/conversations/conv-private/presence") { presenceWrites++; return { data: {} }; }
     if (path === "/api/v1/messages/conversations/conv-private") {
       if (method === "POST") { sends++; sending.resolve(); return sent.promise; }
@@ -130,7 +132,9 @@ test("OCT02 private messages preserve new input during a send and clear bodies o
     actor = "actor-b";
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:actor-b" })));
     await newActorStarted.promise;
-    await page.waitForFunction(() => Boolean(document.querySelector('a[href="/user/actor-b"]')));
+    await page.getByRole("button", { name: "actor-b", exact: true }).click();
+    await page.getByRole("dialog").locator('a[href="/user/actor-b"]').waitFor();
+    await page.keyboard.press("Escape");
     assert.equal(await page.getByText("Actor A private body", { exact: true }).count(), 0);
     assert.equal(await page.getByText("First submitted input", { exact: true }).count(), 0);
     assert.equal(await page.getByPlaceholder("Write a private message").count(), 0);

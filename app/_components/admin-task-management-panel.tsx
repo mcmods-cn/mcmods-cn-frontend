@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { parseTaskJSON, serializeTask } from "../_lib/task-integers.mts";
+import { useEntityDrafts } from "./admin-entity-drafts";
 import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { type Currency, type TaskDefinition, translatedRecord } from "../_lib/community-api";
@@ -42,8 +43,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
   const { locale, t } = useI18n();
   const [items, setItems] = useState<EditableTask[]>([]);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
-  const [draft, setDraft] = useState<EditableTask>(cloneTask(emptyTask));
-  const [saving, setSaving] = useState(false);
+  const { draft, setDraft, select, begin, finish, acknowledge, edits, saving, frozen } = useEntityDrafts<EditableTask>(cloneTask(emptyTask));
 
   const load = useCallback(async () => {
     try {
@@ -53,10 +53,6 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
       ]);
       setItems(taskResponse.items);
       setCurrencies(currencyResponse.items);
-      setDraft((current) => {
-        const selected = taskResponse.items.find((item) => item.publicId === current.publicId);
-        return selected ? cloneTask(selected) : current.publicId ? cloneTask(emptyTask) : current;
-      });
     } catch (error) {
       notifyAdmin(apiErrorMessage(error, t, t("admin.community.loadFailed")), t("admin.noticeTitle"), "danger");
     }
@@ -70,41 +66,42 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
       notifyAdmin(t("admin.community.duplicateTaskCurrencyReward"), t("admin.noticeTitle"), "danger");
       return;
     }
-    setSaving(true);
+    if (!begin()) return;
     try {
-      const payload = withLocalizedPersistenceFields(draft, locale);
+      const payload = withLocalizedPersistenceFields(draft, items.find(item => item.publicId === draft.publicId));
       const path = draft.publicId ? `/api/v1/admin/tasks/${draft.publicId}` : "/api/v1/admin/tasks";
       const saved = await apiRequest<EditableTask>(
         path,
         { method: draft.publicId ? "PUT" : "POST", body: serializeTask(payload), parseJSON: parseTaskJSON },
         token,
       );
-      setDraft(cloneTask(saved));
+      acknowledge(cloneTask(saved));
       await load();
       notifyAdmin(t("admin.community.taskSaved"), t("admin.noticeTitle"));
     } catch (error) {
       notifyAdmin(error instanceof RangeError ? t("admin.community.taskIntegerInvalid") : apiErrorMessage(error, t, t("admin.community.saveFailed")), t("admin.noticeTitle"), "danger");
     } finally {
-      setSaving(false);
+      finish();
     }
   }
 
   async function remove() {
     const taskName = translatedRecord(draft.translations, locale, "name", draft.code);
     if (!canWrite || !draft.publicId || !window.confirm(t("admin.community.deleteTaskConfirm", { name: taskName }))) return;
-    setSaving(true);
+    if (!begin()) return;
     try {
       await apiRequest(`/api/v1/admin/tasks/${draft.publicId}`, { method: "DELETE" }, token);
-      setDraft(cloneTask(emptyTask));
+      acknowledge(cloneTask(emptyTask));
       await load();
       notifyAdmin(t("admin.community.taskDeleted"), t("admin.noticeTitle"));
     } catch (error) {
       notifyAdmin(error instanceof RangeError ? t("admin.community.taskIntegerInvalid") : apiErrorMessage(error, t, t("admin.community.saveFailed")), t("admin.noticeTitle"), "danger");
     } finally {
-      setSaving(false);
+      finish();
     }
   }
 
+  const nextCurrency = currencies.find(currency => canUseTaskRewardCurrency(draft.rewards.currencies ?? {}, "", currency.code));
   const currencyRewards = useMemo(
     () => Object.entries(draft.rewards.currencies ?? {}),
     [draft.rewards.currencies],
@@ -116,26 +113,27 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
       title={t("admin.community.tasks")}
       description={t("admin.community.tasksDescription")}
       action={
-        <button className="button-secondary focus-ring" disabled={!canWrite} type="button" onClick={() => setDraft(cloneTask(emptyTask))}>
+        <button className="button-secondary focus-ring" disabled={!canWrite} type="button" onClick={() => select(cloneTask(emptyTask))}>
           {t("admin.community.newTask")}
         </button>
       }
     >
+      {edits.size > 0 && <p role="status" className="mb-3 text-sm">● {t("admin.ai.localDraft")} · {edits.size}</p>}
       <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
         <SelectionList
           emptyText={t("admin.community.noTasks")}
           items={items.map((item) => ({
             id: item.publicId,
             title: translatedRecord(item.translations, locale, "name", item.name),
-            subtitle: `${item.code} / ${item.refreshPeriod}`,
+            subtitle: (edits.has(item.publicId) ? "● " : "") + `${item.code} / ${item.refreshPeriod}`,
           }))}
           selectedId={draft.publicId}
           onSelect={(publicId) => {
             const selected = items.find((item) => item.publicId === publicId);
-            if (selected) setDraft(cloneTask(selected));
+            if (selected) select(cloneTask(selected));
           }}
         />
-        <div className="grid gap-5">
+        <fieldset key={draft.publicId} disabled={frozen} className="grid min-w-0 gap-5">
           <fieldset disabled={!canWrite} className="grid min-w-0 gap-4 md:grid-cols-2">
             <Field label={t("admin.community.code")}>
               <input
@@ -337,12 +335,9 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
               ))}
               <button
                 className="button-secondary focus-ring justify-self-start"
-                disabled={currencies.length === 0 || currencyRewards.length >= currencies.length}
+                disabled={!nextCurrency}
                 type="button"
                 onClick={() => {
-                  const nextCurrency = currencies.find(
-                    (currency) => !(currency.code in (draft.rewards.currencies ?? {})),
-                  );
                   if (!nextCurrency) return;
                   setDraft({
                     ...draft,
@@ -366,14 +361,14 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
             ) : null}
             <button
               className="button-primary focus-ring"
-              disabled={!canWrite || saving || !draft.code.trim() || !localizedPersistenceFields(draft.translations, locale).name}
+              disabled={!canWrite || saving || !draft.code.trim() || !localizedPersistenceFields(draft.translations).name}
               type="button"
               onClick={() => void save()}
             >
               {saving ? t("common.saving") : t("common.save")}
             </button>
           </div>
-        </div>
+        </fieldset>
       </div>
     </AdminPanel>
   );

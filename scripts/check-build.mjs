@@ -1,3 +1,4 @@
+import { checkIcon } from "./compact-icon.mjs";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +25,7 @@ export function checkRendering(prerender, actions, key) {
 }
 
 export async function checkBuild(root = ".", sentinels = []) {
+  await checkIcon();
   const json = async name => JSON.parse(await readFile(join(root, ".next", name), "utf8"));
   checkRendering(await json("prerender-manifest.json"), await json("server/server-reference-manifest.json"), process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY);
   let scanned = 0;

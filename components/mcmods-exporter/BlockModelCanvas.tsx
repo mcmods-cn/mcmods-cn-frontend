@@ -19,13 +19,15 @@ type Props = {
   blockId: string;
   blockEntityModel?: ExportedBlockEntityModel;
   blockState?: Record<string, unknown>;
+  onFallback?: () => void;
   className?: string;
 };
 
-export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, blockState, className }: Props) {
+export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, blockState, className, onFallback }: Props) {
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -66,8 +68,9 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       const activeRenderer = new THREE.WebGLRenderer({ alpha: false, antialias: true });
       renderer = activeRenderer;
       activeRenderer.outputColorSpace = THREE.SRGBColorSpace;
-      activeRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
       activeRenderer.setClearColor(0x18211d, 1);
+      Object.assign(activeRenderer.domElement.style, { width: "100%", height: "100%", display: "block" });
       host.appendChild(activeRenderer.domElement);
       const activeControls = new OrbitControls(camera, activeRenderer.domElement);
       controls = activeControls;
@@ -81,6 +84,7 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       const resize = () => {
         const width = Math.max(1, host.clientWidth);
         const height = Math.max(1, host.clientHeight);
+        activeRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         activeRenderer.setSize(width, height, false);
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
@@ -108,16 +112,21 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       });
       frames = renderFrames;
       activeControls.addEventListener("change", renderFrames.request);
-      for (const texture of meshTextures(built)) {
-        void modelTextureReady(texture).then(renderFrames.request);
-      }
+      const ready = [...meshTextures(built)].map(texture => modelTextureReady(texture).then(ok => {
+        if (!cancelled) renderFrames.request();
+        return ok;
+      }));
       renderFrames.request();
-      setLoading(false);
-    }).catch((reason: unknown) => {
+      return Promise.all(ready).then(results => {
+        if (cancelled) return;
+        if (results.includes(false) || built.getObjectByProperty("name", "missing-texture")) setError("preview.texture");
+        setLoading(false);
+      });
+    }).catch(() => {
       release();
       if (!cancelled) {
         setLoading(false);
-        setError(reason instanceof Error ? reason.message : String(reason));
+        setError("preview.model");
       }
     });
 
@@ -126,11 +135,15 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       controller.abort();
       release();
     };
-  }, [assetSource, blockId, blockEntityModel, blockState]);
+  }, [assetSource, blockId, blockEntityModel, blockState, retry]);
 
-  return <div className={className} style={{ minHeight: 320, position: "relative", overflow: "hidden" }}>
+  return <div className={className} style={{ minWidth: 0, minHeight: className ? undefined : 320, position: "relative", overflow: "hidden" }}>
     <div ref={hostRef} className="absolute inset-0" />
     {loading ? <div className="absolute inset-0 grid place-items-center bg-[var(--panel-subtle)] font-bold text-[var(--muted)]">{t("mods.exportImport.entry.loadingModel")}</div> : null}
-    {error ? <div className="absolute inset-0 grid place-items-center bg-[var(--panel-subtle)] p-5 text-center text-sm font-bold text-[var(--red)]">{error}</div> : null}
+    {error && <div role="alert" className="absolute inset-x-0 bottom-0 flex max-h-full flex-wrap items-center justify-center gap-2 overflow-auto bg-[var(--panel)] p-3 text-sm">
+      <span>{t(error)}</span>
+      <button type="button" className="button-secondary focus-ring" onClick={() => setRetry(value => value + 1)}>{t("common.retry")}</button>
+      {onFallback && <button type="button" className="button-secondary focus-ring" onClick={onFallback}>2D</button>}
+    </div>}
   </div>;
 }

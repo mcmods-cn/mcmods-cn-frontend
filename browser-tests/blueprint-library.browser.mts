@@ -22,7 +22,7 @@ test("the blueprint library discards private cards while resolving the next acco
     if (path === "/api/v1/auth/me") {
       if (!owner) { verifyingNextActor.resolve(); await finishVerification.promise; }
       const id = owner ? "actorA" : "actorB";
-      return { data: { id, username: id, email: `${id}@example.invalid`, roleCodes: [], permissionRules: [] } };
+      return { data: { id, username: id, email: `${id}@example.invalid`, roleCodes: [], permissionRules: [], permissionVersion: 1, rbacVersion: 1, sessionMarker: "b".repeat(43) } };
     }
     if (path === "/api/v1/blueprints") {
       const privateBlueprint = { ...publicBlueprint, id: "synthbp01", title: privateTitle, description: "Synthetic owner's draft" };
@@ -36,10 +36,10 @@ test("the blueprint library discards private cards while resolving the next acco
     owner = false;
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:actorB" })));
     await verifyingNextActor.promise;
-    await page.locator('a[title="actorA"]').waitFor({ state: "detached" });
+    await page.locator('header button[title="actorA"]').waitFor({ state: "detached" });
     assert.equal(await page.getByRole("heading", { name: privateTitle }).count(), 0);
     finishVerification.resolve();
-    await page.locator('a[title="actorB"]').waitFor();
+    await page.locator('header button[title="actorB"]').waitFor();
     await page.getByRole("heading", { name: publicBlueprint.title }).waitFor();
     assert.equal(await page.getByRole("heading", { name: privateTitle }).count(), 0);
   } finally { finishVerification.resolve(); await browser.close(); }

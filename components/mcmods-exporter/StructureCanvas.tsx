@@ -57,7 +57,7 @@ export function StructureCanvas({
   firstPerson = false,
   cullInvisibleFaces = true,
 }: StructureCanvasProps) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const hostRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<StructureRenderer | null>(null)
   const layerViewRef = useRef({ min: layerMin, max: layerMax, mode: outsideLayerMode, showContextBelow, showContextAbove })
@@ -66,7 +66,19 @@ export function StructureCanvas({
   const onSelectBlockRef = useRef(onSelectBlock)
   const firstPersonRef = useRef(firstPerson)
   const [progress, setProgress] = useState<RendererProgress>()
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ code: string; limit?: number }>()
+  const [retry, setRetry] = useState(0)
+  const view = useRef({ showGrid, autoRotate, cullInvisibleFaces })
+
+  useEffect(() => {
+    view.current = { showGrid, autoRotate, cullInvisibleFaces }
+    const renderer = rendererRef.current
+    renderer?.setAutoRotate(autoRotate)
+    renderer?.setGridVisible(showGrid)
+    void renderer?.setCulling(cullInvisibleFaces).catch(() => {
+      // The renderer reports the failure through onError, including disposal.
+    })
+  }, [autoRotate, showGrid, cullInvisibleFaces])
 
   useEffect(() => {
     onLoadedRef.current = onLoaded
@@ -79,16 +91,23 @@ export function StructureCanvas({
     if (!host) return
     let cancelled = false
     const controller = new AbortController()
-    setError('')
+    setError(undefined)
     setProgress({ finishedStates: 0, totalStates: 0, currentState: '' })
     let renderer: StructureRenderer | undefined
+    function failed(reason: unknown) {
+      if (cancelled || (reason instanceof DOMException && reason.name === 'AbortError')) return
+      if (rendererRef.current === renderer) rendererRef.current = null
+      renderer?.dispose()
+      renderer = undefined
+      setProgress(undefined)
+      const { code, limit } = (reason ?? {}) as { code?: string; limit?: number }
+      setError({ code: code && ['volume', 'blocks', 'format', 'budget'].includes(code) ? code : 'unavailable', limit })
+    }
     source.load(controller.signal)
       .then((bytes) => {
         if (cancelled) return
         const activeRenderer = new StructureRenderer(host, assetSource, {
-          autoRotate,
-          showGrid,
-          cullInvisibleFaces,
+          ...view.current,
           onProgress: (value) => { if (!cancelled) setProgress(value) },
           onLoaded: (value) => {
             if (!cancelled) {
@@ -102,7 +121,7 @@ export function StructureCanvas({
             }
           },
           onSelectBlock: (block) => { if (!cancelled) onSelectBlockRef.current?.(block) },
-          onError: (reason) => { if (!cancelled) setError(reason.message) },
+          onError: failed,
         })
         renderer = activeRenderer
         activeRenderer.setFirstPerson(firstPersonRef.current)
@@ -114,19 +133,14 @@ export function StructureCanvas({
         const layer = layerViewRef.current
         renderer.setLayerView(layer.min, layer.max, layer.mode, layer.showContextBelow, layer.showContextAbove)
       })
-      .catch((reason: unknown) => {
-        if (!cancelled && !(reason instanceof DOMException && reason.name === 'AbortError')) {
-          setProgress(undefined)
-          setError(reason instanceof Error ? reason.message : String(reason))
-        }
-      })
+      .catch(failed)
     return () => {
       cancelled = true
       controller.abort()
       rendererRef.current = null
       renderer?.dispose()
     }
-  }, [assetSource, source, source.key, source.name, autoRotate, showGrid, cullInvisibleFaces])
+  }, [assetSource, source, source.key, source.name, retry])
 
   useEffect(() => {
     layerViewRef.current = { min: layerMin, max: layerMax, mode: outsideLayerMode, showContextBelow, showContextAbove }
@@ -143,18 +157,19 @@ export function StructureCanvas({
     : 0
 
   return (
-    <div className={className} style={{ position: 'relative', minHeight: 480, overflow: 'hidden' }}>
+    <div className={className} style={{ position: 'relative', minWidth: 0, minHeight: className ? undefined : 480, overflow: 'hidden' }}>
       <div ref={hostRef} style={{ position: 'absolute', inset: 0 }} />
       {progress && (
         <div style={overlayStyle} role="status">
-          <strong>{progress.totalStates ? t('mods.exportImport.renderer.building', { percent }) : progress.currentState || t('mods.exportImport.renderer.reading')}</strong>
+          <strong>{progress.totalStates ? t('mods.exportImport.renderer.building', { percent }) : t('mods.exportImport.renderer.reading')}</strong>
           {progress.totalStates > 0 && <code>{progress.currentState}</code>}
         </div>
       )}
       {error && (
         <div style={overlayStyle} role="alert">
           <strong>{t('mods.exportImport.renderer.failed')}</strong>
-          <span>{error}</span>
+          <span>{t(`preview.${error.code}`, { limit: (error.limit ?? 0).toLocaleString(locale) })}</span>
+          <button className="button-secondary focus-ring" type="button" onClick={() => setRetry(value => value + 1)}>{t('common.retry')}</button>
         </div>
       )}
     </div>
@@ -165,7 +180,12 @@ const overlayStyle = {
   position: 'absolute',
   inset: 0,
   display: 'grid',
-  placeContent: 'center',
+  gridTemplateColumns: 'minmax(0,1fr)',
+  minWidth: 0,
+  maxHeight: '100%',
+  overflow: 'auto',
+  overflowWrap: 'anywhere',
+  alignContent: 'safe center',
   justifyItems: 'center',
   gap: 10,
   padding: 24,

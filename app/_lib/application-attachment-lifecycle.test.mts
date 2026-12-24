@@ -71,15 +71,17 @@ for (const kind of ["creator", "project"] as const) for (const mode of ["complet
     },
   };
   Reflect.set(globalThis, key, fixture);
+  const hook=await readFile(new URL("../_components/use-proof-session.ts",import.meta.url),"utf8");
   const program = `import {createOSSUploadBatchTasks,processOSSUploadBatch} from ${JSON.stringify(new URL("./oss-upload-batch.mts", import.meta.url).href)};
     const f=globalThis[${JSON.stringify(key)}];
     const useState=(v)=>f.state(v),useRef=(v)=>f.ref(v),useEffect=(callback)=>f.effect(callback),useMemo=(f)=>f();
-    const useI18n=()=>({t:(key)=>key});const apiErrorMessage=(error)=>error.message;
+    class ApiError extends Error {}\n    const useI18n=()=>({t:(key)=>key});const apiErrorMessage=(error)=>error.message;
     const uploadUserFileToOSS=(file)=>f.upload(file),apiRequest=(path,options)=>f.request(path,options);
     const useOwnedFileUpload=()=>({upload:uploadUserFileToOSS,signal:()=>new AbortController().signal});
     const notifySite=()=>{},formatBytes=(value)=>String(value);
     const claimMaximumFiles=5,claimMaximumBytes=10485760;
     const FileDropZone='fixture-drop',OSSUploadBatchStatus='fixture-status',PickerDialog='dialog';
+    ${hook.slice(hook.indexOf("export function useProofSession"))}
     export ${component.getText(file)}`;
   const compiled = ts.transpileModule(program, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText.replace('from "react/jsx-runtime"', `from ${JSON.stringify(import.meta.resolve("react/jsx-runtime"))}`);
   const imported = await import(moduleURL(compiled));
@@ -121,6 +123,8 @@ for (const kind of ["creator", "project"] as const) for (const mode of ["complet
     const tasks = status.props.tasks as Array<{ key: string; stage: string }>;
     const failed = tasks.find((task) => task.stage === "failed");
     assert(failed);
+    await handler(tree.find(element=>element.type==="form")!,"onSubmit")({preventDefault(){}});
+    assert.equal(applicationCalls.length,0,"partial proof cannot be submitted");
     handler(status, "onRetry")(failed.key);
     await turn();
     assert.deepEqual(uploadCalls, ["first.txt", "second.txt", "second.txt"], "retry skips already uploaded files");

@@ -1,5 +1,6 @@
 export type AIConfig = {
   revision?: string;
+  queueTimeoutSeconds?: number;
   providers: AIProviderConfig[];
   models: AIModelConfig[];
   taskModels: AITaskModelConfig[];
@@ -85,6 +86,7 @@ export function aiConfigSnapshot(config: AIConfig): AIConfig {
     || !complete(config.quotas, row => fields(row, ["scope", "subject", "period"], [], ["requestLimit", "tokenLimit", "costLimitCny"])))
     throw new Error("Incomplete AI configuration");
   return {
+    ...(typeof config.queueTimeoutSeconds === "number" ? { queueTimeoutSeconds: config.queueTimeoutSeconds } : {}),
     translation: { ...config.translation, targetLocales: locales ?? [] },
     revision: typeof config.revision === "string" && revisionPattern.test(config.revision) ? config.revision : undefined,
     providers: (config.providers ?? []).map(provider => {

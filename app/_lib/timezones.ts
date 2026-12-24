@@ -48,12 +48,21 @@ export function supportedTimezones(additional: readonly string[] = []) {
   return [...new Set(["UTC", "Asia/Shanghai", ...discovered, ...additional].filter(Boolean))].sort();
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function timezoneFormatter(timeZone: string, locale: string, timeZoneName: "longGeneric" | "longOffset") {
+  const key = JSON.stringify([locale, timeZone, timeZoneName]);
+  const hit = formatters.get(key);
+  if (hit) return hit;
+  const formatter = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName });
+  if (formatters.size >= 2048) formatters.delete(formatters.keys().next().value!);
+  formatters.set(key, formatter);
+  return formatter;
+}
+
 function timezoneOffsetLabel(timezone: string, locale: string, date = new Date()) {
   try {
-    const part = new Intl.DateTimeFormat(locale, {
-      timeZone: timezone,
-      timeZoneName: "longOffset",
-    }).formatToParts(date).find((item) => item.type === "timeZoneName")?.value;
+    const part = timezoneFormatter(timezone, locale, "longOffset").formatToParts(date).find((item) => item.type === "timeZoneName")?.value;
     return (part || "UTC").replace(/^GMT/, "UTC");
   } catch {
     return "UTC";
@@ -62,10 +71,7 @@ function timezoneOffsetLabel(timezone: string, locale: string, date = new Date()
 
 function timezoneDisplayName(timezone: string, locale: string, date = new Date()) {
   try {
-    const part = new Intl.DateTimeFormat(locale, {
-      timeZone: timezone,
-      timeZoneName: "longGeneric",
-    }).formatToParts(date).find((item) => item.type === "timeZoneName")?.value;
+    const part = timezoneFormatter(timezone, locale, "longGeneric").formatToParts(date).find((item) => item.type === "timeZoneName")?.value;
     if (part && part !== timezone) return part;
   } catch {
     // Invalid persisted values are still rendered as plain text until corrected.

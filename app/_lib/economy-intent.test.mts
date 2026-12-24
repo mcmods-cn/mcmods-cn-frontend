@@ -33,3 +33,18 @@ for (const intent of [
     assert.equal(pendingEconomyIntent(storage, "buyer")?.key, next.key);
   });
 }
+
+test("shop use replays the uploaded file or heat target and its key after reload", () => {
+  const storage = makeStorage();
+  for (const payload of [{ itemCode: "background", fileId: "file00001" }, { itemCode: "ticket", targetType: "mod", targetId: "target001" }]) {
+    const intent = beginEconomyIntent(storage, "buyer", { kind: "use", payload });
+    const replay = pendingEconomyIntent(storage, "buyer")!;
+    assert.deepEqual(replay, intent);
+    const request = economyIntentRequest(replay);
+    assert.equal(request.path, "/api/v1/users/me/shop/use");
+    assert.equal(request.options.headers["Idempotency-Key"], intent.key);
+    assert.deepEqual(JSON.parse(request.options.body), payload);
+    settleEconomyIntent(storage, "buyer", intent.key);
+    assert.equal(pendingEconomyIntent(storage, "buyer"), null);
+  }
+});

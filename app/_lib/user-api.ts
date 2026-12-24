@@ -48,8 +48,8 @@ export type AITokenBalance = {
   unlimited: boolean;
 };
 
-export function loadPublicUserProfile(userId: string, token?: string) {
-  return apiRequest<PublicUserProfile>(`/api/v1/users/${userId}/profile`, {}, token);
+export function loadPublicUserProfile(userId: string, token?: string, signal?: AbortSignal) {
+  return apiRequest<PublicUserProfile>(`/api/v1/users/${encodeURIComponent(userId)}/profile`, { signal }, token);
 }
 
 type PendingUserCard = {

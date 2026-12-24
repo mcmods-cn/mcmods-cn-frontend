@@ -50,6 +50,8 @@ const nextConfig: NextConfig = {
   },
   images: {
     remotePatterns: [
+      ...["mods/*", "modpacks/*", "content-projects/*/*"].map(project =>
+        new URL(`${deploymentConfig.apiBaseURL}/api/v1/${project}/gallery/*`)),
       { protocol: "https", hostname: "avatars.githubusercontent.com" },
       { protocol: "https", hostname: "raw.githubusercontent.com" },
       { protocol: "https", hostname: "oss.mcmods.cn" },

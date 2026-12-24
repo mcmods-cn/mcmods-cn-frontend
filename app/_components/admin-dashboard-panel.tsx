@@ -1,5 +1,6 @@
 "use client";
 
+import { navigateAdmin, useAdminQuery } from "./admin-navigation";
 import Link from "next/link";
 import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -35,6 +36,7 @@ export type AdminDashboardData = {
     viewsToday: number;
     actionsToday: number;
     oss: {
+      sampledAt?: string;
       activeFiles: number;
       storedBytes: number;
       sourceBytes: number;
@@ -111,6 +113,8 @@ export function AdminDashboardPanel({ initialData, token, featureStatus }: {
   const { locale, t } = useI18n();
   const [refreshedDashboard, setRefreshedDashboard] = useState<AdminDashboardData | null>(null);
   const [siteMetric, setSiteMetric] = useState<SiteMetric>("activeUsers");
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [clock, setClock] = useState(0);
 
   useEffect(() => {
@@ -121,21 +125,25 @@ export function AdminDashboardPanel({ initialData, token, featureStatus }: {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    let active: AbortController | undefined;
     const refresh = () => {
+      active?.abort();
+      const controller = new AbortController();
+      active = controller;
       if (document.visibilityState !== "visible") return;
-      void apiRequest<AdminDashboardData>("/api/v1/admin/dashboard", { cache: "no-store" }, token)
-        .then((value) => { if (!cancelled) setRefreshedDashboard(value); })
-        .catch(() => undefined);
+      void apiRequest<AdminDashboardData>("/api/v1/admin/dashboard", { cache: "no-store", signal: controller.signal }, token)
+        .then((value) => { if (!controller.signal.aborted) { setRefreshedDashboard(value); setFailed(false); setClock(Date.now()); } })
+        .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     };
+    if (attempt) refresh();
     const timer = window.setInterval(refresh, 60_000);
     document.addEventListener("visibilitychange", refresh);
     return () => {
-      cancelled = true;
+      active?.abort();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [token]);
+  }, [attempt, token]);
 
   const dashboard = refreshedDashboard ?? initialData;
   const overview = dashboard.overview ?? emptyOverview;
@@ -146,11 +154,11 @@ export function AdminDashboardPanel({ initialData, token, featureStatus }: {
     { key: "newUsers", label: t("admin.dashboard.newUsers") },
   ];
   const updatedAt = overview.updatedAt ? new Date(overview.updatedAt) : null;
-  const stale = clock > 0 && updatedAt ? clock - updatedAt.getTime() > 120_000 : false;
+  const stale = failed || !updatedAt || (clock > 0 && clock - updatedAt.getTime() > 120_000);
 
   return (
-    <div className="grid gap-5">
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 [overflow-wrap:anywhere] [&>section]:min-w-0">
+      <section className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <DashboardCard icon="●" label={t("admin.dashboard.onlineUsers")} value={overview.onlineUsers} hint={t("admin.dashboard.onlineHint")} tone="green" locale={locale} />
         <DashboardCard icon="↗" label={t("admin.dashboard.monthlyActiveUsers")} value={overview.monthlyActiveUsers} hint={t("admin.dashboard.monthlyActiveHint")} tone="blue" locale={locale} />
         <DashboardCard icon="◆" label={t("admin.dashboard.totalProjects")} value={overview.totalProjects} hint={t("admin.dashboard.approvedProjects", { count: overview.approvedProjects })} tone="violet" locale={locale} />
@@ -166,6 +174,7 @@ export function AdminDashboardPanel({ initialData, token, featureStatus }: {
           <div><h2 className="text-xl font-black">{t("admin.dashboard.siteTrend")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.dashboard.lastThirtyDays")}</p></div>
           <span className={`rounded-full px-3 py-1 text-xs font-bold ${stale ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>{stale ? t("admin.dashboard.dataStale") : t("admin.dashboard.liveData")}{updatedAt ? ` · ${updatedAt.toLocaleTimeString(locale)}` : ""}</span>
         </div>
+        {failed && <p role="alert">{t("common.loadFailed")} <button type="button" className="button-secondary focus-ring" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button></p>}
         <MetricTabs items={siteMetrics} value={siteMetric} onChange={(value) => setSiteMetric(value as SiteMetric)} />
         <LineChart interactionHint={t("admin.dashboard.chartInteractionHint")} points={overview.trend.map((point) => ({ date: point.date, value: point[siteMetric] }))} label={siteMetrics.find((item) => item.key === siteMetric)?.label ?? ""} locale={locale} />
       </section>
@@ -173,7 +182,7 @@ export function AdminDashboardPanel({ initialData, token, featureStatus }: {
       <section className="surface rounded-xl p-4 sm:p-5">
         <div>
           <h2 className="text-xl font-black">{t("admin.dashboard.ossOverview")}</h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.dashboard.ossOverviewDescription")}</p>
+          <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.dashboard.ossOverviewDescription")} {overview.oss.sampledAt && new Date(overview.oss.sampledAt).toLocaleString(locale)}</p>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <MiniMetric label={t("admin.dashboard.ossActiveFiles")} value={formatNumber(overview.oss.activeFiles, locale)} />
@@ -191,15 +200,17 @@ export function AdminDashboardPanel({ initialData, token, featureStatus }: {
 export function AdminProjectWorkbenchPanel({ token }: { token: string }) {
   const { locale, t } = useI18n();
   const [projects, setProjects] = useState<ProjectList>({ items: [], limit: 30, hasMore: false });
-  const [query, setQuery] = useState("");
-  const [projectType, setProjectType] = useState("");
+  const params = useAdminQuery("projects");
+  const query = params.get("q") ?? "";
+  const projectType = projectTypes.find(value => value === params.get("type")) ?? "";
   const [projectCursor, setProjectCursor] = useState("");
   const [projectCursorHistory, setProjectCursorHistory] = useState<string[]>([]);
-  const [selectedID, setSelectedID] = useState("");
+  const [automaticID, setSelectedID] = useState("");
+  const selectedID = params.get("project") || automaticID;
+  const [listAttempt, setListAttempt] = useState(0);
   const [projectDetailState, setProjectDetailState] = useState<AdminProjectDetailState<ProjectDetail>>({ status: "idle" });
   const [projectDetailAttempt, setProjectDetailAttempt] = useState(0);
-  const [projectMetric, setProjectMetric] = useState<ProjectMetric>("heat");
-  const [days, setDays] = useState(30);
+  const days = [7, 30, 90, 365].find(value => value === Number(params.get("days"))) ?? 30;
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [projectsError, setProjectsError] = useState("");
   const projectMetrics: Array<{ key: ProjectMetric; label: string }> = [
@@ -212,25 +223,25 @@ export function AdminProjectWorkbenchPanel({ token }: { token: string }) {
   ];
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setLoadingProjects(true);
       const parameters = new URLSearchParams({ limit: "40" });
       if (query.trim()) parameters.set("q", query.trim());
       if (projectType) parameters.set("type", projectType);
       if (projectCursor) parameters.set("cursor", projectCursor);
-      void apiRequest<ProjectList>(`/api/v1/admin/dashboard/projects?${parameters}`, {}, token)
+      void apiRequest<ProjectList>(`/api/v1/admin/dashboard/projects?${parameters}`, { signal: controller.signal }, token)
         .then((result) => {
-          if (cancelled) return;
+          if (controller.signal.aborted) return;
           setProjects(result);
           setProjectsError("");
-          setSelectedID((current) => current || result.items[0]?.id || "");
+          setSelectedID(result.items[0]?.id || "");
         })
-        .catch(() => { if (!cancelled) setProjectsError(t("admin.dashboard.projectsLoadFailed")); })
-        .finally(() => { if (!cancelled) setLoadingProjects(false); });
+        .catch(() => { if (!controller.signal.aborted) setProjectsError(t("admin.dashboard.projectsLoadFailed")); })
+        .finally(() => { if (!controller.signal.aborted) setLoadingProjects(false); });
     }, 250);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [projectCursor, projectType, query, t, token]);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [listAttempt, projectCursor, projectType, query, t, token]);
 
   useEffect(() => {
     if (!selectedID) return;
@@ -248,50 +259,50 @@ export function AdminProjectWorkbenchPanel({ token }: { token: string }) {
       .catch(() => {
         if (!controller.signal.aborted) setProjectDetailState(failAdminProjectDetailLoad(request));
       });
-    const currentURL = new URL(window.location.href);
-    currentURL.searchParams.set("project", selectedID);
-    window.history.replaceState(null, "", currentURL);
     return () => controller.abort();
   }, [days, projectDetailAttempt, selectedID, token]);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const projectFromURL = new URL(window.location.href).searchParams.get("project") ?? "";
-      if (projectFromURL) {
-        setProjectDetailState(beginAdminProjectDetailLoad(projectFromURL, 30));
-        setSelectedID(projectFromURL);
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const projectMetric = projectMetrics.find(item => item.key === params.get("metric"))?.key ?? "heat";
+
+  function changeProject(values: Record<string, string>, replace = false) {
+    navigateAdmin("projects", { q: query, type: projectType, metric: projectMetric, days: String(days), project: selectedID, ...values }, replace);
+  }
+
+  function resetProject(filters?: Record<string, string>) {
+    setLoadingProjects(true);
+    setProjectsError("");
+    setProjectDetailState({ status: "idle" });
+    setSelectedID("");
+    if (filters || params.has("project")) changeProject({ project: "", ...filters }, !!filters);
+  }
 
   const projectDetail = visibleAdminProjectDetail(projectDetailState, selectedID, days);
   const detailStateMatchesSelection = adminProjectDetailStateMatches(projectDetailState, selectedID, days);
 
   function selectProject(projectID: string) {
-    if (projectID === selectedID) return;
+    if (projectID === selectedID) { changeProject({ project: projectID }); return; }
     setProjectDetailState(beginAdminProjectDetailLoad(projectID, days));
-    setSelectedID(projectID);
+    changeProject({ project: projectID });
   }
 
   return (
-      <section className="grid min-h-[560px] gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
+      <section data-admin-filter className="grid min-h-[560px] min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
         <div className="surface min-w-0 rounded-xl p-4">
           <div className="flex items-start justify-between gap-3"><div><h2 className="text-xl font-black">{t("admin.dashboard.projects")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.dashboard.projectPage", { count: projectCursorHistory.length + 1 })}</p></div></div>
-          {projectsError ? <p className="mt-3 rounded-lg bg-red-100 px-3 py-2 text-sm font-bold text-red-800">{projectsError}</p> : null}
+          {projectsError ? <p className="mt-3 rounded-lg bg-red-100 px-3 py-2 text-sm font-bold text-red-800">{projectsError} <button type="button" className="button-secondary focus-ring" onClick={() => { setLoadingProjects(true); setListAttempt(value => value + 1); }}>{t("common.retry")}</button></p> : null}
           <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_180px] xl:grid-cols-1 2xl:grid-cols-[1fr_180px]">
-            <input className="field" type="search" value={query} onChange={(event) => { setQuery(event.target.value); setProjectCursor(""); setProjectCursorHistory([]); setLoadingProjects(true); setProjectDetailState({ status: "idle" }); setSelectedID(""); }} placeholder={t("admin.dashboard.searchProjects")} />
-            <select className="field" value={projectType} onChange={(event) => { setProjectType(event.target.value); setProjectCursor(""); setProjectCursorHistory([]); setLoadingProjects(true); setProjectDetailState({ status: "idle" }); setSelectedID(""); }}>{projectTypes.map((type) => <option value={type} key={type || "all"}>{type ? t(`admin.dashboard.projectTypes.${type}`) : t("admin.dashboard.allTypes")}</option>)}</select>
+            <input className="field" type="search" maxLength={100} value={query} onChange={(event) => { setProjectCursor(""); setProjectCursorHistory([]); resetProject({ q: event.target.value }); }} placeholder={t("admin.dashboard.searchProjects")} />
+            <select className="field" value={projectType} onChange={(event) => { setProjectCursor(""); setProjectCursorHistory([]); resetProject({ type: event.target.value }); }}>{projectTypes.map((type) => <option value={type} key={type || "all"}>{type ? t(`admin.dashboard.projectTypes.${type}`) : t("admin.dashboard.allTypes")}</option>)}</select>
           </div>
           <div className="mt-3 max-h-[470px] space-y-2 overflow-y-auto pr-1">
             {loadingProjects ? <p className="py-12 text-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
-            {!loadingProjects && projects.items.length === 0 ? <p className="py-12 text-center text-sm font-bold text-[var(--muted)]">{t("admin.dashboard.noProjects")}</p> : null}
-            {projects.items.map((project) => <button className={`focus-ring w-full rounded-lg border p-3 text-left transition ${selectedID === project.id ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] hover:bg-[var(--panel-subtle)]"}`} key={project.id} type="button" onClick={() => selectProject(project.id)}><div className="flex items-start justify-between gap-3"><span className="min-w-0"><strong className="block truncate">{project.name}</strong><span className="mt-1 block truncate font-mono text-xs text-[var(--muted)]">{t(`admin.dashboard.projectTypes.${project.type}`)} · {project.id}</span></span><span className="shrink-0 text-right"><strong className="block text-[var(--accent)]">{formatNumber(project.heat, locale)}</strong><span className="text-[10px] text-[var(--muted)]">{t("admin.dashboard.heat")}</span></span></div></button>)}
+            {!loadingProjects && !projectsError && projects.items.length === 0 ? <p className="py-12 text-center text-sm font-bold text-[var(--muted)]">{t("admin.dashboard.noProjects")}</p> : null}
+            {!loadingProjects && !projectsError && projects.items.map((project) => <button className={`focus-ring w-full rounded-lg border p-3 text-left transition ${selectedID === project.id ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] hover:bg-[var(--panel-subtle)]"}`} key={project.id} type="button" onClick={() => selectProject(project.id)}><div className="flex items-start justify-between gap-3"><span className="min-w-0"><strong className="block truncate">{project.name}</strong><span className="mt-1 block truncate font-mono text-xs text-[var(--muted)]">{t(`admin.dashboard.projectTypes.${project.type}`)} · {project.id}</span></span><span className="shrink-0 text-right"><strong className="block text-[var(--accent)]">{formatNumber(project.heat, locale)}</strong><span className="text-[10px] text-[var(--muted)]">{t("admin.dashboard.heat")}</span></span></div></button>)}
           </div>
-          <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
-            <button className="button-secondary focus-ring" disabled={projectCursorHistory.length === 0 || loadingProjects} type="button" onClick={() => { const previousCursor = projectCursorHistory.at(-1) ?? ""; setProjectDetailState({ status: "idle" }); setSelectedID(""); setProjectCursorHistory((current) => current.slice(0, -1)); setProjectCursor(previousCursor); }}>{t("common.previous")}</button>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
+            <button className="button-secondary focus-ring" disabled={projectCursorHistory.length === 0 || loadingProjects} type="button" onClick={() => { const previousCursor = projectCursorHistory.at(-1) ?? ""; resetProject(); setProjectCursorHistory((current) => current.slice(0, -1)); setProjectCursor(previousCursor); }}>{t("common.previous")}</button>
             <span className="text-xs font-bold text-[var(--muted)]">{t("admin.dashboard.projectPage", { count: projectCursorHistory.length + 1 })}</span>
-            <button className="button-secondary focus-ring" disabled={!projects.hasMore || !projects.nextCursor || loadingProjects} type="button" onClick={() => { if (!projects.nextCursor) return; setProjectDetailState({ status: "idle" }); setSelectedID(""); setProjectCursorHistory((current) => [...current, projectCursor]); setProjectCursor(projects.nextCursor ?? ""); }}>{t("common.next")}</button>
+            <button className="button-secondary focus-ring" disabled={!projects.hasMore || !projects.nextCursor || !!projectsError || loadingProjects} type="button" onClick={() => { if (!projects.nextCursor) return; resetProject(); setProjectCursorHistory((current) => [...current, projectCursor]); setProjectCursor(projects.nextCursor ?? ""); }}>{t("common.next")}</button>
           </div>
         </div>
 
@@ -299,7 +310,7 @@ export function AdminProjectWorkbenchPanel({ token }: { token: string }) {
           {!selectedID ? (
             <div className="grid min-h-80 place-items-center text-center text-sm font-bold text-[var(--muted)]">{t("admin.dashboard.selectProject")}</div>
           ) : projectDetail ? (
-            <ProjectAnalytics detail={projectDetail} days={days} metric={projectMetric} metrics={projectMetrics} locale={locale} onDaysChange={(value) => { setProjectDetailState(beginAdminProjectDetailLoad(selectedID, value)); setDays(value); }} onMetricChange={(value) => setProjectMetric(value as ProjectMetric)} t={t} />
+            <ProjectAnalytics detail={projectDetail} days={days} metric={projectMetric} metrics={projectMetrics} locale={locale} onDaysChange={(value) => { setProjectDetailState(beginAdminProjectDetailLoad(selectedID, value)); changeProject({ days: String(value) }); }} onMetricChange={metric => changeProject({ metric })} t={t} />
           ) : detailStateMatchesSelection && projectDetailState.status === "error" ? (
             <div className="grid min-h-80 place-items-center text-center">
               <div>
@@ -345,7 +356,7 @@ function MiniMetric({ label, value }: { label: string; value: string }) {
 }
 
 function MetricTabs({ items, value, onChange, compact = false }: { items: Array<{ key: string; label: string }>; value: string; onChange: (value: string) => void; compact?: boolean }) {
-  return <div className={`${compact ? "" : "mt-4"} flex max-w-full gap-1 overflow-x-auto rounded-lg bg-[var(--panel-subtle)] p-1`} role="tablist">{items.map((item) => <button aria-selected={value === item.key} className={`focus-ring whitespace-nowrap rounded-md px-3 py-2 text-xs font-black ${value === item.key ? "bg-[var(--panel)] text-[var(--accent)] shadow-sm" : "text-[var(--muted)]"}`} key={item.key} role="tab" type="button" onClick={() => onChange(item.key)}>{item.label}</button>)}</div>;
+  return <div className={`${compact ? "" : "mt-4"} flex max-w-full flex-wrap gap-1 rounded-lg bg-[var(--panel-subtle)] p-1`} role="tablist">{items.map((item) => <button aria-selected={value === item.key} className={`focus-ring min-h-10 min-w-0 rounded-md px-3 py-2 text-sm font-bold ${value === item.key ? "bg-[var(--panel)] text-[var(--accent)] shadow-sm" : "text-[var(--muted)]"}`} key={item.key} role="tab" type="button" onClick={() => onChange(item.key)}>{item.label}</button>)}</div>;
 }
 
 function LineChart({ points, label, locale, interactionHint }: {
@@ -356,8 +367,16 @@ function LineChart({ points, label, locale, interactionHint }: {
 }) {
   const [activeDate, setActiveDate] = useState<string | null>(null);
   const draggingPointer = useRef<number | null>(null);
+  const bounds = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(320);
+  const visible = points.length > 0;
+  useEffect(() => {
+    if (!visible || !bounds.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(160, Math.floor(entry.contentRect.width))));
+    observer.observe(bounds.current);
+    return () => observer.disconnect();
+  }, [visible]);
   const geometry = useMemo(() => {
-    const width = 900;
     const height = 260;
     const padding = { left: 54, right: 30, top: 28, bottom: 42 };
     const values = points.map((point) => Number.isFinite(point.value) ? point.value : 0);
@@ -370,17 +389,11 @@ function LineChart({ points, label, locale, interactionHint }: {
       ...point,
     }));
     return { width, height, padding, maximum, minimum, coordinates, path: coordinates.map((point, index) => `${index ? "L" : "M"}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ") };
-  }, [points]);
+  }, [points, width]);
   if (points.length === 0) return <div className="mt-4 grid h-64 place-items-center text-sm font-bold text-[var(--muted)]">—</div>;
   const matchingIndex = activeDate ? geometry.coordinates.findIndex((point) => point.date === activeDate) : -1;
   const selectedIndex = matchingIndex >= 0 ? matchingIndex : geometry.coordinates.length - 1;
   const selected = geometry.coordinates[selectedIndex];
-  const tooltipWidth = 190;
-  const tooltipX = Math.min(
-    geometry.width - geometry.padding.right - tooltipWidth,
-    Math.max(geometry.padding.left, selected.x - tooltipWidth / 2),
-  );
-  const tooltipY = selected.y < 76 ? selected.y + 14 : selected.y - 52;
   const selectedDate = formatChartDate(selected.date, locale, true);
   const updateFromPointer = (event: PointerEvent<SVGSVGElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -405,7 +418,8 @@ function LineChart({ points, label, locale, interactionHint }: {
     setActiveDate(points[Math.min(points.length - 1, Math.max(0, nextIndex))].date);
   };
   const accessibleValue = `${selectedDate}，${label}：${formatNumber(selected.value, locale)}`;
-  return <div className="mt-4">
+  return <div ref={bounds} className="mt-4 min-w-0">
+    <output className="block text-base font-bold">{accessibleValue}</output>
     <div
       aria-label={`${label}。${interactionHint}`}
       aria-orientation="horizontal"
@@ -435,17 +449,13 @@ function LineChart({ points, label, locale, interactionHint }: {
         onPointerUp={finishPointerDrag}
       >
     <rect fill="transparent" height={geometry.height} width={geometry.width} x="0" y="0" />
-    {[0, 0.5, 1].map((ratio) => { const y = geometry.padding.top + ratio * (geometry.height - geometry.padding.top - geometry.padding.bottom); const value = geometry.maximum - ratio * (geometry.maximum - geometry.minimum); return <g key={ratio}><line stroke="var(--line)" strokeDasharray="4 6" x1={geometry.padding.left} x2={geometry.width - geometry.padding.right} y1={y} y2={y} /><text fill="var(--muted)" fontSize="12" textAnchor="end" x={geometry.padding.left - 9} y={y + 4}>{formatNumber(value, locale)}</text></g>; })}
+    {[0, 0.5, 1].map((ratio) => { const y = geometry.padding.top + ratio * (geometry.height - geometry.padding.top - geometry.padding.bottom); const value = geometry.maximum - ratio * (geometry.maximum - geometry.minimum); return <g key={ratio}><line stroke="var(--line)" strokeDasharray="4 6" x1={geometry.padding.left} x2={geometry.width - geometry.padding.right} y1={y} y2={y} /><text fill="var(--muted)" fontSize="12" textAnchor="end" x={geometry.padding.left - 9} y={y + 4}>{new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value)}</text></g>; })}
     <path d={`${geometry.path} L${geometry.coordinates.at(-1)!.x},${geometry.height - geometry.padding.bottom} L${geometry.coordinates[0].x},${geometry.height - geometry.padding.bottom} Z`} fill="var(--accent-soft)" opacity="0.55" />
     <path d={geometry.path} fill="none" stroke="var(--accent)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />
-    {geometry.coordinates.map((point, index) => index % Math.max(1, Math.ceil(points.length / 6)) === 0 || index === points.length - 1 ? <text fill="var(--muted)" fontSize="11" key={point.date} textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"} x={point.x} y={geometry.height - 14}>{formatChartDate(point.date, locale)}</text> : null)}
+    {geometry.coordinates.map((point, index) => index === 0 || index === points.length - 1 || (index % Math.ceil(points.length / Math.max(1, Math.floor((width - 84) / 90))) === 0 && geometry.coordinates.at(-1)!.x - point.x > 84) ? <text fill="var(--muted)" fontSize="12" key={point.date} textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"} x={point.x} y={geometry.height - 14}>{formatChartDate(point.date, locale)}</text> : null)}
     <line stroke="var(--accent)" strokeDasharray="3 4" strokeWidth="1.5" x1={selected.x} x2={selected.x} y1={geometry.padding.top} y2={geometry.height - geometry.padding.bottom} />
     <circle cx={selected.x} cy={selected.y} fill="var(--panel)" r="6" stroke="var(--accent)" strokeWidth="3" />
-    <g pointerEvents="none" transform={`translate(${tooltipX},${tooltipY})`}>
-      <rect fill="var(--foreground)" height="42" rx="7" width={tooltipWidth} />
-      <text fill="var(--background)" fontSize="10" fontWeight="600" x="9" y="15">{selectedDate}</text>
-      <text fill="var(--background)" fontSize="12" fontWeight="700" x="9" y="32">{label}: {formatNumber(selected.value, locale)}</text>
-    </g>
+
       </svg>
     </div>
     <p className="mt-2 text-center text-xs text-[var(--muted)]">{interactionHint}</p>

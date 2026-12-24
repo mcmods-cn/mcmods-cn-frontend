@@ -19,6 +19,7 @@ export type CatalogTagEditorDocument = {
   reviewStatus: ReviewStatus;
   localizations: CatalogEditorLocalization[];
   members: CatalogResourceRef[];
+  membersBaseline:string;
 };
 
 export type CatalogRecipeTypeEditorDocument = {
@@ -49,6 +50,7 @@ export type CatalogTagMutation = {
   registry: string;
   canonicalId: string;
   memberResourcePublicIds: string[];
+  membersBaseline?:string;
 };
 
 export type CatalogRecipeTypeMutation = {
@@ -72,10 +74,18 @@ type RawEditResult = Partial<EditResult> & {
 const tagsPath = "/api/v1/tags";
 const recipeTypesPath = "/api/v1/recipe-types";
 
-export async function loadCatalogTagForEditing(publicId: string, token: string, locale = "") {
+export async function loadCatalogTagForEditing(publicId: string, token: string, locale = "",signal?:AbortSignal) {
   const query = locale ? `?locale=${encodeURIComponent(locale)}` : "";
-  const value = await apiRequest<unknown>(`${tagsPath}/${encodeURIComponent(publicId)}${query}`, {}, token);
-  return normalizeTagDocument(value);
+  const path=tagsPath+"/"+encodeURIComponent(publicId);
+  const [value,edit]=await Promise.all([
+    apiRequest<unknown>(path+query,{signal},token),
+    apiRequest<{memberResourcePublicIds:string[];membersBaseline:string}>(path+"/edit",{signal},token),
+  ]);
+  if(!Array.isArray(edit.memberResourcePublicIds) || !edit.membersBaseline) throw new Error("Invalid tag member baseline");
+  const document=normalizeTagDocument(value);
+  const known=new Map(document.members.map(item=>[item.publicId,item]));
+  return {...document,membersBaseline:edit.membersBaseline,members:edit.memberResourcePublicIds.map(id=>known.get(id) ??
+    {publicId:id,id,kind:"minecraft.item",registry:document.registry,names:{}})};
 }
 
 export async function createCatalogTag(payload: CatalogTagMutation, token: string) {
@@ -96,9 +106,9 @@ export async function archiveCatalogTag(publicId: string, baseRevisionId: string
   return normalizeEditResult(value);
 }
 
-export async function loadCatalogRecipeTypeForEditing(publicId: string, token: string, locale = "") {
+export async function loadCatalogRecipeTypeForEditing(publicId: string, token: string, locale = "",signal?:AbortSignal) {
   const query = locale ? `?locale=${encodeURIComponent(locale)}` : "";
-  const value = await apiRequest<unknown>(`${recipeTypesPath}/${encodeURIComponent(publicId)}${query}`, {}, token);
+  const value = await apiRequest<unknown>(`${recipeTypesPath}/${encodeURIComponent(publicId)}${query}`, {signal}, token);
   return normalizeRecipeTypeDocument(value);
 }
 
@@ -130,7 +140,7 @@ function normalizeTagDocument(value: unknown): CatalogTagEditorDocument {
     publishedRevisionId: text(source.publishedRevisionId) || undefined,
     reviewStatus: parsePublishedReviewStatus(source.reviewStatus),
     localizations: parseLocalizedContentVersions(source.localizations),
-    members: normalizeResources(source.members),
+    members: normalizeResources(source.members),membersBaseline:text(source.membersBaseline),
   };
 }
 

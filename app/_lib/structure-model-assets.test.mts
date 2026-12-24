@@ -64,9 +64,24 @@ test("OBJ materials load only indexed textures of materials used by the mesh", a
   }
 });
 
+function opaqueTextures(t: import("node:test").TestContext, alpha = 255) {
+  class Picture { naturalWidth = 1; naturalHeight = 1; }
+  const pixels = { drawImage() {}, getImageData: () => ({ data: [0, 0, 0, alpha] }) };
+  Reflect.set(globalThis, "HTMLImageElement", Picture);
+  Reflect.set(globalThis, "document", { createElement: () => ({ getContext: () => pixels }) });
+  t.after(() => { Reflect.deleteProperty(globalThis, "HTMLImageElement"); Reflect.deleteProperty(globalThis, "document"); });
+  t.mock.method(THREE.ImageLoader.prototype, "load", (_url: string, load: (image: Picture) => void) => {
+    const image = new Picture();
+    queueMicrotask(() => load(image));
+    return image as HTMLImageElement;
+  });
+}
+
 test("a fully occluded modeled state creates no fallback block or draw call", async t => {
-  t.mock.method(THREE.ImageLoader.prototype, "load", () => ({} as HTMLImageElement));
+  opaqueTextures(t);
   const bundle = assets({
+    "assets/test/blockstates/solid.json": { variants: { "": { model: "test:block/solid" } } },
+    "assets/test/models/block/solid.json": { parent: "minecraft:block/cube_all", textures: { all: "test:block/panel" } },
     "assets/test/blockstates/panel.json": { variants: { "": { model: "test:block/panel" } } },
     "assets/test/models/block/panel.json": {
       elements: [{ from: [0, 0, 0], to: [16, 16, 16], faces: { east: { texture: "test:block/panel", cullface: "east" } } }],
@@ -76,7 +91,7 @@ test("a fully occluded modeled state creates no fallback block or draw call", as
     format: "normalized_json", name: "two blocks", size: [2, 1, 1], paletteSize: 2, blockEntityCount: 0, entityCount: 0, warnings: [],
     blocks: [
       { position: [0, 0, 0], state: { id: "test:panel", properties: {} } },
-      { position: [1, 0, 0], state: { id: "minecraft:chest", properties: {} } },
+      { position: [1, 0, 0], state: { id: "test:solid", properties: {} } },
     ],
   };
   const visible = await buildStructureScene(bundle, blueprint, undefined, { cullInvisibleFaces: false });
@@ -84,11 +99,12 @@ test("a fully occluded modeled state creates no fallback block or draw call", as
   try {
     assert.equal(visible.modeledStateCount, 2);
     assert.equal(culled.modeledStateCount, 2);
-    assert.equal(culled.culledFaceInstances, 1);
+    assert.equal(culled.culledFaceInstances, 2);
     assert.equal(culled.fallbackBlockCount, 0);
     assert.deepEqual(culled.missingStates, []);
-    assert.equal(culled.drawCallCount, visible.drawCallCount - 1);
-    assert.equal(culled.instanceCount, visible.instanceCount - 1);
+    assert.equal(culled.drawCallCount, 5 * 3);
+    assert.ok(culled.drawCallCount < visible.drawCallCount);
+    assert.equal(culled.instanceCount, visible.instanceCount - 2);
   } finally {
     disposeStructureGroup(visible.group);
     disposeStructureGroup(culled.group);
@@ -96,7 +112,7 @@ test("a fully occluded modeled state creates no fallback block or draw call", as
 });
 
 test("slicing stacked modeled blocks exposes both cut faces and restores full-model culling", async t => {
-  t.mock.method(THREE.ImageLoader.prototype, "load", () => ({} as HTMLImageElement));
+  opaqueTextures(t);
   const face = (cullface: string) => ({ texture: "test:block/slab", cullface });
   const bundle = assets({
     "assets/test/blockstates/slab.json": { variants: { "": { model: "test:block/slab" } } },
@@ -185,7 +201,7 @@ test("a stationary block draws once, wakes for a late material texture and relea
   const modules: Record<string, string> = {
     react: moduleURL(`${fixture} export const useEffect=fn=>f.effects.push(fn), useRef=()=>({current:f.host}), useState=x=>[x,()=>{}];`),
     three: moduleURL(`export * from ${JSON.stringify(import.meta.resolve("three"))}; ${fixture}
-      export class WebGLRenderer { domElement={remove(){}}; setPixelRatio(){} setClearColor(){} setSize(){} render(){ f.draws++; } dispose(){} }`),
+      export class WebGLRenderer { domElement={style:{},remove(){}}; setPixelRatio(){} setClearColor(){} setSize(){} render(){ f.draws++; } dispose(){} }`),
     "three/examples/jsm/controls/OrbitControls.js": moduleURL(`import {EventDispatcher} from ${JSON.stringify(import.meta.resolve("three"))}; export class OrbitControls extends EventDispatcher { target={set(){}}; update(){return false;} dispose(){} }`),
     "@/app/_lib/i18n-provider": moduleURL('export const useI18n=()=>({t:key=>key});'),
     "@/lib/mcmods-exporter/renderer": moduleURL(assets),
@@ -214,3 +230,33 @@ test("a stationary block draws once, wakes for a late material texture and relea
     assert.equal(pending.size, 0);
   } finally { close(); }
 });
+
+for (const [height, alpha] of [[16, 255], [8, 255], [16, 128]]) {
+  test(`indexed cube parent with height ${height} and alpha ${alpha} occludes only a fully covered face`, async t => {
+    opaqueTextures(t, alpha);
+    const bundle = assets({
+      "assets/test/blockstates/left.json": { variants: { "": { model: "test:block/left" } } },
+      "assets/test/models/block/left.json": {
+        elements: [{ from: [0, 0, 0], to: [16, 16, 16], faces: { east: { texture: "test:block/panel", cullface: "east" } } }],
+      },
+      "assets/test/blockstates/right.json": { variants: { "": { model: "test:block/right" } } },
+      "assets/test/models/block/right.json": { parent: "minecraft:block/cube_all", textures: { all: "test:block/panel" } },
+      "assets/minecraft/models/block/cube_all.json": {
+        elements: [{ from: [0, 0, 0], to: [16, height, 16], faces: { west: { texture: "#all" } } }],
+      },
+    }, { "assets/test/textures/block/panel.png": "blob:panel" });
+    const blueprint: StructureBlueprint = {
+      format: "normalized_json", name: "coverage", size: [2, 1, 1], paletteSize: 2, blockEntityCount: 0, entityCount: 0, warnings: [],
+      blocks: [
+        { position: [0, 0, 0], state: { id: "test:left", properties: {} } },
+        { position: [1, 0, 0], state: { id: "test:right", properties: {} } },
+      ],
+    };
+    const built = await buildStructureScene(bundle, blueprint);
+    try {
+      assert.equal(built.modeledStateCount, 2);
+      assert.equal(built.culledFaceInstances, height === 16 && alpha === 255 ? 1 : 0);
+      assert.equal(built.instanceCount + built.culledFaceInstances, 2);
+    } finally { disposeStructureGroup(built.group); }
+  });
+}

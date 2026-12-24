@@ -2,6 +2,8 @@
 
 import { translatedRecord } from "../_lib/community-api";
 import Image from "next/image";
+import { ContentHistory } from "./content-history";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -19,12 +21,13 @@ import { UnifiedReportButton, type ReportTargetType } from "./unified-report-dia
 import { ProjectFollowButton } from "./project-follow-button";
 import { ProjectEditorApplicationButton } from "./project-editor-application";
 
-export function CommunityPostDetail({ id }: { id: string }) {
+export function CommunityPostDetail({ id, expectedKind, history }: { id: string; expectedKind: CommunityPost["kind"]; history?: boolean }) {
   const { token, user } = useAuthSnapshot();
-  return <CommunityPostDetailContent key={`${user?.id || "guest"}:${id}:${token}`} id={id} />;
+  return <CommunityPostDetailContent expectedKind={expectedKind} history={history} key={`${user?.id || "guest"}:${id}:${token}`} id={id} />;
 }
 
-function CommunityPostDetailContent({ id }: { id: string }) {
+function CommunityPostDetailContent({ id, expectedKind, history }: { id: string; expectedKind: CommunityPost["kind"]; history?: boolean }) {
+  const router = useRouter();
   const { locale, t } = useI18n();
   const { token, user } = useAuthSnapshot();
   const [post, setPost] = useState<CommunityPost>();
@@ -33,16 +36,24 @@ function CommunityPostDetailContent({ id }: { id: string }) {
   const resolutionInFlight = useRef(false);
   const [translation, setTranslation] = useState<{ locale: string; title: string; bodyMarkdown: string }>();
   const [message, setMessage] = useState("");
+  const [original, setOriginal] = useState(false);
+  const [translationError, setTranslationError] = useState("");
   const [translating, setTranslating] = useState(false);
   const [targetLocale, setTargetLocale] = useState<string>(locale);
   const translationController = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     loadCommunityPost(id, token, controller.signal)
-      .then((value) => { if (!controller.signal.aborted) { setPost(value); setMessage(""); } })
+      .then((value) => { if (controller.signal.aborted) return;
+        if (value.kind !== expectedKind) {
+          router.replace(`/${communityPostCollection(value.kind)}/${encodeURIComponent(id)}${history ? "/history" : ""}`);
+          return;
+        }
+        setPost(value);
+        setMessage(""); })
       .catch((error) => { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : String(error)); });
     return () => controller.abort();
-  }, [attempt, id, token]);
+  }, [attempt, id, token, expectedKind, history, router]);
   useEffect(() => () => translationController.current?.abort(), [targetLocale, token]);
   useEffect(() => {
     if (!token) return;
@@ -59,7 +70,8 @@ function CommunityPostDetailContent({ id }: { id: string }) {
     let timedOut = false;
     const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 90_000);
     setTranslating(true);
-    setMessage("");
+    setOriginal(false);
+    setTranslationError("");
     try {
       const requested = await requestCommunityPostTranslation(post.id, targetLocale, token, controller.signal);
       if (controller.signal.aborted) return;
@@ -74,8 +86,8 @@ function CommunityPostDetailContent({ id }: { id: string }) {
       if (result.status !== "completed" || !result.translation) throw new Error(result.error || t("communityPosts.translationFailed"));
       setTranslation({ ...result.translation, locale: targetLocale });
     } catch (error) {
-      if (timedOut) setMessage(t("communityPosts.translationTimeout"));
-      else if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : String(error));
+      if (timedOut) setTranslationError(t("communityPosts.translationTimeout"));
+      else if (!controller.signal.aborted) setTranslationError(error instanceof Error ? error.message : String(error));
     } finally {
       window.clearTimeout(timeout);
       if (translationController.current === controller) { translationController.current = null; setTranslating(false); }
@@ -117,11 +129,13 @@ function CommunityPostDetailContent({ id }: { id: string }) {
   }
 
   if (!post) return <main className="grid min-h-[65vh] place-items-center p-6 font-bold text-[var(--muted)]"><div>{message ? <><p role="alert">{message}</p><button className="button-secondary focus-ring mt-3" type="button" onClick={() => { setMessage(""); setAttempt(value => value + 1); }}>{t("common.retry")}</button></> : t("common.loading")}</div></main>;
-  const title = translation?.locale === targetLocale ? translation.title : post.title;
-  const body = translation?.locale === targetLocale ? translation.bodyMarkdown : post.bodyMarkdown;
+  const translated = translation?.locale === targetLocale && !original;
+  const title = translated ? translation.title : post.title;
+  const body = translated ? translation.bodyMarkdown : post.bodyMarkdown;
   const collection = communityPostCollection(post.kind);
+  if (history) return <ContentHistory backHref={`/${collection}/${encodeURIComponent(id)}`} endpoint={`/api/v1/community/posts/${encodeURIComponent(id)}/history`} titleKey={`communityPosts.${expectedKind}.title`} />;
   return <main className="min-h-screen bg-[var(--background)] px-4 py-7 text-[var(--foreground)]"><article className="mx-auto max-w-6xl">
-    <header className="border-b border-[var(--line)] pb-6"><div className="flex flex-wrap items-center justify-between gap-3"><Link className="font-bold text-[var(--accent)] hover:underline" href={`/${collection}`}>← {t(`communityPosts.${post.kind}.title`)}</Link><div className="flex flex-wrap gap-2">{user && post.sourceLocale.toLowerCase() !== targetLocale.toLowerCase() ? <button className="button-secondary focus-ring" disabled={translating} type="button" onClick={() => void translate()}>{translating ? t("communityPosts.translating") : t("communityPosts.translate")}</button> : null}{post.canResolve ? <button className="button-secondary focus-ring" disabled={resolving} type="button" onClick={() => void markSelfSolved()}>{t("communityPosts.bounty.selfSolved")}</button> : null}<Link className="button-secondary focus-ring" href={`/${collection}/${post.id}/history`}>{t("contentHistory.title")}</Link><UnifiedReportButton targetAuthor={post.authorName} targetId={post.id} targetSummary={title} targetType={reportTypeForCommunityPost(post.kind)} /><ProjectEditorApplicationButton canEdit={post.canEdit} projectId={post.id} projectName={title} projectType="community_post" returnPath={`/${collection}/${post.id}`} /><ReviewAwareEditAction canEdit={post.canEdit} editHref={`/${collection}/${post.id}/edit`} entityType="community_post" publicId={post.id} /></div></div><h1 className="mt-4 text-3xl font-black sm:text-4xl">{title}</h1><div className="mt-3 flex flex-wrap gap-2 text-sm text-[var(--muted)]"><span>{post.authorName}</span>{post.kind !== "news" ? <><span>·</span><span>{post.minecraftVersions.join(", ") || t("communityPosts.allVersions")}</span></> : null}{post.reviewStatus !== "approved" ? <span className="font-bold text-[var(--warning)]">{t(resolveReviewStatusPresentation(post.reviewStatus).translationKey)}</span> : null}</div></header>
+    <header className="border-b border-[var(--line)] pb-6"><div className="flex flex-wrap items-center justify-between gap-3"><Link className="font-bold text-[var(--accent)] hover:underline" href={`/${collection}`}>← {t(`communityPosts.${post.kind}.title`)}</Link><div className="flex flex-wrap gap-2">{user && post.sourceLocale.toLowerCase() !== targetLocale.toLowerCase() ? <button className="button-secondary focus-ring" disabled={translating} type="button" onClick={() => translation?.locale === targetLocale ? setOriginal(!original) : void translate()}>{translating ? t("communityPosts.translating") : translated ? t("social.original") : translation?.locale === targetLocale ? t("social.translation") : t("communityPosts.translate")}</button> : null}{translationError && <p role="alert">{translationError}</p>}{post.canResolve ? <button className="button-secondary focus-ring" disabled={resolving} type="button" onClick={() => void markSelfSolved()}>{t("communityPosts.bounty.selfSolved")}</button> : null}<Link className="button-secondary focus-ring" href={`/${collection}/${post.id}/history`}>{t("contentHistory.title")}</Link><UnifiedReportButton targetAuthor={post.authorName} targetId={post.id} targetSummary={title} targetType={reportTypeForCommunityPost(post.kind)} /><ProjectEditorApplicationButton canEdit={post.canEdit} projectId={post.id} projectName={title} projectType="community_post" returnPath={`/${collection}/${post.id}`} /><ReviewAwareEditAction canEdit={post.canEdit} editHref={`/${collection}/${post.id}/edit`} entityType="community_post" publicId={post.id} /></div></div><h1 className="mt-4 text-3xl font-black sm:text-4xl">{title}</h1><div className="mt-3 flex flex-wrap gap-2 text-sm text-[var(--muted)]"><span>{post.authorName}</span>{post.kind !== "news" ? <><span>·</span><span>{post.minecraftVersions.join(", ") || t("communityPosts.allVersions")}</span></> : null}{post.reviewStatus !== "approved" ? <span className="font-bold text-[var(--warning)]">{t(resolveReviewStatusPresentation(post.reviewStatus).translationKey)}</span> : null}</div></header>
     {post.coverUrl ? <div className="relative mt-6 aspect-[121/75] max-h-[620px] overflow-hidden rounded-xl bg-[var(--panel-subtle)]"><Image unoptimized fill priority alt="" className="object-cover" src={communityPostCoverURL(post.coverUrl)} /></div> : post.kind === "issue" ? <div className="mt-6 aspect-[121/75] max-h-72 rounded-xl border border-[var(--line)] bg-[var(--panel-subtle)]"><RotatingResourceIcon resources={post.resources} /></div> : null}
     {post.kind === "issue" ? <section className="mt-6 grid gap-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5 sm:grid-cols-2 lg:grid-cols-4"><Meta label={t("communityPosts.fields.severity")} value={t(`communityPosts.severity.${post.severity}`)} /><Meta label={t("communityPosts.fields.modVersionRange")} value={[post.modVersionMin, post.modVersionMax].filter(Boolean).join(" – ") || t("communityPosts.unspecified")} /><Meta label={t("communityPosts.fields.hasFix")} value={t(post.hasFix ? "common.yes" : "common.no")} />{post.issueUrl ? <a className="button-secondary focus-ring self-end text-center" href={post.issueUrl} rel="noopener noreferrer" target="_blank">Issue ↗</a> : null}</section> : null}
     {post.kind === "discussion" ? <section className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"><div><strong className="text-lg font-black">{t(`communityPosts.bounty.status.${post.resolutionStatus || "open"}`)}</strong>{post.bounty ? <p className="mt-1 text-sm text-[var(--muted)]">{t("communityPosts.bounty.offered", { amount: post.bounty.amount, currency: translatedRecord(post.bounty.translations, locale, "name", post.bounty.currencyName || post.bounty.currency) })}{post.bounty.status === "awarded" ? ` · ${t("communityPosts.bounty.settled", { tax: post.bounty.taxAmount || 0, net: post.bounty.netAmount || 0 })}` : post.bounty.status === "refunded" ? ` · ${t("communityPosts.bounty.refunded")}` : ""}</p> : <p className="mt-1 text-sm text-[var(--muted)]">{t("communityPosts.bounty.noBounty")}</p>}</div></section> : null}
@@ -129,6 +143,7 @@ function CommunityPostDetailContent({ id }: { id: string }) {
     <section className="markdown-preview mt-8 min-w-0"><MarkdownRenderer emptyText="" markdown={body} /></section>
     {message ? <p className="mt-5 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]">{message}</p> : null}
     <div className="mt-6"><ProjectFollowButton publicId={post.id} /></div>
+    {post.acceptedAnswerUnavailable && <p>{t("social.hiddenAnswer")}</p>}
     <CommentSection acceptedCommentId={post.acceptedCommentId} canAcceptAnswer={post.canResolve && !resolving} targetKey={post.id} targetType="community_post" onAcceptAnswer={acceptAnswer} />
   </article></main>;
 }

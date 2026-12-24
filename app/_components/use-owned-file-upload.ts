@@ -18,7 +18,7 @@ export function useOwnedFileUpload(token: string, subjectId?: string) {
     if (!owner?.session.isCurrent() || owner.controller.signal.aborted) throw new DOMException("The signed-in account changed.", "AbortError");
     return owner;
   }
-  async function upload(file: File, source: string) {
+  async function upload(file: File, source: string, onProgress?: Parameters<typeof uploadUserFileToOSS>[3]) {
     const { session, controller: { signal } } = current();
     async function sign(presign: () => Promise<OSSDirectUploadTicket>) {
       return withVerifiedSession(token, session, async verify => {
@@ -27,7 +27,7 @@ export function useOwnedFileUpload(token: string, subjectId?: string) {
         return ticket;
       }, signal);
     }
-    return uploadUserFileToOSS(file, token, source, undefined, signal, sign);
+    return uploadUserFileToOSS(file, token, source, onProgress, signal, sign);
   }
   return { upload, session: () => scope.current?.session, signal: () => current().controller.signal };
 }

@@ -1,6 +1,11 @@
+import { pageMetadata } from "./_lib/page-metadata";
+import { cache } from "react";
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { LocaleRoute } from "./_components/locale-route";
+import { bundleForPath, projectMessages } from "./_lib/route-messages.mts";
+import { cookies, headers } from "next/headers";
 import "./globals.css";
+import { initializeTheme } from "./_lib/theme.mts";
 import { ThemeProvider } from "./_components/theme-provider";
 import { SiteShell } from "./_components/site-shell";
 import { loadLocaleDictionary } from "./_lib/locale-dictionaries.mts";
@@ -8,7 +13,7 @@ import { I18nProvider } from "./_lib/i18n-provider";
 import { IconfontLoader } from "./_components/iconfont";
 import { SiteBrandProvider } from "./_components/site-brand-provider";
 import { resolveIconfontConfig } from "./_lib/iconfont-url.mts";
-import { loadMetadataSiteName } from "./_lib/site-brand-metadata.mts";
+import { loadPublicBrand, normalizeMetadataSiteName } from "./_lib/site-brand-metadata.mts";
 import { defaultUILocale, normalizeUILocale, uiLocaleCookieName } from "./_lib/ui-locale.mts";
 
 import { serverAPIURL } from "./_lib/server-api-url";
@@ -16,12 +21,11 @@ import { serverAPIURL } from "./_lib/server-api-url";
 // Nonces and the initial dictionary belong to the current request only.
 export const dynamic = "force-dynamic";
 
+const requestBrand = cache(() => loadPublicBrand(serverAPIURL));
+
 export async function generateMetadata(): Promise<Metadata> {
-  const siteName = await loadMetadataSiteName(serverAPIURL);
-  return {
-    title: { default: siteName, template: `%s | ${siteName}` },
-    description: siteName,
-  };
+  const siteName = normalizeMetadataSiteName((await requestBrand())?.siteName);
+  return pageMetadata(siteName);
 }
 
 const iconfontConfig = resolveIconfontConfig(
@@ -34,17 +38,23 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const cookieStore = await cookies();
+  const [cookieStore, brand] = await Promise.all([cookies(), requestBrand()]);
   const initialLocale = normalizeUILocale(cookieStore.get(uiLocaleCookieName)?.value) ?? defaultUILocale;
-  const { default: initialMessages } = await loadLocaleDictionary(initialLocale);
+  const request = await headers();
+  const bundle = bundleForPath(request.get("x-site-path") ?? "/", request.get("x-site-editor") === "1");
+  const dictionary = await loadLocaleDictionary(initialLocale);
+  const initialMessages = projectMessages(dictionary.default, bundle);
   return (
     <html lang={initialLocale} dir="ltr" className="h-full" suppressHydrationWarning>
+      <head><script nonce={request.get("x-nonce") ?? undefined} dangerouslySetInnerHTML={{ __html: initializeTheme }} /></head>
       <body className="min-h-full">
         <IconfontLoader symbolUrl={iconfontConfig?.symbolUrl} integrity={iconfontConfig?.integrity} />
         <ThemeProvider>
-          <I18nProvider initialLocale={initialLocale} initialMessages={initialMessages}>
-            <SiteBrandProvider><SiteShell>{children}</SiteShell></SiteBrandProvider>
-          </I18nProvider>
+          <LocaleRoute initial={bundle}>
+            <I18nProvider initialLocale={initialLocale} initialMessages={initialMessages}>
+              <SiteBrandProvider initial={brand}><SiteShell>{children}</SiteShell></SiteBrandProvider>
+            </I18nProvider>
+          </LocaleRoute>
         </ThemeProvider>
       </body>
     </html>

@@ -11,17 +11,31 @@ export type MarkdownTocItem = { depth: number; id: string; text: string };
 // Slug all headings before filtering, so headings outside the TOC depth range
 // still reserve their IDs exactly as they do in the rendered document.
 export function extractMarkdownToc(markdown: string, plugins: PluggableList, minDepth: number, maxDepth: number): MarkdownTocItem[] {
+  const processor = unified().use(remarkParse).use(plugins);
+  const tree = processor.runSync(processor.parse(markdown)) as Root;
+  return indexHeadings(tree, minDepth, maxDepth);
+}
+
+function indexHeadings(tree: Root, min: number, max: number, prefix = "") {
   const slugger = new GithubSlugger();
   const result: MarkdownTocItem[] = [];
-  const processor = unified().use(remarkParse).use(plugins).use(() => (tree: Root) => {
-    visit(tree, "heading", node => {
-      const text = restoreMarkdownMarkerLiterals(headingText(node));
-      const id = slugger.slug(text);
-      if (node.depth >= minDepth && node.depth <= maxDepth) result.push({ depth: node.depth, id, text });
-    });
+  visit(tree, "heading", node => {
+    const text = restoreMarkdownMarkerLiterals(headingText(node));
+    const id = prefix + slugger.slug(text);
+    node.data = { ...node.data, hProperties: { ...node.data?.hProperties, id } };
+    if (node.depth >= min && node.depth <= max) result.push({ depth: node.depth, id, text });
   });
-  processor.runSync(processor.parse(markdown));
   return result;
+}
+
+export function remarkHeadingIndex(options: { toc: boolean; tocMinDepth: number; tocMaxDepth: number; headingPrefix?: string }) {
+  return (tree: Root) => {
+    const items = indexHeadings(tree, options.tocMinDepth, options.tocMaxDepth, options.headingPrefix);
+    if (options.toc && items.length) tree.children.unshift({
+      type: "paragraph", children: [],
+      data: { hName: "nav", hProperties: { dataHeadings: JSON.stringify(items) } },
+    });
+  };
 }
 
 function headingText(node: Nodes): string {

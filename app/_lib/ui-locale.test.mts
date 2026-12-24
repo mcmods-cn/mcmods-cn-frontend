@@ -17,7 +17,7 @@ test("root HTML and client translations share one request-visible locale authori
   ]);
 
   assert.doesNotMatch(layout, /<html\s+lang="zh-CN"/);
-  assert.match(layout, /await cookies\(\)/);
+  assert.match(layout, /await Promise\.all\(\[cookies\(\), requestBrand\(\)\]\)/);
   assert.match(layout, /lang=\{initialLocale\}/);
   assert.match(layout, /<I18nProvider initialLocale=\{initialLocale\} initialMessages=\{initialMessages\}>/);
   assert.match(layout, /await loadLocaleDictionary\(initialLocale\)/);

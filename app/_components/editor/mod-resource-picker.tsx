@@ -2,8 +2,9 @@
 
 import { useCallback, useState } from "react";
 import { apiRequest } from "../../_lib/api";
+import { canEditProjectTarget, type AuthUser } from "../../_lib/auth";
 import type { CatalogResourceRef, ResourcePageLoader } from "../../_lib/editor-types";
-import type { BackendModList, BackendModRecord } from "../../_lib/mod-api";
+import type { BackendModList, BackendModCard } from "../../_lib/mod-api";
 import type { BackendModpackCard, BackendModpackList } from "../../_lib/modpack-api";
 import type { ServerCatalogItem, ServerCatalogResponse } from "../../_lib/server-api";
 import { loadCompositeProjectPage, type ProjectResourceSourcePage } from "../../_lib/project-resource-pagination.mts";
@@ -24,6 +25,7 @@ type ModResourcePickerDialogProps = {
   projectTypes?: readonly ProjectResourceType[];
   allowUnresolved?: boolean;
   labels?: ResourcePickerLabels;
+  editableBy?: AuthUser;
   onClose: () => void;
   onConfirm: (resources: CatalogResourceRef[]) => void;
 };
@@ -49,6 +51,7 @@ export function ModResourcePickerDialog({
   excludeSiteId = "",
   projectTypes = ["mod"],
   allowUnresolved = true,
+  editableBy,
   labels,
   onClose,
   onConfirm,
@@ -56,6 +59,11 @@ export function ModResourcePickerDialog({
   const { locale, t } = useI18n();
   const projectTypeKey = projectTypes.join(",");
   const loadModPage = useCallback<ResourcePageLoader>(async (options, requestToken, signal) => {
+    // Keep the source cursor intact even when this page has no editable projects.
+    const visible = (items: CatalogResourceRef[]) => editableBy ? items
+      .filter(item => canEditProjectTarget(editableBy, item.kind || item.registry, item.publicId))
+      .map(item => ({ ...item, source: { ...item.source, publicId: item.publicId, siteId: item.source?.siteId || item.id,
+        name: `${item.publicId} · ${t("social.capability")}` } })) : items;
     const requestedTypes = projectTypeKey.split(",").filter((value): value is ProjectResourceType => value === "mod" || value === "modpack" || value === "minecraft_server" || isSimpleProjectType(value));
     const fetchProjectPage = async (projectType: ProjectResourceType, limit: number, offset: number, cursor = ""): Promise<ProjectResourceSourcePage<CatalogResourceRef>> => {
       const parameters = new URLSearchParams({ limit: String(limit) });
@@ -79,7 +87,7 @@ export function ModResourcePickerDialog({
         parameters.set("offset", String(offset));
         parameters.set("locale", locale);
         const result = await apiRequest<SimpleProjectList>(`/api/v1/content-projects/${projectType}?${parameters}`, { signal }, requestToken || undefined);
-        return { items: result.items.map(simpleProjectRecordToPickerResource), total: result.total };
+        return { items: result.items.map(project => simpleProjectRecordToPickerResource(project, locale)), total: result.total };
       }
       parameters.set("offset", String(offset));
       const result = await apiRequest<BackendModList>(`/api/v1/mods?${parameters}`, { signal }, requestToken || undefined);
@@ -88,7 +96,7 @@ export function ModResourcePickerDialog({
     if (requestedTypes.length === 1) {
       const page = await fetchProjectPage(requestedTypes[0], options.limit, options.offset, options.cursor);
       return {
-        items: page.items,
+        items: visible(page.items),
         total: page.total ?? 0,
         limit: options.limit,
         offset: options.offset,
@@ -99,27 +107,27 @@ export function ModResourcePickerDialog({
     const scope = JSON.stringify([requestedTypes, options.query, excludeSiteId, locale]);
     const page = await loadCompositeProjectPage(requestedTypes, scope, options.limit, options.cursor ?? "", fetchProjectPage);
     return {
-      items: page.items,
+      items: visible(page.items),
       total: 0,
       limit: options.limit,
       offset: options.offset,
       hasMore: page.hasMore,
       nextCursor: page.nextCursor,
     };
-  }, [excludeSiteId, locale, projectTypeKey]);
+  }, [editableBy, excludeSiteId, locale, projectTypeKey, t]);
+  const onlyMods = projectTypes.length === 1 && projectTypes[0] === "mod";
   const defaultLabels: ResourcePickerLabels = {
-    title: t("mods.submission.relationshipPicker.title"),
-    description: t("mods.submission.relationshipPicker.description"),
-    searchPlaceholder: t("mods.submission.relationshipPicker.search"),
-    empty: t("mods.submission.relationshipPicker.empty"),
+    title: t(onlyMods ? "mods.submission.relationshipPicker.title" : "interaction.pickProjects"),
+    description: t(onlyMods ? "mods.submission.relationshipPicker.description" : "interaction.pickHelp"),
+    searchPlaceholder: t(onlyMods ? "mods.submission.relationshipPicker.search" : "interaction.findProject"),
+    empty: t(onlyMods ? "mods.submission.relationshipPicker.empty" : "interaction.noResults"),
     selected: t("mods.submission.relationshipPicker.selected"),
-    notFound: t("mods.submission.relationshipPicker.notFound"),
-    manualPrompt: t("mods.submission.relationshipPicker.manualPrompt"),
-    manualPlaceholder: "MODID",
-    addManualInput: t("mods.submission.relationshipPicker.addInput"),
-    backToResults: t("common.back"),
+    notFound: t(onlyMods ? "mods.submission.relationshipPicker.notFound" : "interaction.manualProject"),
+    manualPrompt: onlyMods ? t("mods.submission.relationshipPicker.manualPrompt") : t("interaction.projectId"),
+    manualPlaceholder: onlyMods ? "MODID" : t("interaction.projectId"),
+    addManualInput: t(onlyMods ? "mods.submission.relationshipPicker.addInput" : "interaction.extraProject"),
     insert: t("mods.submission.relationshipPicker.insert"),
-    invalidIdentifier: t("mods.submission.relationshipPicker.invalid"),
+    invalidIdentifier: onlyMods ? t("mods.submission.relationshipPicker.invalid") : t("interaction.invalidProject"),
   };
 
   return (
@@ -129,10 +137,18 @@ export function ModResourcePickerDialog({
       multiple={multiple}
       open={open}
       token={token}
-      unresolvedKind={projectTypes.length === 1 ? projectTypes[0] : "mod"}
-      unresolvedRegistry={projectTypes.length === 1 ? projectTypes[0] : "mods"}
+      manualTypes={projectTypes.map(type => ({
+        value: type,
+        label: type === "mod" ? t("nav.mods") : type === "modpack" ? t("nav.modpacks")
+          : type === "minecraft_server" ? t("servers.title") : t(`largeProjects.types.${type}`),
+        registry: type === "mod" ? "mods" : type === "modpack" ? "modpacks" : type,
+      }))}
       value={value}
-      validateUnresolved={validModIdentifier}
+      validateUnresolved={(id, type) => {
+        if (type === "minecraft_server") return /^[a-z0-9]{9}$/i.test(id);
+        if (!onlyMods && /^(modrinth:[a-zA-Z0-9_-]+|curseforge:[1-9]\d*)$/.test(id)) return new TextEncoder().encode(id).length <= 256;
+        return type === "mod" ? validModIdentifier(id) : /^[a-z0-9_-]{1,100}$/i.test(id);
+      }}
       labels={{ ...defaultLabels, ...labels }}
       onClose={onClose}
       onConfirm={onConfirm}
@@ -152,15 +168,16 @@ export function ModResourceSelectionField({
 }: ModResourceSelectionFieldProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const onlyMods = projectTypes.length === 1 && projectTypes[0] === "mod";
   return (
     <div className="grid gap-3">
       <SelectedResourceList
         items={value}
-        labels={{ empty: emptyLabel ?? t("mods.submission.relationshipPicker.empty") }}
+        labels={{ empty: emptyLabel ?? t(onlyMods ? "mods.submission.relationshipPicker.empty" : "common.select") }}
         onRemove={(resource) => onChange(value.filter((item) => item.publicId !== resource.publicId))}
       />
       <button className="button-secondary focus-ring justify-self-start" type="button" onClick={() => setOpen(true)}>
-        {buttonLabel ?? t("mods.submission.relationshipPicker.title")}
+        {buttonLabel ?? t(onlyMods ? "mods.submission.relationshipPicker.title" : "interaction.pickProjects")}
       </button>
       <ModResourcePickerDialog
         excludeSiteId={excludeSiteId}
@@ -179,8 +196,8 @@ export function ModResourceSelectionField({
   );
 }
 
-function simpleProjectRecordToPickerResource(project: SimpleProjectCard): CatalogResourceRef {
-  const localization = localizedSimpleProject(project, project.defaultLocale);
+function simpleProjectRecordToPickerResource(project: SimpleProjectCard, locale: string): CatalogResourceRef {
+  const localization = localizedSimpleProject(project, locale);
   return {
     publicId: project.id,
     id: project.siteId,
@@ -206,13 +223,13 @@ function modpackRecordToPickerResource(modpack: BackendModpackCard): CatalogReso
   };
 }
 
-function modRecordToPickerResource(mod: BackendModRecord): CatalogResourceRef {
+function modRecordToPickerResource(mod: BackendModCard): CatalogResourceRef {
   return {
     publicId: mod.id,
     id: mod.modIds.find((item) => item.primary)?.identifier || mod.modIds[0]?.identifier || mod.siteId,
     registry: "mods",
     kind: "mod",
-    names: Object.fromEntries(mod.localizations.filter((item) => item.name).map((item) => [item.locale, item.name])),
+    names: { [mod.defaultLocale]: mod.secondaryName || mod.primaryName },
     resolvedName: mod.secondaryName || mod.primaryName,
     iconUrl: mod.iconUrl,
     source: { publicId: mod.id, siteId: mod.siteId, name: mod.primaryName },
@@ -227,7 +244,7 @@ function serverRecordToPickerResource(server: ServerCatalogItem): CatalogResourc
     kind: "minecraft_server",
     names: {},
     resolvedName: server.name,
-    iconUrl: server.iconDataUri,
+    iconUrl: server.iconUrl,
     source: { publicId: server.id, siteId: server.id, name: server.name },
   };
 }

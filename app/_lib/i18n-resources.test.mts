@@ -22,9 +22,10 @@ test("explicitly translated technical terms retain their provenance even if fall
   const explicit = flatten(await loadDictionary("de", true));
   const effective = flatten(await loadDictionary("de"));
   assert.equal(explicit["mods.detail.downloads.loader"], "Loader");
-  assert.equal(explicit["common.copyFailed"], undefined);
-  assert.equal(effective["common.copyFailed"], flatten(await loadDictionary("en-US"))["common.copyFailed"]);
-  assert.equal(flatten(await loadDictionary("zh-TW"))["common.copyFailed"], flatten(await loadDictionary("zh-CN"))["common.copyFailed"]);
+  assert.equal(explicit["common.copyFailed"], "Kopieren fehlgeschlagen. Kopiere den Text von Hand.");
+  assert.equal(explicit["apiErrors.invalidLanguageTag"], undefined);
+  assert.equal(effective["apiErrors.invalidLanguageTag"], flatten(await loadDictionary("en-US"))["apiErrors.invalidLanguageTag"]);
+  assert.equal(flatten(await loadDictionary("zh-TW"))["apiErrors.invalidLanguageTag"], flatten(await loadDictionary("zh-CN"))["apiErrors.invalidLanguageTag"]);
 });
 
 function placeholders(message: string) {

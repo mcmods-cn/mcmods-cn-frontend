@@ -425,7 +425,10 @@ test("OCT02 favorite collection delete preserves cancellation, defaults and fail
     await newFolder.fill("Another collection");
     await newFolder.press("Enter");
     await page.locator("aside").getByText("Another collection", { exact: true }).waitFor();
-    assert.equal(await page.getByText("Current collection item", { exact: true }).isVisible(), true);
+    await page.getByText("This collection is empty.", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Current collection item", { exact: true }).count(), 0);
+    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    assert.equal(await page.getByRole("textbox", { name: "Rename" }).inputValue(), "Another collection");
     assert.equal(itemReads, 1);
   } finally { await browser.close(); }
 });

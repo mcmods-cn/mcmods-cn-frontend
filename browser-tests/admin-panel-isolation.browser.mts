@@ -57,7 +57,7 @@ test("a late role-catalog failure preserves the active user draft and retries on
   let writes = 0;
   const browser = await fixture.page(async ({ path, method }) => {
     if (method !== "GET" && path.startsWith("/api/v1/admin/")) writes++;
-    if (path === "/api/v1/admin/users") { userReads++; return { data: [] }; }
+    if (path === "/api/v1/admin/users") { userReads++; return { data: { items: [], hasMore: false, nextCursor: "" } }; }
     if (path === "/api/v1/admin/permissions") {
       if (++catalogReads === 1) { started.resolve(); await release.promise; return { status: 503, error: "Synthetic role catalog outage" }; }
       return { data: { permissions: [], roles: [] } };
@@ -69,8 +69,11 @@ test("a late role-catalog failure preserves the active user draft and retries on
     await page.locator('[data-admin-group="users"]').click();
     await page.locator('[data-admin-panel="users"]').click();
     await started.promise;
+    const open = page.getByRole("button", { name: "Create user", exact: true });
+    await open.click();
     const username = page.locator('input[name="username"]');
     await username.fill("draft-reviewer");
+    await page.keyboard.press("Escape");
     release.resolve();
     const failure = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Retry", exact: true }) });
     await failure.waitFor();
@@ -79,6 +82,7 @@ test("a late role-catalog failure preserves the active user draft and retries on
     await failure.getByRole("button").click();
     await retried;
     await failure.waitFor({ state: "detached" });
+    await open.click();
     assert.equal(await username.inputValue(), "draft-reviewer");
     assert.deepEqual({ catalogReads, userReads, writes }, { catalogReads: 2, userReads: 1, writes: 0 });
   } finally { release.resolve(); await browser.close(); }
@@ -177,13 +181,13 @@ test("SMTP destination changes require an explicit saved password decision", { t
     assert.equal(await save.isDisabled(), true);
     await password.fill("replacement-for-new-destination");
     await save.click();
-    const notices = page.getByRole("alertdialog");
-    await notices.filter({ hasText: "For a different mail server" }).getByRole("button", { name: "Close" }).click();
+    const notices = page.getByRole("status");
+    await notices.filter({ hasText: "For a different mail server" }).first().waitFor();
     await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('form button[type="submit"]')?.disabled === false);
     assert.equal(await password.inputValue(), "replacement-for-new-destination");
     await save.click();
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[name="password"]')?.value === "");
-    await notices.getByRole("button", { name: "Close" }).click();
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
     await username.fill("Sender ");
     assert.equal(await save.isDisabled(), true);
     await page.getByRole("checkbox", { name: "Clear the saved password" }).check();
@@ -251,7 +255,7 @@ test("overview requests only dashboard metrics, then retries feature flags witho
     const settings = page.locator("details").filter({ has: page.locator("summary") });
     await settings.locator("summary").click();
     await settings.getByRole("button", { name: "Retry", exact: true }).click();
-    await settings.getByText("redis", { exact: true }).waitFor();
+    await settings.getByText(/redis.*(Enabled|Disabled)/i).waitFor();
     assert.deepEqual(requests, ["/api/v1/admin/dashboard", "/api/v1/admin/config/features", "/api/v1/admin/config/features"]);
   } finally { await browser.close(); }
 });
@@ -386,7 +390,7 @@ test("NATS configuration conflicts retain drafts and require a fresh credential 
     assert.equal(await save.isDisabled(), true);
     assert.equal(await password.inputValue(), "fixture-first");
     await compare.click();
-    await page.getByRole("button", { name: "Apply my edited fields to the latest settings", exact: true }).click();
+    await page.getByRole("button", { name: "Apply my edits", exact: true }).click();
     assert.equal(await password.inputValue(), "");
     assert.equal(await clearToken.isChecked(), false);
     assert.equal(await url.inputValue(), "nats://next.example.invalid:4222");
@@ -404,7 +408,7 @@ test("NATS configuration conflicts retain drafts and require a fresh credential 
 });
 
 test("log category retention inherits the live global period until set explicitly", { timeout: 20_000 }, async () => {
-  const config = { enabled: true, defaultDays: 45, categoryDays: { download: 0, api_access: 120 } };
+  const config = { revision: 4, enabled: true, defaultDays: 45, categoryDays: { download: 0, api_access: 120 } };
   const writes: Array<typeof config> = [];
   let cleans = 0;
   const browser = await fixture.page(({ path, method, body }) => {
@@ -412,7 +416,7 @@ test("log category retention inherits the live global period until set explicitl
       if (method === "GET") return { data: config };
       const next = JSON.parse(body) as typeof config; writes.push(next); return { data: { config: next } };
     }
-    if (path === "/api/v1/admin/logs/cleanup") { cleans++; return { data: { config, deleted: {} } }; }
+    if (path === "/api/v1/admin/logs/cleanup") { assert.deepEqual(JSON.parse(body), { revision: 4 }); cleans++; return { data: { config: writes[0], deleted: { download: 1 } } }; }
   });
   try {
     const { page } = browser;
@@ -430,15 +434,21 @@ test("log category retention inherits the live global period until set explicitl
     const save = page.getByRole("button", { name: "Save", exact: true });
     assert.equal(await save.isDisabled(), true);
     await globalDays.fill("15");
+    const clean = page.getByRole("button", { name: "Clean up now", exact: true });
+    assert(await clean.isDisabled());
     assert.equal(await download.getAttribute("placeholder"), "15");
     await api.fill("");
     await download.fill("30");
     await save.click();
     await page.getByText("Log cleanup policy saved.", { exact: true }).waitFor();
-    assert.deepEqual(writes, [{ enabled: true, defaultDays: 15, categoryDays: { download: 30, api_access: 0 } }]);
+    assert.deepEqual(writes, [{ revision: 4, enabled: true, defaultDays: 15, categoryDays: { download: 30, api_access: 0 } }]);
     assert.equal(await api.getAttribute("placeholder"), "15");
     assert.equal(await api.inputValue(), "");
     assert.equal(cleans, 0);
+    page.once("dialog", dialog => { assert.match(dialog.message(), /v4/); void dialog.accept(); });
+    await clean.click();
+    await page.getByText(/"download": 1/).waitFor({ state: "attached" });
+    assert.equal(cleans, 1);
   } finally { await browser.close(); }
 });
 
@@ -466,7 +476,7 @@ test("an unversioned NATS read or committed receipt cannot enable another save",
     await page.locator('[data-admin-panel="nats"]').click();
     const save = page.getByRole("button", { name: "Save NATS settings", exact: true });
     const compare = page.getByRole("button", { name: "Compare with the latest settings", exact: true });
-    const discard = page.getByRole("button", { name: "Discard my draft and use the latest settings", exact: true });
+    const discard = page.getByRole("button", { name: "Discard draft", exact: true });
     await compare.waitFor();
     assert.equal(await save.isDisabled(), true);
     assert.equal(await page.getByRole("textbox", { name: "Server URL", exact: true }).isDisabled(), true);

@@ -1,6 +1,11 @@
+import { importSourceSpecs } from "./project-import-source.mts";
 import type { BackendModAuthor, BackendModGalleryImage, BackendModRecord } from "./mod-api";
 import { API_BASE_URL, apiRequest } from "./api";
-import { normalizeSimpleProjectParentFacetPage, simpleProjectParentFacetPagePath, type SimpleProjectParentFacetPage } from "./simple-project-facets.mts";
+import {
+  normalizeSimpleProjectParentFacetPage,
+  simpleProjectParentFacetPagePath,
+  type SimpleProjectParentFacetPage,
+} from "./simple-project-facets.mts";
 
 export type { SimpleProjectParentFacet, SimpleProjectParentFacetPage } from "./simple-project-facets.mts";
 
@@ -33,6 +38,9 @@ export type SimpleProjectRecord = {
   defaultLocale: string;
   localizations: SimpleProjectLocalization[];
   abbreviation: string;
+  suggestedLoaders?: string[];
+  unmappedVersions?: string[];
+  loaderEvidence?: "provider" | "suggestion";
   minecraftVersions: string[];
   loaders: string[];
   categories: string[];
@@ -63,18 +71,49 @@ export type SimpleProjectRecord = {
   canEdit?: boolean;
 };
 
-export type SimpleProjectCard = Pick<SimpleProjectRecord,
-  "id" | "projectType" | "siteId" | "defaultLocale" | "abbreviation" | "minecraftVersions" | "loaders" |
-  "categories" | "features" | "resolution" | "performance" | "mapSize" | "officialStatus" | "sourceStatus" |
-  "license" | "iconUrl" | "reviewStatus" | "createdAt" | "updatedAt" | "publishedAt"
+export type SimpleProjectCard = Pick<
+  SimpleProjectRecord,
+  | "id"
+  | "projectType"
+  | "siteId"
+  | "defaultLocale"
+  | "abbreviation"
+  | "minecraftVersions"
+  | "loaders"
+  | "categories"
+  | "features"
+  | "resolution"
+  | "performance"
+  | "mapSize"
+  | "officialStatus"
+  | "sourceStatus"
+  | "license"
+  | "iconUrl"
+  | "reviewStatus"
+  | "createdAt"
+  | "updatedAt"
+  | "publishedAt"
 > & {
   localizations: SimpleProjectCardLocalization[];
   authors: Array<Pick<BackendModAuthor, "name" | "role">>;
-  parentProjects: Array<Pick<SimpleProjectParent, "publicId" | "type" | "identifier" | "name" | "siteId" | "unresolved">>;
+  parentProjects: Array<
+    Pick<SimpleProjectParent, "publicId" | "type" | "identifier" | "name" | "siteId" | "unresolved">
+  >;
 };
 
-export type SimpleProjectPayload = Omit<SimpleProjectRecord,
-  "id" | "reviewStatus" | "submittedBy" | "publishedRevisionId" | "submissionRevisionId" | "changeRequestId" | "createdAt" | "updatedAt" | "publishedAt" | "canEdit">;
+export type SimpleProjectPayload = Omit<
+  SimpleProjectRecord,
+  | "id"
+  | "reviewStatus"
+  | "submittedBy"
+  | "publishedRevisionId"
+  | "submissionRevisionId"
+  | "changeRequestId"
+  | "createdAt"
+  | "updatedAt"
+  | "publishedAt"
+  | "canEdit"
+>;
 export type SimpleProjectList = { items: SimpleProjectCard[]; total: number };
 
 export async function loadSimpleProjectParentFacetPage(
@@ -107,6 +146,7 @@ export type SimpleProjectImportJob = {
 export type SimpleProjectConfig = {
   type: SimpleProjectType;
   path: string;
+  providers: readonly SimpleProjectImportProvider[];
   loaders: readonly string[];
   categories: readonly string[];
   features: readonly string[];
@@ -114,40 +154,115 @@ export type SimpleProjectConfig = {
   selectorOptions?: readonly string[];
 };
 
-const resourcePackCategories = ["combat", "cursed", "decoration", "modded", "realistic", "simplistic", "themed", "tweaks", "utility", "vanilla_like"] as const;
-const resourcePackFeatures = ["audio", "blocks", "core_shaders", "entities", "environment", "equipment", "fonts", "gui", "items", "locale", "models"] as const;
+const resourcePackCategories = [
+  "combat",
+  "cursed",
+  "decoration",
+  "modded",
+  "realistic",
+  "simplistic",
+  "themed",
+  "tweaks",
+  "utility",
+  "vanilla_like",
+] as const;
+const resourcePackFeatures = [
+  "audio",
+  "blocks",
+  "core_shaders",
+  "entities",
+  "environment",
+  "equipment",
+  "fonts",
+  "gui",
+  "items",
+  "locale",
+  "models",
+] as const;
+
+function catalogSource(type: SimpleProjectType) {
+  const { basePath, providers } = importSourceSpecs[type];
+  return { type, path: basePath, providers: providers.filter((provider) => provider !== "github") };
+}
 
 const simpleProjectConfigs: Record<SimpleProjectType, SimpleProjectConfig> = {
   plugin: {
-    type: "plugin", path: "/plugins",
+    ...catalogSource("plugin"),
     loaders: ["bukkit", "spigot", "paper", "purpur", "folia", "sponge", "bungeecord", "waterfall", "velocity"],
-    categories: ["administration", "chat", "economy", "gameplay", "minigame", "permissions", "protection", "roleplay", "utility", "world_management"],
+    categories: [
+      "administration",
+      "chat",
+      "economy",
+      "gameplay",
+      "minigame",
+      "permissions",
+      "protection",
+      "roleplay",
+      "utility",
+      "world_management",
+    ],
     features: [],
   },
   map: {
-    type: "map", path: "/maps", loaders: [],
-    categories: ["puzzle", "parkour", "survival", "redstone", "city", "rpg", "adventure", "pvp", "minigame", "horror", "creation", "story", "education"],
-    features: [], selector: "mapSize", selectorOptions: ["tiny", "small", "medium", "large", "huge"],
+    ...catalogSource("map"),
+    loaders: [],
+    categories: [
+      "puzzle",
+      "parkour",
+      "survival",
+      "redstone",
+      "city",
+      "rpg",
+      "adventure",
+      "pvp",
+      "minigame",
+      "horror",
+      "creation",
+      "story",
+      "education",
+    ],
+    features: [],
+    selector: "mapSize",
+    selectorOptions: ["tiny", "small", "medium", "large", "huge"],
   },
   resource_pack: {
-    type: "resource_pack", path: "/resource-packs", loaders: [], categories: resourcePackCategories,
-    features: resourcePackFeatures, selector: "resolution",
+    ...catalogSource("resource_pack"),
+    loaders: [],
+    categories: resourcePackCategories,
+    features: resourcePackFeatures,
+    selector: "resolution",
     selectorOptions: ["8x_or_lower", "16x", "32x", "48x", "64x", "128x", "256x", "512x_or_higher"],
   },
   shader_pack: {
-    type: "shader_pack", path: "/shaders", loaders: ["optifine", "iris", "oculus", "canvas"],
+    ...catalogSource("shader_pack"),
+    loaders: ["optifine", "iris", "oculus", "canvas"],
     categories: ["cartoon", "semi_realistic", "realistic", "vanilla", "functional"],
     features: ["ambient_light", "bloom", "colored_lighting", "pbr", "reflection", "shadows"],
-    selector: "performance", selectorOptions: ["potato", "low", "medium", "high", "cinematic", "supercomputer"],
+    selector: "performance",
+    selectorOptions: ["potato", "low", "medium", "high", "cinematic", "supercomputer"],
   },
   datapack: {
-    type: "datapack", path: "/datapacks", loaders: ["vanilla", "fabric", "forge", "neoforge", "quilt"],
-    categories: ["adventure", "building", "decoration", "game_mechanics", "magic", "technology", "utility", "world_generation", "challenge", "optimization"],
+    ...catalogSource("datapack"),
+    loaders: ["vanilla", "fabric", "forge", "neoforge", "quilt"],
+    categories: [
+      "adventure",
+      "building",
+      "decoration",
+      "game_mechanics",
+      "magic",
+      "technology",
+      "utility",
+      "world_generation",
+      "challenge",
+      "optimization",
+    ],
     features: [],
   },
   addon: {
-    type: "addon", path: "/addons", loaders: ["vanilla", "fabric", "forge", "neoforge", "quilt", "bukkit", "spigot", "paper"],
-    categories: [], features: [],
+    ...catalogSource("addon"),
+    loaders: ["vanilla", "fabric", "forge", "neoforge", "quilt", "bukkit", "spigot", "paper"],
+    categories: [],
+    features: [],
   },
 };
 
@@ -155,14 +270,16 @@ export function simpleProjectConfig(type: SimpleProjectType) {
   return simpleProjectConfigs[type];
 }
 
-export function simpleProjectImportProviders(type: SimpleProjectType): readonly SimpleProjectImportProvider[] {
-  return type === "map" ? ["curseforge"] : ["modrinth", "curseforge"];
-}
-
 export function largeProjectPath(type: string, siteId: string) {
   const paths: Record<string, string> = {
-    mod: "/mods", modpack: "/modpacks", plugin: "/plugins", map: "/maps",
-    resource_pack: "/resource-packs", shader_pack: "/shaders", datapack: "/datapacks", addon: "/addons",
+    mod: "/mods",
+    modpack: "/modpacks",
+    plugin: "/plugins",
+    map: "/maps",
+    resource_pack: "/resource-packs",
+    shader_pack: "/shaders",
+    datapack: "/datapacks",
+    addon: "/addons",
   };
   return `${paths[type] || "/mods"}/${siteId}`;
 }
@@ -183,26 +300,52 @@ export function largeProjectIconURL(project: Pick<SimpleProjectParent, "type" | 
 export function localizedSimpleProject(
   record: { defaultLocale: string; localizations: Array<SimpleProjectCardLocalization & { bodyMarkdown?: string }> },
   locale: string,
-): SimpleProjectLocalization {
-  const localization = record.localizations.find((item) => item.locale === locale)
-    || record.localizations.find((item) => item.locale.toLowerCase().startsWith(locale.slice(0, 2).toLowerCase()))
-    || record.localizations.find((item) => item.locale === record.defaultLocale)
-    || record.localizations[0];
-  return localization
-    ? { ...localization, bodyMarkdown: localization.bodyMarkdown || "" }
-    : { locale: record.defaultLocale, name: "", summary: "", bodyMarkdown: "" };
+): SimpleProjectLocalization & { summaryLocale: string; bodyLocale: string } {
+  const localization =
+    record.localizations.find((item) => item.locale === locale) ||
+    record.localizations.find((item) => item.locale.toLowerCase().startsWith(locale.slice(0, 2).toLowerCase())) ||
+    record.localizations.find((item) => item.locale === record.defaultLocale) ||
+    record.localizations[0];
+  const fallback = record.localizations.find((item) => item.locale === record.defaultLocale);
+  const summary = localization?.summary?.trim() ? localization : fallback;
+  const body = localization?.bodyMarkdown?.trim() ? localization : fallback;
+  return {
+    locale: localization?.locale || record.defaultLocale,
+    name: localization?.name || fallback?.name || "",
+    summary: summary?.summary || "",
+    summaryLocale: summary?.locale || "",
+    bodyMarkdown: body?.bodyMarkdown || "",
+    bodyLocale: body?.locale || "",
+  };
 }
 
 export function emptySimpleProject(type: SimpleProjectType): SimpleProjectPayload {
   const config = simpleProjectConfig(type);
   return {
-    projectType: type, siteId: "", defaultLocale: "zh-CN",
+    projectType: type,
+    siteId: "",
+    defaultLocale: "zh-CN",
     localizations: [{ locale: "zh-CN", name: "", summary: "", bodyMarkdown: "" }],
-    abbreviation: "", minecraftVersions: [], loaders: config.loaders.length === 1 ? [config.loaders[0]] : [],
-    categories: [], features: [], resolution: "", performance: "", mapSize: "",
-    officialStatus: "development", sourceStatus: "unknown", license: "Custom",
-    curseforgeProjectId: "", modrinthProjectId: "", iconUrl: "", searchKeywords: [], submissionMethod: "manual",
-    authors: [], links: [], galleryImages: [], parentProjects: [],
+    abbreviation: "",
+    minecraftVersions: [],
+    loaders: config.loaders.length === 1 ? [config.loaders[0]] : [],
+    categories: [],
+    features: [],
+    resolution: "",
+    performance: "",
+    mapSize: "",
+    officialStatus: "development",
+    sourceStatus: "unknown",
+    license: "Custom",
+    curseforgeProjectId: "",
+    modrinthProjectId: "",
+    iconUrl: "",
+    searchKeywords: [],
+    submissionMethod: "manual",
+    authors: [],
+    links: [],
+    galleryImages: [],
+    parentProjects: [],
   };
 }
 

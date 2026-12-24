@@ -242,7 +242,7 @@ test("OCT03 BUG130 creator pages deduplicate boundaries, retain the current scop
 });
 
 test("OCT03 FS029 a late role save cannot replace the newly selected role and failed saves retain its draft", { timeout: 30_000 }, async () => {
-  let roles = ["first", "second"].map((name, index) => ({ code: `role_${name}`, name: `Synthetic ${name} role`, description: "", translations: {}, weight: index + 1, parents: [], permissions: [], permissionEntries: [] }));
+  let roles = ["first", "second"].map((name, index) => ({ version: 7, code: `role_${name}`, name: `Synthetic ${name} role`, description: "", translations: {}, weight: index + 1, parents: [], permissions: [], permissionEntries: [] }));
   const pending = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const writes: Array<{ path: string; body: Record<string, unknown> }> = [];
@@ -262,6 +262,10 @@ test("OCT03 FS029 a late role save cannot replace the newly selected role and fa
     await page.goto(`${fixture.origin}/admin`);
     await page.locator('[data-admin-group="permission"]').click();
     await page.locator('[data-admin-panel="roles"]').click();
+    page.on("dialog", async dialog => {
+      assert.match(dialog.message(), /Clear all manual permissions/);
+      await dialog.accept();
+    });
     const weight = page.getByRole("spinbutton").first();
     await weight.fill("7");
     const save = page.getByRole("button", { name: "Save permission group", exact: true });
@@ -282,6 +286,12 @@ test("OCT03 FS029 a late role save cannot replace the newly selected role and fa
     assert.equal(writes[0].path, "/api/v1/admin/roles/role_first");
     assert.equal(writes[1].path, "/api/v1/admin/roles/role_second");
     assert.equal(writes[1].body.weight, 9);
+    for (const { body } of writes) {
+      assert.equal(body.version, 7);
+      assert.equal(body.confirmClear, true);
+      assert.deepEqual(body.permissionEntries, []);
+      assert.equal("permissions" in body, false);
+    }
   } finally { release.resolve(); await browser.close(); }
 });
 

@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { useCatalogSearchDraft } from "../_lib/catalog-state";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -9,11 +10,12 @@ import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { type CatalogSortField, normalizeCatalogSortDirection, normalizeCatalogSortField } from "../_lib/catalog-sort";
 import { useI18n } from "../_lib/i18n-provider";
 import { formatMinecraftLanguages } from "../_lib/minecraft-languages";
-import { loadServerCursorPage, mergeServerCursorItems } from "../_lib/server-cursor-pagination.mts";
+import { loadServerCursorPage, mergeServerCursorItems, restoreServerPages, serverReturnQuery } from "../_lib/server-cursor-pagination.mts";
 import {
   ServerCatalogItem,
   ServerCatalogResponse,
   serverPrimaryTags,
+  serverIconURL,
 } from "../_lib/server-api";
 import {
   CatalogEmptyState,
@@ -40,8 +42,8 @@ export function ServerCatalog() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const paramsKey = searchParams.toString();
-  const [queryDraft, setQueryDraft] = useState(searchParams.get("q") ?? "");
-  const [result, setResult] = useState<ServerCatalogResponse | null>(null);
+  const [queryDraft, setQueryDraft] = useCatalogSearchDraft(searchParams.get("q") ?? "");
+  const [result, setResult] = useState<(ServerCatalogResponse & { loadedPages: number }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -78,13 +80,11 @@ export function ServerCatalog() {
         setError("");
       }
     });
-    loadServerCursorPage<ServerCatalogItem>(
+    const params = new URLSearchParams(paramsKey);
+    restoreServerPages(params, cursor => loadServerCursorPage<ServerCatalogItem>(
       (path, signal) => apiRequest<ServerCatalogResponse>(path, { signal }, token),
-      new URLSearchParams(paramsKey),
-      { sort, order: sortDirection, limit: pageSize },
-      "",
-      controller.signal,
-    )
+      params, { sort, order: sortDirection, limit: pageSize }, cursor, controller.signal,
+    ), controller.signal)
       .then((response) => {
         if (!cancelled && requestGeneration.current === generation) { setLoadedScope(scope); setResult(response); }
       })
@@ -105,15 +105,20 @@ export function ServerCatalog() {
     };
   }, [attempt, pageSize, paramsKey, ready, scope, sort, sortDirection, t, token]);
 
+  const focus = searchParams.get("focus");
+  const restored = useRef("");
   useEffect(() => {
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) setQueryDraft(searchParams.get("q") ?? "");
-    });
-    return () => { cancelled = true; };
-  }, [searchParams]);
+    if (loading || !focus || !activeResult || restored.current === scope) return;
+    const card = document.getElementById("server-" + focus);
+    if (card) {
+      card.scrollIntoView({ block: "center" });
+      card.querySelector("a")?.focus({ preventScroll: true });
+      restored.current = scope;
+    }
+  }, [activeResult, focus, loading, scope]);
 
   function replaceParams(updates: Record<string, string | number | null>) {
+    if ("q" in updates) setQueryDraft(String(updates.q ?? ""));
     const next = new URLSearchParams(searchParams.toString());
     for (const [key, value] of Object.entries(updates)) {
       if (value === null || value === "") next.delete(key);
@@ -122,6 +127,9 @@ export function ServerCatalog() {
     next.delete("page");
     next.delete("offset");
     next.delete("cursor");
+    next.delete("focus");
+    next.delete("pages");
+    restored.current = "";
     const query = next.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }
@@ -145,8 +153,9 @@ export function ServerCatalog() {
       if (controller.signal.aborted || requestGeneration.current !== generation) return;
       setResult((current) => current ? {
         ...response,
+        loadedPages: current.loadedPages + 1,
         items: mergeServerCursorItems(current.items, response.items),
-      } : response);
+      } : { ...response, loadedPages: 1 });
     } catch (reason) {
       if (!controller.signal.aborted && requestGeneration.current === generation) {
         setError(reason instanceof Error ? reason.message : t("servers.loadFailed"));
@@ -163,6 +172,7 @@ export function ServerCatalog() {
 
   function clearFilters() {
     replaceParams({
+      q: null,
       tag: null,
       language: null,
       version: null,
@@ -178,7 +188,7 @@ export function ServerCatalog() {
   const filters = (onClose?: () => void) => (
     <ServerFilters
       resultCount={activeResult?.items.length ?? 0}
-      onClear={clearFilters}
+      onClear={activeFilterCount || searchParams.has("q") ? clearFilters : undefined}
       onClose={onClose}
       onChange={replaceParams}
       params={searchParams}
@@ -234,12 +244,13 @@ export function ServerCatalog() {
                       {serverPageSizes.map((size) => <option key={size} value={size}>{size}</option>)}
                     </select>
                   </label>
-                  {!canCreate && ready ? <p className="text-xs text-[var(--muted)]">{t(user ? "servers.permissionRequired" : "servers.loginToSubmit")}</p> : null}
+                  {!canCreate && ready ? <p className="text-xs text-[var(--muted)]">{user ? t("servers.permissionRequired") : <Link className="focus-ring font-bold text-[var(--accent)] underline" href="/login?next=%2Fservers%2Fnew">{t("servers.loginToSubmit")}</Link>}</p> : null}
                 </div>
               </div>
-              <p className="mt-3 text-sm text-[var(--muted)]">
-                {activeFilterCount ? t("servers.activeFilters", { count: activeFilterCount }) : t("servers.noActiveFilters")}
-              </p>
+              {activeFilterCount || searchParams.has("q") ? <div className="mt-3 flex flex-wrap gap-3 text-sm">
+                {activeFilterCount > 0 && t("servers.activeFilters", { count: activeFilterCount })}
+                <button className="focus-ring underline" type="button" onClick={clearFilters}>{t("interaction.resetSearch")}</button>
+              </div> : null}
             </div>
 
             {error ? <div className="surface mt-4 grid gap-2 p-4" role="alert">
@@ -248,12 +259,12 @@ export function ServerCatalog() {
             {loading ? <div className="mt-4"><ServerListSkeleton /></div> : null}
             {!loading && activeResult?.items.length ? (
               <div className="mt-4 grid gap-4">
-                {activeResult.items.map((server) => <ServerCard key={server.id} server={server} />)}
+                {activeResult.items.map((server) => <ServerCard key={server.id} server={server} versions={parseCatalogValues(searchParams.get("version"))} from={serverReturnQuery(paramsKey, activeResult.loadedPages)} />)}
               </div>
             ) : null}
             {!loading && !error && activeResult?.items.length === 0 ? (
               <CatalogEmptyState
-                clearLabel={t("servers.clearFilters")}
+                clearLabel={t("interaction.resetSearch")}
                 description={t("servers.emptyHint")}
                 title={t("servers.empty")}
                 onClear={clearFilters}
@@ -283,7 +294,7 @@ function ServerFilters({
   params: URLSearchParams;
   resultCount: number;
   onChange: (updates: Record<string, string | number | null>) => void;
-  onClear: () => void;
+  onClear?: () => void;
   onClose?: () => void;
 }) {
   const { t } = useI18n();
@@ -296,7 +307,7 @@ function ServerFilters({
   const selectedVersions = parseCatalogValues(params.get("version"));
   return (
     <CatalogFilterPanel
-      clearLabel={t("servers.clearFilters")}
+      clearLabel={t("interaction.resetSearch")}
       closeLabel={t("common.close")}
       showResultsLabel={onClose ? t("servers.showResults", { count: resultCount }) : undefined}
       title={t("servers.filters.title")}
@@ -370,16 +381,16 @@ function TriStateFilter({ label, param, params, onChange }: { label: string; par
   );
 }
 
-function ServerCard({ server }: { server: ServerCatalogItem }) {
+function ServerCard({ server, versions, from }: { server: ServerCatalogItem; versions: string[]; from: string }) {
   const { t } = useI18n();
   return (
-    <Link prefetch={false} className="group grid gap-4 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center" href={`/servers/${server.id}`}>
-      {server.iconDataUri
-        ? <img alt="" className="h-[72px] w-[72px] rounded-lg border border-[var(--line)] object-cover [image-rendering:pixelated]" height={72} src={server.iconDataUri} width={72} />
+    <article id={"server-" + server.id} className="group relative isolate grid grid-cols-1 gap-4 [overflow-wrap:anywhere] rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center">
+      {server.iconUrl
+        ? <img alt="" className="h-[72px] w-[72px] rounded-lg border border-[var(--line)] object-cover [image-rendering:pixelated]" height={72} loading="lazy" src={serverIconURL(server.iconUrl)} width={72} />
         : <span className="grid h-[72px] w-[72px] place-items-center rounded-lg bg-[var(--panel-subtle)] text-3xl font-black text-[var(--muted)]">?</span>}
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="truncate text-lg font-black group-hover:text-[var(--accent)]">{server.name}</h2>
+          <h2 className="min-w-0 text-lg font-black group-hover:text-[var(--accent)]"><Link prefetch={false} className="focus-ring after:absolute after:inset-0" href={`/servers/${encodeURIComponent(server.id)}${from ? "?from=" + encodeURIComponent(from) : ""}`}>{server.name}</Link></h2>
           <span className={`rounded-full px-2 py-0.5 text-xs font-black ${server.online ? "bg-[var(--success-soft)] text-[var(--success)]" : "bg-[var(--panel-subtle)] text-[var(--muted)]"}`}>
             {t(server.online ? "servers.online" : "servers.offline")}
           </span>
@@ -389,15 +400,28 @@ function ServerCard({ server }: { server: ServerCatalogItem }) {
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-bold text-[var(--muted)]">
           <span>{t(`servers.tags.${server.primaryTag}`)}</span>
           <span>{formatMinecraftLanguages(server.languages)}</span>
-          <span>{server.minecraftVersions.slice(0, 3).join(" · ")}</span>
+          <ServerVersions versions={server.minecraftVersions} selected={versions} />
         </div>
       </div>
       <div className="grid grid-cols-2 gap-4 text-center sm:grid-cols-1 sm:text-right">
         <span><strong className="block text-lg">{server.online ? `${server.playersOnline}/${server.playersMax}` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.players")}</small></span>
         <span><strong className={`block text-lg ${latencyClass(server.latencyMs)}`}>{typeof server.latencyMs === "number" ? `${server.latencyMs} ms` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.latency")}</small></span>
       </div>
-    </Link>
+    </article>
   );
+}
+
+function ServerVersions({ versions, selected }: { versions: string[]; selected: string[] }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const matches = new Set(selected);
+  const ordered = [...versions].sort((a, b) => Number(matches.has(b)) - Number(matches.has(a)));
+  return <span>
+    {(open ? ordered : ordered.slice(0, 3)).join(" · ")}
+    {versions.length > 3 && <button type="button" className="focus-ring relative ml-2 min-h-9 underline" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      {open ? t("interaction.showLess") : "+" + (versions.length - 3)}
+    </button>}
+  </span>;
 }
 
 function latencyClass(latency?: number) {

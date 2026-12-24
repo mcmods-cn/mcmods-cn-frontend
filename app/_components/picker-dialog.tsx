@@ -1,12 +1,13 @@
 "use client";
 
-import type { ComponentPropsWithoutRef } from "react";
+import { useLayoutEffect, type ComponentPropsWithoutRef } from "react";
 import { keepFocusInDialog, usePickerDialog } from "./picker-dialog-focus";
 
 const viewportClasses = "fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-transparent text-inherit";
 const layouts = {
   centered: `${viewportClasses} place-items-center open:grid`,
   drawer: `${viewportClasses} open:flex`,
+  form: "fixed inset-0 m-auto w-[calc(100dvw-1.5rem)] max-h-[calc(100dvh-1.5rem)] overflow-hidden rounded-xl border-0 bg-[var(--panel)] p-0 text-[var(--foreground)] shadow-2xl backdrop:bg-black/55 open:flex open:flex-col",
   panel: "",
 };
 
@@ -18,8 +19,32 @@ type Props = Pick<ComponentPropsWithoutRef<"dialog">, "aria-label" | "aria-label
 
 export function PickerDialog({ onDismiss, dismissOnBackdrop = true, layout = "centered", className = "", ...props }: Props) {
   const ref = usePickerDialog(true);
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    const dialog = ref.current;
+    if (layout !== "form" || !dialog || !viewport) return;
+    function update() {
+      if (!viewport || !dialog) return;
+      const { width, height, offsetTop, offsetLeft } = viewport;
+      Object.assign(dialog.style, {
+        inset: "auto", top: `${offsetTop + height / 2}px`, left: `${offsetLeft + width / 2}px`,
+        transform: "translate(-50%, -50%)", width: `min(100dvw, ${width - 24}px)`,
+        maxHeight: `min(100dvh, ${height - 24}px)`,
+      });
+    }
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    return () => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+    };
+  }, [layout, ref]);
   return <dialog {...props} ref={ref} className={`${layouts[layout]} ${className}`} onKeyDown={keepFocusInDialog}
     onCancel={(event) => { event.preventDefault(); event.stopPropagation(); onDismiss(); }}
     onMouseDown={(event) => { if (dismissOnBackdrop && event.target === event.currentTarget) onDismiss(); }}
   />;
 }
+
+export const dialogBody = "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 [overflow-wrap:anywhere]";
+export const dialogFooter = "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--line)] px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))]";

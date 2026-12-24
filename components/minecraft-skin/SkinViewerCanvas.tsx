@@ -28,14 +28,18 @@ export function SkinViewerCanvas({
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const renderRequest = useRef<(() => void) | undefined>(undefined);
+  const outer = useRef<THREE.Group | undefined>(undefined);
+  const visible = useRef(showOuterLayer);
   const autoRotateRef = useRef(autoRotate);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    visible.current = showOuterLayer;
+    if (outer.current) outer.current.visible = showOuterLayer;
     autoRotateRef.current = autoRotate;
     renderRequest.current?.();
-  }, [autoRotate]);
+  }, [autoRotate, showOuterLayer]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -67,6 +71,7 @@ export function SkinViewerCanvas({
       }
       observer?.disconnect();
       controls?.dispose();
+      outer.current = undefined;
       if (avatar) { disposeGroup(avatar); avatar = undefined; }
       ground?.geometry.dispose();
       if (ground) (ground.material as THREE.Material).dispose();
@@ -88,8 +93,9 @@ export function SkinViewerCanvas({
         const activeRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
         renderer = activeRenderer;
         activeRenderer.outputColorSpace = THREE.SRGBColorSpace;
-        activeRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
         activeRenderer.setClearColor(0x000000, 0);
+        Object.assign(activeRenderer.domElement.style, { width: "100%", height: "100%", display: "block" });
         host.appendChild(activeRenderer.domElement);
         const activeControls = new OrbitControls(camera, activeRenderer.domElement);
         controls = activeControls;
@@ -113,6 +119,7 @@ export function SkinViewerCanvas({
         const resize = () => {
           const width = Math.max(1, host.clientWidth);
           const height = Math.max(1, host.clientHeight);
+          activeRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
           activeRenderer.setSize(width, height, false);
           camera.aspect = width / height;
           camera.updateProjectionMatrix();
@@ -121,7 +128,9 @@ export function SkinViewerCanvas({
         observer = new ResizeObserver(resize);
         observer.observe(host);
         resize();
-        avatar = buildAvatar(skinTexture, capeTexture, model, showOuterLayer);
+        outer.current = new THREE.Group();
+        outer.current.visible = visible.current;
+        avatar = buildAvatar(skinTexture, capeTexture, model, outer.current);
         avatar.rotation.y = -0.34;
         scene.add(avatar);
         let previousTime: number | undefined;
@@ -138,25 +147,25 @@ export function SkinViewerCanvas({
         frames.request();
         setLoading(false);
       })
-      .catch((reason: unknown) => {
+      .catch(() => {
         textureLoadFailed = true;
         release();
         if (!cancelled) {
           setLoading(false);
-          setError(reason instanceof Error ? reason.message : t("skins.previewLoadFailed"));
+          setError("skins.previewLoadFailed");
         }
       });
     return () => {
       cancelled = true;
       release();
     };
-  }, [capeUrl, model, showOuterLayer, skinUrl, t]);
+  }, [capeUrl, model, skinUrl]);
 
   return (
     <div className={`relative min-h-80 overflow-hidden ${className}`}>
       <div ref={hostRef} className="absolute inset-0" />
       {loading ? <div className="absolute inset-0 grid place-items-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</div> : null}
-      {error ? <div className="absolute inset-0 grid place-items-center p-5 text-center text-sm font-bold text-[var(--red)]">{error}</div> : null}
+      {error ? <div className="absolute inset-0 grid place-items-center p-5 text-center text-sm font-bold text-[var(--red)]" role="alert">{t(error)}</div> : null}
     </div>
   );
 }
@@ -179,7 +188,7 @@ async function loadTexture(url: string) {
   return texture;
 }
 
-function buildAvatar(skin: THREE.Texture | null, cape: THREE.Texture | null, model: SkinModel, showOuterLayer: boolean) {
+function buildAvatar(skin: THREE.Texture | null, cape: THREE.Texture | null, model: SkinModel, outer: THREE.Group) {
   const group = new THREE.Group();
   const armWidth = model === "slim" ? 3 : 4;
   const legacy = skin ? textureHeight(skin) * 2 <= textureWidth(skin) : false;
@@ -192,16 +201,15 @@ function buildAvatar(skin: THREE.Texture | null, cape: THREE.Texture | null, mod
     group.add(texturedBox(skin, 4, 12, 4, cubeUV(0, 16, 4, 12, 4), [-2, -10, 0]));
     group.add(texturedBox(skin, 4, 12, 4, cubeUV(legacy ? 0 : 16, legacy ? 16 : 48, 4, 12, 4), [2, -10, 0], legacy));
 
-    if (showOuterLayer) {
-      group.add(texturedBox(skin, 8.6, 8.6, 8.6, cubeUV(32, 0, 8, 8, 8), [0, 12, 0], false, true));
+    group.add(outer);
+      outer.add(texturedBox(skin, 8.6, 8.6, 8.6, cubeUV(32, 0, 8, 8, 8), [0, 12, 0], false, true));
       if (!legacy) {
-        group.add(texturedBox(skin, 8.5, 12.5, 4.5, cubeUV(16, 32, 8, 12, 4), [0, 2, 0], false, true));
-        group.add(texturedBox(skin, armWidth + 0.5, 12.5, 4.5, cubeUV(40, 32, armWidth, 12, 4), [-(4 + armWidth / 2), 2, 0], false, true));
-        group.add(texturedBox(skin, armWidth + 0.5, 12.5, 4.5, cubeUV(48, 48, armWidth, 12, 4), [4 + armWidth / 2, 2, 0], false, true));
-        group.add(texturedBox(skin, 4.5, 12.5, 4.5, cubeUV(0, 32, 4, 12, 4), [-2, -10, 0], false, true));
-        group.add(texturedBox(skin, 4.5, 12.5, 4.5, cubeUV(0, 48, 4, 12, 4), [2, -10, 0], false, true));
+        outer.add(texturedBox(skin, 8.5, 12.5, 4.5, cubeUV(16, 32, 8, 12, 4), [0, 2, 0], false, true));
+        outer.add(texturedBox(skin, armWidth + 0.5, 12.5, 4.5, cubeUV(40, 32, armWidth, 12, 4), [-(4 + armWidth / 2), 2, 0], false, true));
+        outer.add(texturedBox(skin, armWidth + 0.5, 12.5, 4.5, cubeUV(48, 48, armWidth, 12, 4), [4 + armWidth / 2, 2, 0], false, true));
+        outer.add(texturedBox(skin, 4.5, 12.5, 4.5, cubeUV(0, 32, 4, 12, 4), [-2, -10, 0], false, true));
+        outer.add(texturedBox(skin, 4.5, 12.5, 4.5, cubeUV(0, 48, 4, 12, 4), [2, -10, 0], false, true));
       }
-    }
   } else {
     const material = new THREE.MeshStandardMaterial({ color: 0x8fa3b8, roughness: 0.82, metalness: 0.02 });
     group.add(solidBox(8, 8, 8, [0, 12, 0], material));
@@ -240,7 +248,7 @@ function texturedBox(
     depthWrite: true,
     side: THREE.FrontSide,
   });
-  const mesh = new THREE.Mesh(geometry, Array.from({ length: 6 }, () => material));
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(...position);
   mesh.renderOrder = overlay ? 2 : 1;
   return mesh;
