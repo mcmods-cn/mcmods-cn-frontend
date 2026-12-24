@@ -155,7 +155,15 @@ test("TEST024 real Provider and metadata fail back coherently and recover using 
   const browser = await page();
   const { page: actual } = browser;
   try {
-    await actual.goto(`${fixture.origin}/messages`);
+    // The server-rendered fallback is visible before the provider subscribes.
+    // Let the client retry fail and the signed-in header hydrate before refresh.
+    const [failedRead] = await Promise.all([
+      actual.waitForResponse(response => response.url().endsWith("/api/v1/site/config")),
+      actual.goto(`${fixture.origin}/messages`),
+    ]);
+    assert.equal(failedRead.status(), 503);
+    await failedRead.finished();
+    await actual.locator('header button[title="Test reviewer"]').first().waitFor();
     assert.equal(await actual.title(), "Message center | Mcmods-cn");
     await actual.getByRole("link", { name: "Home", exact: true }).getByText("Mcmods-cn", { exact: true }).waitFor();
     brandFailure = false;
