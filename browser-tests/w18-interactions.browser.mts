@@ -627,7 +627,7 @@ test("Applied library links replay fresh cursors, restore the selected card and 
     const skinBack = page.getByRole("link", { name: /Back to Skin Library/ });
     assert.match((await skinBack.getAttribute("href"))!, /q=green.*page=2#card-skin00001/);
     await skinBack.click();
-    await page.getByText(item.name).first().waitFor();
+    await page.locator("#card-" + item.publicId).getByRole("link", { name: item.name, exact: true }).waitFor();
     assert.equal(await page.getByPlaceholder(/creators, or public/).inputValue(), "green");
     await page.getByRole("button", { name: /Previous/ }).last().click();
     await page.getByText("Texture 0", { exact: true }).first().waitFor();

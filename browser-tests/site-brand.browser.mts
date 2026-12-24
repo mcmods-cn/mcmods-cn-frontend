@@ -160,7 +160,9 @@ test("TEST024 real Provider and metadata fail back coherently and recover using 
     await actual.getByRole("link", { name: "Home", exact: true }).getByText("Mcmods-cn", { exact: true }).waitFor();
     brandFailure = false;
     await actual.evaluate(() => window.dispatchEvent(new Event("mcmods-site-brand-change")));
-    await actual.waitForFunction(() => document.title === "Message center | Metadata % s Brand");
+    await actual.waitForFunction(() =>
+      document.title === "Message center | Metadata % s Brand" && document.head.querySelectorAll("title").length === 1,
+    );
     await actual.getByRole("link", { name: "Home", exact: true }).getByText("Metadata %s Brand", { exact: true }).waitFor();
     // Next streaming metadata can also inject an inert title into body. The
     // document's authoritative head and browser title must both be current.
