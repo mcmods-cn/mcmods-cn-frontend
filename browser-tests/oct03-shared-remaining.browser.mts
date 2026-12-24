@@ -241,7 +241,7 @@ test("OCT03 BUG130 creator pages deduplicate boundaries, retain the current scop
   } finally { identityReady.resolve(); slowRelease.resolve(); await browser.close(); }
 });
 
-test("OCT03 FS029 a pending role save locks selection and failed saves retain the selected draft", { timeout: 30_000 }, async () => {
+test("OCT03 FS029 a late role save cannot replace the newly selected role and failed saves retain its draft", { timeout: 30_000 }, async () => {
   let roles = ["first", "second"].map((name, index) => ({ version: 7, code: `role_${name}`, name: `Synthetic ${name} role`, description: "", translations: {}, weight: index + 1, parents: [], permissions: [], permissionEntries: [] }));
   const pending = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -262,8 +262,9 @@ test("OCT03 FS029 a pending role save locks selection and failed saves retain th
     await page.goto(`${fixture.origin}/admin`);
     await page.locator('[data-admin-group="permission"]').click();
     await page.locator('[data-admin-panel="roles"]').click();
+    const dialogs: string[] = [];
     page.on("dialog", async dialog => {
-      assert.match(dialog.message(), /Clear all manual permissions/);
+      dialogs.push(dialog.message());
       await dialog.accept();
     });
     const weight = page.getByRole("spinbutton").first();
@@ -272,10 +273,9 @@ test("OCT03 FS029 a pending role save locks selection and failed saves retain th
     await save.evaluate(button => { if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a submit button"); button.click(); button.click(); });
     await pending.promise;
     assert.equal(writes.length, 1);
-    const second = page.getByRole("button", { name: /Synthetic second role/ });
-    assert(await second.isDisabled());
+    await page.getByRole("button", { name: /Synthetic second role/ }).click();
+    assert.equal(await weight.inputValue(), "2");
     release.resolve();
-    await second.click();
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLFieldSetElement>("form fieldset")].some(fieldset => !fieldset.disabled));
     assert.equal(await weight.inputValue(), "2", "the first role's successful result must not replace the second role's selection");
     assert.equal(await page.locator('input[value="role_second"]').count(), 1);
@@ -287,6 +287,10 @@ test("OCT03 FS029 a pending role save locks selection and failed saves retain th
     assert.equal(writes[0].path, "/api/v1/admin/roles/role_first");
     assert.equal(writes[1].path, "/api/v1/admin/roles/role_second");
     assert.equal(writes[1].body.weight, 9);
+    assert.equal(dialogs.length, 3);
+    assert.match(dialogs[0], /Clear all manual permissions/);
+    assert.equal(dialogs[1], "Discard unsaved changes?");
+    assert.match(dialogs[2], /Clear all manual permissions/);
     for (const { body } of writes) {
       assert.equal(body.version, 7);
       assert.equal(body.confirmClear, true);

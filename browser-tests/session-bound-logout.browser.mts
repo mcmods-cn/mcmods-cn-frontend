@@ -66,25 +66,13 @@ async function scenario(legacy = false) {
   // Use one secure browser origin for the real pages, API and HttpOnly cookie.
   // Documents come from the loopback server. Serve its immutable build files
   // directly so a reload never needs a second HTTP socket for every JS chunk.
-  let closing = false;
-  const forwardedDocuments = new Set<Promise<void>>();
   await context.route(url => url.origin === origin && !url.pathname.startsWith("/api/v1/") && url.pathname !== "/ready", async route => {
-    if (closing) {
-      await route.abort();
-      return;
-    }
     const url = new URL(route.request().url());
     const staticPrefix = "/_next/static/";
-    const forwarded = url.pathname.startsWith(staticPrefix)
+    return url.pathname.startsWith(staticPrefix)
       ? route.fulfill({ path: fileURLToPath(new URL("../.next/standalone/.next/static/" + url.pathname.slice(staticPrefix.length), import.meta.url)) })
       : route.fetch({ url: fixture.origin + url.pathname + url.search, maxRedirects: 0 })
         .then(response => route.fulfill({ response }));
-    forwardedDocuments.add(forwarded);
-    try {
-      await forwarded;
-    } finally {
-      forwardedDocuments.delete(forwarded);
-    }
   });
   async function current() {
     const cookie = (await context.cookies(origin + "/api/v1/auth/me")).find(item => item.name === cookieName);
@@ -94,10 +82,9 @@ async function scenario(legacy = false) {
   return {
     page: run.page, mode, writes, reads: () => reads, current,
     async close() {
-      // Keep routes installed until the owned document and RSC forwards settle.
-      closing = true;
+      // Keep routes active until every tab has stopped issuing RSC prefetches.
       try {
-        await Promise.all(forwardedDocuments);
+        await Promise.all(context.pages().map(tab => tab.close()));
         await context.unrouteAll({ behavior: "wait" });
       } finally {
         await run.close();

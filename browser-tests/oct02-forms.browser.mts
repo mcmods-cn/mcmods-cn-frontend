@@ -140,7 +140,7 @@ test("OCT02 project edits survive UI language changes without refetching the dra
       const abbreviation = page.locator('input[maxlength="32"]');
       await abbreviation.fill("UNSAVED");
       await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("zh-CN");
-      await page.waitForLoadState("networkidle");
+      await page.waitForFunction(() => document.documentElement.lang === "zh-CN");
       assert.equal(await abbreviation.inputValue(), "UNSAVED");
       assert.equal(loads, 1, "UI language changes must not initialize the edit draft again");
     } finally { await browser.close(); }

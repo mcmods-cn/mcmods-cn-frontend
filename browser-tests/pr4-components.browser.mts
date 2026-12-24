@@ -119,6 +119,9 @@ test("iconfont script survives StrictMode cleanup and updates both consumers on 
       await script.evaluate(node => { const symbol = document.createElementNS("http://www.w3.org/2000/svg","symbol");symbol.id="icon-ok";document.body.append(symbol);node.dispatchEvent(new Event("load")); });
       await page.waitForFunction("document.querySelectorAll('use[href=\"#icon-ok\"]').length === 2");
       assert.equal(await page.evaluate("window.notices"), 1);
+      const aborted = page.waitForEvent("requestfailed", request => request.url() === url);
+      release.resolve();
+      await aborted;
     } finally { release.resolve(); }
   } finally { await close(); }
 });

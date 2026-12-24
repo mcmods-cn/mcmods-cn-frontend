@@ -275,7 +275,8 @@ test("OCT02 unblocking one user keeps the remaining blacklist available", { time
     const first = browser.page.locator("article").filter({ hasText: "Blocked one" });
     await first.getByRole("button", { name: "Unblock", exact: true }).click();
     await browser.page.getByText("User unblocked.", { exact: true }).waitFor();
-    assert.equal(await browser.page.getByText("Blocked two", { exact: true }).count(), 1);
+    // The success message precedes the reload of the offset-paginated list.
+    await browser.page.getByText("Blocked two", { exact: true }).waitFor();
     assert.equal(await browser.page.getByText("Blocked one", { exact: true }).count(), 0);
     assert.equal(await browser.page.getByRole("button", { name: "Unblock", exact: true }).count(), 1);
     assert.equal(mutations, 1);
