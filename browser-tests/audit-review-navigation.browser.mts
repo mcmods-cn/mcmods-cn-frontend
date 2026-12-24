@@ -27,8 +27,8 @@ for (const sample of [
     try {
       const { page } = browser;
       await page.goto(`${fixture.origin}/login`);
-      await page.getByRole("link", { name: "Configured reviewer", exact: true }).focus();
-      const navigation = page.locator('header a[href="/reviews"]');
+      await page.getByRole("button", { name: "Configured reviewer", exact: true }).click();
+      const navigation = page.getByRole("dialog").locator('a[href="/reviews"]');
       assert.equal(await navigation.count(), sample.visible ? 1 : 0);
       if (sample.visible) {
         await navigation.click();

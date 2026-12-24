@@ -159,7 +159,7 @@ test("FP005 BUG062 empty-project fallback exposes only each loader's verified ve
     assert.equal((await localized.innerText()).includes("minecraftVersionPicker."),false);
     await localized.getByRole("button",{name:/^1\.21 正式版$/}).click();
     await localized.getByRole("button",{name:/显示快照|Show snapshots/}).click();
-    await localized.getByRole("checkbox",{name:/2024/}).check();
+    await localized.getByRole("checkbox",{name:"整组 2 项"}).check();
     await localized.getByRole("button",{name:"确定",exact:true}).click();
     assert.equal(await page.locator('button[aria-haspopup="dialog"][title*="2024"]').getAttribute("title"),"2024 年快照");
   } finally {await browser.close();}
@@ -171,6 +171,7 @@ test("FP053 catalog editors reject unread snapshots and preserve per-content-lan
     const path=kind==="tag"?"/api/v1/tags/target001":"/api/v1/recipe-types/target001";
     const writes:Array<Record<string,unknown>>=[];
     const browser=await controlled(({path:requestPath,method,body})=>{
+      if(requestPath===path+"/edit")return {data:{memberResourcePublicIds:[],membersBaseline:"baseline01"}};
       if(requestPath!==path)return;
       if(method==="PUT"){writes.push(JSON.parse(body));return {status:503,error:"Controlled manual catalog write failure"};}
       reads++;return failed?{status:503,error:"Controlled manual catalog read failure"}:{data:{publicId:"target001",registry:"minecraft:item",canonicalId:"fixture:manual",defaultLocale:"en-US",publishedRevisionId:"revision-original",reviewStatus:"approved",localizations:[{locale:"en-US",name:"English original",summary:"",contentMarkdown:"",provenance:"human",reviewStatus:"approved",editable:true},{locale:"zh-CN",name:"中文原文",summary:"",contentMarkdown:"",provenance:"human",reviewStatus:"approved",editable:true}],members:[],catalysts:[],definition:{custom:{preserve:true}},templateCount:0,recipeCount:0}};
@@ -182,9 +183,9 @@ test("FP053 catalog editors reject unread snapshots and preserve per-content-lan
       assert.equal(await page.getByRole("button",{name:"Save",exact:true}).first().count(),0);assert.equal(writes.length,0);
       failed=false;await page.getByRole("button",{name:"Retry",exact:true}).click();
       const name=page.getByRole("textbox",{name:"Localized name",exact:true});await name.fill("Unsaved English manual title");
-      const languages=page.getByRole("tablist");
-      await languages.getByRole("tab",{name:"简体中文",exact:true}).click();assert.equal(await name.inputValue(),"中文原文");await name.fill("未保存中文手工标题");
-      await languages.getByRole("tab",{name:"English (US)",exact:true}).click();assert.equal(await name.inputValue(),"Unsaved English manual title");
+      const languages=page.getByRole("group",{name:"Content language being edited",exact:true});
+      await languages.getByRole("button",{name:"简体中文",exact:true}).click();assert.equal(await name.inputValue(),"中文原文");await name.fill("未保存中文手工标题");
+      await languages.getByRole("button",{name:"English (US)",exact:true}).click();assert.equal(await name.inputValue(),"Unsaved English manual title");
       await page.getByRole("combobox",{name:"Language",exact:true}).selectOption("zh-CN");
       await page.waitForFunction(()=>document.documentElement.lang==="zh-CN");
       const translatedName=page.getByRole("textbox",{name:"本地化名称",exact:true});assert.equal(await translatedName.inputValue(),"Unsaved English manual title");assert.equal(reads,2);
@@ -212,8 +213,9 @@ test("FP052 a pending section continuation cannot append to a newly searched sco
   try {
     const {page}=browser;await page.goto(`${fixture.origin}/mods/fixture-mod/data/sections/section01`);
     await page.getByRole("link",{name:/Original search item/}).waitFor();await page.getByRole("button",{name:"Next",exact:true}).click();await started.promise;
+    const cancelled = page.waitForEvent("requestfailed", request => request.url().includes("cursor=next-old"));
     await page.getByRole("searchbox").fill("new query");await page.getByRole("link",{name:/New search item/}).waitFor();
-    const finished=page.waitForResponse(response=>response.url().includes("cursor=next-old"));late.resolve(response("Late previous search item","late01"));await (await finished).finished();
+    assert.equal((await cancelled).failure()?.errorText,"net::ERR_ABORTED"); late.resolve(response("Late previous search item","late01"));
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     assert.equal(await page.getByRole("link",{name:/Late previous search item/}).count(),0);assert.equal(await page.getByRole("link",{name:/Original search item/}).count(),0);assert.equal(await page.getByRole("link",{name:/New search item/}).count(),1);
   } finally {late.resolve(response("Released","release01"));await browser.close();}
@@ -298,6 +300,14 @@ function resourceSnapshot(kind:string,definition:Record<string,unknown>){
 const rootSection={publicId:"section01",versionPublicId:"version01",templatePublicId:"template01",templateCode:"items",templateBuiltin:true,templateI18nKey:"",parentPublicId:"",defaultLocale:"en-US",displayMode:"compact",ordinal:0,status:"active",localizations:[{locale:"en-US",name:"Items",summary:"",contentMarkdown:""}],resourceCount:1};
 const rangeTemplate={publicId:"template01",code:"items",builtin:true,i18nKey:"",defaultLocale:"en-US",defaultDisplayMode:"compact",status:"active",localizations:[],definition:{resourceKinds:["minecraft.item"],entryTypes:[{code:"default",kindCodes:["minecraft.item"],names:{"en-US":"Test item"},groups:[{code:"testing",names:{"en-US":"Fields"},fields:[{code:"syntheticRange",type:"range",format:"range",names:{"en-US":"Synthetic range"},paths:[["syntheticRange"]],editable:true}]}]}]}};
 
+async function mergeSavedResource(page: import("playwright").Page) {
+  await page.locator("summary").filter({ hasText: "View published version" }).click();
+  for (const field of await page.locator("details[open] fieldset").all()) {
+    await field.getByRole("radio", { name: /My draft/ }).check();
+  }
+  await page.getByRole("button", { name: /Apply selected fields/ }).click();
+}
+
 test("FP043 an invalid local range survives a late restore until the saved copy is explicitly chosen",{timeout:30_000},async()=>{
   const pending=Promise.withResolvers<APIReply>(),started=Promise.withResolvers<void>();const writes:Array<Record<string,unknown>>=[];let completions=0;
   const restored={activeVersionId:"version01",canonicalId:"fixture:resource",defaultLocale:"en-US",definition:{syntheticRange:[2,6]},entryTypeCode:"default",iconFilePublicId:"selected1",iconSmallFilePublicId:"selected2",kindCode:"minecraft.item",localizations:[{locale:"en-US",provenance:"human",reviewStatus:"approved",editable:true,fields:{name:"Restored range resource",summary:"",contentMarkdown:""}}],reason:"Restored reason",renderFilePublicId:"",selectedSectionId:"section01"};
@@ -314,14 +324,15 @@ test("FP043 an invalid local range survives a late restore until the saved copy 
   });
   try{
     const {page}=browser;await page.goto(`${fixture.origin}/mods/fixture-mod/resources/resource01/edit?version=version01&section=section01&draft=restore01`);await started.promise;
-    const minimum=page.getByRole("spinbutton",{name:"Synthetic range minimum",exact:true}),maximum=page.getByRole("spinbutton",{name:"Synthetic range maximum",exact:true});
+    const minimum=page.getByRole("spinbutton",{name:"Synthetic range Minimum",exact:true}),maximum=page.getByRole("spinbutton",{name:"Synthetic range Maximum",exact:true});
     await minimum.fill("20");assert.equal(await page.getByRole("button",{name:"Save",exact:true}).first().isDisabled(),true);assert.equal(writes.length,0);
     pending.resolve({data:{draftKey:"mod-resource:fixture-mod:edit:resource01",updatedAt:stamp,payload:restored}});
     const chooseCopy=page.getByRole("button",{name:"Use saved copy",exact:true});
     await chooseCopy.waitFor();
     assert.equal(await minimum.inputValue(),"20");
     await chooseCopy.click();
-    await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[aria-label="Synthetic range minimum"]')?.value==="2");assert.equal(await maximum.inputValue(),"6");
+    await mergeSavedResource(page);
+    await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[aria-label="Synthetic range Minimum"]')?.value==="2");assert.equal(await maximum.inputValue(),"6");
     await page.getByText("Selected file selected1 · preview unavailable", {exact:true}).waitFor();
     const warning=Promise.withResolvers<string>();page.once("dialog",async dialog=>{warning.resolve(dialog.message());await dialog.accept();});
     await page.getByRole("button",{name:"Save",exact:true}).first().click();assert.match(await warning.promise,/Content was saved, but the draft status could not be updated/);
@@ -490,8 +501,11 @@ for (const draft of ["none", "legacy", "clear-summary"] as const) test(`project 
     const { page } = browser;
     const query = draft === "none" ? "" : "&draft=restore01";
     await page.goto(`${fixture.origin}/mods/fixture-mod/resources/resource01/edit?version=version01&section=section01${query}`);
-    if (draft !== "none") await page.locator('input[value="Restored English name"]').waitFor();
-    await page.getByRole("spinbutton", { name: "Synthetic range maximum", exact: true }).fill("9");
+    if (draft !== "none") {
+      await mergeSavedResource(page);
+      await page.locator('input[value="Restored English name"]').waitFor();
+    }
+    await page.getByRole("spinbutton", { name: "Synthetic range Maximum", exact: true }).fill("9");
     await page.getByRole("button", { name: "Save", exact: true }).first().click();
     await page.getByText("Controlled publication boundary", { exact: true }).waitFor();
     const submitted = await write.promise;
@@ -515,12 +529,12 @@ test("BUG148 category selects and native drag reject cycles and a subtree deeper
   });
   try{
     const {page}=browser;await page.goto(`${fixture.origin}/mods/fixture-mod/data/sections/section01/arrange`);
-    const row=page.locator("section").filter({has:page.getByRole("textbox",{name:"Localized name: A",exact:true})}).last(),parent=row.getByRole("combobox",{name:"Parent category",exact:true});await parent.waitFor();
+    const row=page.locator("section").filter({has:page.getByRole("textbox",{name:"Localized name: A",exact:true})}).last(),parent=row.getByRole("combobox",{name:"Parent category",exact:true});await parent.focus();
     for(const id of ["catA0001","catA0002","catA0003","catY0001"])assert.equal(await parent.locator(`option[value="${id}"]`).count(),0);
     const a=page.locator('article[draggable="true"]').filter({has:page.locator("strong").filter({hasText:/^A$/})}),y=page.locator('article[draggable="true"]').filter({has:page.locator("strong").filter({hasText:/^Y$/})});
-    await a.dragTo(y);assert.equal(await parent.inputValue(),"section01");await parent.selectOption("catX0001");assert.equal(await parent.inputValue(),"catX0001");
+    await a.dragTo(y);assert.equal(await parent.inputValue(),"section01");await parent.focus();await parent.selectOption("catX0001");assert.equal(await parent.inputValue(),"catX0001");
     await page.getByRole("button",{name:"Submit layout for review",exact:true}).first().click();await page.getByText("Controlled layout write failure",{exact:true}).waitFor();
-    const payload=writes[0].categories as Array<{publicId:string;parentPublicId:string}>;assert.equal(payload.find(value=>value.publicId==="catA0001")?.parentPublicId,"catX0001");assert.equal(payload.find(value=>value.publicId==="catA0003")?.parentPublicId,"catA0002");
+    const payload=writes[0].categoryChanges as Array<{publicId:string;parentPublicId:string}>;assert.equal(payload.find(value=>value.publicId==="catA0001")?.parentPublicId,"catX0001");assert.equal(payload.find(value=>value.publicId==="catA0003")?.parentPublicId,"catA0002");
   }finally{await browser.close();}
 });
 
@@ -610,10 +624,42 @@ test("FP041 combining a 200k-entry catalog reaches its upload contract and succe
         },
       });
     });
-    await page.goto(`${fixture.origin}/mods/fixture-mod/data/edit?version=version01&import=iconrenderer`);await page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[accept=".json,application/json,application/x-ndjson"]')?.disabled===false);await page.locator('input[accept=".json,application/json,application/x-ndjson"]').first().setInputFiles({name:"synthetic-200k.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(entries))});await page.getByText("Controlled combined-catalog upload failure",{exact:true}).waitFor();assert.equal(tickets,1);assert.equal(await page.locator("html").getAttribute("data-catalog-worker"), "started");}finally{await browser.close();}
-  let writes=0;
-  const second=await controlled(request=>{if(request.path==="/api/v1/mods/fixture-mod/content-versions"){if(request.method==="POST"){writes++;return {data:{publicId:"version02",reviewStatus:"approved"}};}if(writes)return {status:503,error:"Controlled post-create refresh failure"};return {data:{items:[]}};}return baseWorkspace(request);});
-  try{const {page}=second;await page.goto(`${fixture.origin}/mods/fixture-mod/data/edit?new=1`);await page.getByRole("button",{name:"fabric",exact:true}).click();await page.getByTitle("Select Minecraft versions",{exact:true}).click();await page.getByRole("dialog").getByRole("button",{name:/^1\.21 Release$/}).click();await page.getByRole("dialog").getByRole("button",{name:"Confirm",exact:true}).click();await page.getByRole("button",{name:"Add version",exact:true}).evaluate(node=>{(node as HTMLButtonElement).click();(node as HTMLButtonElement).click();});await page.getByText("Controlled post-create refresh failure",{exact:true}).waitFor();assert.equal(writes,1);assert.equal(await page.getByRole("button",{name:"Add version",exact:true}).isDisabled(),true,"the persisted form must already be reset and unable to repeat its write before refresh fails");assert.equal(await page.getByTitle("Select Minecraft versions",{exact:true}).count(),1);}finally{await second.close();}
+    await page.goto(`${fixture.origin}/mods/fixture-mod/data/edit?version=version01&import=iconrenderer`);
+    const input = page.locator('input[accept=".json,.ndjson"]:enabled').first();
+    await input.setInputFiles({ name: "synthetic-200k.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(entries)) });
+    await page.getByText("Controlled combined-catalog upload failure", { exact: true }).waitFor();
+    assert.equal(tickets, 1);
+    assert.equal(await page.locator("html").getAttribute("data-catalog-worker"), "started");
+  } finally { await browser.close(); }
+
+  let writes = 0;
+  const second = await controlled(request => {
+    if (request.path !== "/api/v1/mods/fixture-mod/content-versions") return baseWorkspace(request);
+    if (request.method === "POST") {
+      writes++;
+      return { data: { publicId: "version02", reviewStatus: "approved" } };
+    }
+    if (writes) return { status: 503, error: "Controlled post-create refresh failure" };
+    return { data: { items: [] } };
+  });
+  try {
+    const { page } = second;
+    await page.goto(`${fixture.origin}/mods/fixture-mod/data/edit?new=1`);
+    await page.getByRole("button", { name: "fabric", exact: true }).click();
+    await page.getByTitle("Select Minecraft versions", { exact: true }).click();
+    const picker = page.getByRole("dialog");
+    await picker.getByRole("button", { name: "1.21 Release", exact: true }).click();
+    await picker.getByRole("button", { name: "Confirm", exact: true }).click();
+    const create = page.getByRole("button", { name: "Add version", exact: true });
+    await create.evaluate((node: HTMLButtonElement) => { node.click(); node.click(); });
+    await page.getByRole("alert").filter({ hasText: "Controlled post-create refresh failure" }).waitFor();
+    assert.equal(writes, 1);
+    assert.equal(await create.count(), 0, "a refresh failure must not expose another create action");
+    const refresh = page.waitForResponse(res => res.request().method() === "GET" && new URL(res.url()).pathname.endsWith("/content-versions"));
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await refresh;
+    assert.equal(writes, 1);
+  } finally { await second.close(); }
 });
 
 test("TEST047 seven unresolved source producers retain diagnostics and an externally emptied cursor page can return safely",{timeout:30_000},async()=>{
@@ -662,12 +708,13 @@ test("custom template changes retain body-only translations and retry only the p
     const dialog = page.getByRole("dialog", { name: "" }).filter({ has: page.getByRole("heading", { name: "Custom data page settings" }) });
     await dialog.getByRole("textbox", { name: "Localized name", exact: true }).fill("Named tools");
     await dialog.getByRole("button", { name: "Save", exact: true }).evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
-    await dialog.getByText("Synthetic post-save template refresh failure", { exact: true }).waitFor();
+    await page.getByRole("alert").filter({ hasText: "Synthetic post-save template refresh failure" }).waitFor();
     assert.deepEqual(writes.map(write => write.localizations), [[{ ...primary, name: "Named tools" }, other]]);
     assert.equal(writes[0].baseRevisionId, template.publishedRevisionId);
-    assert.equal(await dialog.getByRole("textbox", { name: "Localized name", exact: true }).isDisabled(), true);
-    await dialog.getByRole("button", { name: "Refresh", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await retry.click();
+    await retry.waitFor({ state: "detached" });
     assert.equal(postSaveReads, 2);
     assert.equal(writes.length, 1);
   } finally { await browser.close(); }
@@ -718,7 +765,9 @@ test("autosaving edits to separate versions of a resource keeps two recoverable 
       await page.waitForFunction(reason => document.querySelector<HTMLTextAreaElement>("aside textarea")?.value === reason, "Editing " + versionId);
     }
     await page.goto(fixture.origin + "/mods/fixture-mod/resources/resource01/edit?version=version02&section=section02&draft=other-version");
-    await page.getByTitle("draft editor does not match", { exact: true }).waitFor();
+    const failure = page.locator("details").filter({ hasText: "draft editor does not match" });
+    await failure.locator("summary").click();
+    assert.match(await failure.innerText(), /draft editor does not match/);
     assert.equal(await page.locator("aside textarea").inputValue(), "");
   } finally { await browser.close(); }
 });

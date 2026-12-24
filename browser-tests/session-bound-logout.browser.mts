@@ -68,7 +68,7 @@ async function scenario(legacy = false) {
   // directly so a reload never needs a second HTTP socket for every JS chunk.
   let closing = false;
   const forwardedDocuments = new Set<Promise<void>>();
-  await context.route(url => url.origin === origin && !url.pathname.startsWith("/api/") && url.pathname !== "/ready", async route => {
+  await context.route(url => url.origin === origin && !url.pathname.startsWith("/api/v1/") && url.pathname !== "/ready", async route => {
     if (closing) {
       await route.abort();
       return;

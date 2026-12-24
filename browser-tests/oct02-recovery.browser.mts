@@ -5,6 +5,7 @@ import { ProductionBrowserFixture, type APIHandler, type APIReply } from "./fixt
 const fixture = new ProductionBrowserFixture();
 const pageOf = (items: unknown[]) => ({ items, hasMore: false, nextCursor: "", limit: 50 });
 const common: APIHandler = ({ path }) => {
+  if (path === "/api/v1/changelogs/categories") return { data: { categories: [], hasMore: false, nextCursor: "" } };
   if (path === "/api/v1/location") return { data: { isMainlandChina: false } };
   if (path === "/api/v1/stickers") return { data: { packs: [] } };
   if (path === "/api/v1/markdown/config") return { data: {} };
@@ -24,12 +25,13 @@ test("OCT02 header submenu is keyboard reachable and notices contain and restore
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/login`);
-    const mods = page.locator('nav[aria-label="Main navigation"] a[href="/mods"]');
+    const mods = page.locator('nav[aria-label="Main navigation"] a[href="/mods"] + button');
     await mods.focus();
     await mods.press("ArrowDown");
     await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "menuitem");
-    await page.keyboard.press("ArrowDown");
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("href")), "/mods-tag");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("href")), "/recipe-types");
     await page.keyboard.press("Escape");
     assert.equal(await mods.evaluate(node => node === document.activeElement), true);
     assert.equal(await page.getByRole("menu").count(), 0);
@@ -265,7 +267,7 @@ test("OCT02 unblocking one user keeps the remaining blacklist available", { time
   let mutations = 0;
   const browser = await controlled(({ path, method }) => {
     if (path === "/api/v1/users/test048u1/profile") return { data: { id: "test048u1", username: "Test reviewer", isOwn: true, followers: 0, following: 0, blocked: 2 } };
-    if (path === "/api/v1/users/me/blocks") return { data: { items: [{ id: "blocked01", username: "Blocked one", avatarUrl: "", signature: "" }, { id: "blocked02", username: "Blocked two", avatarUrl: "", signature: "" }], total: 2, page: 1, pageSize: 24 } };
+    if (path === "/api/v1/users/me/blocks") return { data: { items: [{ id: "blocked01", username: "Blocked one", avatarUrl: "", signature: "" }, { id: "blocked02", username: "Blocked two", avatarUrl: "", signature: "" }].slice(mutations), total: 2 - mutations, page: 1, pageSize: 24 } };
     if (path === "/api/v1/users/blocked01/block" && method === "DELETE") { mutations++; return { data: { blocked: false } }; }
   });
   try {
@@ -467,9 +469,8 @@ test("OCT02 mod import recovery failures block new uploads and offer a read-only
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/mods/fixture-mod/data/edit?version=version01`);
-    // The active-job query starts after authentication, workspace loading and IndexedDB recovery.
-    await started.promise;
     await page.getByRole("button", { name: "mcmods_exporter", exact: true }).click();
+    await started.promise;
     const inputSelector = 'label:visible input[accept=".zip,application/zip"]';
     const input = page.locator(inputSelector);
     assert.equal(await input.isDisabled(), true);

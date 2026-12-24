@@ -144,7 +144,7 @@ test("OCT03 BUG136 skin and blueprint editors save one aggregate snapshot, retai
       const english = page.getByRole("textbox", { name: "Name (en-US)", exact: true });
       await english.fill("Saved English draft");
       await page.getByRole("textbox", { name: "Introduction (en-US)", exact: true }).fill("Saved English introduction");
-      await page.getByRole("tab", { name: "简体中文", exact: true }).click();
+      await page.getByRole("button", { name: "简体中文", exact: true }).click();
       const chinese = page.getByRole("textbox", { name: "Name (zh-CN)", exact: true });
       await chinese.fill("已保存中文草稿");
       await page.getByRole("textbox", { name: "Introduction (zh-CN)", exact: true }).fill("已保存中文介绍");
@@ -170,7 +170,7 @@ test("OCT03 BUG136 skin and blueprint editors save one aggregate snapshot, retai
       await page.reload();
       await english.waitFor();
       assert.equal(await english.inputValue(), "Saved English draft");
-      await page.getByRole("tab", { name: "简体中文", exact: true }).click();
+      await page.getByRole("button", { name: "简体中文", exact: true }).click();
       assert.equal(await chinese.inputValue(), "已保存中文草稿");
       await page.getByRole("textbox", { name: "Introduction (zh-CN)", exact: true }).waitFor();
       assert.equal(await page.getByRole("textbox", { name: "Introduction (zh-CN)", exact: true }).inputValue(), "已保存中文介绍");
@@ -241,7 +241,7 @@ test("OCT03 BUG130 creator pages deduplicate boundaries, retain the current scop
   } finally { identityReady.resolve(); slowRelease.resolve(); await browser.close(); }
 });
 
-test("OCT03 FS029 a late role save cannot replace the newly selected role and failed saves retain its draft", { timeout: 30_000 }, async () => {
+test("OCT03 FS029 a pending role save locks selection and failed saves retain the selected draft", { timeout: 30_000 }, async () => {
   let roles = ["first", "second"].map((name, index) => ({ version: 7, code: `role_${name}`, name: `Synthetic ${name} role`, description: "", translations: {}, weight: index + 1, parents: [], permissions: [], permissionEntries: [] }));
   const pending = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -272,9 +272,10 @@ test("OCT03 FS029 a late role save cannot replace the newly selected role and fa
     await save.evaluate(button => { if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a submit button"); button.click(); button.click(); });
     await pending.promise;
     assert.equal(writes.length, 1);
-    await page.getByRole("button", { name: /Synthetic second role/ }).click();
-    assert.equal(await weight.inputValue(), "2");
+    const second = page.getByRole("button", { name: /Synthetic second role/ });
+    assert(await second.isDisabled());
     release.resolve();
+    await second.click();
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLFieldSetElement>("form fieldset")].some(fieldset => !fieldset.disabled));
     assert.equal(await weight.inputValue(), "2", "the first role's successful result must not replace the second role's selection");
     assert.equal(await page.locator('input[value="role_second"]').count(), 1);
@@ -338,12 +339,13 @@ test("OCT03 BUG114 About content-language changes reject late drafts and preserv
     await input.fill("Edited Chinese draft");
     await save.click(); await saveStarted.promise;
     assert.equal(await save.isDisabled(), true);
+    assert(await localeSelect.isDisabled());
+    saveRelease.resolve();
     await localeSelect.selectOption("de-DE");
     await page.locator('input[value="Current German draft"]').waitFor();
-    saveRelease.resolve();
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLInputElement>("input.field.mt-4")].some(input => !input.disabled));
     assert.equal(await input.inputValue(), "Current German draft");
-    assert.deepEqual(reads, ["en-US", "zh-CN", "de-DE"], "a late Chinese save must not reload the newly selected German draft");
+    assert.deepEqual(reads, ["en-US", "zh-CN", "zh-CN", "de-DE"], "refresh the saved locale before allowing another selection");
     assert.deepEqual(writes, [{ locale: "zh-CN", body: { title: "Edited Chinese draft", bodyMarkdown: "Synthetic zh-CN body", publish: false, baseRevision: 7 } }]);
   } finally { oldRelease.resolve(); saveRelease.resolve(); await browser.close(); }
 });
@@ -373,7 +375,7 @@ test("OCT03 BUG118 report selection rejects late details and a late claim cannot
       if (id === "report001" && detailReads.filter(value => value === id).length === 1) { oldStarted.resolve(); await oldRelease.promise; }
       if (id === "report001" && detailReads.filter(value => value === id).length === 3) { pagingStarted.resolve(); await pagingRelease.promise; }
       const row = rows.find(row => row.id === id)!;
-      return { data: { ...row, detail: `Synthetic detail ${id}`, customReason: "", reporterId: "reporter001", status: id === "report002" && reviewingSecond ? "in_review" : row.status, claimedByCurrentUser: id === "report002" && reviewingSecond, canTakeover: false, evidence: [], reviews: [], actions: [], relatedReports: [] } };
+      return { data: { ...row, lockVersion: 1, detail: `Synthetic detail ${id}`, customReason: "", reporterId: "reporter001", status: id === "report002" && reviewingSecond ? "in_review" : row.status, claimedByCurrentUser: id === "report002" && reviewingSecond, canTakeover: false, evidence: [], reviews: [], actions: [], relatedReports: [] } };
     }
   });
   try {
@@ -409,7 +411,7 @@ test("OCT03 BUG118 report selection rejects late details and a late claim cannot
     assert.equal(await page.getByText("Synthetic detail report002", { exact: true }).count(), 1);
     assert.equal(await page.getByText("Synthetic detail report001", { exact: true }).count(), 0);
     assert.deepEqual(detailReads, ["report001", "report002", "report001", "report002"]);
-    assert.equal(claims, 1); assert.equal(lists, 1);
+    assert.equal(claims, 1); assert.equal(lists, 2, "claim refreshes the list without changing selection");
     await first.click(); await pagingStarted.promise;
     await page.getByRole("button", { name: "Next", exact: true }).click();
     const latePageDetail = page.waitForResponse(response => response.url().endsWith("/reports/report001"));
@@ -419,13 +421,14 @@ test("OCT03 BUG118 report selection rejects late details and a late claim cannot
     reviewingSecond = true;
     await second.click();
     await page.locator('textarea[name="note"]').fill("Synthetic resolution note");
+    page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Submit decision", exact: true }).click(); await resolveStarted.promise;
     await first.click();
     await page.getByText("Synthetic detail report001", { exact: true }).waitFor();
     resolveRelease.resolve();
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLButtonElement>("button")].some(button => button.textContent === "Claim report" && !button.disabled));
     assert.equal(await page.getByText("Synthetic detail report001", { exact: true }).count(), 1, "a resolved old report must not clear the new selection");
-    assert.equal(resolved, 1); assert.equal(lists, 2);
+    assert.equal(resolved, 1); assert.equal(lists, 4, "pagination and resolution each refresh the list");
   } finally { oldRelease.resolve(); claimRelease.resolve(); pagingRelease.resolve(); resolveRelease.resolve(); await browser.close(); }
 });
 

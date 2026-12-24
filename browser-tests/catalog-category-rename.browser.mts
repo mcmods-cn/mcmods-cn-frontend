@@ -20,7 +20,7 @@ const category = { ...section, publicId: "category1", parentPublicId: section.pu
 
 for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 900 }, mobile: { width: 390, height: 844 } })) {
   test(`category names keep their descriptions and other translations across a failed save on ${name}`, async () => {
-    const patches: { categories: typeof category[] }[] = [];
+    const patches: { categoryChanges: typeof category[]; removedCategories?: string[] }[] = [];
     const browser = await fixture.page(({ path, method, body }) => {
       if (path !== "/api/v1/mods/workshop/content-sections/section01/layout") return;
       if (method === "PATCH") {
@@ -50,14 +50,14 @@ for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 
       await submit.click();
       await page.getByText("Layout review service unavailable", { exact: true }).waitFor();
       assert.equal(await input.inputValue(), "Workbench tools");
-      assert.deepEqual(patches[0].categories[0].localizations, [{ ...english, name: "Workbench tools" }, chinese]);
+      assert.deepEqual(patches[0].categoryChanges[0].localizations, [{ ...english, name: "Workbench tools" }, chinese]);
       assert.equal(missingValue, "", "an absent German translation must remain empty");
       assert.equal(missingHint, "Localized name · Tools");
       await language.selectOption("de-DE");
       assert.equal(await input.inputValue(), "");
       await input.fill("Werkzeuge");
       await Promise.all([page.waitForResponse(response => response.request().method() === "PATCH"), submit.click()]);
-      assert.deepEqual(patches[1].categories[0].localizations, [
+      assert.deepEqual(patches[1].categoryChanges[0].localizations, [
         { ...english, name: "Workbench tools" }, chinese, { locale: "de-DE", name: "Werkzeuge", summary: "", contentMarkdown: "" },
       ]);
       assert.equal(patches.length, 2);
@@ -67,7 +67,7 @@ for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 
 
 test("the parent selector and drag tree apply the same allowed category moves", async () => {
   const shelf = { ...category, publicId: "category2", ordinal: 11, localizations: [{ ...english, name: "Shelf" }] };
-  const patches: { categories: typeof category[] }[] = [];
+  const patches: { categoryChanges: typeof category[]; removedCategories?: string[] }[] = [];
   const browser = await fixture.page(({ path, method, body }) => {
     if (path !== "/api/v1/mods/workshop/content-sections/section01/layout") return;
     if (method === "PATCH") {
@@ -81,7 +81,9 @@ test("the parent selector and drag tree apply the same allowed category moves", 
     await page.goto(fixture.origin + "/mods/workshop/data/sections/section01/arrange");
     const row = (name: string) => page.locator("section").filter({ has: page.getByRole("textbox", { name: "Localized name: " + name, exact: true }) }).last();
     const parent = (name: string) => row(name).getByRole("combobox", { name: "Parent category", exact: true });
+    await parent("Tools").focus();
     await parent("Tools").selectOption(shelf.publicId);
+    await parent("Shelf").focus();
     assert.deepEqual(await parent("Shelf").locator("option").evaluateAll(options => options.map(item => (item as HTMLOptionElement).value)), [section.publicId]);
     const article = (text: string) => page.getByRole("article").filter({ has: page.getByText(text, { exact: true }) });
     await article("Shelf").dragTo(article("Tools"));
@@ -89,7 +91,9 @@ test("the parent selector and drag tree apply the same allowed category moves", 
     assert.equal(await parent("Tools").inputValue(), shelf.publicId);
     await article("Tools").dragTo(article("Uncategorized / page root"));
     assert.equal(await parent("Tools").inputValue(), section.publicId);
-    await page.getByRole("combobox", { name: "Parent category", exact: true }).first().selectOption(category.publicId);
+    await parent("Shelf").focus();
+    await parent("Shelf").selectOption(category.publicId);
+    page.once("dialog", dialog => dialog.accept());
     await row("Tools").getByRole("button", { name: "Delete", exact: true }).click();
     await page.getByRole("textbox", { name: "New category name", exact: true }).fill("New bin");
     await page.getByRole("button", { name: "Create category", exact: true }).click();
@@ -97,7 +101,8 @@ test("the parent selector and drag tree apply the same allowed category moves", 
       page.waitForResponse(response => response.request().method() === "PATCH"),
       page.getByRole("button", { name: "Submit layout for review", exact: true }).first().click(),
     ]);
-    const items = patches[0].categories;
+    assert.deepEqual(patches[0].removedCategories, [category.publicId]);
+    const items = patches[0].categoryChanges;
     assert.deepEqual(items.map(item => [item.localizations[0].name, item.parentPublicId, item.ordinal]), [
       ["Shelf", section.publicId, 0], ["New bin", section.publicId, 1],
     ]);
@@ -125,6 +130,8 @@ test("a layout editor retries the first read and retires a pending review on acc
     await page.getByText("Temporary layout read failure", { exact: true }).waitFor();
     readUnavailable = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("textbox", { name: "New category name", exact: true }).fill("Pending category");
+    await page.getByRole("button", { name: "Create category", exact: true }).click();
     const started = page.waitForRequest(req => req.method() === "PATCH");
     await page.getByRole("button", { name: "Submit layout for review", exact: true }).first().click();
     await started;

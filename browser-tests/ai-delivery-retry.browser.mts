@@ -53,7 +53,9 @@ test("OCT02 publisher delivery retry preserves failed rows, serializes clicks an
     assert.equal(await page.getByRole("button", { name: "Retry delivery", exact: true }).count(), 0);
     assert.equal(writes, 2);
     assert.equal(reads, 2);
+    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/admin/ai/tasks");
     await page.getByRole("button", { name: "Query logs", exact: true }).click();
+    await refreshed;
     await page.waitForFunction(() => !Array.from(document.querySelectorAll("button")).find((node) => node.textContent === "Query logs")?.disabled);
     assert.equal(reads, 3);
     assert.equal(writes, 2);

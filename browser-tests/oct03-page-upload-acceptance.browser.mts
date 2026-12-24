@@ -108,7 +108,7 @@ test("FP030 blueprint metadata retries preserve the original upload and prevent 
   const browser = await controlled(({ path, method, body }) => {
     if (path === "/api/v1/users/me/oss/uploads/presign") {
       uploads++;
-      return { data: { uploadRequired: false, file: { id: "blueprint-file01", blueprintId: "blueprint01", originalName: "synthetic.nbt", contentType: "application/octet-stream", sizeBytes: 4 } } };
+      return { data: { uploadRequired: false, file: { id: "blueprint-file01", blueprintId: "blueprint01", blueprint: { id: "blueprint01", disposition: "new", status: "queued", canEdit: true, nextAction: "edit" }, originalName: "synthetic.nbt", contentType: "application/octet-stream", sizeBytes: 4 } } };
     }
     if (path === "/api/v1/blueprints/blueprint01" && method === "PUT") {
       writes.push(JSON.parse(body));

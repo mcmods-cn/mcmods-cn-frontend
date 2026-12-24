@@ -682,7 +682,7 @@ test("M-654 template key validation counts UTF-8 bytes and links back to the inv
     await key.fill("模".repeat(43));
     assert.equal(await key.getAttribute("aria-invalid"), "true");
     await page.getByRole("button", { name: /128 bytes/ }).click();
-    assert(await key.evaluate((e) => document.activeElement === e));
+    await key.and(page.locator(":focus")).waitFor();
     await key.fill("x".repeat(128));
     assert.equal(await key.getAttribute("aria-invalid"), "false");
   } finally {

@@ -13,7 +13,7 @@ function transferPayload(request: Parameters<APIHandler>[0]) {
   return payload;
 }
 const common: APIHandler = ({ path }) => {
-  if (path === "/api/v1/auth/me") return { data: { id: "sender001", username: "Ordinary sender", roleCodes: [], permissionRules: [{ code: "economy.transfer", allow: true, priority: 1 }], permissionVersion: 1, rbacVersion: 1 } };
+  if (path === "/api/v1/auth/me") return { data: { id: "sender001", username: "Ordinary sender", sessionMarker: "x".repeat(43), roleCodes: [], permissionRules: [{ code: "economy.transfer", allow: true, priority: 1 }], permissionVersion: 1, rbacVersion: 1 } };
   if (path === "/api/v1/users/me/economy") return { data: { balances: [{ ...currency, balance: 100 }], experience: 0, level: 1, timezone: "UTC", checkin: { enabled: false, currency: "audit", amount: 0, checkedInToday: false }, inventory: [] } };
   if (path === "/api/v1/economy/currencies") return { data: { items: [currency] } };
   if (path === "/api/v1/shop/items" || path === "/api/v1/users/me/tasks") return { data: { items: [] } };
@@ -32,6 +32,7 @@ for (const recipientPublicId of ["000012345", "abc123456"]) test(`FID-001 explic
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/user?section=economy`);
+    await page.getByLabel("Amount", { exact: true }).fill("1");
     await page.getByLabel("Recipient identifier", { exact: true }).selectOption("public_id");
     const recipient = page.getByLabel("Recipient", { exact: true });
     await recipient.fill("9007199254740993");
@@ -39,7 +40,7 @@ for (const recipientPublicId of ["000012345", "abc123456"]) test(`FID-001 explic
     assert.deepEqual(requests, []);
     await recipient.fill(recipientPublicId);
     await page.getByRole("button", { name: "Confirm transfer", exact: true }).click();
-    await page.getByText("Transfer complete. The recipient received 1; tax: 0.", { exact: true }).waitFor();
+    await page.getByRole("alertdialog").getByText(/· audit · Transfer complete\. The recipient received 1; tax: 0\./).waitFor();
     assert.deepEqual(requests, [{ recipientPublicId, currency: "audit", amount: 1 }]);
   } finally { await browser.close(); }
 });
@@ -57,6 +58,7 @@ test("FID-001 ambiguous text keeps its input and interpretation until the user e
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/user?section=economy`);
+    await page.getByLabel("Amount", { exact: true }).fill("1");
     const mode = page.getByLabel("Recipient identifier", { exact: true });
     const recipient = page.getByLabel("Recipient", { exact: true });
     await mode.waitFor();
@@ -71,7 +73,7 @@ test("FID-001 ambiguous text keeps its input and interpretation until the user e
     await mode.selectOption("public_id");
     assert.equal(requests.length, 1, "Changing interpretation must not replay a transfer");
     await page.getByRole("button", { name: "Confirm transfer", exact: true }).click();
-    await page.getByText("Transfer complete. The recipient received 1; tax: 0.", { exact: true }).waitFor();
+    await page.getByRole("alertdialog").getByText(/· audit · Transfer complete\. The recipient received 1; tax: 0\./).waitFor();
     assert.deepEqual(requests[1], { recipientPublicId: "000012345", currency: "audit", amount: 1 });
   } finally { await browser.close(); }
 });
@@ -84,9 +86,10 @@ test("FID-001 username or email keeps the existing explicitly named text contrac
   });
   try {
     await browser.page.goto(`${fixture.origin}/user?section=economy`);
+    await browser.page.getByLabel("Amount", { exact: true }).fill("1");
     await browser.page.getByLabel("Recipient", { exact: true }).fill("ordinary@example.invalid");
     await browser.page.getByRole("button", { name: "Confirm transfer", exact: true }).click();
-    await browser.page.getByText("Transfer complete. The recipient received 1; tax: 0.", { exact: true }).waitFor();
+    await browser.page.getByRole("alertdialog").getByText(/· audit · Transfer complete\. The recipient received 1; tax: 0\./).waitFor();
     assert.deepEqual(requests, [{ recipient: "ordinary@example.invalid", currency: "audit", amount: 1 }]);
   } finally { await browser.close(); }
 });
@@ -107,7 +110,8 @@ test("a failed ledger leaves available balances intact and retries only that rea
   try {
     const { page } = browser;
     await page.goto(fixture.origin + "/user?section=economy");
-    const error = page.getByRole("alert").filter({ hasText: "Failed to load economy and progression data." });
+    await page.getByLabel("Amount", { exact: true }).fill("1");
+    const error = page.getByRole("alert").filter({ hasText: "Failed to load transaction history." });
     await error.waitFor();
     await page.getByText("100", { exact: true }).waitFor();
     await error.getByRole("button", { name: "Retry", exact: true }).click();
@@ -119,7 +123,7 @@ test("a failed ledger leaves available balances intact and retries only that rea
     await submitted.promise;
     assert.equal(await submit.isDisabled(), true);
     release.resolve();
-    await page.getByText("Transfer complete. The recipient received 1; tax: 0.", { exact: true }).waitFor();
+    await page.getByRole("alertdialog").getByText(/· audit · Transfer complete\. The recipient received 1; tax: 0\./).waitFor();
     assert.equal(transfers, 1);
   } finally { release.resolve(); await browser.close(); }
 });
@@ -137,6 +141,7 @@ test("switching the cookie before a transfer cannot debit the replacement accoun
   try {
     const { page } = browser;
     await page.goto(fixture.origin + "/user?section=economy");
+    await page.getByLabel("Amount", { exact: true }).fill("1");
     await page.getByLabel("Recipient", { exact: true }).fill("ordinary@example.invalid");
     switched = true;
     await page.getByRole("button", { name: "Confirm transfer", exact: true }).click();

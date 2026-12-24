@@ -10,7 +10,7 @@ test("a confirmed background use updates inventory and retries only the failed p
   const itemCode = "background";
   const itemPublicId = "ownedbg01";
   const fileId = "newback01";
-  const backgroundURL = "https://assets.example.test/new-background.png";
+  const backgroundURL = "https://oss.mcmods.cn/new-background.png";
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/xksAAAAASUVORK5CYII=", "base64");
   const writes: unknown[] = [];
   let presigns = 0;

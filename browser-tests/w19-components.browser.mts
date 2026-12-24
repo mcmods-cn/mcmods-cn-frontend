@@ -13,7 +13,7 @@ const t=(key,params={})=>String(key.split(".").reduce((node,k)=>node?.[k],messag
 exports.useI18n=()=>({locale:"en-US",t});`;
 const common = {
   "../_lib/i18n-provider": i18n, "../../_lib/i18n-provider": i18n,
-  "next/link": 'module.exports="a";', "next/image": 'module.exports="img";',
+  "next/link": 'module.exports="a";', "next/image": 'module.exports=({unoptimized, ...props})=>require("react").createElement("img",props);',
 };
 const icons = {
   "./resource-icons": "app/_components/resource-icons.tsx",
@@ -171,6 +171,7 @@ test("M-717 M-1322 M-1473 M-1474 M-1520 mixed project references preserve type, 
       "../../_lib/catalog-resource-identifiers": "app/_lib/catalog-resource-identifiers.ts",
       "./catalog-resource-identifiers.ts": "app/_lib/catalog-resource-identifiers.ts",
       "../../_lib/content-language": "app/_lib/content-language.ts", "./ui-locale.mts": "app/_lib/ui-locale.mts",
+      "./project-import-source.mts": "app/_lib/project-import-source.mts",
       "../../_lib/simple-project-api": "app/_lib/simple-project-api.ts", "./simple-project-facets.mts": "app/_lib/simple-project-facets.mts",
     }, {
       ...common, "./api": "", "../../_lib/auth": "", "../../_lib/editor-api": 'exports.catalogResourceIconURL=()=>"";',
@@ -250,6 +251,7 @@ test("M-1404 translation controls wait for the shared language preference and in
       "../../_lib/content-language-api": "app/_lib/content-language-api.ts",
     }, {
       ...common,
+      "../../_lib/api": "exports.ApiError=class extends Error {};",
       "./auth": 'exports.captureAuthenticatedSession=()=>({signal:window.session.signal,isCurrent:()=>true});',
       "../../_lib/auth": 'exports.useAuthSnapshot=()=>({token:window.account,user:{id:window.account},ready:true});exports.hasPermission=()=>false;',
       "./localization-status-badge": "exports.LocalizationStatusBadge=()=>null;",

@@ -97,6 +97,7 @@ test("OCT03 FS030 slow runtime polling is serial and stale filters cannot publis
     assert.deepEqual(requests.slice(0, 3), [{ query: "", after: null }, { query: "current", after: null }, { query: "current", after: "7" }]);
     assert.equal(await page.getByRole("log").locator("div").filter({ hasText: "CURRENT FILTER ENTRY" }).count(), 1, "cursor overlap must deduplicate the visible record");
     await page.locator('[data-admin-panel="overview"]').click();
+    await page.getByRole("log").waitFor({ state: "detached" });
     const stoppedAt = reads;
     await page.clock.fastForward(20_000);
     assert.equal(reads, stoppedAt, "unmount must cancel future polling");

@@ -62,7 +62,7 @@ test("RPH-006 a disconnected history request recovers the same page without disc
   const browser = await fixture.page(({ path, url }) => {
     if (path === "/api/v1/auth/me") return { data: ordinary() };
     if (path === historyPath) return result(url.searchParams.has("cursor") ? "Recovered after disconnect" : "Stable first page", url.searchParams.has("cursor") ? 1 : 2, url.searchParams.has("cursor") ? "" : "second");
-  });
+  }, { expectedFailures: [{ method: "GET", path: historyPath, status: "net::ERR_INTERNET_DISCONNECTED", count: 1 }] });
   try {
     const { page } = browser;
     await page.goto(fixture.origin + historyURL);

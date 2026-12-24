@@ -229,12 +229,12 @@ test("OCT02 account settings load failures remain visible, retryable and cannot 
     const checkbox = browser.page.locator('input[type="checkbox"]').first();
     assert.equal(await checkbox.isDisabled(), true);
     const retried = browser.page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/users/me/notification-settings");
-    await browser.page.getByRole("button", { name: "Retry", exact: true }).click();
+    await loadError.getByRole("button", { name: "Retry", exact: true }).click();
     await retried;
     assert.equal(notifications, 2);
     assert.equal(writes, 0);
-    await browser.page.getByRole("button", { name: "File manager", exact: true }).click();
-    await browser.page.getByRole("status").getByText("Account files fixture unavailable", { exact: true }).waitFor();
+    await browser.page.getByRole("link", { name: "File manager", exact: true }).click();
+    await browser.page.getByRole("alert").filter({ hasText: "Account files fixture unavailable" }).waitFor();
   } finally { await browser.close(); }
 });
 

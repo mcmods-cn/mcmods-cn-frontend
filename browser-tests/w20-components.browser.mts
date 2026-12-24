@@ -15,7 +15,7 @@ const common = {
   "../_lib/i18n-provider": i18n,
   "../../_lib/i18n-provider": i18n,
   "next/link": 'module.exports="a";',
-  "next/image": 'module.exports="img";',
+  "next/image": 'module.exports=({unoptimized, ...props})=>require("react").createElement("img",props);',
 };
 async function surface() {
   const browser = await fixture.page(() => undefined, {

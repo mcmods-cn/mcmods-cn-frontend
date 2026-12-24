@@ -20,6 +20,7 @@ test("OCT02 changelog keeps edits after clearing its time and switching UI local
   const submissions: Array<{ eventAt: string; projectVersion: string }> = [];
   const target = { type: "mod", id: "oct02mod1", name: "Fixture mod", url: "/mods/fixture-mod", canEdit: true };
   const browser = await formPage(({ path, method, body }) => {
+    if (path === "/api/v1/changelogs/categories") return { data: { target, categories: [], hasMore: false, nextCursor: "" } };
     if (path === "/api/v1/changelogs/oct02log1") {
       if (method === "PUT") {
         submissions.push(JSON.parse(body));
@@ -46,7 +47,7 @@ test("OCT02 changelog keeps edits after clearing its time and switching UI local
     await page.getByRole("alert").getByText("Enter an update time, project version, Minecraft version, and body in the default language.", { exact: true }).waitFor();
     assert.equal(submissions.length, 0);
     await time.fill("2026-10-02T09:15");
-    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/changelogs" && response.request().method() === "GET");
+    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/changelogs/categories" && response.request().method() === "GET");
     await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("zh-CN");
     await refreshed;
     assert.equal(await page.locator('input[maxlength="120"]').inputValue(), "unsaved-user-edit");
@@ -146,6 +147,16 @@ test("OCT02 project edits survive UI language changes without refetching the dra
   }
 });
 
+async function completeShaderFields(form: import("playwright").Locator) {
+  await form.getByRole("checkbox", { name: "Iris", exact: true }).check();
+  await form.getByRole("button", { name: "Select Minecraft versions" }).click();
+  const picker = form.page().getByRole("dialog");
+  await picker.getByRole("button", { name: "1.21 Release", exact: true }).click();
+  await picker.getByRole("button", { name: "Confirm", exact: true }).click();
+  await form.getByRole("button", { name: "+ Add link", exact: true }).click();
+  await form.locator('[data-field="links"] input[type="url"]').fill("https://example.test/shader");
+}
+
 const challengedProjects = [
   {
     kind: "simple project", pagePath: "/shaders", collection: "/api/v1/content-projects/shader_pack",
@@ -173,7 +184,7 @@ for (const project of challengedProjects) for (const editing of [false, true]) {
         ...project.editor, id: publicId, siteId, defaultLocale: "zh-CN", publishedRevisionId: "revision428",
       } };
       if (path === `/api/v1/review-locks/${project.reviewType}/${publicId}`) return { data: { locked: false } };
-      if (path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
+      if (path === "/api/v1/minecraft/versions") return { data: { versions: [{ code: "1.21", type: "release" }], loaders: [] } };
       if (path === "/api/v1/creator-roles") return { data: { items: [] } };
       if (path === "/api/v1/markdown/config") return { data: {} };
       if (path === "/api/v1/users/me/drafts" && requestMethod === "POST") return { data: { updatedAt: "2026-11-30T00:00:00Z" } };
@@ -192,6 +203,7 @@ for (const project of challengedProjects) for (const editing of [false, true]) {
       await form.getByLabel("Mod site ID", { exact: true }).fill(siteId);
       const name = form.getByLabel(project.nameLabel, { exact: true });
       await name.fill("Unsaved project draft");
+      if (project.kind === "simple project") await completeShaderFields(form);
       const save = form.getByRole("button", { name: "Save", exact: true }).first();
       const dialog = page.getByRole("dialog", { name: "Complete human verification" });
       for (const expectedWrites of [1, 2]) {
@@ -232,7 +244,7 @@ test("a pending project revision accepts one write and retires when another draf
     if (path === endpoint + "/editor") return { data: { ...challengedProjects[0].editor, id: "project42801",
       siteId, defaultLocale: "zh-CN", publishedRevisionId: "revision428" } };
     if (path === "/api/v1/review-locks/shader_pack/project42801") return { data: { locked: false } };
-    if (path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
+    if (path === "/api/v1/minecraft/versions") return { data: { versions: [{ code: "1.21", type: "release" }], loaders: [] } };
     if (path === "/api/v1/creator-roles") return { data: { items: [] } };
     if (path === "/api/v1/markdown/config") return { data: {} };
     if (path === "/api/v1/users/me/drafts/other") return { status: 404, error: "Next draft unavailable" };
@@ -245,6 +257,7 @@ test("a pending project revision accepts one write and retires when another draf
     await page.goto(fixture.origin + "/shaders/" + siteId + "/edit");
     const form = page.locator("main > form");
     await form.getByLabel("Name", { exact: true }).fill("First draft");
+    await completeShaderFields(form);
     await form.evaluate(node => {
       (node as HTMLFormElement).requestSubmit();
       (node as HTMLFormElement).requestSubmit();
@@ -288,7 +301,7 @@ test("an accepted project submission stays locked through draft completion and t
       completing.resolve();
       return completion.promise;
     }
-    if (path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
+    if (path === "/api/v1/minecraft/versions") return { data: { versions: [{ code: "1.21", type: "release" }], loaders: [] } };
     if (path === "/api/v1/creator-roles") return { data: { items: [] } };
     if (path === "/api/v1/markdown/config") return { data: {} };
     if (path === "/api/v1/users/me/drafts") return { data: { updatedAt: "2026-11-30T00:00:00Z" } };
@@ -305,6 +318,7 @@ test("an accepted project submission stays locked through draft completion and t
     const save = form.getByRole("button", { name: "Save", exact: true }).first();
     await form.getByLabel("Mod site ID", { exact: true }).fill(siteId);
     await form.getByLabel("Name", { exact: true }).fill("Published once");
+    await completeShaderFields(form);
     await save.click();
     await completing.promise;
     assert.equal(await save.isDisabled(), true);
@@ -570,8 +584,11 @@ test("OCT02 a late community translation cannot replace a newly selected target 
     initialLanguages.resolve();
     const oldPoll = page.waitForRequest(request => new URL(request.url()).pathname === "/api/v1/community/translations/oct02task");
     await Promise.all([oldStart, oldPoll, translationAction.click()]);
-    // Preference responses follow the explicit scenario, not request ordinal:
-    // auth remounts may legitimately make another initial settings request.
+    // Expire the shared preference cache before the next locale change.
+    await page.evaluate(() => {
+      const now = Date.now.bind(Date);
+      Date.now = () => now() + 31_000;
+    });
     primaryLocale = "fr-FR";
     const oldCancelled = page.waitForEvent("requestfailed", { predicate: request => new URL(request.url()).pathname === "/api/v1/community/translations/oct02task" });
     await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("fr-FR");

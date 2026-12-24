@@ -24,7 +24,8 @@ test("versioned static origin retains every old chunk across promotion and rollb
       objects.set(path, Buffer.from(init.body as Uint8Array));
       return new Response(null, { status: 201 });
     }
-    return new Response(Uint8Array.from(objects.get(path)!));
+    const bytes = objects.get(path);
+    return bytes ? new Response(Uint8Array.from(bytes)) : new Response(null, { status: 404 });
   };
   const manifests: Record<string, Record<string, string>> = {};
   for (const [version, root] of [[old, previous ? join(previous, "static") : ".next/static"], [current, ".next/static"]]) {

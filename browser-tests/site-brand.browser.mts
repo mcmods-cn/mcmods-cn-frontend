@@ -71,8 +71,8 @@ const browserAPI: APIHandler = ({ path, method, body, headers }) => {
 before(async () => { await fixture.start(serverAPI); });
 after(async () => { await fixture.close(); });
 
-async function page(override?: APIHandler) {
-  const browser = await fixture.page(async request => await override?.(request) ?? browserAPI(request));
+async function page(override?: APIHandler, options?: Parameters<ProductionBrowserFixture["page"]>[1]) {
+  const browser = await fixture.page(async request => await override?.(request) ?? browserAPI(request), options);
   // localhost and example.test are deliberately different test sites; this
   // synthetic transport cookie does not assert or change production SameSite.
   // Actual Lax/Origin/session enforcement is covered by the complete Go HTTP gate.
@@ -96,7 +96,10 @@ test("TEST024 real GeneralSettings uses scoped upload, preserves failures, refre
   brand = { siteName: "Original Brand", logoUrl: "" };
   uploadFailure = settingFailure = brandFailure = false;
   delegations = 0; saved = []; derivatives = []; serveAsset = true;
-  const browser = await page();
+  const browser = await page(undefined, { expectedFailures: [
+    { method: "POST", path: "/api/site-logo", status: 503, count: 1 },
+    { method: "PUT", path: "/api/v1/admin/config/general", status: 500, count: 1 },
+  ] });
   const { page: actual } = browser;
   const assetEvents: string[] = [];
   actual.on("request", request => { if (/site-assets|test-logo/.test(request.url())) assetEvents.push(`request ${request.url()}`); });
@@ -221,7 +224,7 @@ test("a version on the delegated logo response refreshes ACLs and an expired del
     if (acl === 8) refreshed.resolve();
     return { data: { id: "logoactor", username: "logo", email: "logo@example.invalid", roleCodes: [], sessionMarker: "L".repeat(43),
       permissionRules: [{ code: "*", allow: true, priority: 10 }], permissionVersion: 2, rbacVersion: 3, projectAclVersion: acl } };
-  });
+  }, { expectedFailures: [{ method: "POST", path: "/api/site-logo", status: 401, count: 1 }] });
   try {
     await navigateAdminPanel(browser.page, fixture.origin, "General settings", "System");
     const input = browser.page.locator('input[type="file"]');

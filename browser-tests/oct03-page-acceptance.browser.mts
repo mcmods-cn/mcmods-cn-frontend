@@ -110,9 +110,10 @@ test("FP009 BUG127 follows cursor deduplication, filter cancellation and mutatio
     assert.equal(await page.getByRole("link", { name: "First project", exact: true }).count(), 0);
     const row = page.locator("article").filter({ has: page.getByRole("link", { name: "New matching project", exact: true }) });
     const authoritativeResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/projects/new-project/follow" && response.request().method() === "PATCH");
-    await row.getByRole("checkbox").click();
+    const notifications = row.getByRole("checkbox", { name: "Update notifications" });
+    await notifications.click();
     await authoritativeResponse;
-    await page.waitForFunction(() => (document.querySelector("article input[type=checkbox]") as HTMLInputElement)?.checked === true);
+    await notifications.and(page.locator(":checked")).waitFor();
     await row.getByRole("button", { name: "Unfollow", exact: true }).click();
     await page.getByRole("alert").filter({ hasText: "Controlled unfollow failure" }).waitFor();
     assert.equal(await row.count(), 1);
@@ -136,12 +137,12 @@ test("FP049 contribution dates remain UTC calendar dates in negative and positiv
     for (const timezoneId of ["America/Los_Angeles", "Pacific/Kiritimati"]) {
       await session.send("Emulation.setTimezoneOverride", { timezoneId });
       await page.goto(`${fixture.origin}/user?section=overview`);
-      const day = page.getByRole("button", { name: "Jan 2, 2025: 3 contributions", exact: true });
+      const day = page.getByRole("listitem").filter({ hasText: "Jan 2, 2025: 3 contributions" });
       await day.waitFor();
       await page.getByRole("heading", { name: "March 2025", exact: true }).waitFor();
-      assert.equal(await day.getAttribute("title"), "Jan 2, 2025: 3 contributions");
+      assert.equal(await day.textContent(), "Jan 2, 2025: 3 contributions");
       await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("zh-CN");
-      await page.getByRole("button", { name: "2025年1月2日：3 次贡献", exact: true }).waitFor();
+      await page.getByRole("listitem").filter({ hasText: "2025年1月2日：3 次贡献" }).waitFor();
       await page.getByRole("combobox", { name: "语言", exact: true }).selectOption("en-US");
     }
     await session.detach();
@@ -193,7 +194,7 @@ test("FP060 FP058 template slots can be created and moved by keyboard while writ
     const { page } = browser;
     await page.goto(`${fixture.origin}/recipe-types?editor=template-edit&publicId=recipetype1&templatePublicId=template1`);
     await page.getByLabel("Template key", { exact: true }).waitFor();
-    const add = page.getByRole("button", { name: "Add · Input", exact: true });
+    const add = page.getByRole("button", { name: /^Add · Input \(/ });
     await add.focus();
     await page.keyboard.press("Enter");
     const slot = page.getByRole("application", { name: "Visual canvas", exact: true }).getByRole("button");
@@ -203,7 +204,7 @@ test("FP060 FP058 template slots can be created and moved by keyboard while writ
     await page.keyboard.press("ArrowRight");
     assert.equal(Number(await page.getByLabel("X", { exact: true }).inputValue()), beforeX + 1);
     await page.getByRole("button", { name: "Output", exact: true }).click();
-    await page.getByRole("button", { name: "Add · Output", exact: true }).focus();
+    await page.getByRole("button", { name: /^Add · Output \(/ }).focus();
     await page.keyboard.press("Enter");
     const outputIndex = page.getByLabel("Output index", { exact: true });
     assert.equal(await outputIndex.inputValue(), "0");
@@ -212,14 +213,14 @@ test("FP060 FP058 template slots can be created and moved by keyboard while writ
     await outputIndex.fill("");
     assert.equal(await outputIndex.inputValue(), "");
     await page.getByRole("button", { name: "Catalyst", exact: true }).click();
-    await page.getByRole("button", { name: "Add · Catalyst", exact: true }).focus();
+    await page.getByRole("button", { name: /^Add · Catalyst \(/ }).focus();
     await page.keyboard.press("Enter");
     assert.equal(await slot.count(), 3);
     const save = page.getByRole("button", { name: "Save", exact: true });
     await save.click();
     await started.promise;
     assert.equal(await page.getByLabel("Template key", { exact: true }).isDisabled(), true);
-    assert.equal(await page.getByRole("button", { name: "Add · Catalyst", exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: /^Add · Catalyst \(/ }).isDisabled(), true);
     await page.locator("fieldset button.button-primary").last().evaluate(node => { (node as HTMLButtonElement).click(); (node as HTMLButtonElement).click(); });
     assert.equal(writes.length, 1);
     assert.deepEqual((writes[0].slots as Array<{role:string}>).map(item => item.role), ["input", "output", "catalyst"]);

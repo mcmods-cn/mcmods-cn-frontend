@@ -271,7 +271,7 @@ test("FP006 FP032 creator failed reads and account changes never expose a writab
   } finally { lateRead.resolve({ status: 403, error: "Controlled creator actor denied" }); write.resolve({ data: {} }); await browser.close(); }
 });
 
-test("FP014 PERF054 bounded history cursor traversal clears page data and isolates a new actor", { timeout: 30_000 }, async () => {
+test("FP014 PERF054 bounded history cursor traversal keeps the current page while loading and isolates a new actor", { timeout: 30_000 }, async () => {
   let account = "history-a";
   const oldPage = Promise.withResolvers<APIReply>();
   const oldStarted = Promise.withResolvers<void>();
@@ -294,11 +294,12 @@ test("FP014 PERF054 bounded history cursor traversal clears page data and isolat
     await page.getByText("Actor A first page", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await oldStarted.promise;
-    assert.equal(await page.getByText("Actor A first page", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("Actor A first page", { exact: true }).count(), 1);
     assert.equal(await page.getByText("No edit history yet.", { exact: true }).count(), 0, "loading a new cursor must not announce an empty history");
     account = "history-b";
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:history-b" })));
     await page.getByText("New actor first page", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Actor A first page", { exact: true }).count(), 0);
     oldPage.resolve({ data: { items: [row("late-a", "Late private history A")], limit: 50, hasMore: false, nextCursor: "" } });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await page.getByText("Late private history A", { exact: true }).count(), 0);

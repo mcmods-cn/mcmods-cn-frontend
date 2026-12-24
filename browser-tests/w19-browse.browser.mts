@@ -104,6 +104,7 @@ for (const locale of ["en-US", "zh-CN"]) test("M-372 long bilingual catalog fits
         await title.scrollIntoViewIfNeeded();
         await title.click(options);
         const opened = await popup;
+        await opened.waitForURL(fixture.origin + "/mods/sample");
         assert.equal(new URL(opened.url()).pathname, "/mods/sample");
         await opened.close();
       }

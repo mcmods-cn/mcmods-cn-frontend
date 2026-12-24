@@ -164,7 +164,10 @@ test("TEST023 actual shell and message center deduplicate echoes and refresh onl
     if (method === "PUT" && path.endsWith("/presence")) return { data: { online: true } };
     if (path.endsWith("/conv-b") && method === "GET") {
       calls.b++;
-      return { data: pageOf([message(url.searchParams.has("after") ? "b2" : "b1", "conv-b", url.searchParams.has("after") ? "B realtime arrival" : "B initial message")]) };
+      // Already-read messages isolate event invalidation from the separate
+      // visible-message receipt that refreshes both counts and conversations.
+      const current = message(url.searchParams.has("after") ? "b2" : "b1", "conv-b", url.searchParams.has("after") ? "B realtime arrival" : "B initial message");
+      return { data: pageOf([{ ...current, readAt: timestamp }]) };
     }
   });
   const { page } = browser;

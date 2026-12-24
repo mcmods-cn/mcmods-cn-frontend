@@ -832,7 +832,7 @@ function RuntimeLogsPanel({ token, title }: { token: string; title: string }) {
   }
 
   return (
-    <section className="surface rounded-lg p-4">
+    <section data-admin-filter className="surface rounded-lg p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">{title}</h2>

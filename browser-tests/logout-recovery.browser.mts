@@ -54,7 +54,8 @@ for (const committed of [false, true]) {
       assert.equal(identityReads, readsBeforeReload, "an unconfirmed sign-out cannot restore the original actor by reading the cookie");
       assert.equal(writes, 1, "no implicit replay on a reload or a second tab");
       await other.getByRole("button", { name: "Retry", exact: true }).click();
-      await Promise.all([page.waitForURL("**/login?next=/admin"), other.waitForURL("**/login?next=/admin")]);
+      const login = (url: URL) => url.pathname === "/login" && url.searchParams.get("next") === "/admin?panel=overview";
+      await Promise.all([page.waitForURL(login), other.waitForURL(login)]);
       assert.equal(writes, 2);
     } finally { firstReply.resolve(); await browser.close(); }
   });

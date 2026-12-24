@@ -54,8 +54,9 @@ test("TEST047 OCT03-FP001 unresolved reference types retry without resetting fil
     await panel(page, "unresolved-references", "content");
     await page.getByRole("alert").filter({ hasText: "Controlled reference types failure" }).waitFor();
     await page.getByRole("searchbox").fill("preserved-filter");
-    assert.equal(await page.getByRole("button", { name: "Retry", exact: true }).count(), 1, "failed type discovery needs an explicit retry entry point");
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    const retryTypes = page.getByRole("alert").filter({ hasText: "Controlled reference types failure" }).locator("..").getByRole("button", { name: "Retry" });
+    assert.equal(await retryTypes.count(), 1, "failed type discovery needs an explicit retry entry point");
+    await retryTypes.click();
     await page.waitForFunction(() => document.querySelectorAll('select option[value="skin"]').length === 1);
     assert.equal(typeReads, 2);
     assert.equal(await page.getByRole("searchbox").inputValue(), "preserved-filter");
@@ -162,7 +163,7 @@ test("TEST046 About failed reads and CAS conflicts protect the draft across inte
     const title = page.getByPlaceholder("Title", { exact: true });
     await title.fill("Unsaved administrator title");
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
-    await page.getByText("This content changed in another administrator session. Reload it and review the latest version before saving again.", { exact: true }).waitFor();
+    await page.getByRole("status").filter({ hasText: "This content changed in another administrator session. Reload it and review the latest version before saving again." }).waitFor();
     assert.equal(await title.inputValue(), "Unsaved administrator title");
     assert.deepEqual(writes, [{ title: "Unsaved administrator title", bodyMarkdown: "Original About body", publish: false, baseRevision: 11 }]);
     const readsBeforeSwitch = reads;
@@ -220,7 +221,7 @@ test("TEST046 changelog language drafts, publication flags and CAS remain stable
     assert.equal(await title.inputValue(), "Unsaved English changelog");
     assert.equal(await page.getByRole("checkbox", { name: "Publish", exact: true }).isChecked(), true);
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByText("This content changed in another administrator session. Reload it and review the latest version before saving again.", { exact: true }).waitFor();
+    await page.getByRole("status").filter({ hasText: "This content changed in another administrator session. Reload it and review the latest version before saving again." }).waitFor();
     assert.equal(writes.length, 1);
     assert.equal(writes[0].title, "Unsaved English changelog");
     assert.equal(writes[0].baseUpdatedAt, stamp);
@@ -261,11 +262,11 @@ test("FP034 public About content language rejects a late response from the previ
     const { page } = browser;
     await page.goto(`${fixture.origin}/site-affairs/about`);
     await started.promise;
+    const cancelled = page.waitForEvent("requestfailed", request => request.url().includes("/site-affairs/about?locale=en-US"));
     await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("zh-CN");
     await page.getByRole("heading", { name: "当前中文站务", exact: true }).waitFor();
-    const finished = page.waitForResponse(response => response.url().includes("/site-affairs/about?locale=en-US"));
+    assert.equal((await cancelled).failure()?.errorText, "net::ERR_ABORTED");
     old.resolve({ data: { code: "about", locale: "en-US", title: "Late previous English title", bodyMarkdown: "Late previous English body" } });
-    await (await finished).finished();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await page.getByRole("heading", { name: "Late previous English title", exact: true }).count(), 0);
     assert.equal(await page.getByRole("heading", { name: "当前中文站务", exact: true }).count(), 1);

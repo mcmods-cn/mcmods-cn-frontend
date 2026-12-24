@@ -561,7 +561,7 @@ test("PERF069 production parser refuses 600001 blocks while the page remains usa
   });
 });
 
-test("FS014 FS016 production first-person survives rebuild, blur stops movement and late cover/texture stays scoped", { timeout: 60_000 }, async (context) => {
+test("FS014 FS016 production first-person survives rebuild, blur stops movement and viewing never uploads a cover", { timeout: 60_000 }, async (context) => {
   await runAcceptance("production-first-person-and-late-resources", ["OCT02-FS-014", "OCT02-FS-016"], context.signal, async () => {
     const textureGate = Promise.withResolvers<void>();
     let textureRequests = 0;
@@ -570,20 +570,20 @@ test("FS014 FS016 production first-person survives rebuild, blur stops movement 
     try {
       await observeNativeRendering(browser.page, true);
       // A deliberately delayed texture can hold the document load event. The
-      // production canvas, native draws and encoded cover are our readiness gates.
+      // production canvas and native draws signal readiness.
       await browser.page.goto(`${fixture.origin}/blueprints/oct03-render-lifecycle`, { waitUntil: "domcontentloaded" });
       await waitDraw(browser.page, 0, 30);
       assert.ok(textureRequests > 0);
       await frames(browser.page, 3);
       assert.equal((await snapshot(browser.page)).pendingCovers, 0, "Geometry is interactive while texture-dependent capture waits");
       textureGate.resolve();
-      await browser.page.waitForFunction(() => window.oct03RenderObservation.pendingCovers === 1);
+      await browser.page.waitForFunction(() => window.oct03RenderObservation.contexts[0].liveTextures > 5);
       await browser.page.getByRole("button", { name: "Fullscreen", exact: true }).click();
       await browser.page.getByRole("button", { name: "First person", exact: true }).click();
       assert.equal(await browser.page.locator("canvas").first().evaluate(canvas => canvas.style.cursor), "crosshair");
       await browser.page.getByRole("button", { name: "Cull hidden faces", exact: true }).click();
       await waitDraw(browser.page, 0, 30);
-      await browser.page.waitForFunction(() => window.oct03RenderObservation.pendingCovers === 2);
+      await browser.page.waitForFunction(() => window.oct03RenderObservation.contexts[0].liveTextures > 5);
       assert.equal(await browser.page.locator("canvas").first().evaluate(canvas => canvas.style.cursor), "crosshair");
       assert.equal((await snapshot(browser.page)).contexts.length, 1);
       await browser.page.locator("canvas").first().click({ position: { x: 200, y: 200 } });
@@ -601,17 +601,12 @@ test("FS014 FS016 production first-person survives rebuild, blur stops movement 
       assert.deepEqual((await snapshot(browser.page)).contexts[0].viewMatrix, stopped, "Held W must no longer move the real camera after blur");
       await browser.page.keyboard.up("w");
       await browser.page.evaluate(() => document.exitPointerLock());
-      await browser.page.evaluate(() => window.oct03ReleaseCover(0));
       await frames(browser.page);
-      assert.equal(coverRequests, 0, "A superseded scene's genuine encoded cover must not upload");
-      await browser.page.waitForFunction(() => window.oct03RenderObservation.contexts[0].liveTextures > 5);
-      assert.equal((await snapshot(browser.page)).contexts.length, 1);
-      await Promise.all([
-        browser.page.waitForResponse(response => response.url().includes("/oss/uploads/presign") && response.status() === 200),
-        browser.page.evaluate(() => window.oct03ReleaseCover(1)),
-      ]);
-      assert.equal(coverRequests, 1, "The active renderer's genuine cover still completes");
-      return { samples: await snapshot(browser.page), textureRequests, coverRequests, blurMatrixStable: true, firstPersonPreserved: true, nativeEncodedCovers: 2, discardedLateCover: 1 };
+      const samples = await snapshot(browser.page);
+      assert.equal(samples.contexts.length, 1);
+      assert.equal(samples.encodedCovers, 0, "Viewing a blueprint must not regenerate a cover");
+      assert.equal(coverRequests, 0, "Viewing and rebuilding a scene must not upload a cover");
+      return { samples, textureRequests, coverRequests, blurMatrixStable: true, firstPersonPreserved: true, nativeEncodedCovers: samples.encodedCovers };
     } finally { textureGate.resolve(); await saveDiagnostic("production-first-person-and-late-resources", browser.page); await browser.close(); }
   });
 });

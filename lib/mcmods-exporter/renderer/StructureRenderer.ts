@@ -86,11 +86,12 @@ export class StructureRenderer {
     private readonly options: StructureRendererOptions = {},
   ) {
     this.scene.background = new THREE.Color(options.background ?? '#0d1310')
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: false,
-      powerPreference: 'high-performance',
-    })
+    // Let the viewer show its fallback when WebGL is disabled. Three logs a
+    // console error before throwing if it has to create a missing context.
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' })
+    if (!context) throw new Error('WebGL 2 is unavailable')
+    this.renderer = new THREE.WebGLRenderer({ canvas, context })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, options.maxPixelRatio ?? 2))
     this.canvas = this.renderer.domElement

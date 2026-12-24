@@ -108,6 +108,7 @@ for (const deviceScaleFactor of [1, 2]) test(`native skin and ${deviceScaleFacto
     await failed.waitFor();
     await failed.getByRole("button", { name: "common.retry" }).click();
     await page.waitForFunction(() => document.querySelectorAll("canvas").length === 2 && !document.body.textContent?.includes("entry.loadingModel") && !document.body.textContent?.includes("common.loading"));
+    await failed.waitFor({ state: "detached" });
     assert.equal(await page.getByRole("alert").count(), 0);
     assert.equal(reads.filter(path => path.includes("/textures/")).length, 3);
   } finally { await context.close(); }

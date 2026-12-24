@@ -146,9 +146,9 @@ test("FP084 GitHub-only automation preserves an empty compatibility source and r
     const projectId = "fp084p001";
     const base = `/api/v1/projects/plugin/${projectId}/automation`;
     const settings = [
-      { updateKind: "minecraft_versions", sourceType: "", interval: "quarter", enabled: false },
-      { updateKind: "changelog", sourceType: "github", interval: "never", enabled: false },
-      { updateKind: "site_downloads", sourceType: "github", interval: "never", enabled: false },
+      { updateKind: "minecraft_versions", sourceType: "", interval: "quarter", enabled: false, updatedAt: null },
+      { updateKind: "changelog", sourceType: "github", interval: "never", enabled: false, updatedAt: null },
+      { updateKind: "site_downloads", sourceType: "github", interval: "never", enabled: false, updatedAt: null },
     ];
     const browser = await fixture.page(request => {
       if (request.path === "/api/v1/content-projects/plugin/github-only") return { data: {

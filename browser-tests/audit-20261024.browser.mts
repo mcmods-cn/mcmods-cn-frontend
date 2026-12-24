@@ -143,7 +143,7 @@ test("REM-004 transient auth 429 offers explicit recovery using the existing coo
     await page.goto(`${fixture.origin}/recipe-types?recipePublicId=missing01`);
     await page.getByText("Sign-in status is temporarily unavailable. Retry after the server cooldown.", { exact: false }).waitFor();
     await page.getByRole("status").filter({ hasText: "Sign-in status" }).getByRole("button", { name: "Retry", exact: true }).click();
-    await page.getByRole("link", { name: "Recovered identity", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Recovered identity", exact: true }).waitFor();
     assert.equal(reads, 2);
   } finally { await browser.close(); }
 });
@@ -181,7 +181,7 @@ test("REM-002 Mod verification closes a rejected one-use challenge and preserves
     await dialog.getByRole("textbox").fill("4");
     await verify.click();
     await dialog.waitFor({ state: "hidden" });
-    await page.getByText("Synthetic verification was rejected", { exact: true }).waitFor();
+    await page.getByRole("status").filter({ hasText: "You no longer have permission to submit" }).waitFor();
     assert.equal(writes.length, 2);
     assert.equal(await primaryName.inputValue(), "Challenge Mod");
     await save.click();
@@ -216,7 +216,10 @@ test("Mod verification can reopen after the Turnstile script cannot load", { tim
       } };
     }
     return common(request);
-  });
+  }, { expectedFailures: [
+    { method: "POST", path: "/api/v1/mods", status: 428, count: 2 },
+    { method: "GET", path: "/turnstile/v0/api.js", status: "net::ERR_CONNECTION_FAILED", count: 2 },
+  ] });
   try {
     const { page } = browser;
     await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit", route => {
@@ -281,7 +284,7 @@ test("GR-008 import history renders the exact authorized revision, package, targ
 test("CMP-004 moderation UI approves, rejects and restores through explicit queue states", { timeout: 30_000 }, async () => {
   const decisions: string[] = [];
   const browser = await fixture.page(({ path, method, body, url }) => {
-    if (path === "/api/v1/admin/comments/pending") return { data: { items: [{ id: "comment1", body: url.searchParams.get("status") === "hidden" ? "Rejected comment" : "Pending comment", status: url.searchParams.get("status"), authorId: "ordinary1", createdAt: stamp, target: { type: "mod", key: "mod001", title: "Target Mod", url: "/mods/target-mod" } }] } };
+    if (path === "/api/v1/admin/comments/pending") return { data: { items: [{ id: "comment1", canApprove: true, canReject: true, canRestore: true, body: url.searchParams.get("status") === "hidden" ? "Rejected comment" : "Pending comment", status: url.searchParams.get("status"), authorId: "ordinary1", createdAt: stamp, target: { type: "mod", key: "mod001", title: "Target Mod", url: "/mods/target-mod" } }] } };
     if (path === "/api/v1/comments/comment1/review" && method === "PATCH") { decisions.push(JSON.parse(body).status); return { data: { status: decisions.at(-1) } }; }
   });
   try {
@@ -417,7 +420,7 @@ test("OSS-001 creator preview decodes authorized bytes, recovers expiration, and
     assert.equal(cropURLs.pending, 0, "both input and unused avatar preview URLs have been released");
     assert.equal(refreshes, 1);
     assert.equal(unsignedReads, 0);
-    await page.locator('main form').first().locator('button[type="submit"]').first().click();
+    await page.getByRole("button", { name: "Create", exact: true }).click();
     await page.getByText("Synthetic creator write barrier", { exact: true }).waitFor();
     assert.equal(saved?.avatarUrl, "https://oss.mcmods.cn/private-avatar.png");
     assert.equal(saved?.avatarFileId, "avatarfile01");
@@ -432,17 +435,19 @@ for (const locale of ["zh-CN", "zh-TW", "en-US", "ja-JP", "fr-FR", "de-DE", "es-
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${fixture.origin}/mods/comparemod/compare?before=before01&after=after01`);
     await page.locator("pre").first().waitFor();
-    const labels = await page.locator("main strong").allTextContents();
-    assert.equal(labels.length, 3);
+    const labels = await page.locator("main section h2").allTextContents();
+    assert.equal(labels.length, 2);
     assert.equal(labels.some(label => label.includes("mods.history.fields.")), false);
-    for (const row of await page.locator("main .grid").all()) {
+    for (const row of await page.locator("main section .grid").all()) {
       const children = row.locator(":scope > *");
-      if (await children.count() !== 3) continue;
+      assert.equal(await children.count(), 2);
       const first = await children.nth(0).boundingBox();
       const second = await children.nth(1).boundingBox();
       assert(first && second);
-      assert(first.x + first.width <= second.x + 0.5, "field labels must not overlap the value column");
+      assert(first.y + first.height <= second.y + 0.5, "mobile values must stack without overlap");
+      assert(second.x + second.width <= 390);
     }
+    assert.equal(await page.locator("main section strong").count(), 4);
   } finally { await browser.close(); }
 });
 
@@ -465,7 +470,7 @@ test("RPH-004 choosing a block preserves the unresolved item with identical Mine
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: "Cannot find the resource?", exact: true }).click();
     await dialog.getByRole("textbox", { name: "Enter a resource ID 1", exact: true }).fill("audit:shared");
-    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await dialog.getByRole("button", { name: "Add to selection", exact: true }).click();
     await dialog.getByRole("combobox", { name: "Resource type", exact: true }).selectOption("minecraft.block");
     await dialog.getByRole("button", { name: /Audit Block .*audit:shared/ }).click();
     assert.match(await dialog.innerText(), /Select: 2/);
@@ -524,25 +529,26 @@ test("RPH-001 changelog submission preserves the baseline read by the editor", {
 
 test("RPH-007 data-version links distinguish Mod versions and retain selected versions through navigation", { timeout: 30_000 }, async () => {
   const browser = await fixture.page(({ path }) => {
-    if (path === "/api/v1/mods/versionmod/content-resources/res001") return { data: { publicId: "res001", canonicalId: "audit:versioned", kindCode: "minecraft.item", capabilities: { editResource: false }, details: [], versions: ["1.0.0", "2.0.0"].map((modVersion, index) => ({ publicId: `version000${index + 1}`, label: "1.20.1 · fabric", minecraftVersions: ["1.20.1"], loaders: ["fabric"], modVersion, sourceKind: "manual", hasDetail: false })) } };
+    if (path === "/api/v1/mods/versionmod/content-resources/res001") return { data: { publicId: "res001", canonicalId: "audit:versioned", kindCode: "minecraft.item", capabilities: { editResource: false }, details: [], versions: ["1.0.0", "2.0.0"].map((modVersion, index) => ({ publicId: `version0${index + 1}`, label: "1.20.1 · fabric", minecraftVersions: ["1.20.1"], loaders: ["fabric"], modVersion, sourceKind: "manual", hasDetail: false })) } };
+    if (path.startsWith("/api/v1/comment-targets/mod_resource/")) return { data: { items: [], hasMore: false, nextCursor: "", capabilities: { canCreate: false } } };
     if (path === "/api/v1/mods/versionmod/content-resources/res001/similar") return { data: { groupId: "", items: [] } };
     if (path === "/api/v1/content-metrics/res001" || path === "/api/v1/content-metrics/res001/view") return { status: 404, error: "Synthetic untracked resource" };
   });
   try {
     const { page } = browser;
-    await page.goto(`${fixture.origin}/mods/versionmod/resources/res001?version=version0001`);
+    await page.goto(`${fixture.origin}/mods/versionmod/resources/res001?version=version01`);
     const first = page.getByRole("link", { name: "1.0.0 · 1.20.1 · fabric", exact: true });
     const second = page.getByRole("link", { name: "2.0.0 · 1.20.1 · fabric", exact: true });
     await second.waitFor();
     assert.equal(await first.getAttribute("aria-current"), "page");
     await second.click();
-    await page.waitForURL(url => url.searchParams.get("version") === "version0002");
+    await page.waitForURL(url => url.searchParams.get("version") === "version02");
     assert.equal(await second.getAttribute("aria-current"), "page");
     await page.reload();
     await second.waitFor();
     assert.equal(await second.getAttribute("aria-current"), "page");
     await page.goBack();
-    await page.waitForURL(url => url.searchParams.get("version") === "version0001");
+    await page.waitForURL(url => url.searchParams.get("version") === "version01");
     await first.and(page.locator('[aria-current="page"]')).waitFor();
     assert.equal(await first.getAttribute("aria-current"), "page");
   } finally { await browser.close(); }
@@ -606,7 +612,7 @@ for (const failure of ["401", "invalid-header"]) test(`DGR-002 actual browser ac
     oldResponse.resolve(failure === "401" ? { status: 401, error: "Synthetic expired A session" } : { data: { items: [], limit: 50, hasMore: false, nextCursor: "" }, headers: { "x-mcmods-auth-state": "invalid" } });
     await (await late).finished();
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-    assert.equal(await page.getByRole("link", { name: "Session B", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("button", { name: "Session B", exact: true }).count(), 1);
     assert.equal(await page.getByText("Current session B content", { exact: true }).count(), 1);
     assert.equal(authReads, 2);
   } finally { oldResponse.resolve({ status: 401, error: "Synthetic test teardown" }); await switcher.close(); await browser.close(); }
@@ -626,7 +632,7 @@ test("CMP-004 moderation keyset pagination retains failed pages and does not ski
       const after = Number(cursor.replace("after-", "")) || 0;
       const all = status === "hidden" ? [] : Array.from({ length: 105 }, (_, index) => index + 1).filter(index => index > after && !removed.has(`comment${index}`));
       const page = all.slice(0, 50);
-      const items = page.map(index => ({ id: `comment${index}`, body: `Pending row ${index}`, authorId: "otherauthor1", status, createdAt: stamp, target: { type: "mod", key: "targetmod1", title: "Target Mod", url: "/mods/target-mod" } }));
+      const items = page.map(index => ({ id: `comment${index}`, canApprove: true, body: `Pending row ${index}`, authorId: "otherauthor1", status, createdAt: stamp, target: { type: "mod", key: "targetmod1", title: "Target Mod", url: "/mods/target-mod" } }));
       return { data: { items, hasMore: all.length > 50, nextCursor: all.length > 50 ? `after-${page.at(-1)}` : "" } };
     }
     if (path === "/api/v1/comments/comment1/review" && method === "PATCH") { assert.equal(JSON.parse(body).status, "approved"); removed.add("comment1"); return { data: { status: "approved" } }; }

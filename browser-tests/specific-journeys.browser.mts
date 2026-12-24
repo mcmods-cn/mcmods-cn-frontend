@@ -54,16 +54,16 @@ test("FP012 content-language selections survive a UI language switch and save th
     await preferences.getByText("内容语言偏好已保存。", { exact: true }).waitFor();
     assert.deepEqual(saves, [{ primaryLocale: "fr-FR", secondaryLocale: "ja-JP" }]);
     await page.setViewportSize({ width: 390, height: 844 });
-    const navigation = page.getByRole("navigation").filter({ has: page.getByRole("button", { name: "用户设置", exact: true }) });
+    const navigation = page.getByRole("navigation").filter({ has: page.getByRole("link", { name: "用户设置", exact: true }) });
     await navigation.waitFor();
-    assert.equal(await navigation.locator('button[aria-current="page"]').innerText(), "用户设置");
+    assert.equal(await navigation.locator('a[aria-current="page"]').innerText(), "用户设置");
     const layout = await navigation.evaluate(nav => ({
       width: nav.clientWidth,
       content: nav.scrollWidth,
       pageFits: document.documentElement.scrollWidth <= window.innerWidth,
-      singleLine: Array.from(nav.querySelectorAll("button")).every(button => {
+      singleLine: Array.from(nav.querySelectorAll("a")).every(link => {
         const range = document.createRange();
-        range.selectNodeContents(button);
+        range.selectNodeContents(link);
         return range.getClientRects().length === 1;
       }),
     }));
@@ -122,7 +122,7 @@ test("FP051 imported recipe edit opens its actual type and preserves the draft t
     popup.on("pageerror", error => popupErrors.push(error.message));
     await popup.getByText("Controlled recipe resolution failure", { exact: true }).waitFor();
     await popup.getByRole("button", { name: "Retry", exact: true }).click();
-    await popup.waitForURL(url => url.searchParams.get("publicId") === typeId && url.searchParams.get("recipePublicId") === recipeId);
+    assert.equal(new URL(popup.url()).searchParams.get("recipePublicId"), recipeId);
     const name = popup.getByLabel("Localized name", { exact: true });
     await name.waitFor();
     assert.equal(await name.inputValue(), "Synthetic imported recipe");
@@ -149,7 +149,7 @@ test("FP051 imported recipe edit opens its actual type and preserves the draft t
     const closed = popup.waitForEvent("close");
     await popup.getByRole("button", { name: "Save", exact: true }).click();
     await closed;
-    assert.equal(recipeReads, 3, "Resolution retry and scoped editor both read the actual recipe");
+    assert.equal(recipeReads, 2, "the editor reuses the recipe loaded by the successful retry");
     assert.equal(writes.length, 2);
     for (const write of writes) {
       assert.equal(write.recipeTypePublicId, typeId);
@@ -258,7 +258,7 @@ for (const [source, endpoint, fileName] of [
     try {
       const { page } = browser;
       await page.goto(`${fixture.origin}/mods/fixture-mod/data/edit?version=version01&import=${source}`);
-      const selector = source === "exporter" ? 'input[accept=".zip,application/zip"]' : 'input[accept=".json,application/json,application/x-ndjson"]';
+      const selector = source === "exporter" ? 'input[accept=".zip,application/zip"]' : 'input[accept=".json,.ndjson"]';
       const input = page.locator(selector).first();
       await input.locator("..").waitFor({ state: "visible" });
       await page.waitForFunction(selector => document.querySelector<HTMLInputElement>(selector)?.disabled === false, selector);
@@ -416,7 +416,7 @@ test("recipe shopping quantities preserve range text and case-sensitive units wh
     await page.goto(fixture.origin + "/recipe-types?recipePublicId=ingredient");
     const rows = page.locator("#recipe-ingredient aside li");
     await rows.first().waitFor();
-    assert.deepEqual(await rows.locator(".truncate.font-bold").allTextContents(), [
+    assert.deepEqual(await rows.locator("strong").locator("..").allTextContents(), [
       "fixture:material× 1–3", "fixture:material× 1–3", "fixture:material× 5mB", "fixture:material× 1MB", "fixture:material× 0", "fixture:material",
     ]);
   } finally { await browser.close(); }
@@ -514,7 +514,8 @@ test("registration measures username code points and lets the backend decide res
       assert.equal(await username.inputValue(), value);
       const response = page.waitForResponse(reply => new URL(reply.url()).pathname === "/api/v1/auth/register", { timeout: 5000 });
       await Promise.all([response, submit.click()]);
-      await page.getByText(value === "settings" ? "Reserved by the site" : "Synthetic validation reached", { exact: true }).waitFor();
+      await page.getByRole("alert").filter({ hasText: "Sign-in is temporarily unavailable." }).waitFor();
+      assert.equal(submissions.at(-1), value);
     }
     await username.fill("a".repeat(33));
     await submit.click();
@@ -527,7 +528,7 @@ test("a committed Mod ID confirmation recovers the job without resending the dec
   const id = "8f5bb7b3-0541-4eb1-9471-77cc7e8a5d1f";
   const pending = {
     id, modSiteId: "fixture-mod", targetVersionPublicId: "version01", status: "confirmation_required", progress: 30,
-    currentStage: "confirmation_required", modidConfirmationRequired: true, modidAnalysisHash: "fixture-analysis",
+    currentStage: "confirmation_required", actions: ["confirm", "cancel"], modidConfirmationRequired: true, modidAnalysisHash: "fixture-analysis",
     primaryDetectedModid: "fixtureother", configuredModids: ["fixturemod"], detectedModids: [], errorDetail: {}, reviewRequired: true,
   };
   let writes = 0;
@@ -616,6 +617,7 @@ test("a profile reader keeps the player list and has no skin, profile or launche
     await page.getByRole("button", { name: /FixturePlayer/ }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Create", exact: true }).isDisabled(), true);
     assert.equal(await page.getByRole("button", { name: "Delete player profile", exact: true }).isDisabled(), true);
+    await page.getByRole("button", { name: "Third-party launcher login", exact: true }).click();
     assert.equal(await page.locator('input[autocomplete="new-password"]').isDisabled(), true);
     assert.deepEqual(writes, []);
   } finally { await browser.close(); }

@@ -80,7 +80,7 @@ test("CONT001 global resource form rejects non-object JSON without writing and c
     await page.getByLabel("Canonical ID", { exact: true }).fill("audit:manual");
     await page.getByLabel("Localized name", { exact: true }).fill("Ordinary manual resource");
     await page.getByLabel("Resource definition (JSON)", { exact: true }).fill("[]");
-    await page.getByRole("button", { name: "Create", exact: true }).first().click();
+    assert(await page.getByRole("button", { name: "Create", exact: true }).first().isDisabled());
     await page.getByText("Enter a valid JSON object for the resource definition.", { exact: true }).waitFor();
     assert.equal(writes.length, 0);
     await page.getByLabel("Resource definition (JSON)", { exact: true }).fill(JSON.stringify(document.definition));
@@ -91,7 +91,8 @@ test("CONT001 global resource form rejects non-object JSON without writing and c
     assert.equal(writes[0].canonicalId, "audit:manual");
     assert.deepEqual(writes[0].definition, document.definition);
     assert.equal(Object.hasOwn(writes[0], "baseRevisionId"), false);
-    assert.equal(await page.getByRole("button", { name: "Create", exact: true }).first().isDisabled(), true);
+    assert.equal(await page.getByLabel("Canonical ID", { exact: true }).count(), 0, "the submitted form is retired");
+    assert.equal(await page.getByText("Pending review", { exact: true }).count(), 1);
   } finally { await browser.close(); }
 });
 
