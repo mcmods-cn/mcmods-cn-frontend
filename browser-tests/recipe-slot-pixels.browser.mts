@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
@@ -129,11 +130,21 @@ test("Recipe icon pixels follow the draw rectangle while the keyboard and pointe
 // icon with the vanilla crafting output square. HTTP is a fixture here. The
 // separately maintained multipart journey verifies real import and publication.
 const archivePath = process.env.MCMODS_TEST_VANILLA_GEOMETRY_ZIP;
+const required = process.env.MCMODS_REQUIRE_VANILLA_GEOMETRY === "1";
+const version = process.env.MCMODS_TEST_VANILLA_GEOMETRY_VERSION;
+const checksum = process.env.MCMODS_TEST_VANILLA_GEOMETRY_SHA256;
+let realVerified = 0;
+after(() => console.log("recipe pixel coverage", {
+  required: required ? 2 : 1, optional: required ? 0 : 1, realVerified, realSkipped: Number(!archivePath && !required),
+}));
 test("A real vanilla torch flame is painted inside its crafting output slot", {
-  skip: archivePath ? false : "MCMODS_TEST_VANILLA_GEOMETRY_ZIP is unset",
+  skip: archivePath || required ? false : "MCMODS_TEST_VANILLA_GEOMETRY_ZIP is unset",
 }, async t => {
-  assert(archivePath);
+  assert(archivePath, "MCMODS_TEST_VANILLA_GEOMETRY_ZIP is mandatory on the licensed runner");
+  assert.equal(version, "1.20.1", "Provide the approved archive version");
+  assert(checksum && /^[a-f0-9]{64}$/i.test(checksum), "An independently pinned SHA-256 is required");
   const source = await readFile(archivePath);
+  assert.equal(createHash("sha256").update(source).digest("hex"), checksum.toLowerCase(), "Unexpected vanilla geometry archive");
   const index = "recipes/jei/categories.json", templates = "recipes/jei/templates/minecraft/crafting.json";
   const bindings = "recipes/jei/recipes/minecraft/crafting.json", icon = "icons/items/32/minecraft/torch.png";
   const meta = unzipSync(source, { filter: file => [index, templates, bindings].includes(file.name) });
@@ -167,5 +178,6 @@ test("A real vanilla torch flame is painted inside its crafting output slot", {
   }
   const pixels = await checkSlot({ canvas: category.canvas, background: images[template.background], icon: images[icon], slot, kind: "item" },
     slot.rect, (r, g, b) => flameColors.has(rgb(r, g, b)));
+  realVerified++;
   t.diagnostic(JSON.stringify(pixels));
 });

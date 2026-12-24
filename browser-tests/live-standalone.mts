@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { cp, readFile } from "node:fs/promises";
-import { request } from "node:http";
+import { prepareStandalone } from "./fixture.mts";
+import { readFile } from "node:fs/promises";
+import { createServer as createHTTP, request } from "node:http";
 import { createServer } from "node:https";
-import { createServer as reservePort } from "node:net";
+import { connect, createServer as reservePort, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 
 // The HTTPS listener passes bytes to the actual Go API or the production Next server.
@@ -15,7 +16,7 @@ export async function startLiveStandalone(origin: string, backend: string) {
   assert.equal(new URL(backend).hostname, "127.0.0.1");
   const credentials = { key: await readFile(process.env.MCMODS_LIVE_TLS_KEY!), cert: await readFile(process.env.MCMODS_LIVE_TLS_CERT!) };
   const next = new URL("../.next/standalone/", import.meta.url);
-  for (const dir of ["public/", ".next/static/"]) await cp(new URL("../" + dir, import.meta.url), new URL(dir, next), { recursive: true });
+  await prepareStandalone(fileURLToPath(next));
   const reservation = reservePort();
   reservation.listen(0, "127.0.0.1");
   await once(reservation, "listening");
@@ -35,7 +36,27 @@ export async function startLiveStandalone(origin: string, backend: string) {
     res.on("close", () => target.destroy());
     req.pipe(target);
   });
+  // Keep production DNS and CSP validation enabled. Only the two reserved
+  // example.test TLS authorities can connect to this loopback listener.
+  const tunnels = new Set<Socket>();
+  const forward = createHTTP((_request, response) => response.writeHead(403).end());
+  forward.on("connect", (req, socket, head) => {
+    if (!["api.example.test:443", "www.example.test:443"].includes(req.url ?? "")) return socket.destroy();
+    const upstream = connect(Number(address.port || 443), "127.0.0.1", () => {
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head.length) upstream.write(head);
+      socket.pipe(upstream).pipe(socket);
+    });
+    tunnels.add(upstream);
+    socket.on("error", () => upstream.destroy());
+    upstream.on("error", () => socket.destroy());
+    socket.on("close", () => upstream.destroy());
+    upstream.on("close", () => { tunnels.delete(upstream); socket.destroy(); });
+  });
   async function close() {
+    for (const tunnel of tunnels) tunnel.destroy();
+    forward.closeAllConnections();
+    if (forward.listening) await new Promise<void>(resolve => forward.close(() => resolve()));
     proxy.closeAllConnections();
     if (proxy.listening) await new Promise<void>(resolve => proxy.close(() => resolve()));
     if (child.exitCode === null && !child.signalCode) { const exited = once(child, "exit"); child.kill(); await exited; }
@@ -43,9 +64,12 @@ export async function startLiveStandalone(origin: string, backend: string) {
   try {
     proxy.listen(Number(address.port || 443), address.hostname);
     await once(proxy, "listening");
+    forward.listen(0, "127.0.0.1");
+    await once(forward, "listening");
+    const server = "http://127.0.0.1:" + (forward.address() as { port: number }).port;
     for (let attempt = 0; attempt < 100; attempt++) {
       if (child.exitCode !== null) throw new Error("Standalone exited during startup");
-      if ((await fetch(app + "/login").catch(() => null))?.ok) return close;
+      if ((await fetch(app + "/login").catch(() => null))?.ok) return { close, server };
       await new Promise(resolve => setTimeout(resolve, 200));
     }
     throw new Error("Standalone did not become ready");

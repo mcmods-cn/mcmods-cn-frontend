@@ -97,7 +97,8 @@ test("M-182 M-183 M-184 M-242 M-1372 M-1544 grant selection survives neither a r
     }
     await fits(page);
     await button(page, "Save permission group").click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Close" }).click();
+    await page.getByRole("status").filter({ hasText: /saved/i }).first().waitFor();
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
     assert.deepEqual(writes, ["PUT"]);
     assert.deepEqual(roles[0].permissionEntries.map(entry => entry.code), ["logs.read", "fixture.two", "fixture.one"]);
     assert.equal(await page.locator('input[type=checkbox]:checked').count(), 0);

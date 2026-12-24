@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
 
@@ -50,6 +50,8 @@ export function AdminUnresolvedReferences({ token }: { token: string }) {
   const [type, setType] = useState("");
   const [status, setStatus] = useState("pending");
   const [cursor, setCursor] = useState("");
+  const requestedHistory = useRef<string[]>([]);
+  const [committedCursor, setCommittedCursor] = useState("");
   const [cursorHistory, setCursorHistory] = useState<string[]>([]);
   const [result, setResult] = useState<UnresolvedReferencePage>({ items: [], limit: 50, hasMore: false, nextCursor: "" });
   const [referenceTypes, setReferenceTypes] = useState<string[]>([]);
@@ -63,7 +65,8 @@ export function AdminUnresolvedReferences({ token }: { token: string }) {
 
   function resetPagination() {
     setCursor("");
-    setCursorHistory([]);
+    requestedHistory.current = [];
+    setCursorHistory([]); setCommittedCursor(""); setResult({ items: [], limit: 50, hasMore: false, nextCursor: "" });
     setLoading(true);
 		setRequestVersion((current) => current + 1);
   }
@@ -94,6 +97,7 @@ export function AdminUnresolvedReferences({ token }: { token: string }) {
     apiRequest<UnresolvedReferencePage>(`/api/v1/admin/unresolved-references?${parameters}`, { signal: controller.signal }, token)
       .then((value) => {
 				if (!active) return;
+        setCommittedCursor(cursor); setCursorHistory(requestedHistory.current);
         setResult(value);
         setError("");
       })
@@ -114,13 +118,15 @@ export function AdminUnresolvedReferences({ token }: { token: string }) {
 	function previousPage() {
 		const history = cursorHistory.slice();
 		const previousCursor = history.pop() || "";
-		setCursorHistory(history);
+		requestedHistory.current = history;
+    setRequestVersion(current => current + 1);
 		setCursor(previousCursor);
 		setLoading(true);
 	}
 	function nextPage() {
 		if (!result.nextCursor) return;
-		setCursorHistory([...cursorHistory, cursor]);
+		requestedHistory.current = [...cursorHistory, committedCursor];
+    setRequestVersion(current => current + 1);
 		setCursor(result.nextCursor);
 		setLoading(true);
 	}
@@ -143,6 +149,7 @@ export function AdminUnresolvedReferences({ token }: { token: string }) {
     </header>
 
     {error ? <p className="m-5 rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]" role="alert">{error}</p> : null}
+    {error && <button className="button-secondary focus-ring m-5" disabled={loading} onClick={() => { setLoading(true); setRequestVersion(current => current + 1); }}>{t("common.retry")}</button>}
     {referenceTypesError ? <div className="m-5"><p className="rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]" role="alert">{referenceTypesError}</p><button className="button-secondary focus-ring mt-3" disabled={referenceTypesLoading} type="button" onClick={() => setReferenceTypesAttempt((current) => current + 1)}>{t("common.retry")}</button></div> : null}
     {loading ? <p className="grid min-h-52 place-items-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
     {!loading && !result.items.length ? <p className="grid min-h-52 place-items-center text-sm text-[var(--muted)]">{t("admin.unresolved.empty")}</p> : null}

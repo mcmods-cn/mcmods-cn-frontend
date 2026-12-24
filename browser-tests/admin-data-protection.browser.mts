@@ -188,7 +188,7 @@ test("saving one changelog language keeps the other language on the same record 
     assert.equal(await title.inputValue(), "English");
     assert.equal(await body.inputValue(), "Body");
     await save.click();
-    await page.getByRole("button", { name: "Create", exact: true }).waitFor();
+    await form.getByRole("button", { name: "Create", exact: true }).waitFor();
     assert.deepEqual(writes.map(({ method, locale, title, baseUpdatedAt }) => [method, locale, title, baseUpdatedAt]), [
       ["POST", "zh-CN", "中文", undefined], ["PUT", "en-US", "English", version],
     ]);
@@ -414,7 +414,7 @@ test("a log reader can inspect retention policy without controls that write or c
   const browser = await fixture.page(({ path, method }) => {
     if (path === "/api/v1/auth/me") return { data: {
       id: "logread01", username: "Log reader", permissionVersion: 1, rbacVersion: 1, roleCodes: [],
-      permissionRules: ["admin.access", "activity.read", "log.read"].map(code => ({ code, allow: true, priority: 1 })),
+      permissionRules: ["admin.access", "log.read"].map(code => ({ code, allow: true, priority: 1 })),
     } };
     if (path === "/api/v1/admin/activity") return { data: { items: [] } };
     if ((path.startsWith("/api/v1/admin/activity-logs/") || path.startsWith("/api/v1/admin/logs/")) && method !== "GET") { writes.push(path); return { status: 403, error: "Read only" }; }
@@ -425,13 +425,12 @@ test("a log reader can inspect retention policy without controls that write or c
     } };
   });
   try {
-    await panel(browser.page, "activity-monitor", "monitoring");
+    await panel(browser.page, "activity-retention", "logs");
     const policy = browser.page.locator("section").filter({ has: browser.page.locator('input[value="90"]') }).last();
     await policy.locator('input[value="90"]').first().waitFor();
     assert.equal(await policy.locator('input[value="90"]').first().isDisabled(), true);
     assert.equal(await policy.getByRole("button", { name: "Save", exact: true }).count(), 0);
     assert.equal(await policy.getByRole("button", { name: "Preview cleanup", exact: true }).count(), 0);
-    await browser.page.locator('[data-admin-group="logs"]').click();
     await browser.page.locator('[data-admin-panel="logs-cleanup"]').click();
     const days = browser.page.getByRole("spinbutton", { name: "Default retention days" });
     await days.waitFor();
@@ -458,7 +457,7 @@ test("OCT02 invalid typed cleanup filters never request previews and changed fil
   });
   try {
     const { page } = browser;
-    await panel(page, "activity-monitor", "monitoring");
+    await panel(page, "activity-retention", "logs");
     const objects = page.getByRole("textbox", { name: /^Specific objects/ });
     await objects.fill("broken");
     await page.getByRole("button", { name: "Preview cleanup", exact: true }).click();
@@ -490,7 +489,7 @@ for (const canWrite of [false, true]) {
         settingsReads++;
         return { data: stored };
       }
-      if (path === "/api/v1/admin/oss/files") return { data: [{ id: "ossfile1", objectKey: "fixture/example.png", originalName: "example.png", source: "fixture", category: "project", sizeBytes: 10, scanStatus: "clean", createdAt: "2026-11-01T00:00:00Z" }] };
+      if (path === "/api/v1/admin/oss/files") return { data: { items: [{ id: "ossfile1", objectKey: "fixture/example.png", originalName: "example.png", source: "fixture", category: "project", sizeBytes: 10, scanStatus: "clean", createdAt: "2026-11-01T00:00:00Z" }], hasMore: false, nextCursor: "" } };
     });
     try {
       const { page } = browser;
@@ -598,7 +597,7 @@ test("conflicting Yggdrasil settings preserve the draft and rebase only explicit
     assert.equal(await service.inputValue(), "Local name");
     assert.equal(writes.length, 1);
     await save.click(); await page.getByText("Yggdrasil settings saved and applied.").waitFor();
-    assert.deepEqual(writes.map(write => [write.revision, write.serverName, write.maxTokens, write.rotatePrivateKey]), [[a, "Local name", 3, true], [b, "Local name", 8, true]]);
+    assert.deepEqual(writes.map(write => [write.revision, write.serverName, write.maxTokens, write.rotatePrivateKey]), [[a, "Local name", 3, true], [b, "Local name", 8, false]]);
   } finally { await browser.close(); }
 });
 
@@ -628,10 +627,15 @@ test("audit log page size reuses the applied filters and restarts its opaque cur
     await page.getByText("recovery/100/older:/+", { exact: true }).waitFor();
     await search.fill("unfinished");
     await page.getByRole("spinbutton").fill("25");
+    assert.equal(requests.length, 3);
+    assert(await page.getByText("recovery/100/older:/+", { exact: true }).isVisible());
+    await search.fill("recovery");
+    await page.getByRole("spinbutton").press("Enter");
     await page.getByText("recovery/25/first", { exact: true }).waitFor();
     const expected = { category: "admin_operation", limit: "25", q: "recovery", from: "2026-01-01", to: "2026-01-31", level: "warn", status: "503" };
     assert.deepEqual(Object.fromEntries(requests.at(-1)!), expected);
-    assert.equal(await search.inputValue(), "unfinished");
+    assert.equal(await search.inputValue(), "recovery");
+    await search.fill("unfinished");
     await page.getByRole("button", { name: "Load older logs" }).click();
     await page.getByText("recovery/25/older:/+", { exact: true }).waitFor();
     assert.deepEqual(Object.fromEntries(requests.at(-1)!), { ...expected, cursor: "older:/+" });

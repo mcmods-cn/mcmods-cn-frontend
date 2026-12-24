@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import { usePickerDialog, keepFocusInDialog } from "./picker-dialog-focus";
 import { ApiError } from "../_lib/api";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
@@ -111,6 +110,8 @@ type OSSConfig = {
   downloadUrlMode: string;
   allowedExtensions: string[];
   bucketAccessPolicy?: string;
+  requiredBucketAccessPolicy?: string;
+  bucketAccess?: { state: "private" | "unsafe" | "unknown"; reason: string; checkedAt: string };
   temporaryDownloadPolicy?: string;
 };
 
@@ -130,6 +131,7 @@ type OSSFile = {
   scanStatus: string;
   status: string;
   createdAt: string;
+  updatedAt: string;
 };
 
 type LogRow = Record<string, string | number | boolean | null | Record<string, unknown>>;
@@ -149,6 +151,9 @@ type RuntimeLogEntry = {
 };
 
 type RuntimeLogResponse = {
+  instanceId: string;
+  bootId: string;
+  hasMore: boolean;
   items: RuntimeLogEntry[];
   lastId: number;
   oldestId: number;
@@ -156,6 +161,7 @@ type RuntimeLogResponse = {
 };
 
 type LogRetentionConfig = {
+  revision: number;
   enabled: boolean;
   defaultDays: number;
   categoryDays: Record<string, number>;
@@ -327,7 +333,7 @@ function LocalizedTextPairEditor({
 
 function PanelShell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="surface rounded-lg p-4">
+    <section className="surface min-w-0 rounded-lg p-4">
       <h2 className="mb-3 text-lg font-bold">{title}</h2>
       {children}
     </section>
@@ -336,7 +342,7 @@ function PanelShell({ title, children }: { title: string; children: React.ReactN
 
 function ConfigBlock({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="surface rounded-lg p-4">
+    <section className="surface min-w-0 rounded-lg p-4">
       <h2 className="mb-3 text-lg font-bold">{title}</h2>
       <div className="space-y-2">{children}</div>
     </section>
@@ -353,10 +359,7 @@ function ConfigLine({ label, value }: { label: string; value: string | number })
 }
 
 function InlineMessage({ text }: { text: string }) {
-  useEffect(() => {
-    notifyAdminNotice(text);
-  }, [text]);
-  return null;
+  return text ? <p className="my-2 text-sm font-semibold wrap-anywhere" role="status" aria-live="polite" aria-atomic="true">{text}</p> : null;
 }
 
 function EmptyState({ text }: { text: string }) {
@@ -389,15 +392,15 @@ function AdminNoticeDialog({ notice, onClose }: { notice: AdminNotice | null; on
   return (
     <dialog ref={dialog} role="alertdialog" aria-labelledby="admin-notice-title" aria-describedby="admin-notice-message"
       onKeyDown={keepFocusInDialog} onCancel={onClose} className="m-auto w-[min(28rem,92vw)] rounded-lg bg-transparent text-[var(--foreground)] backdrop:bg-black/45">
-      <div className="surface w-full max-w-md rounded-lg p-6 text-center shadow-2xl">
+      <div className="surface flex max-h-[85dvh] w-full min-w-0 flex-col items-center rounded-lg p-5 text-center shadow-2xl wrap-anywhere">
         <div className={`mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full text-2xl font-black ${
           danger ? "bg-red-100 text-red-700" : "bg-[var(--accent-soft)] text-[var(--accent)]"
         }`}>
           !
         </div>
         <h2 id="admin-notice-title" className="text-xl font-bold">{notice.title || t("admin.noticeTitle")}</h2>
-        <p id="admin-notice-message" className="mt-3 text-sm leading-6 text-[var(--muted)] [overflow-wrap:anywhere]">{notice.message}</p>
-        <button className="button-primary focus-ring mt-5 min-w-32" type="button" onClick={onClose} autoFocus>
+        <p id="admin-notice-message" tabIndex={0} className="mt-3 w-full min-h-0 overflow-y-auto text-sm leading-6 text-[var(--muted)] [overflow-wrap:anywhere]">{notice.message}</p>
+        <button className="button-primary focus-ring mt-5 min-w-32 shrink-0" type="button" onClick={onClose} autoFocus>
           {t("common.close")}
         </button>
       </div>
@@ -409,7 +412,7 @@ function valueText(value: unknown) {
   return value ? "true" : "false";
 }
 
-function formatDateTime(value?: string) {
+function formatDateTime(value?: string, locale = typeof document === "undefined" ? undefined : document.documentElement.lang || undefined) {
   if (!value) {
     return "-";
   }
@@ -417,21 +420,21 @@ function formatDateTime(value?: string) {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return date.toLocaleString("zh-CN", {
+  return date.toLocaleString(locale, {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
-    minute: "2-digit",
+    minute: "2-digit", second: "2-digit", timeZoneName: "short",
   });
 }
 
-function displayCell(value: unknown) {
+function displayCell(value: unknown, locale?: string) {
   if (value === null || typeof value === "undefined") return "-";
   if (typeof value === "boolean") return value ? "true" : "false";
   if (typeof value === "object") return JSON.stringify(value);
   const text = String(value);
-  if (/^\d{4}-\d{2}-\d{2}T/.test(text)) return formatDateTime(text);
+  if (/^\d{4}-\d{2}-\d{2}T/.test(text)) return formatDateTime(text, locale);
   return text;
 }
 
@@ -638,8 +641,7 @@ function permissionSuggestions(permissions: Permission[], input: string, selecte
 function cleanError(error: unknown) {
   const message = error instanceof Error ? error.message : "Request failed";
   if (isPermissionError(error, message)) {
-    notifyPermissionDenied(message);
-    return "";
+    return message || "Permission denied";
   }
   if (message === "Failed to fetch") {
     return "后端不可用或请求失败";
@@ -650,8 +652,7 @@ function cleanError(error: unknown) {
 function cleanOSSError(error: unknown) {
   const message = error instanceof Error ? error.message : "Request failed";
   if (isPermissionError(error, message)) {
-    notifyPermissionDenied(message);
-    return "";
+    return message || "Permission denied";
   }
   if (message === "Failed to fetch") {
     return "OSS 直传请求失败。请检查阿里云 OSS Bucket 的 CORS 是否允许当前前端域名、PUT 方法以及 Content-Type / x-oss-forbid-overwrite 请求头。";

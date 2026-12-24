@@ -2,18 +2,27 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
-import { apiErrorMessage } from "../_lib/api-error.mts";
+import { ApiError, apiErrorMessage } from "../_lib/api-error.mts";
 import { useI18n } from "../_lib/i18n-provider";
-import { validateAntiAbuseSettings, type AntiAbusePolicy, type AntiAbuseSettings } from "../_lib/anti-abuse-settings.mts";
+import { validateAntiAbuseSettings, type AntiAbusePolicy, type RiskConfiguration, mergeRiskEdits, restrictionInput } from "../_lib/anti-abuse-settings.mts";
 
 type Overview = { counts: Record<string, Record<string, number>>; activeRestrictions: number; highRiskUsers: number; trend: Array<Record<string, unknown>>; challengePassed24h: number; challengeFailed24h: number; duplicateBlocked24h: number; verifiedCrawlerReads24h: number; unknownCrawlerReads24h: number };
-type RiskEvent = { id: string; username: string; action: string; objectKey: string; outcome: string; riskScore: number; rules: string[]; crawlerClass: string; disposition: string; createdAt: string };
+type RiskUser = { trustLevel: string; manuallyTrusted: boolean; riskScore: number; revision: number };
+type RestrictionPage = { items: Record<string, unknown>[]; actions: string[]; modes: Record<string, { requiresActions: boolean; global: boolean; defaultActions?: string[] }> };
+type RiskEvent = { revision: number; id: string; username: string; action: string; objectKey: string; outcome: string; riskScore: number; rules: string[]; crawlerClass: string; disposition: string; createdAt: string };
 
 export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWrite: boolean }) {
   const { locale, t } = useI18n();
   const numbers = new Intl.NumberFormat(locale);
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [settings, setSettings] = useState<AntiAbuseSettings | null>(null);
+  const [settings, setSettings] = useState<RiskConfiguration | null>(null);
+  const [base, setBase] = useState<RiskConfiguration>();
+  const [latest, setLatest] = useState<RiskConfiguration>();
+  const [restrictionOptions, setRestrictionOptions] = useState<RestrictionPage>();
+  const [trustId, setTrustId] = useState("");
+  const [trust, setTrust] = useState<RiskUser>();
+  const panel = useRef<HTMLFieldSetElement>(null);
+  const reads = useRef<AbortController | null>(null);
   const [events, setEvents] = useState<RiskEvent[]>([]);
   const [restrictions, setRestrictions] = useState<Array<Record<string, unknown>>>([]);
   const [botRules, setBotRules] = useState<Array<Record<string, unknown>>>([]);
@@ -23,60 +32,81 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
   const translation = useRef(t);
   useEffect(() => { translation.current = t; }, [t]);
 
-  const load = useCallback((signal?: AbortSignal) => Promise.all([
-    apiRequest<Overview>("/api/v1/admin/anti-abuse/overview", { signal }, token),
-    apiRequest<AntiAbuseSettings>("/api/v1/admin/anti-abuse/config", { signal }, token),
-    apiRequest<{ items: RiskEvent[] }>("/api/v1/admin/anti-abuse/events?limit=100", { signal }, token),
-    apiRequest<{ items: Array<Record<string, unknown>> }>("/api/v1/admin/anti-abuse/restrictions", { signal }, token),
-    apiRequest<{ items: Array<Record<string, unknown>> }>("/api/v1/admin/anti-abuse/bot-rules", { signal }, token),
-  ]).then(([nextOverview, nextSettings, nextEvents, nextRestrictions, nextBotRules]) => {
-    if (signal?.aborted) return;
-    setOverview(nextOverview); setSettings(nextSettings); setEvents(nextEvents.items); setRestrictions(nextRestrictions.items); setBotRules(nextBotRules.items);
-    setMessage("");
-  }).catch((error) => {
-    if (!signal?.aborted) setMessage(apiErrorMessage(error, translation.current, translation.current("antiAbuse.loadFailed")));
-  }), [token]);
+  function accept(value: RiskConfiguration) {
+    setBase(value); setSettings(value); setLatest(undefined);
+  }
+  const load = useCallback(async (scope: "all" | "events" | "restrictions" | "bots" = "all") => {
+    reads.current?.abort();
+    const controller = new AbortController();
+    reads.current = controller;
+    const { signal } = controller;
+    const get = async <T,>(name: string, apply: (value: T) => void) => {
+      const value = await apiRequest<T>("/api/v1/admin/anti-abuse/" + name, { signal }, token);
+      if (!signal.aborted) apply(value);
+    };
+    const results = await Promise.allSettled([
+      scope !== "bots" && get<Overview>("overview", setOverview),
+      scope === "all" && get<RiskConfiguration>("config", next => {
+        setBase(previous => previous ?? next);
+        setSettings(previous => previous ?? next);
+        setLatest(next);
+      }),
+      (scope === "all" || scope === "events") && get<{ items: RiskEvent[] }>("events?limit=100", value => setEvents(value.items)),
+      (scope === "all" || scope === "restrictions") && get<RestrictionPage>("restrictions", value => {
+        setRestrictions(value.items); setRestrictionOptions(value);
+      }),
+      (scope === "all" || scope === "bots") && get<{ items: Record<string, unknown>[] }>("bot-rules", value => setBotRules(value.items)),
+    ]);
+    const failure = results.find(result => result.status === "rejected");
+    if (!signal.aborted) setMessage(failure ? apiErrorMessage(failure.reason, translation.current, translation.current("antiAbuse.loadFailed")) : "");
+  }, [token, setBase, setSettings]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => { window.clearTimeout(timer); reads.current?.abort(); };
   }, [load]);
 
   async function runMutation(work: () => Promise<void>) {
     if (!canWrite || mutationPending.current) return;
     mutationPending.current = true;
+    reads.current?.abort();
     setBusy(true);
     setMessage("");
     try { await work(); }
-    catch (error) { setMessage(apiErrorMessage(error, translation.current, translation.current("antiAbuse.operationFailed"))); }
+    catch (error) {
+      if (error instanceof ApiError && error.code === "ANTI_ABUSE_CONFIG_CHANGED") setLatest((error.details as { current: RiskConfiguration }).current);
+      if (error instanceof ApiError && error.code === "RISK_STATE_CHANGED") setTrust(undefined);
+      if (error instanceof ApiError && error.code === "EVENT_REVIEW_CHANGED") await load("events");
+      setMessage(apiErrorMessage(error, translation.current, translation.current("antiAbuse.operationFailed")));
+    }
     finally { mutationPending.current = false; setBusy(false); }
   }
 
   async function saveSettings() {
     if (!settings) return;
     const validationError = validateAntiAbuseSettings(settings);
-    if (validationError) { setMessage(t(`antiAbuse.validation.${validationError}`)); return; }
+    if (validationError) { panel.current?.querySelector<HTMLInputElement>("input:invalid")?.focus(); setMessage(t(`antiAbuse.validation.${validationError}`)); return; }
     await runMutation(async () => {
-      setSettings(await apiRequest<AntiAbuseSettings>("/api/v1/admin/anti-abuse/config", { method: "PUT", body: JSON.stringify(settings) }, token));
+      const { revision: expectedRevision, ...fields } = settings;
+      accept(await apiRequest<RiskConfiguration>("/api/v1/admin/anti-abuse/config", { method: "PUT", body: JSON.stringify({ ...fields, expectedRevision }) }, token));
       setMessage(translation.current("antiAbuse.saved"));
     });
   }
 
   async function resetSettings() {
-    if (!window.confirm(t("antiAbuse.resetConfirm"))) return;
+    if (!settings || !window.confirm(t("antiAbuse.resetConfirm"))) return;
     await runMutation(async () => {
-      setSettings(await apiRequest<AntiAbuseSettings>("/api/v1/admin/anti-abuse/config/reset", { method: "POST" }, token));
+      accept(await apiRequest<RiskConfiguration>("/api/v1/admin/anti-abuse/config/reset", { method: "POST", body: JSON.stringify({ expectedRevision: settings.revision }) }, token));
       setMessage(translation.current("antiAbuse.resetDone"));
     });
   }
 
-  async function reviewEvent(id: string, disposition: "false_positive" | "confirmed_malicious" | "acknowledged") {
+  async function reviewEvent({ id, revision: expectedRevision }: RiskEvent, disposition: "false_positive" | "confirmed_malicious" | "acknowledged") {
     const note = window.prompt(t("antiAbuse.dispositionNote"), "");
     if (note === null) return;
     await runMutation(async () => {
-      await apiRequest(`/api/v1/admin/anti-abuse/events/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ disposition, note }) }, token);
-      await load();
+      await apiRequest(`/api/v1/admin/anti-abuse/events/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ expectedRevision, disposition, note }) }, token);
+      await load("events");
     });
   }
 
@@ -85,11 +115,8 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
     const form = event.currentTarget;
     const values = new FormData(form);
     await runMutation(async () => {
-      await apiRequest("/api/v1/admin/anti-abuse/restrictions", { method: "POST", body: JSON.stringify({
-        userId: values.get("userId"), mode: values.get("mode"), actions: String(values.get("actions") || "").split(",").map((v) => v.trim()).filter(Boolean),
-        durationMinutes: Number(values.get("durationMinutes")), reason: values.get("reason"), appealAllowed: values.get("appealAllowed") === "on",
-      }) }, token);
-      form.reset(); await load();
+      await apiRequest("/api/v1/admin/anti-abuse/restrictions", { method: "POST", body: JSON.stringify(restrictionInput(values)) }, token);
+      form.reset(); await load("restrictions");
     });
   }
 
@@ -98,7 +125,7 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
     if (!reason) return;
     await runMutation(async () => {
       await apiRequest(`/api/v1/admin/anti-abuse/restrictions/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ reason }) }, token);
-      await load();
+      await load("restrictions");
     });
   }
 
@@ -110,7 +137,7 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
       await apiRequest("/api/v1/admin/anti-abuse/bot-rules", { method: "POST", body: JSON.stringify({
         kind: values.get("kind"), label: values.get("label"), matcher: values.get("matcher"), token: values.get("botToken"),
       }) }, token);
-      form.reset(); await load();
+      form.reset(); await load("bots");
     });
   }
 
@@ -118,22 +145,27 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
     if (!window.confirm(t("antiAbuse.deleteRuleConfirm"))) return;
     await runMutation(async () => {
       await apiRequest(`/api/v1/admin/anti-abuse/bot-rules/${encodeURIComponent(id)}`, { method: "DELETE" }, token);
-      await load();
+      await load("bots");
     });
   }
 
   async function updateUserState(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
+    const path = "/api/v1/admin/anti-abuse/users/" + encodeURIComponent(trustId.trim());
     await runMutation(async () => {
-      await apiRequest(`/api/v1/admin/anti-abuse/users/${encodeURIComponent(String(values.get("userId")))}`, { method: "PATCH", body: JSON.stringify({
-        trustLevel: values.get("trustLevel"), riskScore: Number(values.get("riskScore")), manuallyTrusted: values.get("manuallyTrusted") === "on",
+      if (!trust) { setTrust(await apiRequest<RiskUser>(path, {}, token)); return; }
+      const result = await apiRequest<{ current: RiskUser }>(path, { method: "PATCH", body: JSON.stringify({
+        expectedRevision: trust.revision, trustLevel: values.get("trustLevel"),
+        riskScore: Number(values.get("riskScore")), manuallyTrusted: values.get("manuallyTrusted") === "on",
       }) }, token);
+      setTrust(result.current);
       setMessage(translation.current("antiAbuse.trustUpdated"));
     });
   }
 
-  return <div className="space-y-6">
+  const changed = base && latest && base.revision !== latest.revision;
+  return <div className="min-w-0 space-y-6 wrap-anywhere">
     {message ? <p className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold" role="status">{message}</p> : null}
     <section className="surface rounded-xl p-5">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">{t("antiAbuse.overview")}</h2><p className="text-sm text-[var(--muted)]">{t("antiAbuse.privacyHint")}</p></div><button className="button-secondary" disabled={busy} onClick={() => void load()} type="button">{t("common.refresh")}</button></div>
@@ -150,7 +182,13 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
       </div> : !message && <p role="status">{t("common.loading")}</p>}
     </section>
 
-    {settings ? <fieldset disabled={!canWrite || busy} className="surface rounded-xl p-5">
+    {changed && settings && <section role="alert" className="surface grid min-w-0 gap-2 p-4">
+      {t("admin.ai.configConflict")}
+      <pre className="max-h-60 overflow-auto">{JSON.stringify(latest, null, 2)}</pre>
+      <button className="button-secondary" disabled={busy} onClick={() => { setSettings(mergeRiskEdits(base, settings, latest)); setBase(latest); }}>{t("admin.ai.applyEdits")}</button>
+      <button className="button-secondary" disabled={busy} onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
+    </section>}
+    {settings ? <fieldset ref={panel} disabled={!canWrite || busy} className="surface min-w-0 rounded-xl p-5">
       <h2 className="text-xl font-black">{t("antiAbuse.rules")}</h2>
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         <Check label={t("antiAbuse.enabled")} checked={settings.enabled} onChange={(enabled) => setSettings({ ...settings, enabled })} />
@@ -176,20 +214,44 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
         <NumberField label={t("antiAbuse.temporaryBlockMinutes")} min={1} max={43200} value={settings.temporaryBlockMinutes} onChange={(temporaryBlockMinutes) => setSettings({ ...settings, temporaryBlockMinutes })} />
       </div>
       <h3 className="mt-5 font-black">{t("antiAbuse.policies")}</h3>
-      <div className="mt-3 overflow-x-auto"><table className="min-w-full text-left text-sm"><thead><tr><th>{t("antiAbuse.action")}</th>{policyFields.map((field) => <th className="min-w-32" key={field.key}>{t(`antiAbuse.policy.${field.key}`)}</th>)}</tr></thead><tbody>
-        {Object.entries(settings.policies).map(([action, policy]) => <tr className="border-t border-[var(--line)]" key={action}><td className="py-2 pr-3 font-mono">{action}</td>{policyFields.map((field) => <td className="pr-2" key={field.key}><input className="field w-28 py-1" min={field.min} max={field.max} step={1} type="number" value={policy[field.key]} onChange={(event) => setSettings({ ...settings, policies: { ...settings.policies, [action]: { ...policy, [field.key]: Number(event.target.value) } } })} /></td>)}</tr>)}
-      </tbody></table></div>
-      {canWrite && <div className="mt-4 flex gap-2"><button className="button-primary" disabled={busy} onClick={() => void saveSettings()} type="button">{t("antiAbuse.saveRules")}</button><button className="button-secondary" disabled={busy} onClick={() => void resetSettings()} type="button">{t("antiAbuse.resetRules")}</button></div>}
+      {Object.entries(settings.policies).map(([action, policy]) => (
+        <fieldset key={action} className="mt-4 grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-[var(--line)] p-3 sm:grid-cols-2 xl:grid-cols-4">
+          <legend className="max-w-full font-mono font-bold wrap-anywhere">{action}</legend>
+          {policyFields.map(field => <NumberField key={field.key} label={t(`antiAbuse.policy.${field.key}`)}
+            min={field.min} max={field.max} value={policy[field.key]} onChange={value => setSettings({
+              ...settings, policies: { ...settings.policies, [action]: { ...policy, [field.key]: value } },
+            })} />)}
+        </fieldset>
+      ))}
+      {canWrite && <div className="mt-4 flex flex-wrap gap-2">
+        <button className="button-primary focus-ring" disabled={busy || changed} onClick={() => void saveSettings()} type="button">{t("antiAbuse.saveRules")}</button>
+        <button className="button-secondary focus-ring" disabled={busy || changed} onClick={() => void resetSettings()} type="button">{t("antiAbuse.resetRules")}</button>
+      </div>}
     </fieldset> : null}
 
-    <section className="surface rounded-xl p-5"><h2 className="text-xl font-black">{t("antiAbuse.recentEvents")}</h2><div className="mt-4 overflow-x-auto"><table className="min-w-full text-left text-sm"><thead><tr><th>{t("antiAbuse.time")}</th><th>{t("antiAbuse.userAction")}</th><th>{t("antiAbuse.outcome")}</th><th>{t("antiAbuse.scoreRules")}</th><th>{t("antiAbuse.disposition")}</th></tr></thead><tbody>{events.map((item) => <tr className="border-t border-[var(--line)] align-top" key={item.id}><td className="whitespace-nowrap py-3">{new Date(item.createdAt).toLocaleString(locale)}</td><td><b>{item.username || t("antiAbuse.anonymous")}</b><div className="font-mono text-xs">{item.action}</div></td><td>{item.outcome}<div className="text-xs text-[var(--muted)]">{item.crawlerClass}</div></td><td>{item.riskScore}<div className="max-w-md text-xs text-[var(--muted)]">{item.rules?.join(", ")}</div></td><td>{canWrite && <div className="flex flex-wrap gap-1"><button className="button-secondary px-2 py-1" disabled={busy} onClick={() => void reviewEvent(item.id, "false_positive")}>{t("antiAbuse.falsePositive")}</button><button className="button-secondary px-2 py-1" disabled={busy} onClick={() => void reviewEvent(item.id, "confirmed_malicious")}>{t("antiAbuse.malicious")}</button></div>}<small>{item.disposition}</small></td></tr>)}</tbody></table></div></section>
-
-    {canWrite && <section className="grid gap-6 xl:grid-cols-2">
-      <form className="surface rounded-xl p-5" onSubmit={createRestriction}><fieldset disabled={busy} className="contents"><h2 className="text-xl font-black">{t("antiAbuse.manualRestriction")}</h2><div className="mt-4 grid gap-3"><input className="field" name="userId" placeholder={t("antiAbuse.userId")} required /><select className="field" name="mode"><option value="cooldown">{t("antiAbuse.restrictionModes.cooldown")}</option><option value="challenge">{t("antiAbuse.restrictionModes.challenge")}</option><option value="moderation">{t("antiAbuse.restrictionModes.moderation")}</option><option value="no_comment">{t("antiAbuse.restrictionModes.no_comment")}</option><option value="no_review">{t("antiAbuse.restrictionModes.no_review")}</option><option value="read_only">{t("antiAbuse.restrictionModes.read_only")}</option><option value="temporary_ban">{t("antiAbuse.restrictionModes.temporary_ban")}</option><option value="permanent_ban">{t("antiAbuse.restrictionModes.permanent_ban")}</option></select><input className="field" name="actions" placeholder={t("antiAbuse.actions")} /><input className="field" defaultValue={60} min={1} name="durationMinutes" type="number" /><textarea className="field" minLength={3} name="reason" placeholder={t("antiAbuse.reason")} required /><label><input defaultChecked name="appealAllowed" type="checkbox" /> {t("antiAbuse.appealAllowed")}</label><button className="button-primary" type="submit">{t("antiAbuse.addRestriction")}</button></div></fieldset></form>
-      <form className="surface rounded-xl p-5" onSubmit={createBotRule}><fieldset disabled={busy} className="contents"><h2 className="text-xl font-black">{t("antiAbuse.botRules")}</h2><div className="mt-4 grid gap-3"><select className="field" name="kind"><option value="allowed_bot">{t("antiAbuse.botKinds.allowed_bot")}</option><option value="monitoring_bot">{t("antiAbuse.botKinds.monitoring_bot")}</option><option value="blocked_bot">{t("antiAbuse.botKinds.blocked_bot")}</option><option value="ip_allow">{t("antiAbuse.botKinds.ip_allow")}</option><option value="ip_block">{t("antiAbuse.botKinds.ip_block")}</option></select><input className="field" name="label" placeholder={t("antiAbuse.botRuleName")} required /><input className="field" name="matcher" placeholder={t("antiAbuse.botMatcher")} /><input className="field" name="botToken" type="password" autoComplete="off" placeholder={t("antiAbuse.botToken")} /><button className="button-primary" type="submit">{t("antiAbuse.saveBotRule")}</button></div></fieldset></form>
-      <form className="surface rounded-xl p-5" onSubmit={updateUserState}><fieldset disabled={busy} className="contents"><h2 className="text-xl font-black">{t("antiAbuse.trust")}</h2><div className="mt-4 grid gap-3"><input className="field" name="userId" placeholder={t("antiAbuse.userId")} required /><select className="field" name="trustLevel"><option value="normal">{t("antiAbuse.trustLevels.normal")}</option><option value="new">{t("antiAbuse.trustLevels.new")}</option><option value="trusted">{t("antiAbuse.trustLevels.trusted")}</option><option value="high_risk">{t("antiAbuse.trustLevels.high_risk")}</option><option value="restricted">{t("antiAbuse.trustLevels.restricted")}</option></select><input className="field" defaultValue={0} max={1000} min={0} name="riskScore" type="number" /><label><input name="manuallyTrusted" type="checkbox" /> {t("antiAbuse.manualTrust")}</label><button className="button-primary" type="submit">{t("antiAbuse.updateTrust")}</button></div></fieldset></form>
+    <section className="surface min-w-0 rounded-xl p-5">
+      <h2 className="text-xl font-black">{t("antiAbuse.recentEvents")}</h2>
+      {events.map(item => <RiskEventRow key={item.id} item={item} busy={busy} review={canWrite ? reviewEvent : undefined} />)}
+    </section>
+    {canWrite && <section className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2">
+      <form className="surface min-w-0 rounded-xl p-5" onSubmit={createRestriction}>
+        <RestrictionFields busy={busy} options={restrictionOptions} />
+      </form>
+      <form className="surface min-w-0 rounded-xl p-5" onSubmit={createBotRule}>
+        <BotRuleFields busy={busy} />
+      </form>
+      <form className="surface min-w-0 rounded-xl p-5" onSubmit={updateUserState}>
+        <TrustFields busy={busy} id={trustId} onId={id => { setTrustId(id); setTrust(undefined); }} trust={trust} />
+      </form>
     </section>}
-    <section className="surface rounded-xl p-5"><h2 className="text-xl font-black">{t("antiAbuse.restrictionsAndBots")}</h2><div className="mt-3 grid gap-2">{restrictions.map((item) => <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--line)] p-3" key={String(item.public_id)}><span>{String(item.username || item.user_id)} · {String(item.mode)} · {String(item.reason)}</span>{canWrite && !item.lifted_at ? <button className="button-secondary" disabled={busy} onClick={() => void liftRestriction(String(item.public_id))}>{t("antiAbuse.lift")}</button> : null}</div>)}{botRules.map((item) => <div className="flex items-center justify-between gap-2 rounded border border-[var(--line)] p-3" key={String(item.public_id)}><span>{String(item.label)} · {String(item.kind)} · {t("antiAbuse.readOnly")}</span>{canWrite && <button className="button-secondary" disabled={busy} onClick={() => void deleteBotRule(String(item.public_id))}>{t("common.delete")}</button>}</div>)}</div></section>
+    <section className="surface rounded-xl p-5">
+      <h2 className="text-xl font-black">{t("antiAbuse.restrictionsAndBots")}</h2>
+      <div className="mt-3 grid gap-2">
+      {restrictions.map((item) => <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--line)] p-3" key={String(item.public_id)}>
+      <span>{String(item.username || item.user_id)} · {String(item.mode)} · {String(item.reason)}</span>{canWrite && item.state === "active" ? <button className="button-secondary" disabled={busy} onClick={() => void liftRestriction(String(item.public_id))}>{t("antiAbuse.lift")}</button> : null}</div>)}
+      {botRules.map((item) => <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--line)] p-3" key={String(item.public_id)}>
+      <span>{String(item.label)} · {String(item.kind)} · {t("antiAbuse.readOnly")}</span>{canWrite && <button className="button-secondary" disabled={busy} onClick={() => void deleteBotRule(String(item.public_id))}>{t("common.delete")}</button>}</div>)}</div>
+      </section>
   </div>;
 }
 
@@ -209,3 +271,77 @@ const policyFields: ReadonlyArray<{ key: keyof AntiAbusePolicy; min: number; max
 ];
 
 function NumberField({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) { return <label className="text-sm font-bold"><span>{label}</span><input className="field mt-1" min={min} max={max} step={1} type="number" value={value} onChange={(e) => onChange(Number(e.target.value))} /></label>; }
+
+function RiskEventRow({ item, busy, review }: { item: RiskEvent; busy: boolean; review?: (item: RiskEvent, disposition: "false_positive" | "confirmed_malicious") => void }) {
+  const { t, locale } = useI18n();
+  return <article className="mt-3 grid min-w-0 gap-2 border-t border-[var(--line)] py-3 text-sm md:grid-cols-3">
+    <div><time>{new Date(item.createdAt).toLocaleString(locale)}</time>
+      <p><b>{item.username || t("antiAbuse.anonymous")}</b> · {item.action}</p>{item.objectKey}</div>
+    <div>{item.outcome} · {item.crawlerClass}
+      <p>{t("antiAbuse.scoreRules")} · {item.riskScore} · {item.rules?.join(", ")}</p></div>
+    <div>{item.disposition}
+      {review && <div className="flex flex-wrap gap-2">
+        <button className="button-secondary" disabled={busy} onClick={() => review(item, "false_positive")}>{t("antiAbuse.falsePositive")}</button>
+        <button className="button-secondary" disabled={busy} onClick={() => review(item, "confirmed_malicious")}>{t("antiAbuse.malicious")}</button>
+      </div>}
+    </div>
+  </article>;
+}
+
+function RestrictionFields({ busy, options }: { busy: boolean; options?: RestrictionPage }) {
+  const { t } = useI18n();
+  const [mode, setMode] = useState("cooldown");
+  const rule = options?.modes?.[mode];
+  return <fieldset className="grid min-w-0 gap-3" disabled={busy}>
+    <h2 className="text-xl font-black">{t("antiAbuse.manualRestriction")}</h2>
+    <label>{t("antiAbuse.userId")}<input className="field" name="userId" required /></label>
+    <select className="field" aria-label={t("antiAbuse.manualRestriction")} name="mode" value={mode} onChange={e => setMode(e.target.value)}>
+      {Object.keys(options?.modes ?? {}).map(code => <option key={code} value={code}>{t("antiAbuse.restrictionModes." + code)}</option>)}
+    </select>
+    {!rule?.global && <label>{t("antiAbuse.actions")}
+      <input key={mode} className="field" name="actions" required={rule?.requiresActions} defaultValue={rule?.defaultActions?.join(",")} list="risk-actions" />
+      <datalist id="risk-actions">{options?.actions?.map(action => <option key={action} value={action} />)}</datalist>
+    </label>}
+    {mode !== "permanent_ban" && <label>{t("antiAbuse.duration")}
+      <input className="field" defaultValue={60} min={1} max={43200} required name="durationMinutes" type="number" /></label>}
+    <label>{t("antiAbuse.reason")}<textarea className="field" name="reason" required /></label>
+    <label><input defaultChecked name="appealAllowed" type="checkbox" /> {t("antiAbuse.appealAllowed")}</label>
+    <button className="button-primary" disabled={!rule} type="submit">{t("antiAbuse.addRestriction")}</button>
+  </fieldset>;
+}
+
+function BotRuleFields({ busy }: { busy: boolean }) {
+  const { t } = useI18n();
+  return <fieldset disabled={busy} className="min-w-0">
+    <h2 className="text-xl font-black">{t("antiAbuse.botRules")}</h2>
+    <div className="mt-4 grid gap-3">
+    <select className="field" name="kind">
+    <option value="allowed_bot">{t("antiAbuse.botKinds.allowed_bot")}</option>
+    <option value="monitoring_bot">{t("antiAbuse.botKinds.monitoring_bot")}</option>
+    <option value="blocked_bot">{t("antiAbuse.botKinds.blocked_bot")}</option>
+    <option value="ip_allow">{t("antiAbuse.botKinds.ip_allow")}</option>
+    <option value="ip_block">{t("antiAbuse.botKinds.ip_block")}</option>
+    </select>
+    <input className="field" name="label" placeholder={t("antiAbuse.botRuleName")} required />
+    <input className="field" name="matcher" placeholder={t("antiAbuse.botMatcher")} />
+    <input className="field" name="botToken" type="password" autoComplete="off" placeholder={t("antiAbuse.botToken")} />
+    <button className="button-primary" type="submit">{t("antiAbuse.saveBotRule")}</button>
+    </div>
+  </fieldset>;
+}
+
+function TrustFields({ busy, id, onId, trust }: { busy: boolean; id: string; onId: (value: string) => void; trust?: RiskUser }) {
+  const { t } = useI18n();
+  return <fieldset disabled={busy} className="grid min-w-0 gap-3">
+    <h2 className="text-xl font-black">{t("antiAbuse.trust")}</h2>
+    <label>{t("antiAbuse.userId")}<input className="field" required value={id} onChange={e => onId(e.target.value)} /></label>
+    {trust && <div className="grid gap-2" key={trust.revision}>
+      <label>{t("antiAbuse.trust")}<select className="field" name="trustLevel" defaultValue={trust.trustLevel}>
+        {["normal", "new", "trusted", "high_risk", "restricted"].map(code => <option key={code} value={code}>{t("antiAbuse.trustLevels." + code)}</option>)}
+      </select></label>
+      <label>{t("antiAbuse.scoreRules")}<input className="field" defaultValue={trust.riskScore} max={1000} min={0} name="riskScore" type="number" required /></label>
+      <label><input name="manuallyTrusted" type="checkbox" defaultChecked={trust.manuallyTrusted} /> {t("antiAbuse.manualTrust")}</label>
+    </div>}
+    <button className="button-primary" type="submit">{trust ? t("antiAbuse.updateTrust") : t("common.search")}</button>
+  </fieldset>;
+}

@@ -27,6 +27,7 @@ export async function contrast(element: Locator) {
     }, 0);
     const front = luminance(foreground);
     const back = luminance(background);
-    return { foreground, background, ratio: (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05) };
+    return { fontSize: getComputedStyle(target).fontSize, text: target.textContent?.trim().slice(0, 100),
+      computedTheme: document.documentElement.classList.contains("dark") ? "dark" : "light", foreground, background, ratio: (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05) };
   });
 }

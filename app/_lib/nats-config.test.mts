@@ -82,3 +82,21 @@ test("all eight UI dictionaries resolve NATS rollout messages", async () => {
     }
   }
 });
+
+test("M-178 preserves remote task changes and requires per-field decisions for overlaps and deletion", async () => {
+  const { mergeNATSTasks } = await import("./nats-config.mts");
+  const row = { code: "work", enabled: true, subject: "jobs", queueGroup: "q", maxConcurrent: 2, timeoutSeconds: 4 };
+  const mine = { ...row, maxConcurrent: 5 }, remote = { ...row, timeoutSeconds: 7 };
+  const added = { ...row, code: "new" };
+  const safe = mergeNATSTasks([row], [mine], [added, remote]);
+  assert(safe.ready);
+  assert.deepEqual(safe.tasks, [added, { ...remote, maxConcurrent: 5 }]);
+  const conflict = { ...remote, maxConcurrent: 3 };
+  assert(!mergeNATSTasks([row], [mine], [conflict]).ready);
+  assert.deepEqual(mergeNATSTasks([row], [mine], [conflict], { "work.maxConcurrent": "local" }).tasks, safe.tasks.slice(1));
+  assert(!mergeNATSTasks([row], [], [remote]).ready);
+  assert(!mergeNATSTasks([row], [mine], []).ready);
+  assert.deepEqual(mergeNATSTasks([row], [row], []).tasks, []);
+  assert(!mergeNATSTasks([row], [mine, row], []).ready);
+  assert(!mergeNATSTasks([], [{ ...row, code: " " }], []).ready);
+});

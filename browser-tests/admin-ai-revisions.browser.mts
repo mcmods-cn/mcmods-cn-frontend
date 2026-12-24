@@ -141,10 +141,12 @@ test("Concurrent AI editors compare the active revision and reapply only edited 
     assert.equal(await password(a.page).inputValue(),"synthetic-draft-value");
     await save(a.page).dispatchEvent("click");
     await a.page.getByRole("button",{name:"Compare with the latest settings"}).click();
-    const latest=a.page.getByRole("alert");
-    assert.equal(await latest.getByPlaceholder("Name",{exact:true}).inputValue(),"Remote title");
-    assert.equal(await latest.getByPlaceholder("Description",{exact:true}).inputValue(),"Other administrator's notes");
-    assert.equal(await latest.locator('input[type="password"]').inputValue(),"");
+    const latest=a.page.getByRole("alert").filter({ has: a.page.locator("details") });
+    const remote = JSON.parse(await latest.locator("pre").first().innerText());
+    assert.equal(remote.name, "Remote title");
+    assert.equal(remote.notes, "Other administrator's notes");
+    assert.equal(await latest.locator('input[type="password"]').count(), 0);
+    assert(!((await latest.innerText()).includes("synthetic-draft-value")));
     assert.equal(writes.length,2);
     await a.page.getByRole("button",{name:"Apply my edits"}).click();
     assert.equal(await a.page.getByPlaceholder("Description",{exact:true}).inputValue(),"Other administrator's notes");

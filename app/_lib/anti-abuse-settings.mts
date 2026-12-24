@@ -67,3 +67,30 @@ export function validateAntiAbuseSettings(settings: AntiAbuseSettings): AntiAbus
 function between(value: number, minimum: number, maximum: number) {
   return value >= minimum && value <= maximum;
 }
+
+export type RiskConfiguration = AntiAbuseSettings & { revision: number };
+
+export function mergeRiskEdits(base: RiskConfiguration, draft: RiskConfiguration, latest: RiskConfiguration) {
+  const result = structuredClone(latest);
+  for (const key of Object.keys(base) as (keyof RiskConfiguration)[]) {
+    if (key !== "revision" && key !== "policies" && base[key] !== draft[key]) Object.assign(result, { [key]: draft[key] });
+  }
+  for (const [action, policy] of Object.entries(draft.policies)) {
+    if (!result.policies[action]) continue;
+    for (const key of Object.keys(policy) as (keyof AntiAbusePolicy)[]) {
+      if (policy[key] !== base.policies[action]?.[key]) result.policies[action][key] = policy[key];
+    }
+  }
+  return result;
+}
+
+export function restrictionInput(values: Pick<FormData, "get">) {
+  const mode = String(values.get("mode"));
+  const actions = String(values.get("actions") || "").split(",").map(v => v.trim()).filter(Boolean);
+  return {
+    userId: values.get("userId"), mode,
+    actions: ["read_only", "temporary_ban", "permanent_ban"].includes(mode) ? undefined : actions,
+    durationMinutes: mode === "permanent_ban" ? undefined : Number(values.get("durationMinutes")),
+    reason: values.get("reason"), appealAllowed: values.get("appealAllowed") === "on",
+  };
+}

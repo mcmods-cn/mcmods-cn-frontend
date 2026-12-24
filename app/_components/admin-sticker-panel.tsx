@@ -271,7 +271,7 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
           <h2 className="text-xl font-black">{t("admin.stickers.createPack")}</h2>
           <input
             className="field font-mono"
-            pattern="[a-z0-9][a-z0-9_-]*"
+            pattern="[a-z0-9][a-z0-9_\-]*"
             placeholder="dogs"
             required
             value={packCode}
@@ -293,7 +293,7 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
           </select>
           <input
             className="field font-mono"
-            pattern="[a-z0-9][a-z0-9_-]*"
+            pattern="[a-z0-9][a-z0-9_\-]*"
             placeholder="happy"
             required
             value={stickerCode}

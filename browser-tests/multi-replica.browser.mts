@@ -16,7 +16,10 @@ test("two replicas of one standalone artifact resolve independent zones at runti
     try {
       const response = await browser.page.goto(fixture.origin + "/login");
       assert.ok(response);
-      assert.ok((await response.text()).includes("<title>" + zone + "</title>"));
+      const title = (await response.text()).match(/<title>([^<]+)<\/title>/)?.[1];
+      assert(title, "Login HTML must contain the localized, branded title");
+      assert.match(title, /^.+ \| /);
+      assert.equal(title.split(" | ").at(-1), zone);
       assert.equal((await (await browser.page.request.get(fixture.origin + "/authentication-write-config")).json()).apiBaseURL, "https://api.example.test");
     } finally { await browser.close(); }
   }

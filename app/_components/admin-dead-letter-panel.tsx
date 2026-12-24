@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
 
@@ -39,14 +39,18 @@ const initialFilters: DeadLetterFilters = { status: "unresolved", aggregateType:
 export function AdminDeadLetterPanel({ token, canReplay }: { token: string; canReplay: boolean }) {
   const { locale, t } = useI18n();
   const [draft, setDraft] = useState(initialFilters);
-  const [filters, setFilters] = useState(initialFilters);
+  const [request, setRequest] = useState({ filters: initialFilters, history: [""] });
+  const { filters } = request;
+  const lock = useRef(false);
+  const [receipt, setReceipt] = useState("");
+  const [failed, setFailed] = useState(false);
   const [cursorHistory, setCursorHistory] = useState<string[]>([""]);
   const [page, setPage] = useState<DeadLetterPage | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [replayingID, setReplayingID] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const cursor = cursorHistory[cursorHistory.length - 1] ?? "";
+  const cursor = request.history.at(-1) ?? "";
 
   const path = useMemo(() => {
     const parameters = new URLSearchParams();
@@ -61,18 +65,19 @@ export function AdminDeadLetterPanel({ token, canReplay }: { token: string; canR
   useEffect(() => {
     const controller = new AbortController();
     apiRequest<DeadLetterPage>(path, { signal: controller.signal }, token)
-      .then((value) => { if (!controller.signal.aborted) { setPage(value); setError(""); } })
+      .then((value) => { if (!controller.signal.aborted) { setPage(value); setCursorHistory(request.history); setFailed(false); setError(""); } })
       .catch((cause) => {
-        if (!controller.signal.aborted) setError(deadLetterError(cause));
+        if (!controller.signal.aborted) { setFailed(true); setError(deadLetterError(cause)); }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) { lock.current = false; setReplayingID(null); setLoading(false); }
       });
     return () => controller.abort();
-  }, [path, reloadKey, token]);
+  }, [path, request, reloadKey, token]);
 
   function applyFilters(event: FormEvent) {
     event.preventDefault();
+    if (lock.current) return;
     const aggregateType = draft.aggregateType.trim();
     const aggregateId = draft.aggregateId.trim();
     if (aggregateId && !aggregateType) {
@@ -81,22 +86,22 @@ export function AdminDeadLetterPanel({ token, canReplay }: { token: string; canR
     }
     setLoading(true);
     setError("");
-    setFilters({ status: draft.status, aggregateType, aggregateId });
-    setCursorHistory([""]);
+    setRequest({ filters: { status: draft.status, aggregateType, aggregateId }, history: [""] });
     setReloadKey(value => value + 1);
   }
 
   async function replay(item: DeadLetterItem) {
-    if (!canReplay || !window.confirm(t("admin.nats.deadLettersReplayConfirm", { eventId: item.eventId }))) return;
-    setReplayingID(item.id);
+    if (lock.current || loading || failed || item.failureStage === "quarantine" || !canReplay || !window.confirm(t("admin.nats.deadLettersReplayConfirm", { eventId: item.eventId }))) return;
+    lock.current = true; setReceipt(""); setReplayingID(item.id);
     setError("");
     try {
-      await apiRequest(`/api/v1/admin/infrastructure/dead-letters/${item.id}/replay`, { method: "POST" }, token);
+      const result = await apiRequest<{ eventId: string; deliveryId: string }>(`/api/v1/admin/infrastructure/dead-letters/${item.id}/replay`, { method: "POST" }, token);
+      setReceipt([result.eventId || item.eventId, result.deliveryId].filter(Boolean).join(" · "));
       setLoading(true);
       setReloadKey((value) => value + 1);
     } catch (cause) {
-      setError(deadLetterError(cause));
-    } finally {
+      setError(item.eventId + " · " + deadLetterError(cause));
+      lock.current = false;
       setReplayingID(null);
     }
   }
@@ -124,10 +129,12 @@ export function AdminDeadLetterPanel({ token, canReplay }: { token: string; canR
           {t("admin.nats.deadLettersAggregateId")}
           <input className="field mt-2" maxLength={200} value={draft.aggregateId} onChange={(event) => setDraft({ ...draft, aggregateId: event.target.value })} />
         </label>
-        <button className="button-secondary focus-ring self-end" type="submit">{t("common.search")}</button>
+        <button className="button-secondary focus-ring self-end" disabled={loading || replayingID !== null} type="submit">{t("common.search")}</button>
       </form>
-      {error ? <p className="mt-3 rounded-lg border border-[var(--danger)] p-3 text-sm text-[var(--danger)]">{error}</p> : null}
-      <div className="mt-4 grid gap-3">
+      {receipt && <p role="status" className="wrap-anywhere">{receipt}</p>}
+      {failed && <button className="button-secondary" disabled={loading} onClick={() => { setLoading(true); setReloadKey(v => v + 1); }}>{t("common.retry")}</button>}
+      {error ? <p role="alert" className="mt-3 rounded-lg border border-[var(--danger)] p-3 text-sm text-[var(--danger)]">{error}</p> : null}
+      <div className="mt-4 grid grid-cols-1 gap-3 wrap-anywhere">
         {page?.items.map((item) => (
           <article className="rounded-lg border border-[var(--line)] p-3" key={item.id}>
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -138,7 +145,7 @@ export function AdminDeadLetterPanel({ token, canReplay }: { token: string; canR
                 </p>
               </div>
               {item.status === "unresolved" && canReplay ? (
-                <button className="button-secondary focus-ring" disabled={replayingID === item.id} type="button" onClick={() => void replay(item)}>
+                <button className="button-secondary focus-ring" disabled={loading || failed || replayingID !== null || item.failureStage === "quarantine"} type="button" onClick={() => void replay(item)}>
                   {replayingID === item.id ? t("admin.nats.deadLettersReplaying") : t("admin.nats.deadLettersReplay")}
                 </button>
               ) : <span className="text-xs text-[var(--muted)]">{t(item.status === "replayed" ? "admin.nats.deadLettersReplayed" : "admin.nats.deadLettersUnresolved")}</span>}
@@ -151,11 +158,11 @@ export function AdminDeadLetterPanel({ token, canReplay }: { token: string; canR
         {loading ? <p className="text-sm text-[var(--muted)]">{t("common.loading")}</p> : null}
       </div>
       <div className="mt-4 flex items-center justify-between gap-3">
-        <button className="button-secondary focus-ring" disabled={loading || cursorHistory.length === 1} type="button" onClick={() => { setLoading(true); setCursorHistory((values) => values.slice(0, -1)); }}>
+        <button className="button-secondary focus-ring" disabled={loading || failed || replayingID !== null || cursorHistory.length === 1} type="button" onClick={() => { setLoading(true); setRequest({ filters, history: cursorHistory.slice(0, -1) }); }}>
           {t("common.previous")}
         </button>
         <span className="text-xs text-[var(--muted)]">{t("admin.nats.deadLettersPage", { page: cursorHistory.length })}</span>
-        <button className="button-secondary focus-ring" disabled={loading || !page?.hasMore || !page.nextCursor} type="button" onClick={() => { if (page?.nextCursor) { setLoading(true); setCursorHistory((values) => [...values, page.nextCursor]); } }}>
+        <button className="button-secondary focus-ring" disabled={loading || failed || replayingID !== null || !page?.hasMore || !page.nextCursor} type="button" onClick={() => { if (page?.nextCursor) { setLoading(true); setRequest({ filters, history: [...cursorHistory, page.nextCursor] }); } }}>
           {t("common.next")}
         </button>
       </div>

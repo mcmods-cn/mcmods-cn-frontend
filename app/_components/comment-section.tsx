@@ -326,7 +326,9 @@ function useCommentPublisher(auth: AuthSnapshot, targetType: CommentTargetType, 
       delete next[id];
       return next;
     });
-    setActive(current => current === id ? "" : current);
+    // If a new draft replaced the submitted snapshot, keep it open.
+    // An absent draft already resolves to no active reply.
+    if (!submitted) setActive(current => current === id ? "" : current);
   }
   const replies = {
     replyDraft, submitting, cooldown, message,

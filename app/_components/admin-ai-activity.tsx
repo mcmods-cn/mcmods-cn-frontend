@@ -10,10 +10,16 @@ import { aiTaskStatuses, aiTaskStatusLabel, aiTranslationTaskTypes } from "../_l
 import { useI18n } from "../_lib/i18n-provider";
 import { EmptyState, InlineMessage, cleanError, displayCell, type LogRow } from "./admin-console-shared";
 
+function costCNY(value: unknown, locale: string, unknown: string) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? new Intl.NumberFormat(locale, { style: "currency", currency: "CNY", minimumFractionDigits: 6, maximumFractionDigits: 6 }).format(value / 1_000_000)
+    : unknown;
+}
+
 type AIRequestBudgetRow = {
   provider: string;
   model: string;
-  state: "reserved" | "settled" | "usage_unknown";
+  state: "reserved" | "settled" | "usage_unknown" | "reconcile";
   requests: number;
   input_tokens: number;
   output_tokens: number;
@@ -43,8 +49,6 @@ export function AICostsPanel({ token }: { token: string }) {
   const byProvider = Array.isArray(stats?.byProvider) ? stats.byProvider as LogRow[] : [];
   const requestBudget = Array.isArray(stats?.requestBudget) ? stats.requestBudget as AIRequestBudgetRow[] : undefined;
   const tokenFormat = new Intl.NumberFormat(locale);
-  const costFormat = new Intl.NumberFormat(locale, { style: "currency", currency: "CNY", minimumFractionDigits: 6, maximumFractionDigits: 6 });
-
   return (
     <div className="grid gap-4">
       <section className="surface rounded-lg p-4">
@@ -59,16 +63,16 @@ export function AICostsPanel({ token }: { token: string }) {
         <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("admin.ai.requestBudgetDesc")}</p>
         {stats && !requestBudget ? <InlineMessage text={t("admin.ai.budgetUnavailable")} /> : null}
         {requestBudget ? <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
-          <thead><tr>{[t("admin.ai.provider"), t("admin.ai.model"), t("admin.status"), t("admin.ai.requestCount"), t("admin.ai.tokens"), t("admin.ai.cost"), t("admin.ai.reservedTokens"), t("admin.ai.reservedCost")].map((heading) => <th className="border-b border-[var(--line)] px-2 py-2" key={heading}>{heading}</th>)}</tr></thead>
+          <thead><tr>{[t("admin.ai.provider"), t("admin.ai.model"), t("admin.status"), t("admin.ai.requestCount"), t("admin.ai.tokens"), t("admin.ai.cost") + " (CNY)", t("admin.ai.reservedTokens"), t("admin.ai.reservedCost")].map((heading) => <th className="border-b border-[var(--line)] px-2 py-2" key={heading}>{heading}</th>)}</tr></thead>
           <tbody>{requestBudget.map((row) => <tr key={`${row.provider}/${row.model}/${row.state}`}>
             <td className="border-b border-[var(--line)] px-2 py-2">{row.provider}</td>
             <td className="border-b border-[var(--line)] px-2 py-2">{row.model}</td>
             <td className="border-b border-[var(--line)] px-2 py-2">{t(`admin.ai.requestStates.${row.state}`)}</td>
             <td className="border-b border-[var(--line)] px-2 py-2">{tokenFormat.format(row.requests)}</td>
             <td className="border-b border-[var(--line)] px-2 py-2">{row.state === "settled" ? `${tokenFormat.format(row.input_tokens)} / ${tokenFormat.format(row.output_tokens)}` : t("admin.ai.unknownUsage")}</td>
-            <td className="border-b border-[var(--line)] px-2 py-2">{row.state === "settled" ? costFormat.format(row.cost_micros / 1_000_000) : t("admin.ai.unknownUsage")}</td>
+            <td className="border-b border-[var(--line)] px-2 py-2">{row.state === "settled" ? costCNY(row.cost_micros, locale, t("admin.ai.unknownUsage")) : t("admin.ai.unknownUsage")}</td>
             <td className="border-b border-[var(--line)] px-2 py-2">{tokenFormat.format(row.reserved_tokens)}</td>
-            <td className="border-b border-[var(--line)] px-2 py-2">{costFormat.format(row.reserved_cost_micros / 1_000_000)}</td>
+            <td className="border-b border-[var(--line)] px-2 py-2">{costCNY(row.reserved_cost_micros, locale, t("admin.ai.unknownUsage"))}</td>
           </tr>)}</tbody>
         </table>{!requestBudget.length ? <EmptyState text={t("admin.logs.noRecords")} /> : null}</div> : null}
       </section>
@@ -77,7 +81,7 @@ export function AICostsPanel({ token }: { token: string }) {
 }
 
 export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnqueue: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [rows, setRows] = useState<LogRow[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
@@ -93,15 +97,32 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
   const loadGeneration = useRef(0);
   const loadController = useRef<AbortController | null>(null);
   const active = useRef(true);
-  const latestFilters = useRef({ query, status });
-  useEffect(() => { latestFilters.current = { query, status }; }, [query, status]);
+  const [receipt, setReceipt] = useState("");
+  const [next, setNext] = useState("");
+  const [extra, setExtra] = useState(() => ({ taskUid: "", taskType: "", from: new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10), to: "" }));
+  const [applied, setApplied] = useState({ query, status, ...extra });
+  const latestFilters = useRef(applied);
+  const debounce = useRef(0);
+  function submit() {
+    window.clearTimeout(debounce.current);
+    setRows([]); setNext(""); setMessage("");
+    setApplied({ query, status, ...extra });
+  }
+  useEffect(() => {
+    latestFilters.current = applied;
+    if (query === applied.query && status === applied.status) return;
+    debounce.current = window.setTimeout(() => {
+      setRows([]); setNext(""); setApplied({ ...applied, query, status });
+    }, 250);
+    return () => window.clearTimeout(debounce.current);
+  }, [applied, query, status]);
   const invalidateLoad = useCallback(() => { loadGeneration.current++; loadController.current?.abort(); }, []);
   useEffect(() => {
     active.current = true;
     return () => { active.current = false; invalidateLoad(); };
   }, [invalidateLoad]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (cursor = "") => {
     const generation = ++loadGeneration.current;
     loadController.current?.abort();
     const controller = new AbortController();
@@ -109,10 +130,18 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
     const params = new URLSearchParams();
     if (latestFilters.current.query) params.set("q", latestFilters.current.query);
     if (latestFilters.current.status) params.set("status", latestFilters.current.status);
+    for (const key of ["taskType", "taskUid", "from", "to"] as const) {
+      const value = latestFilters.current[key];
+      if (value) params.set(key, value);
+    }
+    if (cursor) params.set("cursor", cursor);
+    params.set("limit", "100");
+    let nextCursor = "";
     if (active.current) setLoading(true);
     try {
-      const data = await apiRequest<LogRow[]>(`/api/v1/admin/ai/tasks?${params.toString()}`, { signal: controller.signal, cache: "no-store" }, token);
-      if (active.current && !controller.signal.aborted && generation === loadGeneration.current) { setRows(data); setPollFailures(0); }
+      const data = await apiRequest<LogRow[]>(`/api/v1/admin/ai/tasks?${params.toString()}`, { signal: controller.signal, cache: "no-store",
+        onHeaders: headers => { if (headers.get("X-Has-More") === "true") nextCursor = headers.get("X-Next-Cursor") || ""; } }, token);
+      if (active.current && !controller.signal.aborted && generation === loadGeneration.current) { setRows(previous => cursor ? [...previous, ...data.filter(row => !previous.some(x => x.task_uid === row.task_uid))] : data); setNext(nextCursor); setPollFailures(0); }
     } catch (error) {
       if (!active.current || controller.signal.aborted || generation !== loadGeneration.current) return;
       setPollFailures(count => count + 1);
@@ -128,11 +157,11 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
   useEffect(() => {
     const timer = window.setTimeout(() => { void load().catch(reportLoadError); }, 0);
     return () => { window.clearTimeout(timer); invalidateLoad(); };
-  }, [invalidateLoad, load, query, status]);
+  }, [invalidateLoad, load, applied]);
 
   const hasActiveTasks = rows.some(row => ["queued", "running", "retrying"].includes(String(row.status)));
   useEffect(() => {
-    if (!hasActiveTasks || loading || retryingUID) return;
+    if (!hasActiveTasks || loading || retryingUID || rows.length > 100) return;
     let timer: number;
     const schedule = () => {
       window.clearTimeout(timer);
@@ -141,11 +170,11 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
     schedule();
     document.addEventListener("visibilitychange", schedule);
     return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", schedule); };
-  }, [hasActiveTasks, load, loading, pollFailures, query, retryingUID, status]);
+  }, [hasActiveTasks, load, loading, pollFailures, applied, retryingUID, rows.length]);
 
-  async function refresh() {
+  async function refresh(cursor = "") {
     setMessage("");
-    try { await load(); } catch (error) { if (active.current) setMessage(apiErrorMessage(error, t, t("common.loadFailed"))); }
+    try { await load(cursor); } catch (error) { if (active.current) setMessage(apiErrorMessage(error, t, t("common.loadFailed"))); }
   }
 
   async function retryDelivery(row: LogRow) {
@@ -191,8 +220,8 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
         : result.status === "failed" && result.taskId === uid;
       if (!valid) throw new Error(t("common.loadFailed"));
       setCompletedActions(current => ({ ...current, [uid]: action }));
-      setMessage(t("admin.ai.actionReceipt", { id: result.taskId, status: aiTaskStatusLabel(result.status, t) }));
-      await load();
+      setReceipt(t("admin.ai.actionReceipt", { id: result.taskId, status: aiTaskStatusLabel(result.status, t) }));
+      await refresh();
     } catch (error) {
       if (active.current) setMessage(apiErrorMessage(error, t, t("common.loadFailed")));
     } finally {
@@ -207,11 +236,13 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
     setRetryingUID("test-task");
     setMessage("");
     try {
-      await createAITask(token, {
+      const accepted = await createAITask(token, {
         taskType: aiTranslationTaskTypes.i18n,
         payload: { sourceLocale: "zh-CN", targetLocale: "en-US", items: [{ key: "test", text: "测试" }] },
       });
-      await load();
+      if (!active.current) return;
+      setReceipt(t("admin.ai.actionReceipt", { id: accepted.taskUid || accepted.id, status: aiTaskStatusLabel(accepted.status, t) }));
+      await refresh();
     } catch (error) {
       if (active.current) setMessage(apiErrorMessage(error, t, t("admin.ai.deliveryRetryFailed")));
     } finally {
@@ -231,23 +262,31 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
           {t("admin.ai.createTestTask")}
         </button> : null}
       </div>
-      <fieldset disabled={Boolean(retryingUID)} className="mb-4 grid gap-3 md:grid-cols-[1fr_180px_120px]">
+      <form onSubmit={e => { e.preventDefault(); submit(); }}>
+      <fieldset disabled={Boolean(retryingUID)} className="mb-4 grid min-w-0 grid-cols-1 items-end gap-3 md:grid-cols-3">
+        {(["taskUid", "taskType", "from", "to"] as const).map(key => <label key={key}>
+          {key === "taskUid" ? "Task UID" : t(key === "taskType" ? "admin.ai.taskType" : "admin.community." + key)}
+          <input className="field" type={key === "from" || key === "to" ? "date" : "text"}
+            value={extra[key]} onChange={e => setExtra({ ...extra, [key]: e.target.value })} />
+        </label>)}
         <input className="field" value={query} placeholder={t("admin.logs.searchPlaceholder")} onChange={(event) => setQuery(event.target.value)} />
         <select className="field" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">{t("admin.ai.allStatuses")}</option>
           {aiTaskStatuses.map(value => <option key={value} value={value}>{aiTaskStatusLabel(value, t)}</option>)}
         </select>
-        <button className="button-secondary focus-ring" type="button" disabled={loading} onClick={() => void refresh()}>
+        <button className="button-secondary focus-ring" type="submit" disabled={loading}>
           {t("admin.logs.query")}
         </button>
-      </fieldset>
+      </fieldset></form>
+      {receipt && <p role="status" className="wrap-anywhere">{receipt}</p>}
+      {message && <button className="button-secondary" disabled={loading} onClick={() => void refresh()}>{t("common.retry")}</button>}
       {message ? <p role="status" className="mb-3 text-sm font-semibold">{message}</p> : null}
       <p className="mb-3 text-sm text-[var(--muted)]">{t("admin.ai.deliveryRetryHint")}</p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[980px] text-left text-sm">
           <thead>
             <tr>
-              {["ID", t("admin.ai.taskType"), t("admin.ai.provider"), t("admin.ai.model"), t("admin.status"), t("admin.ai.tokens"), t("admin.ai.cost"), t("admin.createdAt"), t("admin.ai.delivery")].map((heading) => (
+              {["ID", t("admin.ai.taskType"), t("admin.ai.provider"), t("admin.ai.model"), t("admin.status"), t("admin.ai.tokens"), t("admin.ai.cost") + " (CNY)", t("admin.createdAt"), t("admin.ai.delivery")].map((heading) => (
                 <th key={heading} className="border-b border-[var(--line)] py-2">{heading}</th>
               ))}
             </tr>
@@ -265,7 +304,7 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
                 <td className="border-b border-[var(--line)] py-2">{displayCell(row.model)}</td>
                 <td className="border-b border-[var(--line)] py-2">{aiTaskStatusLabel(displayCell(row.status), t)}</td>
                 <td className="border-b border-[var(--line)] py-2">{displayCell(row.input_tokens)} / {displayCell(row.output_tokens)}</td>
-                <td className="border-b border-[var(--line)] py-2">{displayCell(row.cost_micros)}</td>
+                <td className="border-b border-[var(--line)] py-2">{row.status === "completed" ? costCNY(row.cost_micros, locale, t("admin.ai.unknownUsage")) : t("admin.ai.unknownUsage")}</td>
                 <td className="border-b border-[var(--line)] py-2">{displayCell(row.created_at)}</td>
                 <td className="border-b border-[var(--line)] py-2">
                   {failure ? <div className="grid gap-2"><span>{queued ? t("admin.ai.deliveryRetryQueued") : t("admin.ai.deliveryFailed")}</span>
@@ -280,13 +319,14 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
           </tbody>
         </table>
       </div>
+      {next && <button className="button-secondary focus-ring" disabled={loading} onClick={() => void refresh(next)}>{t("admin.automation.loadMore")}</button>}
       {rows.length === 0 ? <EmptyState text={t("admin.logs.noRecords")} /> : null}
     </section>
   );
 }
 
 function AIStatsTable({ title, rows }: { title: string; rows: LogRow[] }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const columns = rows[0] ? Object.keys(rows[0]) : [];
   return (
     <section className="surface rounded-lg p-4">
@@ -295,12 +335,12 @@ function AIStatsTable({ title, rows }: { title: string; rows: LogRow[] }) {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr>{columns.map((column) => <th key={column} className="border-b border-[var(--line)] py-2">{column}</th>)}</tr>
+              <tr>{columns.map((column) => <th key={column} className="border-b border-[var(--line)] py-2">{column === "cost_micros" ? t("admin.ai.cost") + " (CNY)" : column}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map((row, index) => (
                 <tr key={index}>
-                  {columns.map((column) => <td key={column} className="border-b border-[var(--line)] py-2">{column === "status" ? aiTaskStatusLabel(displayCell(row[column]), t) : displayCell(row[column])}</td>)}
+                  {columns.map((column) => <td key={column} className="border-b border-[var(--line)] py-2">{column === "status" ? aiTaskStatusLabel(displayCell(row[column]), t) : column === "cost_micros" ? costCNY(row[column], locale, t("admin.ai.unknownUsage")) : displayCell(row[column], locale)}</td>)}
                 </tr>
               ))}
             </tbody>

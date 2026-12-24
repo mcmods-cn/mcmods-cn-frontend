@@ -135,7 +135,7 @@ test("a completed review refreshes the currently selected server queue", { timeo
   const reads: string[] = [];
   let approved = false;
   let writes = 0;
-  const browser = await fixture.page(async ({ path, method, url }) => {
+  const browser = await fixture.page(async ({ path, method, url, body }) => {
     if (path === "/api/v1/auth/me") return { data: actor("server.review") };
     if (path === reviewsPath && method === "GET") {
       const status = url.searchParams.get("status") || "";
@@ -145,7 +145,11 @@ test("a completed review refreshes the currently selected server queue", { timeo
         : [...(approved ? [] : [reviewRow("writing001", "First queued review", "pending")]), reviewRow("pending002", "Second queued review", "pending")];
       return { data: { items, hasMore: false, nextCursor: "" } };
     }
-    if (path === `${reviewsPath}/writing001` && method === "PATCH") {
+    if (path === reviewsPath + "/writing001" && method === "GET") {
+      return { data: { id: "writing001", profileVersion: 9, proofFiles: [], links: [], mods: [], proofText: "Verified proof", bodyMarkdown: "First" } };
+    }
+    if (path === reviewsPath + "/writing001" && method === "PATCH") {
+      assert.equal(JSON.parse(body).profileVersion, 9);
       writes++;
       started.resolve();
       await release.promise;
@@ -156,6 +160,10 @@ test("a completed review refreshes the currently selected server queue", { timeo
   try {
     const { page } = browser;
     await openPanel(page, "reviews-server");
+    const row = page.getByRole("article").filter({ hasText: "First queued review" });
+    assert(await row.getByRole("button", { name: "Approve", exact: true }).isDisabled());
+    await row.locator("button[aria-expanded]").click();
+    await row.getByText("Verified proof").waitFor();
     await page.getByRole("article").filter({ hasText: "First queued review" }).getByRole("button", { name: "Approve", exact: true }).click();
     await started.promise;
     const secondDecisionIsDisabled = await page.getByRole("article").filter({ hasText: "Second queued review" }).getByRole("button", { name: "Approve", exact: true }).isDisabled();

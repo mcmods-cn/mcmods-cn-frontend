@@ -32,11 +32,11 @@ type ApiEnvelope<T> = {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { parseJSON?: (source: string) => unknown } = {},
+  options: RequestInit & { onHeaders?: (headers: Headers) => void; parseJSON?: (source: string) => unknown } = {},
   token?: string,
   fetcher?: typeof fetch,
 ): Promise<T> {
-  const { parseJSON, ...request } = options;
+  const { parseJSON, onHeaders, ...request } = options;
   const headers = new Headers(request.headers);
   if (!headers.has("Accept")) headers.set("Accept", "application/json");
   if (typeof request.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -56,6 +56,7 @@ export async function apiRequest<T>(
     protectedSession: !["/api/v1/auth/login", "/api/v1/auth/email-login", "/api/v1/auth/register"].includes(path),
   }, fetcher);
 
+  if (response.ok) onHeaders?.(response.headers);
   // DELETE endpoints intentionally return an empty 204 response.
   if (response.status === 204) return undefined as T;
 

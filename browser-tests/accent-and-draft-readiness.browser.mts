@@ -1,3 +1,4 @@
+import { assertViewport, reachable, tabReachable } from "./viewport.mts";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { contrast } from "./contrast.mts";
@@ -64,7 +65,7 @@ test("OCT02 filled accent text reaches WCAG 4.5 in both themes and hover states"
     await page.locator("header details summary").click();
     await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("zh-CN");
     await page.waitForFunction(() => document.documentElement.lang === "zh-CN");
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await assertViewport(page, page.viewportSize()!.width);
     assert.equal((await page.getByRole("button", { name: "加粗", exact: true }).isVisible()), true);
   } finally { await browser.close(); }
 });
@@ -119,4 +120,26 @@ test("OCT02 global catalogs reject fractional and unsafe page offsets", { timeou
       } finally { await browser.close(); }
     }
   }
+});
+
+for (const theme of ["light", "dark"] as const) test("M-1543 avatar fallback and Markdown outline " + theme, async () => {
+  const { page, close } = await fixture.page(req => {
+    if (req.path === "/api/v1/markdown/config") return { data: { toc: true, tocMinDepth: 1, tocMaxDepth: 5 } };
+    if (req.path.endsWith("/markdown-playground")) return { data: { content: "## Installation guide\n\n### First steps", revision: 1 } };
+    return providers(req);
+  }, { colorScheme: theme });
+  try {
+    await page.addInitScript(value => localStorage.setItem("mcmods-theme", value), theme);
+    await page.goto(fixture.origin + "/tools/playground");
+    const avatar = page.locator("header").getByRole("button", { name: "Test reviewer", exact: true });
+    const toc = page.locator("main nav").getByRole("link", { name: "Installation guide" }).first();
+    assert.equal(await avatar.innerText(), "T");
+    assert.equal(await page.locator("html").evaluate(el => el.classList.contains("dark")), theme === "dark");
+    await reachable(avatar);
+    for (const control of [avatar, toc]) {
+      await tabReachable(control);
+      const sample = await contrast(control);
+      assert(sample.ratio >= 4.5, JSON.stringify({ ...sample, theme }));
+    }
+  } finally { await close(); }
 });

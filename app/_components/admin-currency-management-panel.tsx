@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { useEntityDrafts } from "./admin-entity-drafts";
 import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { type Currency, translatedRecord } from "../_lib/community-api";
@@ -24,17 +25,12 @@ const emptyCurrency: Currency = {
 export function CurrencyManagementPanel({ token, canWrite }: { token: string; canWrite: boolean }) {
   const { locale, t } = useI18n();
   const [items, setItems] = useState<Currency[]>([]);
-  const [draft, setDraft] = useState<Currency>({ ...emptyCurrency });
-  const [saving, setSaving] = useState(false);
+  const { draft, setDraft, select, begin, finish, acknowledge, edits, saving, frozen } = useEntityDrafts<Currency>({ ...emptyCurrency });
 
   const load = useCallback(async () => {
     try {
       const response = await apiRequest<{ items: Currency[] }>("/api/v1/admin/economy/currencies", {}, token);
       setItems(response.items);
-      setDraft((current) => {
-        const selected = response.items.find((item) => item.publicId === current.publicId);
-        return selected ? cloneCurrency(selected) : current.publicId ? { ...emptyCurrency } : current;
-      });
     } catch (error) {
       notifyAdmin(apiErrorMessage(error, t, t("admin.community.loadFailed")), t("admin.noticeTitle"), "danger");
     }
@@ -44,7 +40,7 @@ export function CurrencyManagementPanel({ token, canWrite }: { token: string; ca
 
   async function save() {
     if (!canWrite) return;
-    setSaving(true);
+    if (!begin()) return;
     try {
       const payload = withLocalizedPersistenceFields(draft, items.find(item => item.publicId === draft.publicId));
       const path = draft.publicId
@@ -55,13 +51,13 @@ export function CurrencyManagementPanel({ token, canWrite }: { token: string; ca
         { method: draft.publicId ? "PUT" : "POST", body: JSON.stringify(payload) },
         token,
       );
-      setDraft(cloneCurrency(saved));
+      acknowledge(cloneCurrency(saved));
       await load();
       notifyAdmin(t("admin.community.currencySaved"), t("admin.noticeTitle"));
     } catch (error) {
       notifyAdmin(apiErrorMessage(error, t, t("admin.community.saveFailed")), t("admin.noticeTitle"), "danger");
     } finally {
-      setSaving(false);
+      finish();
     }
   }
 
@@ -71,26 +67,27 @@ export function CurrencyManagementPanel({ token, canWrite }: { token: string; ca
       title={t("admin.community.currencies")}
       description={t("admin.community.currenciesDescription")}
       action={
-        <button className="button-secondary focus-ring" disabled={!canWrite} type="button" onClick={() => setDraft({ ...emptyCurrency })}>
+        <button className="button-secondary focus-ring" disabled={!canWrite} type="button" onClick={() => select({ ...emptyCurrency })}>
           {t("admin.community.newCurrency")}
         </button>
       }
     >
+      {edits.size > 0 && <p role="status" className="mb-3 text-sm">● {t("admin.ai.localDraft")} · {edits.size}</p>}
       <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
         <SelectionList
           emptyText={t("admin.community.noCurrencies")}
           items={items.map((item) => ({
             id: item.publicId,
             title: translatedRecord(item.translations, locale, "name", item.name),
-            subtitle: `${item.code} / ${item.status}`,
+            subtitle: (edits.has(item.publicId) ? "● " : "") + `${item.code} / ${item.status}`,
           }))}
           selectedId={draft.publicId}
           onSelect={(publicId) => {
             const selected = items.find((item) => item.publicId === publicId);
-            if (selected) setDraft(cloneCurrency(selected));
+            if (selected) select(cloneCurrency(selected));
           }}
         />
-        <div className="grid gap-4">
+        <fieldset key={draft.publicId} disabled={frozen} className="grid min-w-0 gap-4">
           <fieldset disabled={!canWrite} className="grid min-w-0 gap-4 md:grid-cols-2">
             <Field label={t("admin.community.code")}>
               <input
@@ -151,7 +148,7 @@ export function CurrencyManagementPanel({ token, canWrite }: { token: string; ca
               {saving ? t("common.saving") : t("common.save")}
             </button>
           </div>
-        </div>
+        </fieldset>
       </div>
     </AdminPanel>
   );

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { access, cp } from "node:fs/promises";
+import { access, cp, mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer, type Server } from "node:net";
-import { randomInt } from "node:crypto";
+import { tmpdir } from "node:os";
+import { createHash, randomInt } from "node:crypto";
 import { createServer as createHTTPServer, type Server as HTTPServer } from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,6 +14,48 @@ import { chromium, type Browser, type BrowserContextOptions, type Page, type Rou
 const repository = fileURLToPath(new URL("../", import.meta.url));
 export type APIReply = { data?: unknown; error?: string; code?: string; retryAfter?: number; details?: unknown; status?: number; headers?: Record<string, string>; contentType?: string; bytes?: Uint8Array };
 export type APIHandler = (request: { path: string; method: string; body: string; url: URL; headers: Record<string, string> }) => Promise<APIReply | undefined> | APIReply | undefined;
+
+type FixtureRole = "guest" | "reader" | "editor" | "creator" | "admin";
+type Failure = { method: string; path: string; status: number | string; count: number };
+type PageOptions = BrowserContextOptions & { role?: FixtureRole; projectId?: string; expectedFailures?: Failure[] };
+const preparation: number[] = [], execution: number[] = [];
+function percentiles(values: number[]) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = (fraction: number) => Math.round(sorted[Math.ceil(fraction * sorted.length) - 1] ?? 0);
+  return { samples: sorted.length, p50: at(.5), p95: at(.95) };
+}
+process.once("exit", () => {
+  if (preparation.length) console.log("browser ms", { preparation: percentiles(preparation), execution: percentiles(execution) });
+});
+
+// Every node:test worker checks the same build-specific marker. Publish only
+// after both trees are ready. A failed copy leaves the next worker able to retry.
+export async function prepareStandalone(standalone: string) {
+  const build = await readFile(join(repository, ".next", "BUILD_ID"), "utf8");
+  const key = createHash("sha256").update(standalone + build).digest("hex");
+  const marker = join(tmpdir(), "mcmods-browser-" + key);
+  const ready = async () => {
+    try {
+      await Promise.all([marker, join(standalone, "public"), join(standalone, ".next", "static", "chunks")].map(file => access(file)));
+      return true;
+    } catch { return false; }
+  };
+  for (let attempt = 0; !(await ready()); attempt++) {
+    try { await mkdir(marker + ".lock"); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || attempt > 600) throw error;
+      await delay(100);
+      continue;
+    }
+    try {
+      if (await ready()) return;
+      await cp(join(repository, "public"), join(standalone, "public"), { recursive: true });
+      await cp(join(repository, ".next", "static"), join(standalone, ".next", "static"), { recursive: true });
+      await writeFile(marker, build);
+      return;
+    } finally { await rmdir(marker + ".lock"); }
+  }
+}
 
 // Windows may allocate a port blocked by Chromium and fetch (e.g. 1720)
 // when listening on port zero. Bind before returning, retrying only collisions.
@@ -45,6 +88,7 @@ export class ProductionBrowserFixture {
 
   readonly privatePrefix = "/runtime-" + crypto.randomUUID();
   async start(serverAPI?: APIHandler, browserArgs: string[] = [], runtime: Record<string, string> = {}) {
+    const started = performance.now();
     if (serverAPI) {
       this.transportServer = createHTTPServer(async (request, response) => {
         try {
@@ -79,8 +123,7 @@ export class ProductionBrowserFixture {
     // output documentation explicitly disallows `next start` for this mode.
     const standalone = join(repository, ".next", "standalone");
     await access(join(standalone, "server.js"));
-    await cp(join(repository, "public"), join(standalone, "public"), { recursive: true });
-    await cp(join(repository, ".next", "static"), join(standalone, ".next", "static"), { recursive: true });
+    await prepareStandalone(standalone);
     this.application = spawn(process.execPath, [
       ...(process.env.MCMODS_BROWSER_DIAGNOSTICS ? ["--import", pathToFileURL(join(repository, "browser-tests", "server-network-diagnostic.mjs")).href] : []),
       join(standalone, "server.js"),
@@ -119,16 +162,20 @@ export class ProductionBrowserFixture {
       }
       assert(ready, `Production server was not ready: ${this.output}`);
       this.browser = await chromium.launch({ headless: true, args: browserArgs, ...(process.env.MCMODS_BROWSER_CHANNEL ? { channel: process.env.MCMODS_BROWSER_CHANNEL } : {}) });
+      preparation.push(performance.now() - started);
     } catch (error) {
       await this.close();
       throw error;
     }
   }
 
-  async page(handler: APIHandler, options: BrowserContextOptions = {}) {
+  async page(handler: APIHandler, { role = "admin", projectId, expectedFailures, ...options }: PageOptions = {}) {
+    const started = performance.now();
+    if (role === "editor") assert(projectId, "Editor fixture requires exactly one project");
+    const expected = expectedFailures?.map(item => ({ ...item }));
     assert(this.browser, "Call start before creating a page");
     const context = await this.browser.newContext({ locale: "en-US", serviceWorkers: "block", ...options });
-    await context.addCookies([{ name: "mcmods-ui-locale", value: "en-US", url: this.origin }]);
+    await context.addCookies([{ name: "mcmods-ui-locale", value: options.locale ?? "en-US", url: this.origin }]);
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     const diagnosticEvents: Array<{ ms: number; event: string; url?: string }> = [];
@@ -144,7 +191,35 @@ export class ProductionBrowserFixture {
     }
     const errors: string[] = [];
     const unexpected: string[] = [];
+    const resourceMessages = new Map<string, number>();
+    const cancelled: string[] = [];
+    const declaredMocks = new WeakSet<object>();
+    function observe(method: string, url: string, status: string | number, declared = false) {
+      const path = new URL(url).pathname;
+      const match = expected?.find(item => item.method === method && item.path === path && item.status === status && item.count > 0);
+      if (match) match.count--;
+      else if (expected || !declared) errors.push([method, url, status].join(" "));
+      const key = url + " " + status;
+      resourceMessages.set(key, (resourceMessages.get(key) ?? 0) + 1);
+    }
     page.on("pageerror", error => errors.push(error.message));
+    page.on("response", response => {
+      if (response.status() >= 400) observe(response.request().method(), response.url(), response.status(), declaredMocks.has(response.request()));
+    });
+    page.on("requestfailed", request => {
+      const reason = request.failure()?.errorText ?? "unknown";
+      if (reason === "net::ERR_ABORTED") cancelled.push(request.method() + " " + request.url());
+      else observe(request.method(), request.url(), reason);
+    });
+    page.on("console", message => {
+      if (message.type() !== "error") return;
+      const url = message.location().url;
+      const cause = /^Failed to load resource: (?:the server responded with a status of )?(\d+|net::\w+)/.exec(message.text());
+      const key = url + " " + cause?.[1];
+      const remaining = resourceMessages.get(key) ?? 0;
+      if (cause && remaining) resourceMessages.set(key, remaining - 1);
+      else errors.push(url + " " + message.text());
+    });
     // Leave the real application document, streamed RSC and static assets on
     // their native network path. Only external API/provider transports are
     // substitutes, not the document or production asset transport itself.
@@ -153,13 +228,18 @@ export class ProductionBrowserFixture {
       const url = new URL(request.url());
       if (request.method() === "OPTIONS") { await this.fulfill(route, { data: {} }); return; }
       const reply = await handler({ path: url.pathname, url, method: request.method(), body: request.postData() || "", headers: await request.allHeaders() });
-      if (reply) { await this.fulfill(route, reply); return; }
+      if (reply || (role === "guest" && url.pathname === "/api/v1/auth/me")) {
+        // Each explicit mock response authorizes one failure of this exact request.
+        declaredMocks.add(request);
+        await this.fulfill(route, reply ?? { status: 401, error: "Authentication required" });
+        return;
+      }
       if (!url.pathname.startsWith("/api/v1/") && url.pathname !== "/ready") { await route.abort(); return; }
       if (url.pathname === "/api/v1/realtime/events") {
         await route.fulfill({ contentType: "text/event-stream", headers: { "access-control-allow-origin": this.origin, "access-control-allow-credentials": "true" }, body: ": browser fixture\n\n" });
         return;
       }
-      const baseline = baselineAPI(url.pathname);
+      const baseline = baselineAPI(url.pathname, role, projectId);
       if (baseline === undefined) unexpected.push(`${request.method()} ${url.pathname}`);
       await this.fulfill(route, baseline === undefined ? { status: 500, error: "Unexpected browser fixture endpoint" } : { data: baseline });
     });
@@ -170,8 +250,12 @@ export class ProductionBrowserFixture {
           console.error("Owned browser page diagnostic", { diagnosticID, events: diagnosticEvents, serverOutput: this.output });
           await context.tracing.stop({ path: `${process.env.MCMODS_BROWSER_DIAGNOSTICS}-${process.pid}-${diagnosticID}.zip` });
         }
+        const url = page.url();
         await context.close();
-        assert.deepEqual(errors, [], "The real React page must not throw");
+        execution.push(performance.now() - started);
+        const missing = expected?.filter(item => item.count !== 0) ?? [];
+        if (missing.length) errors.push("Missing expected responses " + JSON.stringify(missing));
+        assert.deepEqual(errors, [], url + " first error " + errors[0] + ", cancelled " + JSON.stringify(cancelled));
         assert.deepEqual(unexpected, [], "Every API fixture endpoint must be intentional");
       },
     };
@@ -185,6 +269,7 @@ export class ProductionBrowserFixture {
         "access-control-allow-origin": this.origin,
         "access-control-allow-credentials": "true",
         "access-control-allow-headers": "Content-Type,Authorization,X-Client-ID,X-Request-ID,Idempotency-Key,X-Anti-Abuse-Challenge,X-Anti-Abuse-Form,X-Anti-Abuse-Trap",
+        "access-control-expose-headers": "X-Next-Cursor,X-Has-More,Retry-After",
         "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
         ...reply.headers,
       },
@@ -207,10 +292,14 @@ export class ProductionBrowserFixture {
   }
 }
 
-function baselineAPI(path: string): unknown {
+function baselineAPI(path: string, role: FixtureRole, projectId?: string): unknown {
+  if (projectId && path === "/api/v1/mods/" + projectId) {
+    return { uniqueId: projectId, siteId: projectId, primaryName: "Fixture project", reviewStatus: "approved",
+      canEdit: role === "editor" || role === "admin", tags: [], authors: [], links: [], compatibilities: [], localizations: [], galleryImages: [] };
+  }
   switch (path) {
     case "/ready": return { status: "ready" };
-    case "/api/v1/auth/me": return { sessionMarker: "x".repeat(43), id: "test048u1", username: "Test reviewer", email: "test048@example.invalid", roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [{ code: "*", allow: true, priority: 100 }] };
+    case "/api/v1/auth/me": return { sessionMarker: "x".repeat(43), id: "test048u1", username: "Test reviewer", email: "test048@example.invalid", roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: (role === "admin" ? ["*"] : role === "creator" ? ["project.create", "project.create.mod"] : role === "editor" ? ["project.edit." + projectId] : []).map(code => ({ code, allow: true, priority: 100 })) };
     case "/api/v1/anti-abuse/form-token": return { token: "controlled-form-token", fieldName: "controlled-contact-field", expiresAt: "2099-01-01T00:00:00Z" };
     case "/api/v1/users/me/content-languages": return { primaryLocale: "", secondaryLocale: "", editableLocales: [] };
     case "/api/v1/markdown/config": return {};

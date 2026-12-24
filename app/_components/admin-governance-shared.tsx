@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useI18n } from "../_lib/i18n-provider";
 import { apiRequest } from "../_lib/api";
 
 export type BanReason = { code: string; label: string; sortOrder: number };
@@ -207,13 +208,24 @@ export function RecordTable({
   title,
   items,
   onSelect,
-  selectLabel,
+  selectLabel, fields, labels,
 }: {
+  fields?: string[];
+  labels?: Record<string, string>;
   title: string;
   items: Array<Record<string, unknown>>;
   onSelect?: (item: Record<string, unknown>) => void;
   selectLabel?: string;
 }) {
+  const { locale, t } = useI18n();
+  const columns = Array.from(new Set([...(fields ?? []), ...items.flatMap(item => Object.keys(item))]));
+  function cell(value: unknown) {
+    const text = display(value);
+    if (typeof value === "string" && /^\d{4}-\d\d-\d\dT/.test(value)) return <time title={value}>{new Date(value).toLocaleString(locale)}</time>;
+    if (text.length < 60 && typeof value !== "object") return text;
+    return <details><summary className="cursor-pointer focus-ring">{t("admin.automation.details")}</summary>
+      <pre className="max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere">{JSON.stringify(value, null, 2)}</pre></details>;
+  }
   return (
     <section className="mt-6">
       <h3 className="text-lg font-black">{title}</h3>
@@ -221,9 +233,9 @@ export function RecordTable({
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="bg-[var(--panel-subtle)]">
             <tr>
-              {Object.keys(items[0] || {}).map((key) => (
+              {columns.map((key) => (
                 <th className="px-3 py-2" key={key}>
-                  {key}
+                  {labels?.[key] || key}
                 </th>
               ))}
               {onSelect ? (
@@ -241,13 +253,12 @@ export function RecordTable({
                   item.id || item.public_id || item.externalProjectId || index,
                 )}
               >
-                {Object.keys(items[0] || {}).map((key) => (
+                {columns.map((key) => (
                   <td
-                    className="max-w-72 truncate px-3 py-2"
-                    title={display(item[key])}
+                    className="min-w-32 max-w-72 px-3 py-2 wrap-anywhere"
                     key={key}
                   >
-                    {display(item[key])}
+                    {cell(item[key])}
                   </td>
                 ))}
                 {onSelect ? (

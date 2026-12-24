@@ -25,7 +25,7 @@ test("SEC-001 browser surfaces contain no built-in public PlantUML egress", asyn
   const [tool, renderer, admin, readme] = await Promise.all([
     readFile(new URL("../_components/tools-plantuml.tsx", import.meta.url), "utf8"),
     readFile(new URL("../_components/markdown-renderer.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../_components/admin-console-infrastructure.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../_components/admin-markdown-settings.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../README.md", import.meta.url), "utf8"),
   ]);
   const policy = buildContentSecurityPolicy({

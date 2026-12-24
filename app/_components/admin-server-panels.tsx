@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { apiRequest } from "../_lib/api";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ApiError, apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
 import { formatMinecraftLanguages } from "../_lib/minecraft-languages";
 import { formatBytes } from "../_lib/oss-upload";
@@ -35,6 +35,7 @@ type ServerReviewSummary = {
 };
 
 type ServerReviewDetail = ServerReviewSummary & {
+  profileVersion: number;
   bodyMarkdown: string;
   proofText: string;
   proofFiles: Array<{ id: string; originalName: string; sizeBytes: number }>;
@@ -58,7 +59,6 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
   const [details, setDetails] = useState<Record<string, ServerReviewDetail>>({});
   const [detailErrors, setDetailErrors] = useState<Record<string, string>>({});
   const [detailLoadingID, setDetailLoadingID] = useState("");
-  const [reload, setReload] = useState(0);
   const mounted = useRef(false);
   const mutationInFlight = useRef(false);
   const requestGeneration = useRef(0);
@@ -103,6 +103,8 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
       }
     }
   }, [status, t, token]);
+  const currentQueue = useRef(load);
+  useLayoutEffect(() => { currentQueue.current = load; }, [load]);
 
   useEffect(() => {
     mounted.current = true;
@@ -119,7 +121,7 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
       for (const controller of controllers.values()) controller.abort();
       controllers.clear();
     };
-  }, [load, reload]);
+  }, [load]);
 
   async function loadDetail(item: ServerReviewSummary) {
     detailControllers.current.get(item.id)?.abort();
@@ -158,19 +160,35 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
   }
 
   async function review(item: ServerReviewSummary, nextStatus: "approved" | "rejected") {
-    if (mutationInFlight.current) return;
+    if (mutationInFlight.current || !details[item.id]?.profileVersion || loadingMore) return;
+    const generation = requestGeneration.current;
     mutationInFlight.current = true;
     setBusyID(item.id);
     setMessage("");
     try {
       await apiRequest(`/api/v1/admin/server-reviews/${item.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ status: nextStatus, note: notes[item.id] ?? "" }),
+        body: JSON.stringify({ status: nextStatus, profileVersion: details[item.id].profileVersion, note: notes[item.id] ?? "" }),
       }, token);
       if (!mounted.current) return;
+      if (generation !== requestGeneration.current) {
+        await currentQueue.current();
+        return;
+      }
       setItems((current) => current.filter((row) => row.id !== item.id));
-      setReload((value) => value + 1);
+      setDetails(current => { const next = { ...current }; delete next[item.id]; return next; });
+      setNotes(current => { const next = { ...current }; delete next[item.id]; return next; });
+      setExpandedID(current => current === item.id ? "" : current);
+      if (nextCursor && items.length <= serverReviewPageSize) await load(nextCursor);
     } catch (error) {
+      if (generation !== requestGeneration.current) {
+        if (mounted.current) setMessage(error instanceof Error ? error.message : t("admin.serverReviews.reviewFailed"));
+        return;
+      }
+      if (error instanceof ApiError && error.code === "SERVER_PROFILE_CHANGED") {
+        setDetails(current => { const next = { ...current }; delete next[item.id]; return next; });
+        setExpandedID("");
+      }
       if (mounted.current) setMessage(error instanceof Error ? error.message : t("admin.serverReviews.reviewFailed"));
     } finally {
       mutationInFlight.current = false;
@@ -274,8 +292,8 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
               <>
                 <textarea className="field mt-4 min-h-20 w-full resize-y" disabled={Boolean(busyID)} placeholder={t("admin.serverReviews.notePlaceholder")} value={notes[item.id] ?? ""} onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))} />
                 <div className="mt-3 flex justify-end gap-2">
-                  <button className="button-secondary focus-ring text-[var(--danger)]" disabled={Boolean(busyID)} type="button" onClick={() => void review(item, "rejected")}>{t("admin.serverReviews.reject")}</button>
-                  <button className="button-primary focus-ring" disabled={Boolean(busyID)} type="button" onClick={() => void review(item, "approved")}>{t("admin.serverReviews.approve")}</button>
+                  <button className="button-secondary focus-ring text-[var(--danger)]" disabled={Boolean(busyID) || loadingMore || !expanded || !detail?.profileVersion} type="button" onClick={() => void review(item, "rejected")}>{t("admin.serverReviews.reject")}</button>
+                  <button className="button-primary focus-ring" disabled={Boolean(busyID) || loadingMore || !expanded || !detail?.profileVersion} type="button" onClick={() => void review(item, "approved")}>{t("admin.serverReviews.approve")}</button>
                 </div>
               </>
             ) : item.reviewNote ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm">{item.reviewNote}</p> : null}
@@ -284,7 +302,7 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
         {loading ? <div className="surface grid min-h-52 place-items-center p-6 text-center font-bold text-[var(--muted)]">{t("common.loading")}</div> : null}
         {!loading && !items.length ? <div className="surface grid min-h-52 place-items-center p-6 text-center font-bold text-[var(--muted)]">{t("admin.serverReviews.empty")}</div> : null}
       </div>
-      {nextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={loadingMore} type="button" onClick={() => void load(nextCursor)}>{loadingMore ? t("common.loading") : t("admin.serverReviews.loadMore")}</button> : null}
+      {nextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={loadingMore || !!busyID} type="button" onClick={() => void load(nextCursor)}>{loadingMore ? t("common.loading") : t("admin.serverReviews.loadMore")}</button> : null}
     </section>
   );
 }
@@ -317,7 +335,7 @@ export function ServerSettingsPanel({ canWrite, initialConfig, token }: { canWri
   }
 
   return (
-    <section className="surface max-w-3xl p-5">
+    <form className="surface max-w-3xl p-5" onSubmit={e => { e.preventDefault(); if (e.currentTarget.reportValidity()) void save(); }}>
       <p className="text-sm leading-6 text-[var(--muted)]">{t("admin.serverSettings.description")}</p>
       {!canWrite ? <p className="mt-2 text-sm font-bold text-[var(--muted)]">{t("admin.ai.readOnly")}</p> : null}
       <fieldset className="mt-5 grid min-w-0 gap-4 sm:grid-cols-2" disabled={!canWrite || busy}>
@@ -328,8 +346,8 @@ export function ServerSettingsPanel({ canWrite, initialConfig, token }: { canWri
         <NumberField label={t("admin.serverSettings.historyDays")} max={90} min={7} value={settings.historyDays} onChange={(historyDays) => setSettings((current) => ({ ...current, historyDays }))} />
       </fieldset>
       {message ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm font-bold" role="status">{message}</p> : null}
-      {canWrite ? <div className="mt-5 flex justify-end"><button className="button-primary focus-ring" disabled={busy} type="button" onClick={() => void save()}>{busy ? t("common.saving") : t("common.save")}</button></div> : null}
-    </section>
+      {canWrite ? <div className="mt-5 flex justify-end"><button className="button-primary focus-ring" disabled={busy} type="submit">{busy ? t("common.saving") : t("common.save")}</button></div> : null}
+    </form>
   );
 }
 
@@ -338,5 +356,5 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 function NumberField({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
-  return <label><span className="mb-2 block text-sm font-black">{label}</span><input className="field w-full" max={max} min={min} type="number" value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>;
+  return <label><span className="mb-2 block text-sm font-black">{label}</span><input className="field w-full" max={max} min={min} required step={1} type="number" value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>;
 }

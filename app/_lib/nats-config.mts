@@ -87,6 +87,8 @@ export type NATSConfig = {
   jetStream: NATSJetStreamConfig;
   status: NATSStatus;
   fleet?: NATSFleet;
+  fleetStatus?: "available" | "degraded" | "unavailable";
+  fleetErrorCode?: string;
 };
 
 export function hasNATSSettings(value: NATSConfig): boolean {
@@ -159,4 +161,39 @@ export function validJetSettings(js: NATSJetStreamConfig) {
     && positive(js.ackWaitSeconds) && js.ackWaitSeconds <= 86400
     && positive(js.publishTimeoutSeconds) && js.publishTimeoutSeconds <= 300
     && (!supportsLimits(js) || validLimits(js));
+}
+
+// Task codes are the server's identity. A rename is a removal plus an insertion.
+export function mergeNATSTasks(base: NATSTaskConfig[], local: NATSTaskConfig[], remote: NATSTaskConfig[],
+  decisions: Record<string, "local" | "remote"> = {}) {
+  const index = (tasks: NATSTaskConfig[]) => new Map(tasks.map(task => [task.code.trim(), task]));
+  const before = index(base), edited = index(local), latest = index(remote);
+  const invalid = edited.size !== local.length || edited.has("");
+  const conflicts: { key: string; local: unknown; remote: unknown }[] = [];
+  const tasks: NATSTaskConfig[] = [];
+  function resolve<T>(key: string, mine: T, theirs: T) {
+    conflicts.push({ key, local: mine, remote: theirs });
+    return decisions[key] === "local" ? mine : theirs;
+  }
+  const fields = ["enabled", "subject", "queueGroup", "maxConcurrent", "timeoutSeconds"] as const;
+  const equal = (a?: NATSTaskConfig, b?: NATSTaskConfig) => !!a && !!b && fields.every(k => a[k] === b[k]);
+  for (const code of new Set([...latest.keys(), ...edited.keys(), ...before.keys()])) {
+    const old = before.get(code), mine = edited.get(code), theirs = latest.get(code);
+    if (old && mine && theirs) {
+      const row = { ...theirs };
+      for (const key of fields) {
+        if (mine[key] === old[key]) continue;
+        const value = theirs[key] !== old[key] && theirs[key] !== mine[key]
+          ? resolve(code + "." + key, mine[key], theirs[key]) : mine[key];
+        Object.assign(row, { [key]: value });
+      }
+      tasks.push(row);
+    } else {
+      const row = old
+        ? (!mine && !theirs || equal(old, mine) ? theirs : resolve(code, mine, theirs))
+        : mine && theirs && !equal(mine, theirs) ? resolve(code, mine, theirs) : mine ?? theirs;
+      if (row) tasks.push(row);
+    }
+  }
+  return { tasks, conflicts, invalid, ready: !invalid && conflicts.every(item => ["local", "remote"].includes(decisions[item.key])) };
 }

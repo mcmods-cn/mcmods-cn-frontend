@@ -58,9 +58,9 @@ test("Minecraft version readers can inspect settings, while writers can save and
 });
 
 test("seed crawler reading, configuring, and running remain separate capabilities", { timeout: 30_000 }, async () => {
-  for (const [canWrite, canRun] of [[false, false], [true, false], [false, true]]) {
+  for (const [canWrite, canRun] of [[false, false], [true, false], [false, true], [true, true]]) {
     const writes: Array<{ path: string; method: string; body: Record<string, unknown> }> = [];
-    let config = { enabled: false, projectTypes: ["mod"], batchSize: 10, dailyLimit: 25, minimumDownloads: 100,
+    let config = { revision: 1, targetLocales: [], enabled: false, projectTypes: ["mod"], batchSize: 10, dailyLimit: 25, minimumDownloads: 100,
       intervalSeconds: 3600, maxConcurrency: 1, aiDailyTokenBudget: 0, autoSubmitReview: false };
     let configReads = 0;
     const list = { items: [], limit: 30, hasMore: false, nextCursor: "" };
@@ -72,7 +72,7 @@ test("seed crawler reading, configuring, and running remain separate capabilitie
         const payload = JSON.parse(body);
         writes.push({ path, method, body: payload });
         if (method === "PUT") { config = payload; return { data: { config } }; }
-        return { data: {} };
+        return { status: 202, data: { id: "seed-1", configRevision: 1, dryRun: payload.dryRun, status: "pending" } };
       }
     });
     try {
@@ -104,6 +104,22 @@ test("seed crawler reading, configuring, and running remain separate capabilitie
         await page.getByText("Saved.", { exact: true }).waitFor();
         assert.equal(configReads, initialReads, "PUT returns the authoritative crawler configuration");
         assert.deepEqual(writes.map(({ method, body }) => [method, body.dailyLimit]), [["PUT", 31]]);
+        if (canRun) {
+          await limit.fill("49");
+          const queued = page.waitForRequest(request => request.url().endsWith("/admin/seed-crawler/runs") && request.method() === "POST");
+          await dry.click();
+          const request = await queued;
+          assert((await request.allHeaders())["idempotency-key"]);
+          assert.equal((await request.response())?.status(), 202);
+          assert.equal(await limit.inputValue(), "49");
+          assert.equal(configReads, initialReads);
+          const executed = page.waitForResponse(r => r.url().endsWith("/admin/seed-crawler/runs") && r.request().method() === "POST");
+          await page.getByRole("button", { name: "Save and run", exact: true }).click();
+          assert.equal((await executed).status(), 202);
+          assert.deepEqual(writes.map(({ method, body }) => [method, body.dailyLimit ?? body.dryRun]),
+            [["PUT", 31], ["POST", true], ["PUT", 49], ["POST", false]]);
+          assert.equal(configReads, initialReads);
+        }
       } else if (canRun) {
         const queued = page.waitForResponse(response => response.url().endsWith("/admin/seed-crawler/runs") && response.request().method() === "POST");
         await dry.click();

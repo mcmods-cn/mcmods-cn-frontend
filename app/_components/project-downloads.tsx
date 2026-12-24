@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { withVerifiedSession } from "../_lib/verified-session-write";
 import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage.mts";
 import { captureAuthenticatedSession, useAuthSnapshot } from "../_lib/auth";
@@ -36,7 +36,9 @@ const projectFilePageLimit = 20;
 type ProjectFilesData = Omit<ProjectFilesResponse, "source" | "limit" | "hasMore" | "nextCursor">;
 
 export function ProjectDownloads(props: ProjectDownloadsProps) {
-  const { user, generation } = useAuthSnapshot();
+  const { user, generation, ready, error } = useAuthSnapshot();
+  const { t } = useI18n();
+  if (!ready && !error) return <p role="status">{t("common.loading")}</p>;
   return (
     <ProjectDownloadsSession
       subjectId={user?.id}
@@ -142,17 +144,25 @@ function ProjectDownloadsSession({
     [basePath, token, loader, version],
   );
 
+  // Provider selection only narrows the visible pages. Keep successful
+  // pages and failed continuation cursors until the actual query changes.
+  const loadMissing = useEffectEvent((key: ProjectFileSource) => {
+    if (!pages[key] && !failures[key] && !controllers.current.has(key)) void readPage(key);
+  });
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const key of source === allFilter ? projectFileSources : [source]) loadMissing(key);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [readPage, source]);
+
   useEffect(() => {
     const requests = controllers.current;
-    const timer = window.setTimeout(() => {
-      for (const key of source === allFilter ? projectFileSources : [source]) void readPage(key);
-    }, 0);
     return () => {
-      window.clearTimeout(timer);
       for (const request of requests.values()) request.abort();
       requests.clear();
     };
-  }, [readPage, source]);
+  }, []);
 
   useEffect(() => {
     if (!token || canUpload !== undefined || (loader === allFilter && version === allFilter)) return;
@@ -353,7 +363,8 @@ function ProjectDownloadsSession({
                 className="field mt-2"
                 value={source}
                 onChange={(event) => {
-                  resetResults();
+                  setSelected([]);
+                  setMessage("");
                   setSource(event.target.value as ProjectFileSource | typeof allFilter);
                 }}
               >

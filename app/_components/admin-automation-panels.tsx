@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { apiRequest } from "../_lib/api";
+import { useAdminDirty } from "./admin-navigation";
+
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { runSeedCrawler } from "../_lib/verified-intent";
+import { ApiError, apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
 import {
   Empty,
@@ -13,6 +16,8 @@ import {
 } from "./admin-governance-shared";
 
 type SeedConfig = {
+  revision: number;
+  targetLocales: string[];
   enabled: boolean;
   projectTypes: string[];
   batchSize: number;
@@ -22,10 +27,11 @@ type SeedConfig = {
   maxConcurrency: number;
   aiDailyTokenBudget: number;
   autoSubmitReview: boolean;
-  lastRunAt?: string;
-  nextRunAt?: string;
+
 };
 type SeedCrawlerPage<T> = {
+  summaryFields?: string[];
+  labels?: Record<string, string>;
   items: T[];
   limit: number;
   hasMore: boolean;
@@ -39,7 +45,7 @@ type SeedCrawlerCandidateSummary = Record<string, unknown> & {
   lastSeenRunId: string;
 };
 type SeedCrawlerCandidateDetail = SeedCrawlerCandidateSummary & {
-  payload: Record<string, unknown>;
+  payload?: Record<string, unknown>;
 };
 
 const numericSeedFields = [
@@ -60,7 +66,13 @@ const emptySeedCrawlerPage = <T,>(): SeedCrawlerPage<T> => ({
 
 export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: string; canWrite: boolean; canRun: boolean }) {
   const { t } = useI18n();
+  const [saved, setSaved] = useState<SeedConfig>();
+  const needsConfig = useEffectEvent(() => !saved);
+  const [server, setServer] = useState<SeedConfig>();
+  const [receipt, setReceipt] = useState("");
+  const generation = useRef<AbortController | null>(null);
   const [config, setConfig] = useState<SeedConfig>();
+  useAdminDirty(JSON.stringify(config) !== JSON.stringify(saved));
   const [runs, setRuns] =
     useState<SeedCrawlerPage<SeedCrawlerRunSummary>>(emptySeedCrawlerPage);
   const [candidates, setCandidates] =
@@ -75,41 +87,47 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
   const [busy, setBusy] = useState(false);
   const mutationInFlight = useRef(false);
   const detailRequest = useRef<AbortController | null>(null);
-  const load = useCallback(async () => {
+  const load = useCallback(async (includeConfig = true) => {
+    generation.current?.abort(); detailRequest.current?.abort();
+    const controller = new AbortController();
+    generation.current = controller;
+    const { signal } = controller;
+    setLoadingMoreRuns(false); setLoadingMoreCandidates(false);
     try {
       const [cfg, runData, candidateData] = await Promise.all([
-        apiRequest<{ config: SeedConfig }>(
+        includeConfig && apiRequest<{ config: SeedConfig }>(
           "/api/v1/admin/seed-crawler",
-          {},
+          { signal },
           token,
         ),
         apiRequest<SeedCrawlerPage<SeedCrawlerRunSummary>>(
           "/api/v1/admin/seed-crawler/runs",
-          {},
+          { signal },
           token,
         ),
         apiRequest<SeedCrawlerPage<SeedCrawlerCandidateSummary>>(
           "/api/v1/admin/seed-crawler/candidates",
-          {},
+          { signal },
           token,
         ),
       ]);
-      setConfig(cfg.config);
+      if (signal.aborted) return;
+      if (cfg) { setSaved(cfg.config); setConfig(cfg.config); }
       setRuns(runData);
       setCandidates(candidateData);
       detailRequest.current?.abort();
       setCandidateDetail(undefined);
       setMessage("");
     } catch (error) {
-      setMessage(errorMessage(error));
+      if (!signal.aborted) setMessage(errorMessage(error));
     }
   }, [token]);
   useEffect(() => {
-    queueMicrotask(() => void load());
-    return () => detailRequest.current?.abort();
+    const timer = setTimeout(() => void load(needsConfig()), 0);
+    return () => { clearTimeout(timer); generation.current?.abort(); detailRequest.current?.abort(); };
   }, [load]);
-  async function save() {
-    if (!canWrite || !config || mutationInFlight.current) return;
+  async function save(thenRun = false) {
+    if (!canWrite || !config || !config.projectTypes.length || mutationInFlight.current || server) return;
     mutationInFlight.current = true;
     setBusy(true);
     try {
@@ -118,27 +136,30 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
         { method: "PUT", body: JSON.stringify(config) },
         token,
       );
-      setConfig(result.config);
+      setConfig(result.config); setSaved(result.config);
       setMessage(t("admin.governance.saved"));
+      if (thenRun && canRun) await enqueue(false);
     } catch (error) {
+      if (error instanceof ApiError && error.code === "SEED_CONFIG_CONFLICT") setServer((error.details as { config: SeedConfig }).config);
       setMessage(errorMessage(error));
     } finally {
       mutationInFlight.current = false;
       setBusy(false);
     }
   }
+  async function enqueue(dryRun: boolean) {
+    const result = await runSeedCrawler(token, { dryRun });
+    setReceipt(result.id + " · v" + result.configRevision + " · " + result.status);
+    await load(false);
+  }
   async function run(dryRun: boolean) {
     if (!canRun || mutationInFlight.current) return;
     mutationInFlight.current = true;
     setBusy(true);
     try {
-      await apiRequest(
-        "/api/v1/admin/seed-crawler/runs",
-        { method: "POST", body: JSON.stringify({ dryRun }) },
-        token,
-      );
-      await load();
+      await enqueue(dryRun);
     } catch (error) {
+      if (error instanceof ApiError && error.code === "SEED_CONFIG_CONFLICT") setServer((error.details as { config: SeedConfig }).config);
       setMessage(errorMessage(error));
     } finally {
       mutationInFlight.current = false;
@@ -147,41 +168,43 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
   }
   async function loadMoreSeedRuns() {
     if (!runs.hasMore || !runs.nextCursor || loadingMoreRuns) return;
+    const signal = generation.current?.signal;
     setLoadingMoreRuns(true);
     try {
       const page = await apiRequest<SeedCrawlerPage<SeedCrawlerRunSummary>>(
         `/api/v1/admin/seed-crawler/runs?limit=${runs.limit}&cursor=${encodeURIComponent(runs.nextCursor)}`,
-        {},
+        { signal },
         token,
       );
-      setRuns((current) =>
+      setRuns((current) => signal?.aborted || current.nextCursor !== runs.nextCursor ? current :
         appendSeedCrawlerPage(current, page, (item) => item.id),
       );
     } catch (error) {
-      setMessage(errorMessage(error));
+      if (!signal?.aborted) setMessage(errorMessage(error));
     } finally {
-      setLoadingMoreRuns(false);
+      if (!signal?.aborted) setLoadingMoreRuns(false);
     }
   }
   async function loadMoreSeedCandidates() {
     if (!candidates.hasMore || !candidates.nextCursor || loadingMoreCandidates)
       return;
+    const signal = generation.current?.signal;
     setLoadingMoreCandidates(true);
     try {
       const page = await apiRequest<
         SeedCrawlerPage<SeedCrawlerCandidateSummary>
       >(
         `/api/v1/admin/seed-crawler/candidates?limit=${candidates.limit}&cursor=${encodeURIComponent(candidates.nextCursor)}`,
-        {},
+        { signal },
         token,
       );
-      setCandidates((current) =>
+      setCandidates((current) => signal?.aborted || current.nextCursor !== candidates.nextCursor ? current :
         appendSeedCrawlerPage(current, page, (item) => item.externalProjectId),
       );
     } catch (error) {
-      setMessage(errorMessage(error));
+      if (!signal?.aborted) setMessage(errorMessage(error));
     } finally {
-      setLoadingMoreCandidates(false);
+      if (!signal?.aborted) setLoadingMoreCandidates(false);
     }
   }
   async function selectSeedCandidate(item: Record<string, unknown>) {
@@ -210,7 +233,16 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
         description={t("admin.automation.seedCrawlerDescription")}
       />
       {message ? <Notice text={message} /> : null}
-      <form onSubmit={event => { event.preventDefault(); void save(); }}>
+      {receipt && <p role="status" className="wrap-anywhere">{receipt}</p>}
+      {server && <div role="alert">
+        <pre className="max-h-48 overflow-auto">{JSON.stringify(server, null, 2)}</pre>
+        <button className="button-secondary" onClick={() => { setSaved(server); setConfig(server); setServer(undefined); }}>{t("admin.ai.discardEdits")}</button>
+        <button className="button-secondary" onClick={() => {
+          const changes = Object.entries(config).filter(([k, value]) => k !== "revision" && JSON.stringify(value) !== JSON.stringify(saved?.[k as keyof SeedConfig]));
+          setSaved(server); setConfig({ ...server, ...Object.fromEntries(changes) }); setServer(undefined);
+        }}>{t("admin.ai.applyEdits")}</button>
+      </div>}
+      <form onSubmit={event => { event.preventDefault(); void save((event.nativeEvent as SubmitEvent).submitter?.id === "seed-save-run"); }}>
         <fieldset className="mt-5 grid min-w-0 gap-4 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5 sm:grid-cols-2 lg:grid-cols-4" disabled={!canWrite || busy}>
           <Toggle
             label={t("common.enabled")}
@@ -263,13 +295,19 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
           {canWrite ? (
             <button
               className="button-primary focus-ring justify-self-start"
-              type="submit"
+              disabled={!config.projectTypes.length || !!server} type="submit"
             >
               {t("common.save")}
             </button>
           ) : null}
+          {canWrite && canRun && (
+            <button className="button-secondary" id="seed-save-run" disabled={!config.projectTypes.length || !!server} type="submit">
+              {t("admin.community.saveRun")}
+            </button>
+          )}
         </fieldset>
       </form>
+      <p className="mt-3">{t("admin.community.runSaved")} · v{saved?.revision} {JSON.stringify(config) !== JSON.stringify(saved) && " · " + t("admin.ai.localDraft")}</p>
       {canRun ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <button
@@ -290,11 +328,11 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
           </button>
         </div>
       ) : null}
-      <RecordTable title={t("admin.automation.runs")} items={runs.items} />
+      <RecordTable title={t("admin.automation.runs")} items={runs.items} fields={runs.summaryFields} labels={runs.labels} />
       {runs.hasMore ? (
         <button
           className="button-secondary focus-ring mt-3"
-          disabled={loadingMoreRuns}
+          disabled={busy || loadingMoreRuns}
           type="button"
           onClick={() => void loadMoreSeedRuns()}
         >
@@ -305,6 +343,7 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
       ) : null}
       <RecordTable
         title={t("admin.automation.candidates")}
+        fields={candidates.summaryFields} labels={candidates.labels}
         items={candidates.items.map(item => item.status === "draft_unavailable"
           ? { ...item, status: t("admin.automation.draftUnavailable") }
           : item)}
@@ -314,7 +353,7 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
       {candidates.hasMore ? (
         <button
           className="button-secondary focus-ring mt-3"
-          disabled={loadingMoreCandidates}
+          disabled={busy || loadingMoreCandidates}
           type="button"
           onClick={() => void loadMoreSeedCandidates()}
         >
@@ -348,15 +387,24 @@ export function ProjectAutomationAdminPanel({ token }: { token: string }) {
     settings: Array<Record<string, unknown>>;
   }>({ runs: [], settings: [] });
   const [message, setMessage] = useState("");
-  const load = useCallback(
-    () =>
-      apiRequest<typeof data>("/api/v1/admin/project-auto-updates", {}, token)
-        .then(setData)
-        .catch((error) => setMessage(errorMessage(error))),
-    [token],
-  );
+  const current = useRef<AbortController | null>(null);
+  const [loading, setLoading] = useState(false);
+  const load = useCallback(async () => {
+    current.current?.abort();
+    const controller = new AbortController();
+    current.current = controller;
+    const { signal } = controller;
+    setLoading(true); setMessage("");
+    try {
+      const next = await apiRequest<typeof data>("/api/v1/admin/project-auto-updates", { signal }, token);
+      if (!signal.aborted) { setData(next); setMessage(""); }
+    } catch (error) {
+      if (!signal.aborted) setMessage(errorMessage(error));
+    } finally { if (!signal.aborted) setLoading(false); }
+  }, [token]);
   useEffect(() => {
-    queueMicrotask(() => void load());
+    const timer = setTimeout(() => void load(), 0);
+    return () => { clearTimeout(timer); current.current?.abort(); };
   }, [load]);
   return (
     <section>
@@ -368,7 +416,7 @@ export function ProjectAutomationAdminPanel({ token }: { token: string }) {
       <button
         className="button-secondary focus-ring mt-4"
         type="button"
-        onClick={() => void load()}
+        disabled={loading} onClick={() => void load()}
       >
         {t("common.refresh")}
       </button>
