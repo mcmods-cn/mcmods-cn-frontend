@@ -206,13 +206,13 @@ export function ServerCatalog() {
           <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={submitSearch}>
             <label className="sr-only" htmlFor="server-search">{t("servers.search")}</label>
             <input
-              className="field h-12"
+              className="field"
               id="server-search"
               placeholder={t("servers.searchPlaceholder")}
               value={queryDraft}
               onChange={(event) => setQueryDraft(event.target.value)}
             />
-            <button className="button-primary focus-ring h-12 px-6" type="submit">{t("common.search")}</button>
+            <button className="button-primary focus-ring px-6" type="submit">{t("common.search")}</button>
           </form>
       </CatalogHero>
 
@@ -240,7 +240,7 @@ export function ServerCatalog() {
                   <CatalogSortControl direction={sortDirection} field={sort} fields={serverSortFields} onDirectionChange={(order) => replaceParams({ order })} onFieldChange={(nextSort) => replaceParams({ sort: nextSort })} />
                   <label className="flex items-center gap-2 text-sm font-bold text-[var(--muted)]">
                     {t("servers.pageSize")}
-                    <select className="field py-2" value={pageSize} onChange={(event) => replaceParams({ size: Number(event.target.value) })}>
+                    <select className="field" value={pageSize} onChange={(event) => replaceParams({ size: Number(event.target.value) })}>
                       {serverPageSizes.map((size) => <option key={size} value={size}>{size}</option>)}
                     </select>
                   </label>
@@ -372,7 +372,7 @@ function TriStateFilter({ label, param, params, onChange }: { label: string; par
   return (
     <label className="grid grid-cols-[1fr_100px] items-center gap-3 text-sm font-bold">
       {label}
-      <select className="field py-2" value={params.get(param) ?? ""} onChange={(event) => onChange({ [param]: event.target.value || null })}>
+      <select className="field" value={params.get(param) ?? ""} onChange={(event) => onChange({ [param]: event.target.value || null })}>
         <option value="">{t("common.all")}</option>
         <option value="true">{t("common.yes")}</option>
         <option value="false">{t("common.no")}</option>
@@ -384,7 +384,7 @@ function TriStateFilter({ label, param, params, onChange }: { label: string; par
 function ServerCard({ server, versions, from }: { server: ServerCatalogItem; versions: string[]; from: string }) {
   const { t } = useI18n();
   return (
-    <article id={"server-" + server.id} className="group relative isolate grid grid-cols-1 gap-4 [overflow-wrap:anywhere] rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center">
+    <article id={"server-" + server.id} className="group relative isolate grid grid-cols-1 gap-4 [overflow-wrap:anywhere] rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 interactive-card hover:border-[var(--accent)] sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center">
       {server.iconUrl
         ? <img alt="" className="h-[72px] w-[72px] rounded-lg border border-[var(--line)] object-cover [image-rendering:pixelated]" height={72} loading="lazy" src={serverIconURL(server.iconUrl)} width={72} />
         : <span className="grid h-[72px] w-[72px] place-items-center rounded-lg bg-[var(--panel-subtle)] text-3xl font-black text-[var(--muted)]">?</span>}

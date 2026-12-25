@@ -976,7 +976,7 @@ function ContentTypeCard({
       ? t("modContent.versionEditor.advancementTitle")
       : t(section.displayMode === "compact" ? "modContent.compact" : "modContent.large");
   return (
-    <article className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 transition hover:border-[var(--accent)]">
+    <article className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 hover:border-[var(--accent)]">
       <div className="flex items-start justify-between gap-3">
         <div>
           <Link
@@ -1006,7 +1006,7 @@ function ContentTypeCard({
         >
           <button
             aria-pressed={section.displayMode === "compact"}
-            className={`focus-ring rounded-md px-2 py-1.5 text-xs font-bold ${section.displayMode === "compact" ? "bg-[var(--panel)] text-[var(--accent)] shadow-sm" : "text-[var(--muted)]"}`}
+            className={`focus-ring rounded-md px-2 py-1.5 text-xs font-bold ${section.displayMode === "compact" ? "bg-[var(--panel)] text-[var(--accent)]" : "text-[var(--muted)]"}`}
             disabled={busy}
             type="button"
             onClick={() => onDisplayModeChange("compact")}
@@ -1015,7 +1015,7 @@ function ContentTypeCard({
           </button>
           <button
             aria-pressed={section.displayMode === "large"}
-            className={`focus-ring rounded-md px-2 py-1.5 text-xs font-bold ${section.displayMode === "large" ? "bg-[var(--panel)] text-[var(--accent)] shadow-sm" : "text-[var(--muted)]"}`}
+            className={`focus-ring rounded-md px-2 py-1.5 text-xs font-bold ${section.displayMode === "large" ? "bg-[var(--panel)] text-[var(--accent)]" : "text-[var(--muted)]"}`}
             disabled={busy}
             type="button"
             onClick={() => onDisplayModeChange("large")}
@@ -1045,7 +1045,7 @@ function AddContentPageCard({ disabled, onClick }: { disabled: boolean; onClick:
   const { t } = useI18n();
   return (
     <button
-      className="focus-ring grid min-h-60 place-items-center rounded-xl border border-dashed border-[var(--line)] bg-[var(--panel-subtle)] p-6 text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
+      className="focus-ring grid min-h-60 place-items-center rounded-xl border border-dashed border-[var(--line)] bg-[var(--panel-subtle)] p-6 text-center hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
       disabled={disabled}
       type="button"
       onClick={onClick}

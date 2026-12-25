@@ -266,13 +266,14 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
       {readError && <div role="alert">{readError} <button className="button-secondary focus-ring" onClick={() => void load()}>{t("admin.flow.retryRead")}</button></div>}
       {loading && <p role="status">{t("common.loading")}</p>}
       <fieldset disabled={busy || loading || !!readError} className="grid min-w-0 grid-cols-1 gap-5">
-      <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <form className="surface grid min-w-0 grid-cols-1 gap-3 p-5" onSubmit={createPack}>
           <h2 className="text-xl font-black">{t("admin.stickers.createPack")}</h2>
           <input
             className="field font-mono"
             pattern="[a-z0-9][a-z0-9_\-]*"
-            placeholder="dogs"
+            name="packCode" aria-label={t("admin.stickers.createPack") + " · " + t("admin.code")}
+            autoComplete="off" spellCheck={false} placeholder="dogs…"
             required
             value={packCode}
             onChange={(event) => setPackCode(event.target.value.toLowerCase())}
@@ -285,7 +286,7 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
 
         {canUploadImages && <form className="surface grid min-w-0 grid-cols-1 gap-3 p-5" onSubmit={createSticker}>
           <h2 className="text-xl font-black">{t("admin.stickers.createSticker")}</h2>
-          <select className="field" required value={selectedPack} onChange={(event) => setSelectedPack(event.target.value)}>
+          <select className="field" aria-label={t("admin.stickers.selectPack")} required value={selectedPack} onChange={(event) => setSelectedPack(event.target.value)}>
             <option value="">{t("admin.stickers.selectPack")}</option>
             {data.packs.map((pack) => (
               <option key={pack.code} value={pack.code}>{localizedStickerName(pack.translations, locale, pack.code)}</option>
@@ -294,13 +295,14 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
           <input
             className="field font-mono"
             pattern="[a-z0-9][a-z0-9_\-]*"
-            placeholder="happy"
+            name="stickerCode" aria-label={t("admin.stickers.createSticker") + " · " + t("admin.code")}
+            autoComplete="off" spellCheck={false} placeholder="happy…"
             required
             value={stickerCode}
             onChange={(event) => setStickerCode(event.target.value.toLowerCase())}
           />
           <input
-            ref={fileInput}
+            ref={fileInput} aria-label={t("admin.stickers.createSticker")}
             accept="image/png,image/gif"
             className="field"
             required

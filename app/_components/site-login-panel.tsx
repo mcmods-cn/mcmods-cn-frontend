@@ -243,7 +243,7 @@ export function SiteLoginPanel() {
     {!registration && <div className="grid gap-2">
       <label className="text-sm font-semibold" htmlFor="auth-code">{t("login.code")}</label>
       <div className="flex flex-wrap gap-2">
-        <input id="auth-code" className="field min-w-0 flex-1 basis-24" value={emailCode} autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required onChange={event => setEmailCode(event.target.value)} />
+        <input id="auth-code" name="code" spellCheck={false} className="field min-w-0 flex-1 basis-24" value={emailCode} autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required onChange={event => setEmailCode(event.target.value)} />
         <button className="button-secondary focus-ring" disabled={sendingCode || cooldown > 0} type="button" onClick={requestEmailCode}>
           {cooldown ? t("login.retryAfter", { seconds: cooldown }) : t(sendingCode ? "login.sendingCode" : "login.sendCode")}
         </button>
@@ -266,7 +266,7 @@ export function SiteLoginPanel() {
           </div>
         </section>
 
-        <section className="surface min-w-0 rounded-lg p-4 sm:p-6 shadow-sm">
+        <section className="surface min-w-0 rounded-lg p-4 sm:p-6">
           <div className="mb-6">
             <div>
               <h2 className="text-2xl font-bold">{mode === "login" ? t("common.login") : t("common.register")}</h2>
@@ -275,8 +275,8 @@ export function SiteLoginPanel() {
           </div>
 
           <div className="mb-5 grid grid-cols-2 gap-2 rounded-lg bg-[var(--panel-subtle)] p-1">
-            <button className={`rounded-md px-3 py-2 text-sm font-semibold ${mode === "login" ? "bg-[var(--panel)] shadow-sm" : "text-[var(--muted)]"}`} type="button" aria-pressed={mode === "login"} disabled={loading} onClick={() => switchForm("login")}>{t("common.login")}</button>
-            <button className={`rounded-md px-3 py-2 text-sm font-semibold ${mode === "register" ? "bg-[var(--panel)] shadow-sm" : "text-[var(--muted)]"}`} type="button" aria-pressed={mode === "register"} disabled={loading} onClick={() => switchForm("register")}>{t("common.register")}</button>
+            <button className={`rounded-md px-3 py-2 text-sm font-semibold ${mode === "login" ? "bg-[var(--panel)]" : "text-[var(--muted)]"}`} type="button" aria-pressed={mode === "login"} disabled={loading} onClick={() => switchForm("login")}>{t("common.login")}</button>
+            <button className={`rounded-md px-3 py-2 text-sm font-semibold ${mode === "register" ? "bg-[var(--panel)]" : "text-[var(--muted)]"}`} type="button" aria-pressed={mode === "register"} disabled={loading} onClick={() => switchForm("register")}>{t("common.register")}</button>
           </div>
 
           <form ref={form} onSubmit={handleSubmit}>
@@ -284,8 +284,8 @@ export function SiteLoginPanel() {
             {mode === "login" ? (
               <>
                 <div className="grid grid-cols-2 gap-2 rounded-lg bg-[var(--panel-subtle)] p-1">
-                  <button className={`rounded-md px-3 py-2 text-sm font-semibold ${loginMethod === "password" ? "bg-[var(--panel)] shadow-sm" : "text-[var(--muted)]"}`} type="button" aria-pressed={loginMethod === "password"} onClick={() => switchForm("login", "password")}>{t("login.passwordLogin")}</button>
-                  <button className={`rounded-md px-3 py-2 text-sm font-semibold ${loginMethod === "emailCode" ? "bg-[var(--panel)] shadow-sm" : "text-[var(--muted)]"}`} type="button" aria-pressed={loginMethod === "emailCode"} onClick={() => switchForm("login", "emailCode")}>{t("login.emailCodeLogin")}</button>
+                  <button className={`rounded-md px-3 py-2 text-sm font-semibold ${loginMethod === "password" ? "bg-[var(--panel)]" : "text-[var(--muted)]"}`} type="button" aria-pressed={loginMethod === "password"} onClick={() => switchForm("login", "password")}>{t("login.passwordLogin")}</button>
+                  <button className={`rounded-md px-3 py-2 text-sm font-semibold ${loginMethod === "emailCode" ? "bg-[var(--panel)]" : "text-[var(--muted)]"}`} type="button" aria-pressed={loginMethod === "emailCode"} onClick={() => switchForm("login", "emailCode")}>{t("login.emailCodeLogin")}</button>
                 </div>
                 {loginMethod === "password" ? (
                   <>
@@ -327,7 +327,7 @@ export function SiteLoginPanel() {
               <label className="block text-sm font-semibold">
                 {t("login.password")}
                 <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                  <input className="field" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} required />
+                  <input name="password" spellCheck={false} className="field" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} required />
                   <button className="button-secondary focus-ring" type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? t("login.hidePassword") : t("login.showPassword")}</button>
                 </div>
                 {mode === "register" && <PasswordStrength password={password} />}
@@ -362,10 +362,11 @@ export function SiteLoginPanel() {
 }
 
 function Field({ label, value, onChange, placeholder, type = "text", required = false }: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; type?: string; required?: boolean }) {
+  const name = type === "email" ? "email" : required ? "username" : "country";
   return (
     <label className="block text-sm font-semibold">
       {label}
-      <input className="field mt-2" autoComplete={type === "email" ? "email" : required ? "username" : "country"} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={type} required={required} />
+      <input className="field mt-2" name={name} autoComplete={name} spellCheck={false} autoCapitalize="none" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={type} required={required} />
     </label>
   );
 }
@@ -374,7 +375,7 @@ function LanguageSelect({ label, value, onChange }: { label: string; value: stri
   return (
     <label className="block text-sm font-semibold">
       {label}
-      <select className="field mt-2" value={value} onChange={(event) => onChange(event.target.value)}>
+      <select className="field mt-2" name="locale" autoComplete="language" value={value} onChange={(event) => onChange(event.target.value)}>
         {supportedLocales.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
       </select>
     </label>

@@ -267,7 +267,7 @@ function StarInput({ label, value, onChange }: { label: string; value: number; o
   return <fieldset data-empty={!value} className="min-w-0 border-b border-[var(--line)] pb-2">
     <legend className="font-bold">{label} · {t("social.required")}</legend>
     <div className="flex">{[1, 2, 3, 4, 5].map(score =>
-      <label key={score} className="relative grid size-11 cursor-pointer place-items-center rounded focus-within:ring-2">
+      <label key={score} className="relative grid size-11 cursor-pointer place-items-center rounded focus-group">
         <input className="absolute inset-0 size-full cursor-pointer opacity-0" name={name} required type="radio" value={score}
           checked={score === value} onChange={() => onChange(score)} aria-label={t("ratings.starScore", { score })} />
         <span aria-hidden="true" className="text-3xl text-[var(--foreground)]">{score <= value ? "★" : "☆"}</span>

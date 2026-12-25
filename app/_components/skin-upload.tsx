@@ -152,7 +152,7 @@ function SkinUploadContent() {
             {supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
           </select></label>
           <label className="block text-sm font-black">{t("skins.textureFile")}
-            <span className="button-secondary mt-2 flex cursor-pointer items-center has-focus-visible:outline">
+            <span className="button-secondary mt-2 flex cursor-pointer items-center focus-group">
               {t(candidate ? "interaction.replace" : "skins.textureFile")}
               <input className="sr-only" accept="image/png,.png" disabled={uploading} type="file" onChange={(event) => { const selected = event.target.files?.[0]; event.target.value = ""; if (selected) void chooseFile(selected); }} />
             </span>

@@ -170,7 +170,7 @@ function AccountMetric({ className = "", href, label, value }: { className?: str
       <div className="mt-1 text-2xl font-black">{value}</div>
     </>
   );
-  if (href) return <Link className={`focus-ring px-3 py-4 transition hover:bg-[var(--panel-subtle)] hover:text-[var(--accent)] ${className}`} href={href}>{content}</Link>;
+  if (href) return <Link className={`focus-ring px-3 py-4 hover:bg-[var(--panel-subtle)] hover:text-[var(--accent)] ${className}`} href={href}>{content}</Link>;
   return <div className={`px-3 py-4 ${className}`}>{content}</div>;
 }
 

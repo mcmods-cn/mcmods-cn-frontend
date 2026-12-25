@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { Button, Input } from "./ui/controls";
 import { ProjectShare } from "./project-share";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -93,7 +94,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
     defaultExpandedGroups,
     sortOptions: modSortFields,
     defaultSort: "relevance",
-    onPageChange: () => resultsTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    onPageChange: () => resultsTopRef.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" }),
   });
 
   const filters = useMemo(() => parseFilters(new URLSearchParams(paramsKey), preferences, isModpack), [isModpack, paramsKey, preferences]);
@@ -235,15 +236,15 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
         title={t(isModpack ? "modpacks.title" : "mods.title")}
       >
           <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={submitSearch}>
-            <input
+            <Input
               aria-label={t("common.search")}
-              className="field h-12"
+              name="q"
               type="search"
               value={queryDraft}
               placeholder={t(isModpack ? "modpacks.searchPlaceholder" : "mods.searchPlaceholder")}
               onChange={(event) => setQueryDraft(event.target.value)}
             />
-            <button className="button-primary focus-ring h-12 px-6" type="submit">{t("mods.search")}</button>
+            <Button variant="primary" className="px-6" type="submit">{t("mods.search")}</Button>
           </form>
       </CatalogHero>
 
@@ -275,11 +276,11 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
                     onDirectionChange={(sortDirection) => changePreference({ sortDirection })}
                     onFieldChange={(sort) => changePreference({ sort })}
                   />
-                  <div className="grid grid-cols-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1" aria-label={t("mods.viewLabel")}>
+                  <div role="group" className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1" aria-label={t("mods.viewLabel")}>
                     {(["list", "grid"] as const).map((view) => (
                       <button
                         key={view}
-                        className={`focus-ring min-w-16 rounded-md px-3 py-1.5 text-sm font-bold ${filters.view === view ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`}
+                        className={`focus-ring min-h-[var(--target)] min-w-16 rounded-md px-3 py-1.5 text-sm font-bold ${filters.view === view ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`}
                         type="button"
                         aria-pressed={view === filters.view}
                         onClick={() => changeView(view)}
@@ -293,7 +294,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
 
               {(chips.length > 0 || filters.query) && <div className="mt-3 flex flex-wrap items-center gap-2">
                 {chips.map((chip) => (
-                  <button key={chip.id} className="focus-ring rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-xs font-bold hover:border-[var(--accent)]" type="button" onClick={chip.remove}>
+                  <button key={chip.id} className="focus-ring min-h-[var(--target)] rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-xs font-bold hover:border-[var(--accent)]" type="button" onClick={chip.remove}>
                     {chip.label} <span aria-hidden="true">×</span>
                   </button>
                 ))}
@@ -497,7 +498,7 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
     : "flex h-full min-w-0 flex-col p-4";
 
   return (
-    <article data-catalog-item={mod.siteId} className={`surface relative isolate group [overflow-wrap:anywhere] [&_button]:relative rounded-lg transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md ${cardClass}`}>
+    <article data-catalog-item={mod.siteId} className={`surface relative isolate group [overflow-wrap:anywhere] [&_button]:relative rounded-lg interactive-card hover:border-[var(--accent)] ${cardClass}`}>
       <div className={view === "grid" ? "flex min-w-0 items-start gap-3" : "flex min-w-0 items-start gap-3 lg:block"}>
         {mod.icon ? <Image unoptimized className="aspect-square h-20 w-20 shrink-0 rounded-lg object-cover [image-rendering:auto] lg:h-24 lg:w-24" src={mod.icon} alt={t("mods.card.iconAlt", { name: displayName })} width={96} height={96} /> : <div className="grid h-20 w-20 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] text-2xl font-black text-[var(--accent)] lg:h-24 lg:w-24" aria-label={t("mods.card.iconAlt", { name: displayName })}>{displayName.trim().slice(0, 1).toUpperCase() || "M"}</div>}
         {view === "grid" ? <CardTitle href={href} mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /> : null}

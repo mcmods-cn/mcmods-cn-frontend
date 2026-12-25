@@ -98,13 +98,13 @@ function CreatorCatalogSession({ ready, token }: { ready: boolean; token: string
           <input
             aria-label={t("creators.searchPlaceholder")}
             type="search"
-            className="field h-12"
+            className="field"
             value={query}
             placeholder={t("creators.searchPlaceholder")}
             onChange={(event) => change({ q: event.target.value })}
           />
           <CatalogSortControl
-            className="min-h-12 lg:flex-nowrap"
+            className="lg:flex-nowrap"
             direction={sortDirection}
             field={sort}
             fields={creatorSortFields}
@@ -135,7 +135,7 @@ function CreatorCatalogSession({ ready, token }: { ready: boolean; token: string
         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {items.map((creator) => (
             <Link
-              className="focus-ring group flex min-w-0 gap-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4 transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-lg"
+              className="focus-ring group flex min-w-0 gap-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4 interactive-card hover:border-[var(--accent)]"
               id={"card-" + creator.publicId}
               onClick={() => markLibraryCard("/authors", creator.publicId, user?.id)}
               href={creatorHref(creator)}

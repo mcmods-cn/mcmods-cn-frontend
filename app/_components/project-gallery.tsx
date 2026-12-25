@@ -33,10 +33,10 @@ function GalleryPhoto({ image, label, onOpen, published }: { image: Photo; label
         loading={thumbnail ? "lazy" : "eager"} alt={thumbnail ? "" : label}
         sizes={thumbnail ? "(max-width: 639px) 94vw, (max-width: 1023px) 46vw, (max-width: 1279px) 33vw, 340px" : "(max-width: 1600px) 94vw, 1536px"}
         className={thumbnail ? "object-cover" : "object-contain"} src={src} onLoad={() => setState("ready")} onError={() => setState("error")} />
-      {onOpen && state === "ready" && <button className="focus-ring absolute inset-0 rounded-lg focus-visible:outline-offset-[-4px]" type="button" aria-label={label} onClick={onOpen} />}
+      {onOpen && state === "ready" && <button className="focus-ring absolute inset-0 rounded-lg" type="button" aria-label={label} onClick={onOpen} />}
     </>}
   </div>;
-  return <figure className="min-w-0 overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]">
+  return <figure className="gallery-frame min-w-0 overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]">
     {media}
     <figcaption className="break-all p-3 text-sm font-bold text-[var(--foreground)]">{label}</figcaption>
   </figure>;

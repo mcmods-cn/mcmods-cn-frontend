@@ -46,6 +46,7 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
     .replace('from "./browser-storage.mts"', `from ${JSON.stringify(new URL('./browser-storage.mts', import.meta.url).href)}`)
     .replace('from "./api-error.mts"', `from ${JSON.stringify(new URL('./api-error.mts', import.meta.url).href)}`)
     .replace('from "./realtime-query-cache.mts"', `from ${JSON.stringify(new URL('./realtime-query-cache.mts', import.meta.url).href)}`)
+    .replace('from "./session-activity.mts"', `from ${JSON.stringify(new URL('./session-activity.mts', import.meta.url).href)}`)
     .replace('from "./authentication-mutation.mts"', `from ${JSON.stringify(new URL('./authentication-mutation.mts', import.meta.url).href)}`)
     .replace('from "./api"', `from ${JSON.stringify(apiURL)}`) + "\nexport { bootstrapAuth };";
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;

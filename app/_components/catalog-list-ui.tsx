@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Select, Skeleton } from "./ui/controls";
 import { PickerDialog } from "./picker-dialog";
 import { createContext, useContext, useId, useState } from "react";
 import { type CatalogSortDirection, type CatalogSortField } from "../_lib/catalog-sort";
@@ -29,8 +30,8 @@ export function CatalogPageFallback() {
   const {t}=useI18n();
   return <main className="mx-auto min-h-screen max-w-6xl space-y-4 bg-[var(--background)] p-6">
     <p role="status" className="font-bold">{t("common.loading")}</p>
-    <div aria-hidden className="grid gap-3 motion-safe:animate-pulse sm:grid-cols-2">
-      {[1,2,3,4].map(i=><div className="h-28 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]" key={i}/>)}
+    <div aria-hidden className="grid gap-3 sm:grid-cols-2">
+      {[1,2,3,4].map(i=><Skeleton className="h-28" key={i}/>)}
     </div>
   </main>;
 }
@@ -57,28 +58,26 @@ export function CatalogSortControl({
   const { t } = useI18n();
   return (
     <div className={`flex min-w-0 flex-wrap items-center gap-2 ${className}`}>
-      <label className="min-w-36 flex-1 sm:flex-none">
-        <span className="sr-only">{t("catalogSort.fieldLabel")}</span>
-        <select
+      <label className="sort-option">
+        <Select
           aria-label={t("catalogSort.fieldLabel")}
-          className="field h-10 py-0"
+          className="sort-select"
           value={field}
           onChange={(event) => onFieldChange(event.target.value as CatalogSortField)}
         >
           {fields.map((item) => <option key={item} value={item}>{labels?.[item] ?? t(`catalogSort.fields.${item}`)}</option>)}
-        </select>
+        </Select>
       </label>
-      <label className="min-w-28 flex-1 sm:flex-none">
-        <span className="sr-only">{t("catalogSort.directionLabel")}</span>
-        <select
+      <label className="sort-option">
+        <Select
           aria-label={t("catalogSort.directionLabel")}
           disabled={fixedDirection}
-          className="field h-10 py-0"
+          className="sort-select"
           value={direction}
           onChange={(event) => onDirectionChange(event.target.value as CatalogSortDirection)}
         >
           {(["desc", "asc"] as const).map((item) => <option key={item} value={item}>{t(`catalogSort.directions.${item}`)}</option>)}
-        </select>
+        </Select>
       </label>
     </div>
   );
@@ -252,7 +251,7 @@ export function CatalogOptionList<T extends string>({
   return (
     <div className="grid gap-1">
       {options.map((option) => (
-        <label key={option} className="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-[var(--panel-subtle)]">
+        <label key={option} className="flex min-h-[var(--target)] cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-[var(--panel-subtle)]">
           <input className="h-4 w-4 shrink-0 accent-[var(--accent)]" type="checkbox" checked={selected.includes(option)} onChange={() => onToggle(option)} />
           <span className="min-w-0 flex-1">{label(option)}</span>
           {count ? <span className="text-xs tabular-nums text-[var(--muted)]">{count(option)}</span> : null}
@@ -280,7 +279,7 @@ export function CatalogRadioList<T extends string>({
     <fieldset className="grid min-w-0 gap-1">
       <legend className="sr-only">{groupLabel || t("editorFlow.radio")}</legend>
       {options.map((option) => (
-        <label key={option} className="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-[var(--panel-subtle)]">
+        <label key={option} className="flex min-h-[var(--target)] cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-[var(--panel-subtle)]">
           <input className="h-4 w-4 accent-[var(--accent)]" name={name} type="radio" checked={selected === option} onChange={() => onChange(option)} />
           <span>{label(option)}</span>
         </label>
@@ -320,19 +319,19 @@ export function CatalogPagination({
           {pageControl(currentPage - 1, labels.previous, "button-secondary focus-ring px-3 py-2 text-sm", currentPage <= 1)}
           {pages.map((page, index) => page === "ellipsis"
             ? <span key={`ellipsis-${index}`} className="px-2 text-[var(--muted)]">…</span>
-            : pageControl(page, page, `focus-ring grid h-9 min-w-9 place-items-center rounded-md border px-2 text-sm font-bold ${page === currentPage ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--line)] bg-[var(--panel)]"}`))}
+            : pageControl(page, page, `focus-ring grid min-h-[var(--target)] min-w-[var(--target)] place-items-center tabular-nums rounded-md border px-2 text-sm font-bold ${page === currentPage ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--line)] bg-[var(--panel)]"}`))}
           {pageControl(currentPage + 1, labels.next, "button-secondary focus-ring px-3 py-2 text-sm", currentPage >= totalPages)}
         </div>
         {onPageSizeChange && <label className="flex items-center gap-2 text-sm font-bold text-[var(--muted)]">
           {labels.pageSize}
-          <select
+          <Select
             aria-label={labels.pageSize}
-            className="field catalog-page-size-select tabular-nums"
+            className="catalog-page-size-select tabular-nums"
             value={pageSize}
             onChange={(event) => onPageSizeChange(Number(event.target.value))}
           >
             {pageSizes.map((size) => <option key={size} value={size}>{size}</option>)}
-          </select>
+          </Select>
         </label>}
       </div>
       <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs font-semibold text-[var(--muted)]">

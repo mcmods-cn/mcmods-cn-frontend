@@ -557,7 +557,7 @@ function AdvancementLayoutBoard({
                   <title>{label}</title>
                   <path
                     aria-label={label}
-                    className="cursor-pointer stroke-transparent outline-none"
+                    className="cursor-pointer stroke-transparent"
                     d={path}
                     fill="none"
                     pointerEvents="stroke"
@@ -568,7 +568,7 @@ function AdvancementLayoutBoard({
                     onKeyDown={(event) => unlinkByKeyboard(event, resource.resourcePublicId)}
                   />
                   <path
-                    className="transition-colors group-hover:stroke-[var(--red)] group-focus-within:stroke-[var(--red)]"
+                    className="group-hover:stroke-[var(--red)] group-focus-within:stroke-[var(--red)]"
                     d={path}
                     fill="none"
                     pointerEvents="none"
@@ -683,7 +683,7 @@ function AdvancementPort({
     <button
       aria-label={label}
       aria-pressed={active}
-      className={`focus-ring absolute top-1/2 z-20 grid h-8 w-8 -translate-y-1/2 touch-none place-items-center rounded-full border-2 shadow-md transition-colors ${side === "input" ? "-left-4" : "-right-4"} ${active ? "border-white bg-[var(--accent)] ring-4 ring-[var(--accent-soft)]" : "border-[#d7d0c2] bg-[#26231e] hover:border-[var(--accent)] hover:bg-[var(--accent)]"}`}
+      className={`focus-ring absolute top-1/2 z-20 grid h-8 w-8 -translate-y-1/2 touch-none place-items-center rounded-full border-2 ${side === "input" ? "-left-4" : "-right-4"} ${active ? "border-white bg-[var(--accent)] ring-4 ring-[var(--accent-soft)]" : "border-[#d7d0c2] bg-[#26231e] hover:border-[var(--accent)] hover:bg-[var(--accent)]"}`}
       data-advancement-port="true"
       data-port-side={side}
       data-resource-public-id={resourcePublicId}

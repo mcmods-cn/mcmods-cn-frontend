@@ -338,7 +338,7 @@ function CreatorDetailContent({ kind, publicId }: { kind: CreatorKind; publicId:
               <div className="grid gap-3 sm:grid-cols-2">
                 {record.works.map((work) => (
                   <Link
-                    className="focus-ring flex min-w-0 gap-4 rounded-lg border border-[var(--line)] p-4 transition hover:-translate-y-0.5 hover:border-[var(--accent)]"
+                    className="focus-ring flex min-w-0 gap-4 rounded-lg border border-[var(--line)] p-4 interactive-card hover:border-[var(--accent)]"
                     href={work.url}
                     key={work.type + ":" + work.uniqueId}
                   >

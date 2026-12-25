@@ -144,7 +144,7 @@ function ShowcaseSection({ section, initial, endpoint, token }: { section: Showc
 function ShowcaseCard({ item }: { item: ShowcaseItem }) {
   const { t } = useI18n();
   return (
-    <Link className="focus-ring flex min-w-0 gap-4 rounded-lg border border-[var(--line)] p-4 transition hover:-translate-y-0.5 hover:border-[var(--accent)]" href={item.href}>
+    <Link className="focus-ring flex min-w-0 gap-4 rounded-lg border border-[var(--line)] p-4 interactive-card hover:border-[var(--accent)]" href={item.href}>
       <CatalogResourceIconValue className="h-14 w-14" fallbackName={item.name} value={item.iconUrl} />
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-2">
@@ -197,7 +197,7 @@ function ContributionHeatmap({ contribution, loading, message, onYearChange }: {
         <nav aria-label={t("user.contributionYears")} className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
           {contribution.years.map((year) => <button
             aria-pressed={year === contribution.year}
-            className={`focus-ring min-w-24 rounded-lg px-3 py-2 text-left text-sm font-bold transition ${year === contribution.year ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)] hover:bg-[var(--panel-subtle)] hover:text-[var(--foreground)]"}`}
+            className={`focus-ring min-w-24 rounded-lg px-3 py-2 text-left text-sm font-bold ${year === contribution.year ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)] hover:bg-[var(--panel-subtle)] hover:text-[var(--foreground)]"}`}
             disabled={loading}
             key={year}
             type="button"

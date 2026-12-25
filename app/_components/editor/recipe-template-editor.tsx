@@ -494,7 +494,7 @@ export function RecipeTemplateEditor({
             {draft.slots.map((slot, index) => (
               <button
                 aria-label={`${roleLabel(slot.role, labels)} ${slot.slotKey}`}
-                className={`absolute touch-none border-2 shadow-sm ${slotClass(slot.role, index === selectedSlot)}`}
+                className={`absolute touch-none border-2 ${slotClass(slot.role, index === selectedSlot)}`}
                 key={`${slot.ordinal}:${index}`}
                 style={rectStyle(slot.rect, draft.canvas.width, draft.canvas.height)}
                 title={slot.slotKey}

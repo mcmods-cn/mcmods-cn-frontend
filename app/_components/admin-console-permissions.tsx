@@ -258,7 +258,7 @@ function PermissionGroupEditor({
                 <label className="grid gap-1">
                   {t("admin.weight")}:
                   <input
-                    className="field px-2 py-1"
+                    className="field" data-density="compact"
                     onChange={(event) => setDraft({ ...currentDraft, weight: Number(event.target.value) })}
                     type="number"
                     value={currentDraft.weight}
@@ -706,21 +706,21 @@ function PermissionCatalogEditor({
 
   return (
     <section className="surface flex min-h-[calc(100vh-8rem)] flex-col rounded-lg p-4">
-      <div className="sticky top-0 z-20 mb-3 grid min-w-0 gap-2 bg-[var(--panel)] py-2">
+      <div className="mb-3 grid min-w-0 gap-2 bg-[var(--panel)] py-2">
         <div className="min-w-0">
           <h2 className="text-lg font-bold">{t("admin.permissionList")}</h2>
           <p className="text-sm text-[var(--muted)]">{t("admin.permissionListI18nDesc")}</p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2 [&>*]:max-w-full">
-          <input className="field min-w-0 basis-full" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("admin.searchPermission")} />
-          <select className="field w-auto py-2" value={sourceLocale} onChange={(event) => setSourceLocale(event.target.value as Locale)}>
+          <input className="field min-w-0 basis-full" type="search" aria-label={t("admin.searchPermission")} value={query} onChange={(event) => setQuery(event.target.value)} />
+          <select className="field w-auto" aria-label={t("admin.sourceLanguage")} value={sourceLocale} onChange={(event) => setSourceLocale(event.target.value as Locale)}>
             {supportedLocales.map((item) => (
               <option key={item.code} value={item.code}>
                 {t("admin.sourceLanguage")}: {item.label}
               </option>
             ))}
           </select>
-          <select className="field w-auto py-2" value={targetLocale} onChange={(event) => setTargetLocale(event.target.value as Locale)}>
+          <select className="field w-auto" aria-label={t("admin.targetLanguage")} value={targetLocale} onChange={(event) => setTargetLocale(event.target.value as Locale)}>
             {supportedLocales.map((item) => (
               <option key={item.code} value={item.code}>
                 {t("admin.targetLanguage")}: {item.label}
@@ -736,8 +736,8 @@ function PermissionCatalogEditor({
         </div>
       </div>
       {message ? <InlineMessage text={message} /> : null}
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-        <div className="sticky top-0 z-10 grid gap-2 border-b border-[var(--line)] bg-[var(--panel)] py-3 text-xs font-bold uppercase text-[var(--muted)] xl:grid-cols-[minmax(0,1fr)_120px_repeat(3,minmax(0,1fr))] [&>*]:min-w-0">
+      <div className="focus-scroll min-h-0 flex-1 overflow-y-auto">
+        <div className="hidden gap-2 xl:grid border-b border-[var(--line)] bg-[var(--panel)] py-3 text-xs font-bold uppercase text-[var(--muted)] xl:grid-cols-[minmax(0,1fr)_120px_repeat(3,minmax(0,1fr))] [&>*]:min-w-0">
           <div>{t("admin.permissionNodes")}</div>
           <div>{t("admin.module")}</div>
           <div>{sourceLocale} {t("admin.reference")}</div>
@@ -751,8 +751,9 @@ function PermissionCatalogEditor({
           >
             <div className="font-mono text-sm font-bold">{permission.code}</div>
             <input
-              className="field px-3 py-2"
+              className="field" data-density="compact"
               readOnly={!canWrite || saving}
+              aria-label={permission.code + " · " + t("admin.module")}
               value={permission.module}
               onChange={(event) => updatePermissionDraft(permission.code, { module: event.target.value })}
             />
@@ -767,7 +768,8 @@ function PermissionCatalogEditor({
             <input
               readOnly={!canWrite || saving}
               key={`${targetLocale}:${permission.code}:name`}
-              className="field px-3 py-2"
+              className="field" data-density="compact"
+              aria-label={permission.code + " · " + targetLocale + " · " + t("admin.displayName")}
               value={editableLocalizedText(permission, targetLocale).name}
               onChange={(event) =>
                 updatePermissionDraft(permission.code, {
@@ -778,7 +780,8 @@ function PermissionCatalogEditor({
             <input
               readOnly={!canWrite || saving}
               key={`${targetLocale}:${permission.code}:description`}
-              className="field px-3 py-2"
+              className="field" data-density="compact"
+              aria-label={permission.code + " · " + targetLocale + " · " + t("admin.description")}
               value={editableLocalizedText(permission, targetLocale).description}
               onChange={(event) =>
                 updatePermissionDraft(permission.code, {

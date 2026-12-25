@@ -895,7 +895,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
             <textarea
               ref={textareaRef}
               aria-label={editorTitle || t("tools.playground.editorTitle")}
-              className="min-h-0 flex-1 resize-none bg-transparent p-4 font-mono text-sm leading-6 outline-none"
+              className="m-1 min-h-0 flex-1 resize-none bg-transparent p-3 font-mono text-sm leading-6"
               spellCheck={false}
               value={markdown}
               onChange={(event) => { commitMarkdown(event.target.value); revealPreviewAtCursor(event.currentTarget); }}
@@ -975,14 +975,14 @@ function MarkdownToolbar({
   ];
 
   return (
-    <div className="border-b border-[var(--line)] bg-[var(--accent)] text-[var(--on-accent)]">
-      <div className="flex flex-wrap items-center gap-px">
+    <div className="border-b border-[var(--line)] bg-[var(--panel-subtle)] text-[var(--foreground)]">
+      <div className="flex flex-wrap items-center gap-1 p-1">
         {buttons.slice(0, 3).map((button) => (
           <ToolbarButton key={button.command} label={button.label} title={button.title} onClick={() => onCommand(button.command)} />
         ))}
         <select
           aria-label={t("tools.playground.toolbarHeading")}
-          className="h-11 border-0 bg-[var(--accent)] px-3 text-sm font-bold text-[var(--on-accent)] outline-none"
+          className="h-11 rounded-lg bg-[var(--panel-subtle)] px-3 text-sm font-semibold"
           defaultValue=""
           title={t("tools.playground.toolbarHeading")}
           onChange={onHeading}
@@ -1014,7 +1014,7 @@ function MediaSyntaxSelect({ onInsertMedia }: { onInsertMedia: (preset: MediaPre
   return (
     <select
       aria-label={t("tools.playground.toolbarMedia")}
-      className="h-11 border-0 bg-[var(--accent)] px-3 text-sm font-bold text-[var(--on-accent)] outline-none"
+      className="h-11 rounded-lg bg-[var(--panel-subtle)] px-3 text-sm font-semibold"
       defaultValue=""
       title={t("tools.playground.toolbarMedia")}
       onChange={(event) => {
@@ -1103,7 +1103,7 @@ function IconPresetGroup({
 function ToolbarButton({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
   return (
     <button
-      className="h-11 min-w-11 px-3 text-sm font-black hover:bg-[var(--accent-strong)]"
+      className="h-11 min-w-11 rounded-lg px-3 text-sm font-semibold hover:bg-[var(--panel)]"
       aria-label={title}
       title={title}
       type="button"

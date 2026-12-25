@@ -622,6 +622,7 @@ function consumeTarget() {
   const url = new URL(location.href);
   if (!url.searchParams.has("user")) return;
   url.searchParams.delete("user");
+  url.searchParams.set("tab", "chats");
   window.history.replaceState(null, "", url.pathname + url.search + url.hash);
 }
 
@@ -635,6 +636,7 @@ function MessagesCenterSession() {
   const { ready, token, user } = useAuthSnapshot();
   const searchParams = useSearchParams();
   const targetUserID = searchParams.get("user") ?? "";
+  const requestedMode: Mode = targetUserID || searchParams.get("tab") === "chats" ? "chats" : "notifications";
   const [kind, setKind] = useState<NotificationKind>("system");
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [markingAllRead, setMarkingAllRead] = useState(false);
@@ -647,7 +649,10 @@ function MessagesCenterSession() {
   const { translations, translate, translatingID, aiBalance, hasCurrentAIBalance, hasTranslatableNotifications } = translationsState;
   const { mode, chooseMode, selectConversation, selectedConversationID, beginLaunch, timeline, messageHistory,
     loadingOlderMessages, loadOlderMessages, log: logRef, title: headingRef, trackScroll, acknowledge, status: timelineStatus,
-  } = useMessageTimeline(targetUserID ? "chats" : "notifications", loadConversations);
+  } = useMessageTimeline(requestedMode, loadConversations);
+  useEffect(() => {
+    if (mode !== requestedMode) chooseMode(requestedMode);
+  }, [chooseMode, mode, requestedMode]);
   const drafts = useMessageDrafts();
   const [started, setStarted] = useState<Conversation>();
   const [recipient, setRecipient] = useState("");
@@ -739,6 +744,14 @@ function MessagesCenterSession() {
 
   useEffect(() => () => launch.current?.abort(), []);
 
+  function navigateMode(next: Mode) {
+    cancelLaunch();
+    const url = new URL(location.href);
+    if (next === "chats") url.searchParams.set("tab", next);
+    else url.searchParams.delete("tab");
+    if (url.href !== location.href) window.history.pushState(null, "", url);
+  }
+
   function cancelLaunch() {
     launch.current?.abort();
     setStarting(false);
@@ -794,8 +807,8 @@ function MessagesCenterSession() {
             <h1 className="text-2xl font-black">{t("messages.title")}</h1>
           </div>
           <div className="flex rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1">
-            <ModeButton active={mode === "notifications"} onClick={() => { cancelLaunch(); chooseMode("notifications"); }}>{t("messages.notifications")}</ModeButton>
-            <ModeButton active={mode === "chats"} onClick={() => { cancelLaunch(); chooseMode("chats"); }}>{t("messages.privateChats")}</ModeButton>
+            <ModeButton active={mode === "notifications"} onClick={() => navigateMode("notifications")}>{t("messages.notifications")}</ModeButton>
+            <ModeButton active={mode === "chats"} onClick={() => navigateMode("chats")}>{t("messages.privateChats")}</ModeButton>
           </div>
         </div>
         {status ? <div className="mb-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-4 py-3 text-sm">{status}</div> : null}
@@ -966,7 +979,7 @@ function notificationDataText(data: Record<string, unknown>, key: string) {
 }
 
 function ModeButton({ active, children, onClick }: { active: boolean; children: React.ReactNode; onClick: () => void }) {
-  return <button className={`focus-ring rounded-md px-4 py-2 text-sm font-bold ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`} type="button" onClick={onClick}>{children}</button>;
+  return <button aria-pressed={active} className={`focus-ring min-h-[var(--target)] rounded-md px-4 py-2 text-sm font-bold ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`} type="button" onClick={onClick}>{children}</button>;
 }
 
 function MessageBubble({ item, own }: { item: DirectMessage; own: boolean }) {

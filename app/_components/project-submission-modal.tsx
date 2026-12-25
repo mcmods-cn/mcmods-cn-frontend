@@ -211,7 +211,7 @@ function Submission({
               </span>
               <input
                 autoFocus
-                className="field h-12 w-full"
+                className="field w-full"
                 type="url"
                 disabled={checking}
                 value={url}

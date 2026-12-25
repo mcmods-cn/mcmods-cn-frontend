@@ -120,7 +120,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
     defaultExpandedGroups,
     sortOptions: sortFields,
     defaultSort: "relevance",
-    onPageChange: () => resultsTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    onPageChange: () => resultsTopRef.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" }),
   });
 
   const filters = useMemo(
@@ -273,13 +273,13 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
         <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={submitSearch}>
           <input
             aria-label={t("largeProjects.catalog.searchPlaceholder")}
-            className="field h-12"
+            className="field"
             type="search"
             value={queryDraft}
             placeholder={t("largeProjects.catalog.searchPlaceholder")}
             onChange={(event) => setQueryDraft(event.target.value)}
           />
-          <button className="button-primary focus-ring h-12 px-6" type="submit">
+          <button className="button-primary focus-ring px-6" type="submit">
             {t("common.search")}
           </button>
         </form>
@@ -702,7 +702,7 @@ function ProjectCard({
   return (
     <article
       data-catalog-item={item.siteId}
-      className={`surface relative isolate group [overflow-wrap:anywhere] [&_button]:relative rounded-lg transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md ${cardClass}`}
+      className={`surface relative isolate group [overflow-wrap:anywhere] [&_button]:relative rounded-lg interactive-card hover:border-[var(--accent)] ${cardClass}`}
     >
       <div className={view === "grid" ? "flex min-w-0 items-start gap-3" : "flex min-w-0 items-start gap-3 lg:block"}>
         <ProjectIcon icon={simpleProjectIconURL(item)} name={displayName} t={t} />

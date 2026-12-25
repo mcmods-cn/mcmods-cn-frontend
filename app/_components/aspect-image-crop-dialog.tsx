@@ -153,7 +153,7 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
         <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={onCancel}>{t("common.close")}</button>
       </header>
       <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-5">
-        <div className="overflow-hidden rounded-lg border border-[var(--line)] bg-[linear-gradient(45deg,#d7dbd8_25%,transparent_25%),linear-gradient(-45deg,#d7dbd8_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#d7dbd8_75%),linear-gradient(-45deg,transparent_75%,#d7dbd8_75%)] bg-[length:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0px]">
+        <div className="focus-group overflow-hidden rounded-lg border border-[var(--line)] bg-[linear-gradient(45deg,#d7dbd8_25%,transparent_25%),linear-gradient(-45deg,#d7dbd8_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#d7dbd8_75%),linear-gradient(-45deg,transparent_75%,#d7dbd8_75%)] bg-[length:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0px]">
           <canvas tabIndex={0} aria-label={t("interaction.pan")} className="focus-ring block h-auto w-full cursor-move touch-none" height={canvasHeight} ref={canvasRef} width={canvasWidth}
             onKeyDown={event => {
               if (!crop || !imageSize || busy || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;

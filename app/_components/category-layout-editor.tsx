@@ -318,7 +318,7 @@ export function CategoryLayoutEditor({
           {t("modContent.sectionActions.clearResourceSelection")}
         </button>
         <select
-          className="field w-auto min-w-48 py-2 text-sm"
+          className="field w-auto min-w-48 text-sm"
           value={batchTargetSectionID}
           onChange={(event) => setBatchTargetSectionID(event.target.value)}
         >
@@ -374,7 +374,7 @@ export function CategoryLayoutEditor({
                 ) : (
                   <input
                     aria-label={`${t("modContent.sectionActions.name")}: ${categoryName(category, categoryLocale)}`}
-                    className="field min-w-44 flex-1 py-2 font-bold"
+                    className="field min-w-44 flex-1 font-bold"
                     lang={categoryLocale}
                     placeholder={`${t("modContent.sectionActions.name")} · ${categoryName(category, categoryLocale)}`}
                     value={categoryLocalization(category, categoryLocale)?.name ?? ""}
@@ -387,7 +387,7 @@ export function CategoryLayoutEditor({
                       onFocus={() => setParentPicker(category.publicId)}
                       onPointerDown={() => setParentPicker(category.publicId)}
                       aria-label={t("modContent.sectionActions.parentCategory")}
-                      className="field w-auto py-2 text-sm"
+                      className="field w-auto text-sm"
                       value={category.parentPublicId}
                       onChange={(event) => reparentCategory(category.publicId, event.target.value)}
                     >
@@ -418,7 +418,7 @@ export function CategoryLayoutEditor({
               <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                 <input
                   aria-label={t("modContent.sectionActions.keywordClassification")}
-                  className="field min-w-0 flex-1 py-2 text-sm"
+                  className="field min-w-0 flex-1 text-sm"
                   placeholder={t("modContent.sectionActions.keywordPlaceholder")}
                   value={keywordByCategory[category.publicId] || ""}
                   onChange={(event) => {
@@ -736,7 +736,7 @@ function ResourceChip({
           onBlur={() => setOpen(false)}
           autoFocus
           aria-label={t("modContent.sectionActions.moveToCategory")}
-          className="field py-1 text-xs"
+          className="field" data-density="compact"
           value={resource.sectionPublicId}
           onChange={(event) => onCategoryChange(event.target.value)}
         >

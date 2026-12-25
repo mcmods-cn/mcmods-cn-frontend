@@ -31,7 +31,7 @@ export function LocalizedFieldsEditor({
       <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.community.localizedContentDescription")}</p>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <select
-          className="field w-auto py-2"
+          className="field w-auto"
           value={sourceLocale}
           onChange={(event) => setSourceLocale(event.target.value as Locale)}
         >
@@ -42,7 +42,7 @@ export function LocalizedFieldsEditor({
           ))}
         </select>
         <select
-          className="field w-auto py-2"
+          className="field w-auto"
           value={targetLocale}
           onChange={(event) => setTargetLocale(event.target.value as Locale)}
         >

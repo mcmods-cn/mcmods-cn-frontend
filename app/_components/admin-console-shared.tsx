@@ -286,14 +286,14 @@ function LocalizedTextPairEditor({
   return (
     <div className="mt-2 grid gap-3 rounded-lg border border-[var(--line)] p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <select className="field w-auto py-2" value={sourceLocale} onChange={(event) => onSourceLocaleChange(event.target.value as Locale)}>
+        <select className="field w-auto" value={sourceLocale} onChange={(event) => onSourceLocaleChange(event.target.value as Locale)}>
           {supportedLocales.map((item) => (
             <option key={item.code} value={item.code}>
               {t("admin.sourceLanguage")}: {item.label}
             </option>
           ))}
         </select>
-        <select className="field w-auto py-2" value={targetLocale} onChange={(event) => onTargetLocaleChange(event.target.value as Locale)}>
+        <select className="field w-auto" value={targetLocale} onChange={(event) => onTargetLocaleChange(event.target.value as Locale)}>
           {supportedLocales.map((item) => (
             <option key={item.code} value={item.code}>
               {t("admin.targetLanguage")}: {item.label}

@@ -1,5 +1,6 @@
 "use client";
 
+import { clearActivity, activityScope } from "./session-activity.mts";
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
 import { useEffect, useState } from "react";
 import { API_BASE_URL, advanceAuthenticationGeneration, apiRequest, ApiError, backendFetch, isBearerAccessToken, currentProjectAclVersion, rememberAuthorizationVersion } from "./api";
@@ -91,6 +92,7 @@ function publishAuthSnapshot() {
 }
 
 function clearIdentity() {
+  if (identity.user) clearActivity(activityScope(identity.user.id, identity.sessionMarker, identity.broadcast));
   loginRevision++;
   if (identity.user) realtimeQueryCoordinator.forgetUser(identity.user.id);
   invalidateAuthorizedWork();
@@ -147,6 +149,7 @@ export function captureAuthenticatedSession(token: string | undefined, expectedS
   const signal = authorization.signal;
   return {
     signal,
+    activityScope: activityScope(subjectId, sessionMarker, marker),
     loginGeneration: generation,
     subjectId,
     sessionMarker,
@@ -234,6 +237,7 @@ function syncID() {
 }
 
 export function saveAuth(result: AuthResult) {
+  if (identity.user) clearActivity(activityScope(identity.user.id, identity.sessionMarker, identity.broadcast));
   loginRevision++;
   if (identity.user) realtimeQueryCoordinator.forgetUser(identity.user.id);
   logoutIntent = undefined;

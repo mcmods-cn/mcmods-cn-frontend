@@ -18,7 +18,7 @@ type PageFeedbackProps = {
 export function PageFeedback({ title, description, action, progress, compact = false, tone = "default" }: PageFeedbackProps) {
   return (
     <div className={`grid place-items-center bg-[var(--background)] px-4 text-[var(--foreground)] ${compact ? "min-h-64 py-8" : "min-h-[65vh] py-12"}`}>
-      <section className={`surface w-full max-w-lg rounded-xl border p-6 text-center shadow-sm ${tone === "danger" ? "border-[var(--red)]" : "border-[var(--line)]"}`}>
+      <section className={`surface w-full max-w-lg rounded-xl border p-6 text-center ${tone === "danger" ? "border-[var(--red)]" : "border-[var(--line)]"}`}>
         <h1 aria-live="polite" className={`text-xl font-black ${tone === "danger" ? "text-[var(--red)]" : ""}`}>{title}</h1>
         {description ? <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{description}</p> : null}
         {progress !== undefined && <progress className="mt-5 h-2 w-full accent-[var(--accent)]" aria-label={title} max={100}

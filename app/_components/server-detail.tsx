@@ -124,7 +124,7 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
 
         <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_330px]">
           <div className="min-w-0 space-y-8">
-            {published && <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-sm sm:p-6">
+            {published && <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-black">{t("servers.detail.playerHistory")}</h2>

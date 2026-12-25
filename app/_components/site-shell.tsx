@@ -10,6 +10,7 @@ import { realtimeQueryCoordinator, realtimeQueryKeys } from "../_lib/realtime-qu
 import { SitePresence } from "./site-presence";
 import { BackendStatusBanner } from "./backend-status-banner";
 import { RealtimeBridge } from "./realtime-bridge";
+import type { UnreadSummary } from "./header-account";
 import { SiteHeader } from "./site-header";
 
 type SiteShellProps = {
@@ -109,10 +110,10 @@ function SiteNoticeDialog() {
 }
 
 function HeaderWithUnread() {
-  const { token, user } = useAuthSnapshot();
-  const unreadScope = `${user?.id || "guest"}:${token || "guest"}`;
-  const [unreadSnapshot, setUnreadSnapshot] = useState({ scope: "", total: 0 });
-  const unread = unreadSnapshot.scope === unreadScope ? unreadSnapshot.total : 0;
+  const { token, user, generation } = useAuthSnapshot();
+  const unreadScope = `${user?.id || "guest"}:${generation}`;
+  const [unreadSnapshot, setUnreadSnapshot] = useState<{scope: string; data: UnreadSummary }>();
+  const unread = unreadSnapshot?.scope === unreadScope ? unreadSnapshot.data : undefined;
   useEffect(() => {
     if (!token || !user) return;
     let cancelled = false;
@@ -121,11 +122,11 @@ function HeaderWithUnread() {
       if (document.visibilityState !== "visible") return;
       void realtimeQueryCoordinator.readQuery(
         queryKey,
-        () => apiRequest<{ total: number }>("/api/v1/me/unread-summary", {}, token),
+        () => apiRequest<UnreadSummary>("/api/v1/me/unread-summary", {}, token),
         { maxAgeMs: force ? 0 : 1_000 },
       )
         .then((result) => {
-          if (!cancelled) setUnreadSnapshot({ scope: unreadScope, total: result.total });
+          if (!cancelled) setUnreadSnapshot({ scope: unreadScope, data: result });
         })
         .catch(() => undefined);
     };

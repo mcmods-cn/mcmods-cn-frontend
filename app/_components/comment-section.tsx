@@ -371,12 +371,12 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
         <div className="flex flex-wrap items-center justify-end gap-2">
           <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); void jumpToFloor(floorInput); }}>
             <label className="sr-only" htmlFor={`comment-floor-${targetType}-${targetKey}`}>{t("commentFeedback.floorInput")}</label>
-            <input id={`comment-floor-${targetType}-${targetKey}`} className="field w-24 py-2" inputMode="numeric" min={1} max={1_000_000_000} placeholder={t("commentFeedback.floorPlaceholder")} type="number" value={floorInput} onChange={(event) => setFloorInput(event.target.value)} />
+            <input id={`comment-floor-${targetType}-${targetKey}`} className="field w-24" inputMode="numeric" min={1} max={1_000_000_000} placeholder={t("commentFeedback.floorPlaceholder")} type="number" value={floorInput} onChange={(event) => setFloorInput(event.target.value)} />
             <button className="button-secondary focus-ring py-2" type="submit">{t("commentFeedback.jump")}</button>
           </form>
           <label className="flex items-center gap-2 text-sm font-bold text-[var(--muted)]">
             <span>{t("mods.comments.sort")}</span>
-            <select className="field min-w-32 py-2" value={sort} disabled={replies.replyDraft?.uploading} onChange={(event) => changeSort(event.target.value)}>
+            <select className="field min-w-32" value={sort} disabled={replies.replyDraft?.uploading} onChange={(event) => changeSort(event.target.value)}>
             <option value="latest">{t("mods.comments.sortLatest")}</option>
             <option value="oldest">{t("mods.comments.sortOldest")}</option>
             <option value="hot">{t("mods.comments.sortHot")}</option>
@@ -687,7 +687,7 @@ function CommentTree(props: CommentTreeProps) {
       {returnTo ? <button className="button-secondary focus-ring sticky top-20 z-20 justify-self-start text-xs" type="button" onClick={restorePosition}>{t("mods.comments.returnPosition")}</button> : null}
       {visible.map(({ item, visualDepth, hasChildren }) => (
         <div
-          className="relative min-w-0 max-w-full transition [overflow-wrap:anywhere]"
+          className="relative min-w-0 max-w-full [overflow-wrap:anywhere]"
           data-comment-id={item.id}
           data-comment-visible="true"
           id={`comment-${item.id}`}
@@ -818,7 +818,7 @@ function CommentCard({
   const [expanded, setExpanded] = useState(false);
   const authorName = comment.author.username;
   return (
-    <article className={`min-w-0 max-w-full rounded-lg border bg-[var(--panel)] p-4 transition ${acceptedAnswer ? "border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : highlighted ? "border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : "border-[var(--line)]"}`}>
+    <article className={`min-w-0 max-w-full rounded-lg border bg-[var(--panel)] p-4 ${acceptedAnswer ? "border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : highlighted ? "border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : "border-[var(--line)]"}`}>
       <div className="flex gap-3">
         <UserCardAvatar avatarUrl={comment.author.avatarUrl} onlineStatus={comment.author.onlineStatus} size={36} userId={comment.author.id} username={authorName} />
         <div className="min-w-0 flex-1">
@@ -843,7 +843,7 @@ function CommentCard({
             if (attachment.url) return <a className="rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm font-bold text-[var(--accent)] hover:border-[var(--accent)]" href={`${apiBaseURL}${attachment.url}`} key={attachment.fileId}>{t("mods.comments.editor.download")} · {label}</a>;
             return <span className="rounded-md border border-[var(--line)] px-3 py-2 text-sm text-[var(--muted)]" key={attachment.fileId}>{t(`mods.comments.editor.attachmentStatus.${attachment.status}`)} · {label}</span>;
           })}</div> : null}
-          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-9 [&_button]:min-w-9 [&_button]:px-1.5 [&_button]:focus-visible:outline-2">
+          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-9 [&_button]:min-w-9 [&_button]:px-1.5">
             {reactionOptions.map(([reaction, emoji]) => {
               const count = comment.reactions[reaction] || 0;
               const selected = comment.userReactions.includes(reaction);

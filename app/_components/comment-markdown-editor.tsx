@@ -189,7 +189,7 @@ export function CommentMarkdownEditor({
 
   return (
     <div
-      className={`overflow-visible rounded-lg border bg-[var(--panel-subtle)] transition ${dragging ? "border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : "border-[var(--line)]"}`}
+      className={`overflow-visible rounded-lg border bg-[var(--panel-subtle)] ${dragging ? "border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : "border-[var(--line)]"}`}
       onDragEnter={(event) => { event.preventDefault(); if (!disabled) setDragging(true); }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
       onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
@@ -200,7 +200,7 @@ export function CommentMarkdownEditor({
           <StickerPicker disabled={disabled || mode === "preview"} inputRef={textareaRef} value={value} onInsert={updateText} />
           <select
             aria-label={t("mods.comments.editor.fontSize")}
-            className="field w-auto min-w-24 py-2 text-sm"
+            className="field w-auto min-w-24 text-sm"
             defaultValue=""
             disabled={disabled || mode === "preview"}
             onChange={(event) => { applyTextSize(event.target.value); event.target.value = ""; }}
@@ -229,7 +229,7 @@ export function CommentMarkdownEditor({
         <div className="relative">
           <textarea
             ref={textareaRef}
-            className="min-h-32 w-full resize-y bg-transparent p-4 outline-none placeholder:text-[var(--muted)]"
+            className="min-h-32 w-full resize-y bg-transparent p-4 placeholder:text-[var(--muted)]"
             disabled={disabled}
             aria-describedby={showLengthMessage ? lengthMessageID : undefined}
             aria-invalid={overLimit || undefined}
@@ -276,7 +276,7 @@ export function CommentMarkdownEditor({
           {uploads.map((upload) => (
             <div className="rounded-md border border-[var(--line)] bg-[var(--panel)] px-3 py-2" key={upload.key}>
               <div className="flex items-center justify-between gap-3 text-sm"><span className="min-w-0 truncate font-bold">{upload.name}</span><span className={upload.error ? "text-[var(--red)]" : "text-[var(--muted)]"}>{upload.error || `${upload.progress}%`}</span></div>
-              {!upload.error ? <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--line)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${upload.progress}%` }} /></div> : null}
+              {!upload.error ? <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--line)]"><div className="ui-progress" style={{ transform: `scaleX(${upload.progress / 100})` }} /></div> : null}
               {upload.error && <button type="button" className="button-secondary focus-ring" disabled={disabled} onClick={() => void uploadFiles([upload.file], upload)}>{t("common.retry")}</button>}
               {upload.error ? <button className="mt-1 text-xs font-bold text-[var(--red)] hover:underline" type="button" onClick={() => setUploads((current) => current.filter((item) => item.key !== upload.key))}>{t("common.delete")}</button> : null}
             </div>

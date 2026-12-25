@@ -57,9 +57,9 @@ function BlueprintLibrarySession({ ready, token, location, actor }: { actor?: st
         title={t("blueprints.title")}
       >
           <form className="grid gap-2 lg:grid-cols-[minmax(240px,1fr)_minmax(280px,auto)_auto]" onSubmit={search}>
-            <input aria-label={t("blueprints.search")} className="field h-12" value={query} placeholder={t("blueprints.search")} onChange={(event) => setQuery(event.target.value)} />
-            <CatalogSortControl className="min-h-12 lg:flex-nowrap" direction={sortDirection} field={sort} fields={coreCatalogSortFields} onDirectionChange={order => change({ order })} onFieldChange={sort => change({ sort })} />
-            <button className="button-primary focus-ring h-12 shrink-0 px-6" type="submit">{t("globalCatalog.searchAction")}</button>
+            <input aria-label={t("blueprints.search")} className="field" value={query} placeholder={t("blueprints.search")} onChange={(event) => setQuery(event.target.value)} />
+            <CatalogSortControl className="lg:flex-nowrap" direction={sortDirection} field={sort} fields={coreCatalogSortFields} onDirectionChange={order => change({ order })} onFieldChange={sort => change({ sort })} />
+            <button className="button-primary focus-ring shrink-0 px-6" type="submit">{t("globalCatalog.searchAction")}</button>
           </form>
       </CatalogHero>
 
@@ -70,7 +70,7 @@ function BlueprintLibrarySession({ ready, token, location, actor }: { actor?: st
         {!loading && !error && records.length === 0 ? <p className="surface rounded-lg border border-[var(--line)] p-12 text-center text-[var(--muted)]">{t("blueprints.empty")}</p> : null}
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {records.map((item) => (
-            <article key={item.id} id={"card-" + item.id} className="surface flex min-h-64 flex-col overflow-hidden rounded-lg border border-[var(--line)] transition hover:-translate-y-0.5 hover:border-[var(--accent)]">
+            <article key={item.id} id={"card-" + item.id} className="surface flex min-h-64 flex-col overflow-hidden rounded-lg border border-[var(--line)] interactive-card hover:border-[var(--accent)]">
               {item.coverUrl ? <BlueprintCover key={item.coverUrl} path={item.coverUrl} token={token} /> : null}
               <div className="flex flex-1 flex-col p-5">
               <div className="flex items-start justify-between gap-3"><span className="rounded-md bg-[var(--panel-subtle)] px-2 py-1 font-mono text-xs font-bold uppercase">{item.sourceFormat}</span><span className="text-xs font-bold text-[var(--accent)]">{statusText(t, item.status)}</span></div>

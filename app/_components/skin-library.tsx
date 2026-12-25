@@ -44,19 +44,19 @@ function SkinLibraryContent({ location }: { location: ReturnType<typeof useLibra
       >
           <form onSubmit={search}>
             <fieldset className="grid min-w-0 gap-2 lg:grid-cols-[minmax(240px,1fr)_150px_150px_minmax(280px,auto)_auto]" disabled={!ready}>
-            <input aria-label={t("skins.searchPlaceholder")} className="field h-12" type="search" value={query} placeholder={t("skins.searchPlaceholder")} onChange={(event) => setQuery(event.target.value)} />
-            <select aria-label={t("skins.kind")} className="field h-12" value={kind} onChange={(event) => change({ kind: event.target.value })}>
+            <input aria-label={t("skins.searchPlaceholder")} className="field" type="search" value={query} placeholder={t("skins.searchPlaceholder")} onChange={(event) => setQuery(event.target.value)} />
+            <select aria-label={t("skins.kind")} className="field" value={kind} onChange={(event) => change({ kind: event.target.value })}>
               <option value="">{t("skins.allKinds")}</option>
               <option value="skin">{t("skins.kindSkin")}</option>
               <option value="cape">{t("skins.kindCape")}</option>
             </select>
-            <select aria-label={t("skins.model")} className="field h-12" disabled={kind === "cape"} value={kind === "cape" ? "" : model} onChange={(event) => change({ model: event.target.value })}>
+            <select aria-label={t("skins.model")} className="field" disabled={kind === "cape"} value={kind === "cape" ? "" : model} onChange={(event) => change({ model: event.target.value })}>
               <option value="">{t(kind === "cape" ? "interaction.notApplicable" : "skins.allModels")}</option>
               <option value="default">{t("skins.modelDefault")}</option>
               <option value="slim">{t("skins.modelSlim")}</option>
             </select>
-            <CatalogSortControl className="min-h-12 lg:flex-nowrap" direction={sortDirection} field={sort} fields={skinSortFields} labels={{ downloads: t("interaction.adopters") }} onDirectionChange={order => change({ order })} onFieldChange={sort => change({ sort })} />
-            <button className="button-primary focus-ring h-12 px-6" type="submit">{t("home.searchAction")}</button>
+            <CatalogSortControl className="lg:flex-nowrap" direction={sortDirection} field={sort} fields={skinSortFields} labels={{ downloads: t("interaction.adopters") }} onDirectionChange={order => change({ order })} onFieldChange={sort => change({ sort })} />
+            <button className="button-primary focus-ring px-6" type="submit">{t("home.searchAction")}</button>
             </fieldset>
           </form>
       </CatalogHero>
@@ -107,9 +107,9 @@ function SkinCard({ texture, locale, actor }: { texture: SkinTexture; locale: st
   const { t } = useI18n();
   const owner = texture.owner?.username || t("skins.anonymous");
   return (
-    <article id={"card-" + texture.publicId} className="surface group flex min-h-80 flex-col overflow-hidden rounded-lg transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-xl">
+    <article id={"card-" + texture.publicId} className="surface group flex min-h-80 flex-col overflow-hidden rounded-lg interactive-card hover:border-[var(--accent)]">
       <Link className="focus-ring relative block h-52 bg-[var(--panel-subtle)]" onClick={() => markLibraryCard("/skins", texture.publicId, actor)} href={`/skins/${texture.publicId}`}>
-        <SkinPreview2D publicHash={texture.visibility === "public" && texture.reviewStatus === "approved" ? texture.textureHash : undefined} className="h-full w-full p-4 transition group-hover:scale-[1.03]" kind={texture.kind} label={texture.name} model={texture.model} src={skinTextureURL(texture)} />
+        <SkinPreview2D publicHash={texture.visibility === "public" && texture.reviewStatus === "approved" ? texture.textureHash : undefined} className="h-full w-full p-4 card-media" kind={texture.kind} label={texture.name} model={texture.model} src={skinTextureURL(texture)} />
         <span className="absolute left-3 top-3 rounded-md bg-black/70 px-2 py-1 text-xs font-black text-white backdrop-blur">
           {texture.kind === "cape" ? t("skins.kindCape") : texture.model === "slim" ? t("skins.modelSlim") : t("skins.modelDefault")}
         </span>

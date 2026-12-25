@@ -11,7 +11,7 @@ const layouts = {
   panel: "",
 };
 
-type Props = Pick<ComponentPropsWithoutRef<"dialog">, "aria-label" | "aria-labelledby" | "aria-busy" | "className" | "children"> & {
+type Props = Pick<ComponentPropsWithoutRef<"dialog">, "id" | "aria-label" | "aria-labelledby" | "aria-busy" | "className" | "children"> & {
   onDismiss: () => void;
   dismissOnBackdrop?: boolean;
   layout?: keyof typeof layouts;

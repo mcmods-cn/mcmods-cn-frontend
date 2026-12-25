@@ -65,7 +65,7 @@ export function ContentLanguageSwitcher<TFields>({
           aria-selected={panelId ? selected : undefined}
           aria-pressed={panelId ? undefined : selected}
           aria-controls={panelId}
-          className={`focus-ring rounded-md border px-3 py-2 text-left text-sm font-bold transition ${selected ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-subtle)] hover:border-[var(--accent)]"}`}
+          className={`focus-ring rounded-md border px-3 py-2 text-left text-sm font-bold ${selected ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-subtle)] hover:border-[var(--accent)]"}`}
           disabled={disabled || unavailable}
           key={item.code}
           id={panelId ? contentLanguageTabId(panelId, item.code) : undefined}

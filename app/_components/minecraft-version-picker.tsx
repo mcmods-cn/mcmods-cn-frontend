@@ -263,7 +263,7 @@ function VersionGroupCheckbox({
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = indeterminate;
   }, [indeterminate]);
-  return <label className="focus-within:ring-2 focus-within:ring-[var(--accent)] flex cursor-pointer items-center gap-2 rounded-sm px-1">
+  return <label className="focus-group flex cursor-pointer items-center gap-2 rounded-sm px-1">
     <input
       ref={ref}
       aria-checked={indeterminate ? "mixed" : checked}
