@@ -294,8 +294,8 @@ test("M-208 M-1418 phone editor focuses a hidden incomplete translation and omit
     const name = page.locator('[data-field="name"]'),
       summary = page.locator('[data-field="summary"]');
     await name.waitFor();
-    const english = page.locator("main button[aria-pressed]").filter({ hasText: "English" }).first();
-    const chinese = page.locator("main button[aria-pressed]").filter({ hasText: /简体/ }).first();
+    const english = page.getByRole("tab", { name: /^English/ });
+    const chinese = page.getByRole("tab", { name: /^简体中文/ });
     await chinese.click();
     assert.equal(await name.inputValue(), "");
     await summary.fill("Only a summary");
@@ -390,7 +390,7 @@ test("M-1089 M-1410 M-1411 M-740 M-741 M-1412 M-1528 a tag draft keeps both lang
     await create.click();
     assert.equal(await page.locator("#log-newCategory").inputValue(), "English tag");
     await page.locator("#log-defaultLocale").selectOption("zh-CN");
-    const submit = page.locator("main header").getByRole("button", { name: "Submit", exact: true });
+    const submit = page.locator("main").getByRole("button", { name: "Submit", exact: true });
     await submit.click();
     await page.locator("#log-newCategory:focus").waitFor();
     assert.equal(writes, 0);

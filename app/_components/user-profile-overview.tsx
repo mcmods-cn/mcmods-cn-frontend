@@ -241,7 +241,7 @@ function ContributionActivityRow({ item }: { item: ContributionActivity }) {
   const { locale, t } = useI18n();
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(item.occurredAt));
   const name = item.href
-    ? <Link className="font-bold text-[var(--accent)] hover:underline" href={item.href}>{item.name}</Link>
+    ? <Link className="target-link font-bold text-[var(--accent)] hover:underline" href={item.href}>{item.name}</Link>
     : <strong>{item.name}</strong>;
   return <div className="relative grid gap-1 border-b border-[var(--line)] py-4 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
     <span aria-hidden="true" className="absolute -left-[35px] top-4 grid h-5 w-5 place-items-center rounded-full border-2 border-[var(--line)] bg-[var(--panel)] text-xs font-black text-[var(--accent)]">{item.action === "created" ? "+" : "✎"}</span>

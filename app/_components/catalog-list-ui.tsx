@@ -39,7 +39,8 @@ export function CatalogPageFallback() {
   </main>;
 }
 
-export function CatalogSearch({ help, value, onChange, onSubmit, id }: {
+export function CatalogSearch({ help, example, value, onChange, onSubmit, id }: {
+  example?: string;
   help: string;
   value: string;
   onChange: (value: string) => void;
@@ -52,7 +53,7 @@ export function CatalogSearch({ help, value, onChange, onSubmit, id }: {
     <label>
       <span className="text-sm font-semibold">{t("home.searchPlaceholder")}</span>
       <Input id={id} type="search" inputMode="search" name="q" autoComplete="off" spellCheck={false}
-        value={value} aria-describedby={helpId} placeholder={t("browse.searchHint")} onChange={event => onChange(event.target.value)} />
+        value={value} aria-describedby={helpId} placeholder={example && `${example}…`} onChange={event => onChange(event.target.value)} />
     </label>
     <Button variant="primary" type="submit"><Icon name="search" />{t("common.search")}</Button>
     <p id={helpId}>{help}</p>
@@ -157,7 +158,7 @@ export function CatalogHero({
   actions,
   children,
 }: {
-  kicker: React.ReactNode;
+  kicker?: React.ReactNode;
   title: React.ReactNode;
   total?: React.ReactNode;
   description: React.ReactNode;
@@ -169,8 +170,8 @@ export function CatalogHero({
       <div className="mx-auto max-w-7xl px-4 py-6 lg:py-8">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-sm font-bold text-[var(--accent)]">{kicker}</p>
-            <h1 className="mt-1 font-bold">{title}</h1>
+            {kicker && <p className="mb-1 text-sm font-bold text-[var(--accent)]">{kicker}</p>}
+            <h1 className="font-bold">{title}</h1>
             {total ? <p className="mt-2 text-sm font-semibold text-[var(--muted)]">{total}</p> : null}
             <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{description}</p>
           </div>

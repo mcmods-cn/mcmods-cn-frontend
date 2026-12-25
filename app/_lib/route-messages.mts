@@ -12,7 +12,7 @@ const recipeLabels = "catalogEditor.applicableVersions catalogEditor.candidates 
 const editing = "catalogEditor resourceEditor assetEditor drafts importReceipt modImportHistory projectAutomation changelog modContent admin.community admin.ai.applyEdits admin.ai.discardEdits admin.ai.discardHelp admin.ai.structuralConflict admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody";
 
 export const messageBundles = {
-  home: "home browse.searchHint communityPosts.categories",
+  home: "home browse.searchHint communityPosts.categories mods.card.updated",
   login: "login apiErrors antiAbuse.challengeDescription contentLanguage minecraftLanguagePicker timezonePicker",
   logs: "logShare apiErrors uploadBatch interaction.continueSearch interaction.matches interaction.deleted interaction.copied",
   tools: "tools apiErrors social.undo interaction.proxy interaction.longDiagram",

@@ -54,7 +54,7 @@ test("FP006 FP010 FP058 asset localization read, UI-language draft retention and
     const name = page.getByRole("textbox", { name: "名称 (en-US)", exact: true });
     assert.equal(await name.inputValue(), "Unsaved English name");
     assert.equal(contentReads, readCount, "UI locale must not replace an already-read content snapshot");
-    const submit = page.locator("header button.button-primary");
+    const submit = page.locator("main .ui-button.button-primary");
     await submit.click();
     await writeStarted.promise;
     assert.equal(await name.isDisabled(), true);

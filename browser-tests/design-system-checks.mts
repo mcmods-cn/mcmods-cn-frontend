@@ -96,8 +96,15 @@ export async function checkLocaleEditor(page: Page) {
   assert.equal(await tabs.count(), 8);
   assert.equal(await host.locator('[role="tab"][tabindex="0"]').count(), 1);
   assert.match((await tabs.nth(4).getAttribute("aria-label"))!, /Missing title/);
+  const completePills = () => tabs.evaluateAll(elements => elements.every(tab => {
+    const pill = tab.getBoundingClientRect(), strip = tab.parentElement!.getBoundingClientRect();
+    return pill.right <= strip.left || pill.left >= strip.right ||
+      (pill.left >= strip.left + 3 && pill.right <= strip.right - 3 && tab.scrollWidth <= tab.clientWidth);
+  }));
+  assert(await completePills());
   await tabs.first().press("ArrowRight");
   assert.equal(await tabs.nth(2).getAttribute("aria-selected"), "true");
+  assert(await completePills());
   await input.fill("Independent");
   await tabs.nth(2).press("End");
   assert.equal(await host.locator('[role="tabpanel"]').getAttribute("aria-labelledby"), "draft-tab-ru-RU");

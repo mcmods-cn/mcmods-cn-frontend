@@ -285,14 +285,13 @@ function PermissionGroupEditor({
             </div>
           </div>
           <div className="grid gap-3">
-            <label className="text-sm font-semibold">
-              {t("admin.parentGroups")}
+            <div className="text-sm font-semibold">
               <ParentRolePicker key={selectedCode}
                 roles={catalog.roles.filter((role) => role.code !== currentDraft.code)}
                 value={currentDraft.parents}
                 onChange={(parents) => setDraft({ ...currentDraft, parents })}
               />
-            </label>
+            </div>
             <fieldset className="min-w-0 text-sm">
               <legend className="font-semibold">{t("admin.localizedDisplay")}</legend>
               <LocalizedTextPairEditor
@@ -446,7 +445,7 @@ function PermissionEntries({ entries, catalog, user = false, role = "", original
       </div>;
       return <div key={entries.indexOf(row)} className="grid min-w-0 gap-2 rounded-lg border border-[var(--line)] p-2 grid-cols-[auto_minmax(0,1fr)]">
         <label className="flex min-h-10 min-w-0 items-center gap-1 font-mono text-sm">
-          <span className="grid size-10 shrink-0 place-items-center">
+          <span className="grid size-11 shrink-0 place-items-center">
             <input type="checkbox" className="size-5" disabled={invalid} aria-label={t("admin.flow.select", { code: row.code })}
               checked={checked.includes(row.code)} onChange={event => setSelected(event.target.checked
                 ? [...selected, row.code] : selected.filter(code => code !== row.code))} />
@@ -516,7 +515,9 @@ function ParentRolePicker({
   value: string[];
   onChange: (roles: string[]) => void;
 }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
+  const fieldId = useId();
+  const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [rawValue, setRawValue] = useState<string | null>(null);
 
@@ -532,17 +533,36 @@ function ParentRolePicker({
   }
 
   return (
-    <div className="relative mt-2">
-      <input
-        className="field font-mono"
-        onBlur={() => { setRawValue(null); window.setTimeout(() => setOpen(false), 120); }}
+    <div className="relative" onBlur={event => {
+      if (event.currentTarget.contains(event.relatedTarget)) return;
+      setRawValue(null);
+      setOpen(false);
+    }} onKeyDown={event => {
+      if (open && event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        input.current?.focus();
+        setOpen(false);
+      }
+    }}>
+      <label htmlFor={fieldId}>{t("admin.parentGroups")}</label>
+      <input ref={input} id={fieldId} name="parents" autoComplete="off" spellCheck={false}
+        className="field mt-2 font-mono"
+        onClick={() => setOpen(true)}
+        onKeyDown={event => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            if (open) document.getElementById(fieldId + "-roles")?.querySelector("button")?.focus();
+            else setOpen(true);
+          }
+        }}
         onChange={(event) => commit(event.target.value)}
         onFocus={() => setOpen(true)}
-        placeholder="project_editor.[ProjectID], moderator"
+        placeholder="project_editor.[ProjectID], moderator…"
         value={rawValue ?? value.join(", ")}
       />
       {open ? (
-        <div className="absolute z-20 mt-2 max-h-72 w-full overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--panel)] shadow-xl">
+        <div id={fieldId + "-roles"} className="focus-scroll absolute z-20 mt-2 max-h-72 w-full overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--floating)] shadow-[var(--shadow-floating)]">
           {roles.map((role) => {
             const selected = value.includes(role.code);
             const roleText = localizedText(role, locale);
@@ -553,7 +573,7 @@ function ParentRolePicker({
                   selected ? "bg-[var(--accent)]/15" : ""
                 }`}
                 type="button"
-                onMouseDown={(event) => event.preventDefault()}
+                aria-pressed={selected}
                 onClick={() => toggleRole(role.code)}
               >
                 <span className="font-mono font-bold">{role.code}</span>

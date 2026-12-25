@@ -42,7 +42,8 @@ export function ProjectIconField({ token, source, identity, fileId, url, externa
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [delay, setDelay] = useState(0);
-  const [disabled, setDisabled] = useState(false);
+  const [uploadDisabled, setUploadDisabled] = useState(false);
+  const disabled = uploadDisabled || Boolean(issue?.storageDisabled);
   const notice = error || issue?.text;
 
   useEffect(() => () => { active.current?.abort(); }, []);
@@ -65,6 +66,7 @@ export function ProjectIconField({ token, source, identity, fileId, url, externa
     discardReceipt.current = undefined;
     setBusy(false);
     setPending(undefined);
+    setUploadDisabled(false);
     setError("");
     trigger.current?.focus();
   }
@@ -87,13 +89,13 @@ export function ProjectIconField({ token, source, identity, fileId, url, externa
       commit(record.storageUrl, record.id, record.accessUrl);
       discardReceipt.current = undefined;
       setPending(undefined);
-      setDisabled(false);
+      setUploadDisabled(false);
       onClear();
     } catch (reason) {
       if (signal.aborted) return;
       if (reason instanceof ApiError) {
         setDelay(reason.retryAfter);
-        setDisabled(reason.code === "OSS_STORAGE_DISABLED");
+        setUploadDisabled(reason.code === "OSS_STORAGE_DISABLED");
       }
       setError(apiErrorMessage(reason, t, t("editorFlow.uploadConnection")) +
         (reason instanceof ApiError ? requestReference(reason, t) : ""));
@@ -135,19 +137,19 @@ export function ProjectIconField({ token, source, identity, fileId, url, externa
     </div>
     <div className="grid min-w-0 gap-2">
       <h3 id={id}>{t("mods.submission.fields.icon")}</h3>
-      <p className="text-sm text-[var(--muted)]" id={id + "-hint"}>
-        {notice ? t("mods.submission.hints.icon") : fileId && !pending ? t("editorFlow.iconUploaded") : disabled && !error ? t("editorFlow.imageDisabled")
-          : external && identity ? t("editorFlow.iconExternal") : external ? t("editorFlow.iconRemoved") : t("mods.submission.hints.icon")}
-      </p>
+      {!notice && <p className="text-sm text-[var(--muted)]" id={id + "-hint"}>
+        {fileId && !pending ? t("editorFlow.iconUploaded") : external && identity ? t("editorFlow.iconExternal")
+          : external ? t("editorFlow.iconRemoved") : t("mods.submission.hints.icon")}
+      </p>}
       {busy && <progress aria-label={t("mods.submission.actions.uploadingIcon")} max={100} value={progress} />}
       {notice && <p id={id + "-error"} className="editor-error" role="alert">{notice}</p>}
       {delay > 0 && <span role="status">{t("editorFlow.waitSeconds", { seconds: delay })}</span>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button ref={trigger} aria-describedby={id + (notice ? "-error" : "-hint")} aria-invalid={notice ? true : undefined}
+        {!disabled && <Button ref={trigger} aria-describedby={id + (notice ? "-error" : "-hint")} aria-invalid={notice ? true : undefined}
           onClick={() => picker.current?.click()} disabled={!!delay}>
           <Icon name="image" />{t(pending || identity ? "editorFlow.replaceIcon" : "mods.submission.actions.uploadIcon")}
-        </Button>
-        <input hidden type="file" ref={picker} aria-label={t("mods.submission.actions.uploadIcon")}
+        </Button>}
+        <input hidden disabled={disabled} type="file" ref={picker} aria-label={t("mods.submission.actions.uploadIcon")}
           accept="image/png,image/webp,image/jpeg" onChange={event => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
@@ -158,11 +160,17 @@ export function ProjectIconField({ token, source, identity, fileId, url, externa
           }} />
         {pending ? <>
           {!busy && !disabled && <IconButton label={t("common.retry")} icon="refresh" disabled={!!delay} onClick={() => void upload(pending)} />}
-          <IconButton icon="close" label={t("editorFlow.discardUpload")} onClick={discard} />
+          <IconButton icon="close" label={t("editorFlow.discardUpload")} ref={disabled ? trigger : undefined}
+            aria-describedby={disabled ? id + "-error" : undefined} onClick={() => {
+              flushSync(discard);
+              trigger.current?.focus();
+            }} />
         </> : identity && <>
           {issue?.retryable && <Button disabled={blocked} onClick={() => trigger.current?.form?.requestSubmit()}>{t("common.retry")}</Button>}
-          {issue?.removable ? <Button disabled={blocked} onClick={() => remove(true)}>{t("editorFlow.withoutIcon")}</Button>
-            : <IconButton icon="trash" tone="danger" label={t("editorFlow.removeIcon")} onClick={() => remove(false)} />}
+          {issue?.removable ? <Button disabled={blocked} ref={disabled ? trigger : undefined}
+            aria-describedby={id + "-error"} onClick={() => remove(true)}>{t("editorFlow.withoutIcon")}</Button>
+            : <IconButton icon="trash" ref={disabled ? trigger : undefined} tone="danger"
+              label={t("editorFlow.removeIcon")} onClick={() => remove(false)} />}
         </>}
       </div>
     </div>

@@ -93,7 +93,7 @@ async function scenario(legacy = false) {
   };
 }
 
-const accountVisible = (page: Page, account: string) => page.getByText(new RegExp(`^Test account ${account} /`)).waitFor();
+const accountVisible = (page: Page, account: string) => page.locator(".admin-workspace > header").getByText(`Test account ${account}`, { exact: true }).waitFor();
 async function login(page: Page, account: string) {
   await page.goto(origin + "/login?next=/admin");
   const form = page.locator("form").first();

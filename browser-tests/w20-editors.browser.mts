@@ -1317,6 +1317,9 @@ test("W05 imported icon, rejected form token and policy denial preserve the busi
     assert.doesNotMatch(await page.locator("#mod-errors").innerText(), /iconUrl/i);
     await icon.getByRole("button", { name: "Retry" }).click();
     await icon.getByText(/Image storage is off/).waitFor();
+    assert.equal(await icon.locator("input[type=file]").isDisabled(), true);
+    assert.equal(await icon.locator("button:visible").count(), 1);
+    assert.equal(await icon.locator("button:focus").innerText(), "Remove icon and submit");
     assert.equal(writes.length, 3);
     assert(writes[0].key);
     assert.equal(new Set(writes.map(row => row.key)).size, 1);

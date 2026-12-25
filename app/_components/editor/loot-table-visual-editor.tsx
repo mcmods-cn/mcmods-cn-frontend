@@ -392,7 +392,7 @@ function LootNumberProviderEditor({
   return <div className="grid min-w-0 grid-cols-1 gap-2 text-xs font-bold">
     <span>{label}</span>
     <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[140px_minmax(0,1fr)]">
-      <select className="field" value={mode} onChange={(event) => {
+      <select aria-label={label} className="field" value={mode} onChange={(event) => {
         const nextMode = event.target.value;
         setAdvanced(nextMode === "advanced");
         if (nextMode === "constant") onChange(finiteNumber(value, 1));
@@ -404,7 +404,7 @@ function LootNumberProviderEditor({
         <option value="binomial">{t("resourceEditor.lootEditor.providerTypes.binomial")}</option>
         <option value="advanced">{t("resourceEditor.lootEditor.providerTypes.advanced")}</option>
       </select>
-      {mode === "constant" ? <input className="field" inputMode="decimal" type="number" value={finiteNumber(value, 1)} onChange={(event) => onChange(finiteNumber(event.target.value, 0))} /> : null}
+      {mode === "constant" ? <input aria-label={label + " · " + t("resourceEditor.lootEditor.providerTypes.constant")} className="field" inputMode="decimal" type="number" value={finiteNumber(value, 1)} onChange={(event) => onChange(finiteNumber(event.target.value, 0))} /> : null}
       {mode === "uniform" ? <div className="grid grid-cols-2 gap-2"><input aria-label={t("resourceEditor.lootEditor.minimum")} className="field" inputMode="decimal" type="number" value={finiteNumber(provider.min, 0)} onChange={(event) => onChange({ ...provider, type: "minecraft:uniform", min: finiteNumber(event.target.value, 0) })} /><input aria-label={t("resourceEditor.lootEditor.maximum")} className="field" inputMode="decimal" type="number" value={finiteNumber(provider.max, 1)} onChange={(event) => onChange({ ...provider, type: "minecraft:uniform", max: finiteNumber(event.target.value, 0) })} /></div> : null}
       {mode === "binomial" ? <div className="grid grid-cols-2 gap-2"><input aria-label={t("resourceEditor.lootEditor.trials")} className="field" inputMode="numeric" type="number" value={finiteNumber(provider.n, 1)} onChange={(event) => onChange({ ...provider, type: "minecraft:binomial", n: finiteNumber(event.target.value, 0) })} /><input aria-label={t("resourceEditor.lootEditor.probability")} className="field" inputMode="decimal" max={1} min={0} step="any" type="number" value={finiteNumber(provider.p, 0.5)} onChange={(event) => onChange({ ...provider, type: "minecraft:binomial", p: finiteNumber(event.target.value, 0) })} /></div> : null}
     </div>

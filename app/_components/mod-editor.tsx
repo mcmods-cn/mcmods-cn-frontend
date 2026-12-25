@@ -513,7 +513,7 @@ function ModEditorForm({
           <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
             <div>
               <Link
-                className="text-sm font-bold text-[var(--accent)] hover:underline"
+                className="target-link text-sm font-bold text-[var(--accent)] hover:underline"
                 href={siteId ? `/mods/${siteId}` : "/mods"}
               >
                 {t("mods.detail.back")}
@@ -642,7 +642,7 @@ function ModEditorForm({
               <Field
                 label={t("mods.submission.fields.primaryName")}
                 required
-                error={issues.find(item => item.field === "primaryName")?.text} hint={t("mods.submission.hints.primaryName")}
+                error={issues.find(item => item.field === "primaryName")?.text}
               >
                 <input
                   className="field"
@@ -671,7 +671,7 @@ function ModEditorForm({
                   className="field"
                   maxLength={32}
                   pattern="[\x21-\x7E]*"
-                  data-field="abbreviation"
+                  data-field="abbreviation" name="abbreviation" spellCheck={false} autoComplete="off"
                   value={draft.abbreviation}
                   onChange={(event) => setDraft({ ...draft, abbreviation: event.target.value })}
                 />
@@ -683,7 +683,7 @@ function ModEditorForm({
             >
               <textarea
                 className="field min-h-24 resize-y"
-                data-field="summary"
+                data-field="summary" name="summary"
                 value={localized.summary}
                 onChange={(event) =>
                   editTranslation({ summary: event.target.value })
@@ -758,7 +758,7 @@ function ModEditorForm({
             <Field label={t("mods.submission.fields.searchKeywords")} hint={t("mods.submission.hints.searchKeywords")}>
               <textarea
                 className="field min-h-20 resize-y"
-                value={draft.searchKeywords}
+                name="searchKeywords" value={draft.searchKeywords}
                 placeholder={t("mods.submission.placeholders.keywords")}
                 onChange={(event) => setDraft({ ...draft, searchKeywords: event.target.value })}
               />
@@ -836,6 +836,7 @@ function ModEditorForm({
               <Field label={t("mods.submission.fields.curseforgeProjectId")}>
                 <input
                   className="field font-mono"
+                  name="curseforgeProjectId" autoComplete="off" spellCheck={false} inputMode="numeric"
                   value={draft.curseforgeProjectId}
                   onChange={(event) => setDraft({ ...draft, curseforgeProjectId: event.target.value })}
                 />
@@ -843,6 +844,7 @@ function ModEditorForm({
               <Field label={t("mods.submission.fields.modrinthProjectId")}>
                 <input
                   className="field font-mono"
+                  name="modrinthProjectId" autoComplete="off" spellCheck={false}
                   value={draft.modrinthProjectId}
                   onChange={(event) => setDraft({ ...draft, modrinthProjectId: event.target.value })}
                 />

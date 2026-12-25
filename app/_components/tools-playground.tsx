@@ -879,7 +879,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, describedBy, lab
             <div className="flex items-center border-b border-[var(--line)] px-3 py-2">
               <StickerPicker inputRef={textareaRef} value={markdown} onInsert={replaceSelection} />
             </div>
-            <input
+            <input aria-label={t("tools.playground.toolbarBlueprint")}
               ref={blueprintInputRef}
               className="hidden"
               type="file"

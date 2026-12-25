@@ -12,7 +12,9 @@ const publicCatalog: APIHandler = ({ path }) => {
   if (path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
   if (["/api/v1/mods", "/api/v1/modpacks", "/api/v1/community/posts", "/api/v1/content-projects/plugin", "/api/v1/servers"].includes(path)) return empty;
 };
-before(() => fixture.start());
+// Windows GPU raster tiles can round an edge channel by one level between
+// paints. Keep exact PNG equality for the repeated search and reset checks.
+before(() => fixture.start(undefined, ["--disable-gpu-rasterization"]));
 after(() => fixture.close());
 
 test("each home search category passes the original query to its existing catalog", { timeout: 60_000 }, async () => {
@@ -158,7 +160,7 @@ for (const locale of ["zh-CN", "en-US"]) for (const theme of ["light", "dark"] a
     const title = "星河铁路扩展与货运网络 " + "IntercontinentalFreightNetwork".repeat(3);
     const item = { ...base, id: "longcard01", uniqueId: "longcard01", siteId: "railway", primaryName: title,
       secondaryName: "跨模组物流、列车控制及线路规划工具 · Interoperable Railway Scheduling and Route Planner",
-      tags: ["technology", "adventure", "magic", "decoration", "equipment"], updatedAt: "2026-10-01T00:00:00Z" };
+      tags: ["newCategory", "adventure", "magic", "decoration", "equipment"], updatedAt: "2026-10-01T00:00:00Z" };
     const { page, close } = await fixture.page(req => {
       if (req.path === "/api/v1/mods") return req.url.searchParams.get("q") === "missing" ? empty :
         { data: { items: [item], total: 1, nextCursor: "", hasMore: false } };
@@ -204,6 +206,10 @@ for (const locale of ["zh-CN", "en-US"]) for (const theme of ["light", "dark"] a
         const sample = await contrast(label);
         assert(sample.ratio >= 4.5, JSON.stringify({ theme, locale, ...sample }));
       }
+      assert.doesNotMatch(await card.innerText(), /mods\.(tags|categories)\./);
+      assert.match(await card.innerText(), /newCategory/);
+      const titleTarget = await card.locator("h3 a:visible").first().boundingBox();
+      assert(titleTarget && titleTarget.height >= 44 && titleTarget.width >= 44);
       assert.equal(await card.locator("h3 a:visible").first().textContent(), "[CAT] " + (locale === "zh-CN" ? item.secondaryName : title));
       const queriedPixels = await screenshot(card);
       let resetPixels: Buffer | undefined;

@@ -55,6 +55,7 @@ test("every route projects known namespaces and keeps nested actions translated"
     }
   }
   for (const [path, ...keys] of [
+    ["/", "mods.card.updated", "browse.searchHint"],
     ["/mods", "favorites.chooseFolders", "catalogEditor.resourceNotFound"],
     ["/user", "admin.community.iconPickerTitle"],
     ["/recipe-types", "catalogSort.directionLabel"],

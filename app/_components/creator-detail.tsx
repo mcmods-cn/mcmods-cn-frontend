@@ -344,7 +344,7 @@ function CreatorDetailContent({ kind, publicId }: { kind: CreatorKind; publicId:
                   >
                     <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--panel-subtle)] font-black text-[var(--muted)]">
                       {work.iconUrl ? (
-                        <img alt="" className="h-full w-full object-cover" src={work.iconUrl} />
+                        <img width={64} height={64} alt="" className="h-full w-full object-cover" src={work.iconUrl} />
                       ) : (
                         work.type.toUpperCase()
                       )}

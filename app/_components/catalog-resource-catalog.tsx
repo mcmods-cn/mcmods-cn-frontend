@@ -230,14 +230,14 @@ function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publi
                   setBindingQuery(bindingQueryInput.trim());
                 }}
               >
-                <input
+                <input aria-label={t("resourceEditor.bindingsSearch")}
                   className="field min-w-56 flex-1"
                   placeholder={t("resourceEditor.bindingsSearch")}
                   type="search"
                   value={bindingQueryInput}
                   onChange={(event) => setBindingQueryInput(event.target.value)}
                 />
-                <select
+                <select aria-label={t("admin.ai.allStatuses")}
                   className="field min-w-36"
                   value={bindingStatus}
                   onChange={(event) => {

@@ -47,7 +47,7 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
       <header className="border-b border-[var(--line)] bg-[var(--panel)]">
         <div className="mx-auto max-w-7xl px-4 py-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Link className="text-sm font-bold text-[var(--accent)] hover:underline" href="/mods">{t("mods.detail.back")}</Link>
+            <Link className="target-link text-sm font-bold text-[var(--accent)] hover:underline" href="/mods">{t("mods.detail.back")}</Link>
             {published ? <div className="flex flex-wrap items-center gap-2">
               <IconLink icon="history" href={`/mods/${encodeURIComponent(mod.siteId)}/history`} label={t("mods.detail.history")} />
               <UnifiedReportButton targetAuthor={mod.authors.join("、")} targetId={mod.uniqueId} targetSummary={displayName} targetType="mod" /><ProjectEditorApplicationButton canEdit={canEdit} projectId={mod.uniqueId} projectName={displayName} projectType="mod" returnPath={`/mods/${mod.siteId}`} /><ReviewAwareEditAction canEdit={canEdit} editHref={`/mods/${mod.siteId}/edit`} entityType="mod" publicId={mod.uniqueId} />

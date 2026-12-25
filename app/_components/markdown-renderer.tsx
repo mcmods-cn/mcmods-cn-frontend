@@ -257,11 +257,11 @@ const markdownComponents: Components = {
     const isMcIcon = safeSrc.startsWith("/mc-icons/") || String(className ?? "").includes("mc-icon-image");
     const isSticker = String(className ?? "").includes("markdown-sticker");
     if (isSticker) {
-      return isSafeHref(safeSrc) ? <img alt={typeof alt === "string" ? alt : ""} className="markdown-sticker" loading="lazy" decoding="async" src={renderedSrc} title={typeof alt === "string" ? alt : ""} /> : <span>{t("tools.playground.stickerUnavailable")}</span>;
+      return isSafeHref(safeSrc) ? <img alt={typeof alt === "string" ? alt : ""} className="markdown-sticker" width={48} height={48} loading="lazy" decoding="async" src={renderedSrc} title={typeof alt === "string" ? alt : ""} /> : <span>{t("tools.playground.stickerUnavailable")}</span>;
     }
     if (isMcIcon) {
       return isSafeHref(safeSrc) ? (
-        <img alt={typeof alt === "string" ? alt : ""} className="mc-icon-image" loading="lazy" decoding="async" src={renderedSrc} />
+        <img alt={typeof alt === "string" ? alt : ""} className="mc-icon-image" width={16} height={16} loading="lazy" decoding="async" src={renderedSrc} />
       ) : null;
     }
     return isSafeHref(safeSrc) ? (

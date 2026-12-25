@@ -47,6 +47,8 @@ export async function mountComponents(page: Page, files: Record<string, string>,
   const controls: Record<string, string> = {
     "./use-draft-warning": "use-draft-warning.ts",
     "./ui/action-disclosure": "ui/action-disclosure.tsx",
+    "../ui/icon-button": "ui/icon-button.tsx", "../ui/compact-locale-tabs": "ui/compact-locale-tabs.tsx",
+    "./controls": "ui/controls.tsx",
     "./ui/controls": "ui/controls.tsx", "./ui/icon-button": "ui/icon-button.tsx",
     "./ui/icon": "ui/icon.tsx", "./icon": "ui/icon.tsx", "./icon-button": "ui/icon-button.tsx",
     "./ui/tooltip": "ui/tooltip.tsx", "./tooltip": "ui/tooltip.tsx", "./ui/section-nav": "ui/section-nav.tsx",

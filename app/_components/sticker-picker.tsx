@@ -70,7 +70,7 @@ export function StickerPicker({ inputRef, value, onInsert, disabled = false }: S
                 type="button"
                 onClick={() => insert(selectedPack, sticker.code)}
               >
-                <img alt={sticker.name} className="max-h-12 max-w-full object-contain" loading="lazy" src={sticker.imageURL} />
+                <img width={48} height={48} alt={sticker.name} className="max-h-12 max-w-full object-contain" loading="lazy" src={sticker.imageURL} />
               </button>
             ))}
           </div>

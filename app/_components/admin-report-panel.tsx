@@ -370,9 +370,10 @@ export function UnifiedReportAdminPanel({ token, canBan, canDeleteTarget, canVie
           <BanReasonSelect name="banReasonCode" label={t("admin.flow.reason")} required items={banReasons.items} loading={banReasons.loading}
             error={banReasons.error} errorText={t("admin.governance.banReasonsLoadFailed")} loadingText={t("admin.governance.banReasonsLoading")}
             retryText={t("common.retry")} onRetry={banReasons.reload} value={draft.banReasonCode} onChange={banReasonCode => update({ banReasonCode, banCustomReason: "" })} />
-          {draft.banReasonCode === "other" && <input className="field" name="banCustomReason" required placeholder={t("admin.governance.customReason")}
+          {draft.banReasonCode === "other" && <input className="field" name="banCustomReason" required
+            aria-label={t("admin.governance.customReason")} placeholder={t("admin.governance.customReason")}
             value={draft.banCustomReason} onChange={event => update({ banCustomReason: event.target.value })} />}
-          <textarea className="field" name="publicRecordMarkdown" placeholder={t("admin.governance.publicRecord")}
+          <textarea aria-label={t("admin.governance.publicRecord")} className="field" name="publicRecordMarkdown" placeholder={t("admin.governance.publicRecord")}
             value={draft.publicRecordMarkdown} onChange={event => update({ publicRecordMarkdown: event.target.value })} />
         </>}
       </>}

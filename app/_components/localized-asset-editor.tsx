@@ -218,7 +218,7 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
       <div className="mx-auto max-w-6xl px-4 py-7">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] pb-5">
           <div>
-            <Link className="text-sm font-bold text-[var(--accent)]" href={back}>
+            <Link className="target-link text-sm font-bold text-[var(--accent)]" href={back}>
               {t("assetEditor.back")}
             </Link>
             <h1 className="mt-2 text-3xl font-semibold">

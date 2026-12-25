@@ -305,7 +305,7 @@ function ModpackEditorForm({
           <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
             <div>
               <Link
-                className="text-sm font-bold text-[var(--accent)] hover:underline"
+                className="target-link text-sm font-bold text-[var(--accent)] hover:underline"
                 href={siteId ? `/modpacks/${siteId}` : "/modpacks"}
               >
                 {t("modpacks.detail.back")}
@@ -479,7 +479,7 @@ function ModpackEditorForm({
           </FormSection>
           {siteId ? (
             <FormSection title={t("mods.submission.changeReason")}>
-              <textarea
+              <textarea aria-label={t("mods.submission.changeReason")}
                 className="field min-h-24"
                 value={changeReason}
                 onChange={(event) => setChangeReason(event.target.value)}

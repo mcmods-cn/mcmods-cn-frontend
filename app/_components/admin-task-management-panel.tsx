@@ -284,7 +284,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
             <div className="mt-4 grid gap-3">
               {currencyRewards.map(([code, amount]) => (
                 <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]" key={code}>
-                  <select
+                  <select aria-label={t("admin.currency") + " · " + code}
                     className="field"
                     value={code}
                     onChange={(event) => {
@@ -303,7 +303,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
                       </option>
                     ))}
                   </select>
-                  <input
+                  <input aria-label={t("admin.value") + " · " + code}
                     className="field"
                     min={1}
                     type="number"

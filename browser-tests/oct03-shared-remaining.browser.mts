@@ -333,7 +333,7 @@ test("OCT03 BUG114 About content-language changes reject late drafts and preserv
     await page.locator('[data-admin-group="site-affairs"]').click();
     await page.locator('[data-admin-panel="site-about"]').click();
     await oldStarted.promise;
-    const input = page.locator("input.field.mt-4");
+    const input = page.locator('input[name="title"]');
     const chinese = page.getByRole("tab", { name: /^简体中文/ });
     const save = page.getByRole("button", { name: "Save draft", exact: true });
     assert.equal(await input.isDisabled(), true);
@@ -351,7 +351,7 @@ test("OCT03 BUG114 About content-language changes reject late drafts and preserv
     saveRelease.resolve();
     await page.getByRole("tab", { name: /^Deutsch/ }).click();
     await page.locator('input[value="Current German draft"]').waitFor();
-    await page.waitForFunction(() => [...document.querySelectorAll<HTMLInputElement>("input.field.mt-4")].some(input => !input.disabled));
+    await page.locator('input[name="title"]:enabled').waitFor();
     assert.equal(await input.inputValue(), "Current German draft");
     assert.deepEqual(reads, ["en-US", "zh-CN", "zh-CN", "de-DE"], "refresh the saved locale before allowing another selection");
     assert.deepEqual(writes, [{ locale: "zh-CN", body: { title: "Edited Chinese draft", bodyMarkdown: "Synthetic zh-CN body", publish: false, baseRevision: 7 } }]);

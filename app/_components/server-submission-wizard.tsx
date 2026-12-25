@@ -495,7 +495,7 @@ export function ServerSubmissionWizard({
                 <div className="mt-3 grid gap-3">
                   {draft.links.map((link, index) => (
                     <div key={index} className="grid gap-2 rounded-lg border border-[var(--line)] p-3 sm:grid-cols-[150px_180px_minmax(0,1fr)_auto]">
-                      <select className="field" value={link.kind} onChange={(event) => updateLink(index, { ...link, kind: event.target.value as ServerLink["kind"] })}>
+                      <select aria-label={t("creators.linkType") + " " + (index + 1)} className="field" value={link.kind} onChange={(event) => updateLink(index, { ...link, kind: event.target.value as ServerLink["kind"] })}>
                         {["website", "forum", "discord", "qq", "bilibili", "other"].map((kind) => <option key={kind} value={kind}>{t(`servers.linkKinds.${kind}`)}</option>)}
                       </select>
                       <input data-server-field={"label-" + index} aria-label={t("servers.wizard.linkLabel") + " " + (index + 1)} className="field" placeholder={t("servers.wizard.linkLabel") + "…"} value={link.label} onChange={(event) => updateLink(index, { ...link, label: event.target.value })} />
@@ -562,7 +562,7 @@ export function ServerSubmissionWizard({
                     <h3 className="text-sm font-semibold">{t("servers.wizard.proofFiles")}</h3>
                     <p className="mt-1 text-xs text-[var(--muted)]">{proofFiles.length}/{settings.maxProofFiles} · {formatBytes(proofTotal)}/{formatBytes(settings.maxProofTotalBytes)}</p>
                   </div>
-                  <input ref={proofFileRef} className="hidden" multiple type="file" onChange={(event) => void uploadProofFiles(event)} />
+                  <input aria-label={t("servers.wizard.proofFiles")} ref={proofFileRef} className="hidden" multiple type="file" onChange={(event) => void uploadProofFiles(event)} />
                   <button className="button-secondary focus-ring" data-server-field="proofFileIds" disabled={busy} type="button" onClick={() => proofFileRef.current?.click()}>{t("servers.wizard.uploadProof")}</button>
                 </div>
                 <ul className="mt-3 grid gap-2">

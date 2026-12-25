@@ -325,7 +325,7 @@ function SimpleProjectEditorForm({
           <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
             <div>
               <Link
-                className="text-sm font-bold text-[var(--accent)] hover:underline"
+                className="target-link text-sm font-bold text-[var(--accent)] hover:underline"
                 href={siteId ? `${config.path}/${siteId}` : config.path}
               >
                 ← {t("largeProjects.detail.back")}
@@ -431,6 +431,7 @@ function SimpleProjectEditorForm({
               <Field label={t("mods.submission.fields.curseforgeProjectId")}>
                 <input
                   className="field font-mono"
+                  name="curseforgeProjectId" autoComplete="off" spellCheck={false} inputMode="numeric"
                   value={draft.curseforgeProjectId}
                   onChange={(event) => setDraft({ ...draft, curseforgeProjectId: event.target.value })}
                 />
@@ -438,6 +439,7 @@ function SimpleProjectEditorForm({
               <Field label={t("mods.submission.fields.modrinthProjectId")}>
                 <input
                   className="field font-mono"
+                  name="modrinthProjectId" autoComplete="off" spellCheck={false}
                   value={draft.modrinthProjectId}
                   onChange={(event) => setDraft({ ...draft, modrinthProjectId: event.target.value })}
                 />
@@ -479,7 +481,7 @@ function SimpleProjectEditorForm({
           </FormSection>
           {siteId ? (
             <FormSection title={t("mods.submission.changeReason")}>
-              <textarea
+              <textarea aria-label={t("mods.submission.changeReason")}
                 className="field min-h-24"
                 value={changeReason}
                 onChange={(event) => setChangeReason(event.target.value)}
@@ -813,7 +815,7 @@ function ParentsFields({
       description={t("largeProjects.editor.parentProjectsHint")}
     >
       <div className="mb-4 grid gap-3 sm:grid-cols-[240px_1fr]">
-        <select
+        <select aria-label={t("interaction.projectType")}
           className="field"
           value={parentType}
           onChange={(event) => setParentType(event.target.value as ProjectResourceType)}

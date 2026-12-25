@@ -190,13 +190,13 @@ export function RelationshipGroupEditor({
               <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={() => window.confirm(t("editorFlow.confirmDelete")) && onChange(groups.filter((_, index) => index !== groupIndex))} />
             </div>
             <div className="mt-3 grid gap-2 md:grid-cols-2 lg:grid-cols-4">
-              <input
+              <input aria-label={t("mods.submission.placeholders.conditionLabel")}
                 className="field"
                 value={group.label}
                 placeholder={t("mods.submission.placeholders.conditionLabel")}
                 onChange={(event) => onChange(replaceAt(groups, groupIndex, { ...group, label: event.target.value }))}
               />
-              <select
+              <select aria-label={t("mods.card.loaders")}
                 className="field"
                 value={group.loader}
                 onChange={(event) => {
@@ -228,7 +228,7 @@ export function RelationshipGroupEditor({
                   onChange(replaceAt(groups, groupIndex, { ...group, minecraftVersions }))
                 }
               />
-              <input
+              <input aria-label={t("mods.submission.placeholders.modVersion")}
                 className="field"
                 value={group.modVersion}
                 placeholder={t("mods.submission.placeholders.modVersion")}
@@ -241,7 +241,7 @@ export function RelationshipGroupEditor({
               {group.relationships.map((relationship, relationshipIndex) => (
                 <div key={relationshipIndex} className="flex items-start gap-2">
                   <div className="grid min-w-0 flex-1 gap-2 md:grid-cols-[180px_1fr]">
-                    <select
+                    <select aria-label={t("mods.submission.sections.relationships") + " " + (relationshipIndex + 1)}
                       className="field"
                       value={relationship.type}
                       onChange={(event) =>

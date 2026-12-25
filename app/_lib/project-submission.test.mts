@@ -16,7 +16,8 @@ test("project image decisions follow the server contract regardless of provider 
     ["PROJECT_IMAGE_INVALID", "imageInvalid", 422, false],
   ] as const) {
     const issue = projectIssue(error(code, status, { fields: ["iconUrl"], canRemoveIcon: true, requestId: "123", retryable }), t, "");
-    assert.deepEqual(issue, { field: "iconUrl", text: t("editorFlow." + label) + " · #123", removable: true, retryable });
+    assert.deepEqual(issue, { field: "iconUrl", text: t("editorFlow." + label) + " · #123", removable: true, retryable,
+      storageDisabled: code === "PROJECT_IMAGE_STORAGE_DISABLED" });
     assert.equal(projectFieldLabel(issue.field, t), t("mods.submission.fields.icon"));
   }
   assert.equal(modErrorField("invalid iconUrl"), "");

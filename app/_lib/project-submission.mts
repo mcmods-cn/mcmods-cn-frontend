@@ -6,6 +6,7 @@ export type ProjectIssue = {
   field: string;
   retryable?: boolean;
   removable?: boolean;
+  storageDisabled?: boolean;
 };
 
 const fieldLabels: Record<string, string> = {
@@ -42,6 +43,7 @@ export function projectIssue(error: unknown, t: ErrorTranslator, fallback: strin
     "PROJECT_IMAGE_FETCH_FAILED"].includes(code)) {
     return {
       field: "iconUrl", text: apiErrorMessage(error, t, fallback) + reference,
+      storageDisabled: code === "PROJECT_IMAGE_STORAGE_DISABLED",
       retryable: details?.retryable === true, removable: details?.canRemoveIcon === true,
     };
   }

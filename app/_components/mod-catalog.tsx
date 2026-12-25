@@ -30,6 +30,7 @@ import {
   ModCatalogEntry,
   ModFeature,
   primaryCategoryOptions,
+  projectDisplayNames,
   sourceOptions,
   tagOptions,
   updatedOptions,
@@ -91,10 +92,9 @@ export function ModCatalog({ projectType = "mod" }: { projectType?: CatalogProje
       <CatalogHero
         actions={<>{!isModpack ? <><Link className="button-secondary focus-ring" href="/mods-tag">{t("globalCatalog.tags.short")}</Link><Link className="button-secondary focus-ring" href="/recipe-types">{t("globalCatalog.recipeTypes.short")}</Link></> : null}<button className="button-primary focus-ring" type="button" onClick={() => setSubmissionOpen(true)}>{t(isModpack ? "modpacks.submit" : "mods.submit")}</button></>}
         description={t(isModpack ? "modpacks.description" : "mods.description")}
-        kicker={t(isModpack ? "modpacks.kicker" : "mods.kicker")}
         title={t(isModpack ? "modpacks.title" : "mods.title")}
       >
-        <CatalogSearch help={t(isModpack ? "modpacks.searchPlaceholder" : "mods.searchPlaceholder")}
+        <CatalogSearch example={isModpack ? "SkyFactory" : "Mekanism"} help={t(isModpack ? "modpacks.searchPlaceholder" : "mods.searchPlaceholder")}
           value={controls.queryDraft} onChange={controls.setQueryDraft} onSubmit={controls.submitSearch} />
       </CatalogHero>
 
@@ -413,13 +413,13 @@ function FilterPanel({
         <CatalogRadioList<string>
           options={isModpack ? modpackCategoryOptions : primaryCategoryOptions}
           selected={filters.primaryCategories[0] ?? ""}
-          label={(item) => t(isModpack ? `modpacks.categories.${item}` : `mods.categories.${item}`)}
+          label={(item) => catalogLabel(t, isModpack ? "modpacks.categories" : "mods.categories", item)}
           onChange={(item) => onParamChange({ primary: item })}
         />
       </CatalogFilterGroup>
 
       <CatalogFilterGroup group="tags" label={t(isModpack ? "modpacks.editor.categories" : "mods.groups.tags")} expanded={expandedGroups.has("tags")} onToggle={onGroupToggle}>
-        <CatalogOptionList options={isModpack ? modpackCategoryOptions : tagOptions} selected={filters.tags} label={(item) => t(isModpack ? `modpacks.categories.${item}` : `mods.tags.${item}`)} onToggle={(item) => onToggleList("tag", item)} />
+        <CatalogOptionList options={isModpack ? modpackCategoryOptions : tagOptions} selected={filters.tags} label={(item) => catalogLabel(t, isModpack ? "modpacks.categories" : "mods.tags", item)} onToggle={(item) => onToggleList("tag", item)} />
       </CatalogFilterGroup>
 
       <CatalogFilterGroup group="environment" label={t("mods.groups.environment")} expanded={expandedGroups.has("environment")} onToggle={onGroupToggle}>
@@ -461,8 +461,7 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
 }) {
   const href = `${basePath}/${encodeURIComponent(mod.siteId)}`;
   const [versionsOpen, setVersionsOpen] = useState(false);
-  const displayName = locale.startsWith("zh") ? mod.localizedName : mod.name;
-  const secondaryName = locale.startsWith("zh") ? mod.name : mod.localizedName;
+  const { displayName, secondaryName } = projectDisplayNames(mod, locale);
   const categoryNamespace = basePath === "/modpacks" ? "modpacks.categories" : "mods.categories";
   const tagNamespace = basePath === "/modpacks" ? "modpacks.categories" : "mods.tags";
   const visibleTags = mod.tags.slice(0, 4);
@@ -488,8 +487,8 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
         {view === "list" ? <div className="hidden lg:block"><CardTitle href={href} mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /></div> : null}
         <p className="mt-3 line-clamp-2 text-sm leading-6 text-[var(--muted)]">{modDescription(mod, t)}</p>
         <div className="mt-3 flex flex-wrap gap-1.5">
-          <Tag>{t(`${categoryNamespace}.${mod.primaryCategory}`)}</Tag>
-          {visibleTags.map((tag) => <Tag key={tag}>{t(`${tagNamespace}.${tag}`)}</Tag>)}
+          <Tag>{catalogLabel(t, categoryNamespace, mod.primaryCategory)}</Tag>
+          {visibleTags.map((tag) => <Tag key={tag}>{catalogLabel(t, tagNamespace, tag)}</Tag>)}
           {mod.tags.length > visibleTags.length ? <Tag>+{mod.tags.length - visibleTags.length}</Tag> : null}
         </div>
 
@@ -502,7 +501,7 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
               label={t(versionsOpen ? "mods.card.hideVersions" : "mods.card.allVersions", { count: mod.versions.length - visibleVersions.length })} />}
           </div> : null}
           {mod.loaders.length > 0 ? <div className="flex flex-wrap items-center gap-1"><span className="font-bold text-[var(--muted)]">{t("mods.card.loaders")}:</span>{mod.loaders.map((loader) => <Tag key={loader}>{loader}</Tag>)}</div> : null}
-          <div><span className="font-bold text-[var(--muted)]">{t("mods.card.environment")}: </span>{t(`mods.environments.${mod.environment}`)}</div>
+          <div><span className="font-bold text-[var(--muted)]">{t("mods.card.environment")}: </span>{catalogLabel(t, "mods.environments", mod.environment)}</div>
           <div><span className="font-bold text-[var(--muted)]">{t("mods.card.updated")}: </span>{formatDate(mod.updatedAt, locale)}</div>
         </div>
         {stale ? <p className="mt-2 text-xs font-bold text-[var(--warning)]">{t("mods.card.staleWarning")}</p> : null}
@@ -536,7 +535,7 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
           {mod.links?.length ? <ActionDisclosure label={t("interaction.more")}>
             {mod.links.map((link, index) => <a key={index} className="button-secondary text-sm"
               href={link.url} rel="noreferrer" target="_blank">
-              {t(`mods.submission.linkTypes.${link.type}`)}
+              {catalogLabel(t, "mods.submission.linkTypes", link.type)}
               {link.note ? <span className="text-[var(--muted)]">{link.note}</span> : null}
             </a>)}
           </ActionDisclosure> : null}
@@ -547,7 +546,7 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
 }
 
 function CardTitle({ href, mod, displayName, secondaryName, t }: { href: string; mod: ModCatalogEntry; displayName: string; secondaryName: string; t: Translation }) {
-  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 font-bold [overflow-wrap:anywhere] group-hover:text-[var(--accent)]"><Link className="focus-ring" href={href}>{mod.abbreviation && ![displayName, secondaryName].some(name => name?.trim().toLowerCase() === mod.abbreviation.toLowerCase()) ? `[${mod.abbreviation}] ` : ""}{displayName}</Link></h3>{mod.certified ? <Tag accent>{t("mods.card.verified")}</Tag> : null}<Tag>{t(`mods.statuses.${mod.status}`)}</Tag>{mod.claimed ? <Tag>{t("mods.card.claimed")}</Tag> : null}</div>{secondaryName !== displayName ? <p title={secondaryName} className="mt-1 line-clamp-2 [overflow-wrap:anywhere] text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}</div>;
+  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 font-bold [overflow-wrap:anywhere] group-hover:text-[var(--accent)]"><Link className="focus-ring target-link" href={href}>{mod.abbreviation && ![displayName, secondaryName].some(name => name?.trim().toLowerCase() === mod.abbreviation.toLowerCase()) ? `[${mod.abbreviation}] ` : ""}{displayName}</Link></h3>{mod.certified ? <Tag accent>{t("mods.card.verified")}</Tag> : null}<Tag>{catalogLabel(t, "mods.statuses", mod.status)}</Tag>{mod.claimed ? <Tag>{t("mods.card.claimed")}</Tag> : null}</div>{secondaryName !== displayName ? <p title={secondaryName} className="mt-1 line-clamp-2 [overflow-wrap:anywhere] text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}</div>;
 }
 
 function Tag({ children, accent = false }: { children: React.ReactNode; accent?: boolean }) {
@@ -589,21 +588,28 @@ function parseFilters(params: URLSearchParams, preferences: CatalogPreferences<C
   };
 }
 
+// Tags and deep-linked filter values may arrive before a local translation.
+function catalogLabel(t: Translation, namespace: string, value: string) {
+  const key = `${namespace}.${value}`;
+  const label = t(key);
+  return label === key ? value : label;
+}
+
 function buildFilterChips(filters: CatalogFilters, t: Translation, isModpack: boolean, update: (key: string, values: string[]) => void): FilterChip[] {
   const groups: Array<[string, string[], (value: string) => string]> = [
     ["version", filters.versions, (value) => value],
     ["loader", filters.loaders, (value) => value],
-    ["primary", filters.primaryCategories, (value) => t(isModpack ? `modpacks.categories.${value}` : `mods.categories.${value}`)],
-    ["tag", filters.tags, (value) => t(isModpack ? `modpacks.categories.${value}` : `mods.tags.${value}`)],
+    ["primary", filters.primaryCategories, (value) => catalogLabel(t, isModpack ? "modpacks.categories" : "mods.categories", value)],
+    ["tag", filters.tags, (value) => catalogLabel(t, isModpack ? "modpacks.categories" : "mods.tags", value)],
     ...(isModpack ? [["mods", filters.mods, (value: string) => t("modpacks.filters.containedModChip", { mod: value })] as [string, string[], (value: string) => string]] : []),
-    ["environment", filters.environments, (value) => t(`mods.environments.${value}`)],
-    ["status", filters.statuses, (value) => t(`mods.statuses.${value}`)],
-    ["source", filters.sources, (value) => t(`mods.sources.${value}`)],
+    ["environment", filters.environments, (value) => catalogLabel(t, "mods.environments", value)],
+    ["status", filters.statuses, (value) => catalogLabel(t, "mods.statuses", value)],
+    ["source", filters.sources, (value) => catalogLabel(t, "mods.sources", value)],
     ["license", filters.licenses, (value) => value],
-    ["feature", filters.features, (value) => t(`mods.features.${value}`)],
+    ["feature", filters.features, (value) => catalogLabel(t, "mods.features", value)],
   ];
   const chips = groups.flatMap(([key, values, label]) => values.map((value) => ({ id: `${key}-${value}`, label: label(value), remove: () => update(key, values.filter((item) => item !== value)) })));
-  if (filters.updated) chips.push({ id: `updated-${filters.updated}`, label: t(`mods.updated.${filters.updated}`), remove: () => update("updated", []) });
+  if (filters.updated) chips.push({ id: `updated-${filters.updated}`, label: catalogLabel(t, "mods.updated", filters.updated), remove: () => update("updated", []) });
   return chips;
 }
 

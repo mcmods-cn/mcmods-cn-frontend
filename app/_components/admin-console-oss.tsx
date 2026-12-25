@@ -255,7 +255,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               </>}
             </div>
             <p className="max-w-3xl text-sm text-[var(--muted)]">
-              {t("admin.oss.configIntro")} <a className="text-link focus-ring" href="#oss-signing">{t("admin.oss.settingsLink")}</a>
+              {t("admin.oss.configIntro")} <a className="target-link text-[var(--accent)] font-medium hover:underline" href="#oss-signing">{t("admin.oss.settingsLink")}</a>
             </p>
           </div>
           {canWrite && <Button variant="primary" busy={saving} disabled={loadedToken !== token || !!latest || !!cooling}
@@ -300,7 +300,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
           <div className="grid gap-3 md:grid-cols-2">
             <label className="flex items-center gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 md:col-span-2">
               <input
-                checked={draft.enabled}
+                name="enabled" checked={draft.enabled}
                 type="checkbox"
                 onChange={(event) => setDraft((current) => ({ ...current, enabled: event.target.checked }))}
               />
@@ -332,7 +332,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               <input
                 className="field font-mono"
                 placeholder="https://oss-cn-beijing.aliyuncs.com…"
-                {...fieldStatus("endpoint")} inputMode="url" value={draft.endpoint} name="endpoint" spellCheck={false} autoComplete="off"
+                {...fieldStatus("endpoint")} type="url" inputMode="url" value={draft.endpoint} name="endpoint" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, endpoint: event.target.value }))}
               />
               {diagnostic("endpoint")}
@@ -342,13 +342,13 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               <input
                 className="field font-mono"
                 placeholder="https://oss.mcmods.cn…"
-                value={draft.publicEndpoint} name="publicEndpoint" spellCheck={false} autoComplete="off"
+                type="url" inputMode="url" value={draft.publicEndpoint} name="publicEndpoint" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, publicEndpoint: event.target.value }))}
               />
             </label>
             <label className="flex items-center gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 md:col-span-2">
               <input
-                checked={draft.useCName}
+                name="useCName" checked={draft.useCName}
                 type="checkbox"
                 onChange={(event) => setDraft((current) => ({ ...current, useCName: event.target.checked }))}
               />
@@ -378,21 +378,23 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               AccessKey Secret
               <input
                 className="field font-mono"
-                placeholder={draft.hasAccessKeySecret ? t("admin.oss.secretPlaceholderSaved") : t("admin.oss.secretPlaceholderEmpty")}
+                aria-describedby="oss-secret-hint"
                 type="password"
                 value={draft.accessKeySecret} name="accessKeySecret" spellCheck={false} autoComplete="new-password"
                 onChange={(event) => setDraft((current) => ({ ...current, accessKeySecret: event.target.value }))}
               />
+              <span id="oss-secret-hint" className="text-xs font-normal text-[var(--muted)]">{draft.hasAccessKeySecret && t("admin.oss.secretPlaceholderSaved")}</span>
             </label>
             <label className="grid gap-1 text-sm font-semibold">
               SecurityToken / STS Token
               <input
                 className="field font-mono"
-                placeholder={draft.hasSecurityToken ? t("admin.oss.tokenPlaceholderSaved") : t("admin.oss.tokenPlaceholderEmpty")}
+                aria-describedby="oss-token-hint"
                 type="password"
                 disabled={draft.clearSecurityToken} value={draft.securityToken} name="securityToken" spellCheck={false} autoComplete="new-password"
                 onChange={(event) => setDraft((current) => ({ ...current, securityToken: event.target.value }))}
               />
+              <span id="oss-token-hint" className="text-xs font-normal text-[var(--muted)]">{draft.hasSecurityToken ? t("admin.oss.tokenPlaceholderSaved") : t("admin.oss.tokenPlaceholderEmpty")}</span>
             </label>
           </div>
         </div>
@@ -695,7 +697,7 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
             ))}
           </tbody>
         </table>
-        {cursor && <button className="button-secondary" disabled={reading} onClick={() => void load(cursor)}>{t("admin.logs.loadMore")}</button>}
+        {cursor && <button type="button" className="button-secondary" disabled={reading} onClick={() => void load(cursor)}>{t("admin.logs.loadMore")}</button>}
         {files.length === 0 && !reading ? <EmptyState text={t("admin.oss.noFiles")} /> : null}
       </div>
     </section>
@@ -1048,7 +1050,7 @@ function LogCleanupPanel({ token, canWrite }: { token: string; canWrite: boolean
         {categories.map(key => <p key={key}>{logCategoryTitle(key, t)} · {published.categoryDays[key] || published.defaultDays} d</p>)}
       </details>}
       {latest && <div role="alert"><pre className="max-h-48 overflow-auto">{JSON.stringify(latest, null, 2)}</pre>
-        <button className="button-secondary" onClick={() => { setPublished(latest); setRetention(latest); setLatest(undefined); setMessage(""); }}>{t("admin.ai.discardEdits")}</button>
+        <button type="button" className="button-secondary" onClick={() => { setPublished(latest); setRetention(latest); setLatest(undefined); setMessage(""); }}>{t("admin.ai.discardEdits")}</button>
       </div>}
       {!!receipt && <details><summary>{t("admin.logs.cleanupNow")}</summary><pre className="max-h-60 overflow-auto">{JSON.stringify(receipt, null, 2)}</pre></details>}
       {message ? <div className="mt-4"><InlineMessage text={message} /></div> : null}

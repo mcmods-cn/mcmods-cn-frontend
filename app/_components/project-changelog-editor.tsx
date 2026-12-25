@@ -611,7 +611,7 @@ function ProjectChangelogEditorForm({
           <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <ContentLanguageSwitcher defaultLocale={draft.defaultLocale} value={editingLocale} onChange={setEditingLocale}
-                disabled={markdownUploading} labels={{ title: t("changelog.fields.editingLanguage") }}
+                disabled={busy} labels={{ title: t("changelog.fields.editingLanguage") }}
                 versions={draft.localizations.map(item => ({ locale: item.locale, fields: item,
                   provenance: "human", reviewStatus: "approved", editable: true }))} />
               <label className="font-semibold">

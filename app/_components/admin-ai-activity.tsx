@@ -321,7 +321,7 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
           </tbody>
         </table>
       </div>
-      {next && <button className="button-secondary focus-ring" disabled={loading} onClick={() => void refresh(next)}>{t("admin.automation.loadMore")}</button>}
+      {next && <button type="button" className="button-secondary focus-ring" disabled={loading} onClick={() => void refresh(next)}>{t("admin.automation.loadMore")}</button>}
       {rows.length === 0 ? <EmptyState text={t("admin.logs.noRecords")} /> : null}
     </section>
   );

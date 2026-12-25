@@ -73,7 +73,7 @@ export function DefinitionJSONViewer({ definition }: { definition: Record<string
     >
       <summary className="cursor-pointer font-black">{t("modContent.sectionActions.definition")}</summary>
       <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("catalogEditor.invariantHint")}</p>
-      <textarea
+      <textarea aria-label={t("modContent.sectionActions.definition")}
         className="field mt-4 min-h-72 font-mono text-xs"
         readOnly
         value={open ? JSON.stringify(definition, null, 2) : ""}

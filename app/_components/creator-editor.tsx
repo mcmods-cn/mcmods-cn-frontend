@@ -925,7 +925,7 @@ function LinkEditor({
                   )
                 }
               />
-              <input
+              <input aria-label={t("creators.linkLabel")}
                 className="field"
                 placeholder={t("creators.linkLabel")}
                 value={link.label}
@@ -941,9 +941,10 @@ function LinkEditor({
             <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
               <input
                 className="field"
-                id={"creator-link-" + index + "-url"}
+                id={"creator-link-" + index + "-url"} aria-label={"URL " + (index + 1)}
+                name="linkUrl" inputMode="url" spellCheck={false} autoComplete="off"
                 aria-invalid={error === index}
-                placeholder="https://"
+                placeholder="https://…"
                 type="url"
                 value={link.url}
                 onChange={(event) =>

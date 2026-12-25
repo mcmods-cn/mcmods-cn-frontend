@@ -11,6 +11,7 @@ import { type FormEvent, type ReactNode, useEffect, useId, useState } from "reac
 import { apiRequest } from "../_lib/api";
 import { loadCommunityPosts, communityPostCollection, communityPostCoverURL, type CommunityPostSummary } from "../_lib/community-post-api";
 import { useI18n } from "../_lib/i18n-provider";
+import { projectDisplayNames } from "../_lib/mod-catalog-data";
 import { backendModToCatalogEntry, type BackendModList, type BackendModCard } from "../_lib/mod-api";
 import { backendModpackToCatalogEntry, type BackendModpackCard, type BackendModpackList } from "../_lib/modpack-api";
 import { localizedSimpleProject, simpleProjectIconURL, type SimpleProjectCard, type SimpleProjectList } from "../_lib/simple-project-api";
@@ -39,13 +40,13 @@ const quickLinks = [
   { titleKey: "nav.discussions", href: "/discussions" },
 ];
 
-async function loadHotMods(signal: AbortSignal) {
+async function loadHotMods(signal: AbortSignal, locale: string) {
   const result = await apiRequest<BackendModList>("/api/v1/mods?sort=heat&order=desc&limit=7&offset=0", { signal, cache: "no-store" });
-  return (result.items ?? []).map(fromMod);
+  return (result.items ?? []).map(record => fromMod(record, locale));
 }
-async function loadModpacks(signal: AbortSignal) {
+async function loadModpacks(signal: AbortSignal, locale: string) {
   const result = await apiRequest<BackendModpackList>("/api/v1/modpacks?sort=published&order=desc&limit=6&offset=0", { signal, cache: "no-store" });
-  return (result.items ?? []).map(fromModpack);
+  return (result.items ?? []).map(record => fromModpack(record, locale));
 }
 async function loadPlugins(signal: AbortSignal, locale: string) {
   const result = await apiRequest<SimpleProjectList>(`/api/v1/content-projects/plugin?sort=published&order=desc&limit=6&offset=0&locale=${encodeURIComponent(locale)}`, { signal, cache: "no-store" });
@@ -108,7 +109,7 @@ export function HomePage() {
           <Input id="home-search" name="q" autoComplete="off" spellCheck={false} density="touch" placeholder={t("browse.searchHint")} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
           <button className="button-primary focus-ring h-11 px-5" type="submit">{t("home.searchAction")}</button>
         </form>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{quickLinks.map((link) => <Link key={link.href} className="focus-ring inline-flex min-h-11 items-center rounded px-1 text-sm font-bold text-[var(--accent)] hover:underline" href={link.href}>{t(link.titleKey)}</Link>)}</div>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{quickLinks.map((link) => <Link key={link.href} className="focus-ring target-link min-h-11 justify-center rounded px-1 text-sm font-bold text-[var(--accent)] hover:underline" href={link.href}>{t(link.titleKey)}</Link>)}</div>
       </div>
     </section>
 
@@ -225,14 +226,14 @@ function EmptySection({ text }: { text: string }) {
   return <div className="mt-4 rounded-xl border border-dashed border-[var(--line)] bg-[var(--panel)] px-4 py-10 text-center text-sm font-bold text-[var(--muted)]">{text}</div>;
 }
 
-function fromMod(record: BackendModCard): HomeResource {
+function fromMod(record: BackendModCard, locale: string): HomeResource {
   const item = backendModToCatalogEntry(record);
-  return { id: record.siteId, name: record.secondaryName || record.primaryName, summary: record.summary, href: `/mods/${record.siteId}`, icon: item.icon, typeKey: "nav.mods", versions: item.versions, timestamp: record.updatedAt || record.createdAt };
+  return { id: record.siteId, name: projectDisplayNames(item, locale).displayName, summary: record.summary, href: `/mods/${record.siteId}`, icon: item.icon, typeKey: "nav.mods", versions: item.versions, timestamp: record.updatedAt || record.createdAt };
 }
 
-function fromModpack(record: BackendModpackCard): HomeResource {
+function fromModpack(record: BackendModpackCard, locale: string): HomeResource {
   const item = backendModpackToCatalogEntry(record);
-  return { id: record.siteId, name: record.secondaryName || record.primaryName, summary: record.summary, href: `/modpacks/${record.siteId}`, icon: item.icon, typeKey: "nav.modpacks", versions: item.versions, timestamp: record.publishedAt || record.createdAt };
+  return { id: record.siteId, name: projectDisplayNames(item, locale).displayName, summary: record.summary, href: `/modpacks/${record.siteId}`, icon: item.icon, typeKey: "nav.modpacks", versions: item.versions, timestamp: record.publishedAt || record.createdAt };
 }
 
 function fromSimpleProject(record: SimpleProjectCard, locale: string): HomeResource {

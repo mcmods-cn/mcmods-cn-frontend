@@ -186,8 +186,8 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
     {changed && settings && <section role="alert" className="surface grid min-w-0 gap-2 p-4">
       {t("admin.ai.configConflict")}
       <pre className="max-h-60 overflow-auto">{JSON.stringify(latest, null, 2)}</pre>
-      <button className="button-secondary" disabled={busy} onClick={() => { setSettings(mergeRiskEdits(base, settings, latest)); setBase(latest); }}>{t("admin.ai.applyEdits")}</button>
-      <button className="button-secondary" disabled={busy} onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
+      <button type="button" className="button-secondary" disabled={busy} onClick={() => { setSettings(mergeRiskEdits(base, settings, latest)); setBase(latest); }}>{t("admin.ai.applyEdits")}</button>
+      <button type="button" className="button-secondary" disabled={busy} onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
     </section>}
     {settings ? <fieldset ref={panel} disabled={!canWrite || busy} className="surface min-w-0 rounded-xl p-5">
       <h2 className="text-xl font-black">{t("antiAbuse.rules")}</h2>
@@ -249,7 +249,7 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
       <h2 className="text-xl font-black">{t("antiAbuse.restrictionsAndBots")}</h2>
       <div className="mt-3 grid gap-2">
       {restrictions.map((item) => <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--line)] p-3" key={String(item.public_id)}>
-      <span>{String(item.username || item.user_id)} · {String(item.mode)} · {String(item.reason)}</span>{canWrite && item.state === "active" ? <button className="button-secondary" disabled={busy} onClick={() => void liftRestriction(String(item.public_id))}>{t("antiAbuse.lift")}</button> : null}</div>)}
+      <span>{String(item.username || item.user_id)} · {String(item.mode)} · {String(item.reason)}</span>{canWrite && item.state === "active" ? <button type="button" className="button-secondary" disabled={busy} onClick={() => void liftRestriction(String(item.public_id))}>{t("antiAbuse.lift")}</button> : null}</div>)}
       {botRules.map((item) => <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--line)] p-3" key={String(item.public_id)}>
       <span>{String(item.label)} · {String(item.kind)} · {t("antiAbuse.readOnly")}</span>{canWrite && <IconButton icon="trash" label={t("common.delete")} tone="danger" disabled={busy} onClick={() => void deleteBotRule(String(item.public_id))} />}</div>)}</div>
       </section>
@@ -282,8 +282,8 @@ function RiskEventRow({ item, busy, review }: { item: RiskEvent; busy: boolean; 
       <p>{t("antiAbuse.scoreRules")} · {item.riskScore} · {item.rules?.join(", ")}</p></div>
     <div>{item.disposition}
       {review && <div className="flex flex-wrap gap-2">
-        <button className="button-secondary" disabled={busy} onClick={() => review(item, "false_positive")}>{t("antiAbuse.falsePositive")}</button>
-        <button className="button-secondary" disabled={busy} onClick={() => review(item, "confirmed_malicious")}>{t("antiAbuse.malicious")}</button>
+        <button type="button" className="button-secondary" disabled={busy} onClick={() => review(item, "false_positive")}>{t("antiAbuse.falsePositive")}</button>
+        <button type="button" className="button-secondary" disabled={busy} onClick={() => review(item, "confirmed_malicious")}>{t("antiAbuse.malicious")}</button>
       </div>}
     </div>
   </article>;

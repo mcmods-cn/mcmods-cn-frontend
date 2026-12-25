@@ -237,8 +237,8 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
       {receipt && <p role="status" className="wrap-anywhere">{receipt}</p>}
       {server && <div role="alert">
         <pre className="max-h-48 overflow-auto">{JSON.stringify(server, null, 2)}</pre>
-        <button className="button-secondary" onClick={() => { setSaved(server); setConfig(server); setServer(undefined); }}>{t("admin.ai.discardEdits")}</button>
-        <button className="button-secondary" onClick={() => {
+        <button type="button" className="button-secondary" onClick={() => { setSaved(server); setConfig(server); setServer(undefined); }}>{t("admin.ai.discardEdits")}</button>
+        <button type="button" className="button-secondary" onClick={() => {
           const changes = Object.entries(config).filter(([k, value]) => k !== "revision" && JSON.stringify(value) !== JSON.stringify(saved?.[k as keyof SeedConfig]));
           setSaved(server); setConfig({ ...server, ...Object.fromEntries(changes) }); setServer(undefined);
         }}>{t("admin.ai.applyEdits")}</button>

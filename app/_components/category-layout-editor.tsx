@@ -317,7 +317,7 @@ export function CategoryLayoutEditor({
         >
           {t("modContent.sectionActions.clearResourceSelection")}
         </button>
-        <select
+        <select aria-label={t("editorFlow.selectSection")}
           className="field w-auto min-w-48 text-sm"
           value={batchTargetSectionID}
           onChange={(event) => setBatchTargetSectionID(event.target.value)}
