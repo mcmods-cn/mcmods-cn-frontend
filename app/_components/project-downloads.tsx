@@ -893,7 +893,7 @@ function ProjectFileUpload({
               <span>{progress}%</span>
             </div>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--panel-subtle)]">
-              <div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${progress}%` }} />
+              <div className="ui-progress" style={{ transform: `scaleX(${progress / 100})` }} />
             </div>
           </div>
         ) : null}

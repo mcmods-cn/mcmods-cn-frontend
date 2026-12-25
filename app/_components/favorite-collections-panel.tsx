@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
@@ -72,9 +73,9 @@ export function FavoriteCollectionsPanel({ token }: { token: string }) {
           <h2 className="text-xl font-black">{t("favorites.title")}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("favorites.description")}</p>
         </div>
-        <div className="grid min-w-0 max-w-full gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
+        <div className="grid w-full min-w-0 max-w-full gap-2 sm:w-auto sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
           <input
-            className="field min-w-0"
+            className="field min-w-0" name="collection" autoComplete="off"
             aria-label={t("favorites.newFolderName")}
             disabled={savingCollection || loading}
             placeholder={t("favorites.newFolderName")}
@@ -101,14 +102,16 @@ export function FavoriteCollectionsPanel({ token }: { token: string }) {
         <aside className="grid min-w-0 content-start gap-2">
           {collections.map((collection) => (
             <div className={`flex min-w-0 items-center rounded-lg border ${selectedId === collection.id ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`} key={collection.id}>
-              <button className="focus-ring min-w-0 flex-1 px-3 py-3 text-left" type="button" onClick={() => { select(collection); setRenaming(undefined); }}>
+              <button aria-pressed={selectedId === collection.id} className="focus-ring min-w-0 flex-1 rounded-lg px-3 py-3 text-left" type="button" onClick={() => { select(collection); setRenaming(undefined); }}>
                 <span className="block truncate font-bold">{collection.isDefault ? t("favorites.defaultFolder") : collection.name}</span>
                 <span className="text-xs text-[var(--muted)]">{collection.isPublic ? t("favorites.public") : t("favorites.private")}</span>
               </button>
-              <button className="focus-ring shrink-0 rounded p-2 text-xs font-bold text-[var(--accent)]" disabled={savingCollection || loading} title={t("favorites.changeVisibility")} type="button" onClick={() => void saveFolder(() => updateFavoriteCollection(token, collection.id, { isPublic: !collection.isPublic }))}>
-                {collection.isPublic ? t("favorites.makePrivate") : t("favorites.makePublic")}
-              </button>
-              {!collection.isDefault ? <button className="focus-ring mr-2 min-h-11 min-w-11 shrink-0 rounded p-2 text-sm text-red-600" aria-label={t("common.delete")} disabled={savingCollection || loading} title={t("common.delete")} type="button" onClick={() => void removeCollection(collection)}>×</button> : null}
+              <IconButton className="size-11" icon={collection.isPublic ? "shield" : "globe"}
+                disabled={savingCollection || loading} label={t(collection.isPublic ? "favorites.makePrivate" : "favorites.makePublic")}
+                tooltip={`${t("favorites.changeVisibility")} · ${collection.name}`}
+                onClick={() => void saveFolder(() => updateFavoriteCollection(token, collection.id, { isPublic: !collection.isPublic }))} />
+              {!collection.isDefault && <IconButton className="size-11" icon="trash" tone="danger" disabled={savingCollection || loading}
+                label={t("common.delete")} tooltip={`${t("common.delete")} · ${collection.name}`} onClick={() => void removeCollection(collection)} />}
             </div>
           ))}
           <FavoritePages pages={pages} busy={savingCollection} />
@@ -123,10 +126,10 @@ export function FavoriteCollectionsPanel({ token }: { token: string }) {
               event.preventDefault();
               if (renaming.name.trim()) void saveFolder(() => updateFavoriteCollection(token, selected.id, { name: renaming.name.trim() }));
             }}>
-              <input className="field min-w-0 flex-1" aria-label={t("social.rename")} disabled={savingCollection} value={renaming.name} onChange={event => setRenaming({ ...renaming, name: event.target.value })} />
-              <button className="button-primary focus-ring" disabled={savingCollection || !renaming.name.trim()}>{t("common.save")}</button>
+              <input className="field min-w-0 flex-1" name="rename" autoComplete="off" aria-label={t("social.rename")} disabled={savingCollection} value={renaming.name} onChange={event => setRenaming({ ...renaming, name: event.target.value })} />
+              <button type="submit" className="button-primary" disabled={savingCollection || !renaming.name.trim()}>{t("common.save")}</button>
               <button className="button-secondary focus-ring" type="button" onClick={() => setRenaming(undefined)}>{t("common.cancel")}</button>
-            </form> : <button className="button-secondary focus-ring mt-2" type="button" onClick={() => setRenaming(selected)}>{t("social.rename")}</button>)}
+            </form> : <IconButton icon="edit" label={t("social.rename")} onClick={() => setRenaming(selected)} />)}
           {selected && <CollectionItems key={selected.id} token={token} folder={selected} />}
         </section>
       </div>
@@ -181,15 +184,15 @@ function CollectionItems({ token, folder }: { token: string; folder: FavoriteCol
     <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2">
       {items.map(item => {
         const title = item.metadata.primaryName || item.metadata.secondaryName || item.metadata.title || item.entityPublicId;
-        return <article key={item.entityType + item.entityPublicId} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-lg border border-[var(--line)] p-3">
+        return <article key={item.entityType + item.entityPublicId} className="surface interactive-card grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 p-3">
           <Link className="focus-ring min-w-0 hover:text-[var(--accent)]" title={title} href={favoriteItemHref(item)}>
             <span className="line-clamp-2 font-bold [overflow-wrap:anywhere]">{title}</span>
             <span className="mt-1 block text-xs text-[var(--muted)]">{item.entityType} · {item.entityPublicId}</span>
           </Link>
           <details className="max-w-28">
             <summary className="focus-ring cursor-pointer py-1 font-semibold">{t("social.actions")}</summary>
-            <button type="button" className="button-secondary focus-ring mt-1" disabled={saving} onClick={() => setMoving(item)}>{t("social.move")}</button>
-            <button type="button" className="button-secondary focus-ring mt-1" disabled={saving} onClick={() => void change({ item })}>{t("social.remove")}</button>
+            <IconButton icon="folder" label={t("social.move")} disabled={saving} onClick={() => setMoving(item)} />
+            <IconButton icon="trash" tone="danger" label={t("social.remove")} disabled={saving} onClick={() => void change({ item })} />
           </details>
           <details className="col-span-full min-w-0 text-xs"><summary className="focus-ring cursor-pointer">{t("social.fullName")}</summary>{title}</details>
           {moving === item && <MoveTargets token={token} source={folder.id} busy={saving} cancel={() => setMoving(undefined)} move={target => void change({ item, target })} />}

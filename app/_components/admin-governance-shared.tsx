@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminPanelHeading } from "./admin-navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 import { apiRequest } from "../_lib/api";
@@ -53,7 +54,7 @@ export function PanelHeader({
 }) {
   return (
     <header>
-      <h2 className="text-2xl font-black">{title}</h2>
+      <AdminPanelHeading className="text-2xl font-semibold">{title}</AdminPanelHeading>
       {description ? (
         <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--muted)]">
           {description}
@@ -127,7 +128,8 @@ export function BanReasonSelect({
   onRetry: () => void;
 }) {
   return (
-    <div className="grid gap-2">
+    <div className="grid content-start gap-2">
+      <label>{label}
       <select
         aria-busy={loading}
         className="field"
@@ -143,7 +145,7 @@ export function BanReasonSelect({
             {item.label}
           </option>
         ))}
-      </select>
+      </select></label>
       {loading ? (
         <p className="text-xs font-bold text-[var(--muted)]" role="status">
           {loadingText}
@@ -229,17 +231,17 @@ export function RecordTable({
   return (
     <section className="mt-6">
       <h3 className="text-lg font-black">{title}</h3>
-      <div className="mt-3 overflow-x-auto rounded-xl border border-[var(--line)]">
+      <div className="focus-scroll relative mt-3 overflow-x-auto rounded-xl border border-[var(--line)]">
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="bg-[var(--panel-subtle)]">
             <tr>
               {columns.map((key) => (
-                <th className="px-3 py-2" key={key}>
+                <th scope="col" className="relative px-3 py-2" key={key}>
                   {labels?.[key] || key}
                 </th>
               ))}
               {onSelect ? (
-                <th className="px-3 py-2">
+                <th scope="col" className="relative px-3 py-2">
                   <span className="sr-only">{selectLabel}</span>
                 </th>
               ) : null}

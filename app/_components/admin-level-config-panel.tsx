@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { useAdminDirty } from "./admin-navigation";
 
 import { sameLevels, saveLevels } from "../_lib/admin-level-settings";
@@ -60,7 +61,7 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
     }
   }
 
-  if (!config && loadError) return <PanelState><p role="alert">{loadError}</p><button type="button" className="button-secondary focus-ring" onClick={() => void load()}>{t("common.retry")}</button></PanelState>;
+  if (!config && loadError) return <PanelState><p role="alert">{loadError}</p><IconButton icon="refresh" label={t("common.retry")} onClick={() => void load()} /></PanelState>;
   if (!config) return <PanelState>{t("common.loading")}</PanelState>;
 
   return (

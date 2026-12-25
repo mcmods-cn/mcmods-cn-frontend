@@ -163,17 +163,15 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
       {receipt && <p role="status" className="wrap-anywhere">{receipt}</p>}
       {message ? <Notice text={message} /> : null}
       {canCreate && <form
-        className="mt-5 grid gap-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5 md:grid-cols-2"
+        className="mt-5 surface grid grid-cols-1 items-start gap-3 p-4 md:grid-cols-2"
         onSubmit={create}
       >
         <fieldset disabled={busy} className="contents">
-        <input
-          className="field"
-          name="userId"
-          required
-          placeholder={t("admin.governance.banUserId")}
-        />
+        <label>{t("adminUI.banUser")}
+          <input className="field" name="userId" required spellCheck={false} autoComplete="off" />
+        </label>
         <BanReasonSelect
+          label={t("adminUI.reason")}
           error={banReasons.error}
           items={banReasons.items}
           loading={banReasons.loading}
@@ -184,24 +182,24 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
           retryText={t("common.retry")}
           onRetry={banReasons.reload}
         />
-        <input
-          className="field"
-          name="customReason"
-          placeholder={t("admin.governance.customReason")}
-        />
+        <label>{t("admin.governance.customReason")}
+          <input className="field" name="customReason" autoComplete="off" />
+        </label>
         <label>{t("admin.governance.banEnd")} · {timezone}<input className="field" name="endsAt" type="datetime-local" /></label>
         <label className="md:col-span-2">{t("admin.governance.publicRecord")}
         <textarea
           className="field min-h-24 md:col-span-2"
           name="publicRecordMarkdown"
-          placeholder={t("admin.governance.publicRecord")}
+          aria-describedby="publicNote"
         />
+        <span className="text-xs text-[var(--muted)]" id="publicNote">{t("adminUI.publicNote")}</span>
         </label><label className="md:col-span-2">{t("admin.governance.internalNote")}
         <textarea
           className="field min-h-20 md:col-span-2"
           name="internalNote"
-          placeholder={t("admin.governance.internalNote")}
+          aria-describedby="privateNote"
         />
+        <span className="text-xs text-[var(--muted)]" id="privateNote">{t("adminUI.privateNote")}</span>
         </label>
         <button
           className="button-primary focus-ring md:col-span-2"

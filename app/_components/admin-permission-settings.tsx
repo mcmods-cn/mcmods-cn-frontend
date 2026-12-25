@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { useAdminDirty } from "./admin-navigation";
 import { sameLevels, saveLevels } from "../_lib/admin-level-settings";
 import { ReactNode, useRef, useEffect, useEffectEvent, useState } from "react";
@@ -106,7 +107,7 @@ export function PermissionSettingsPanel({ catalog, token, canWrite, canReadLevel
           {loadError ? (
             <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-[var(--danger)]">
               <span>{loadError}</span>
-              <button className="button-secondary focus-ring" type="button" onClick={() => { setLoadError(""); setLoadAttempt((current) => current + 1); }}>{t("common.retry")}</button>
+              <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setLoadError(""); setLoadAttempt((current) => current + 1); }} />
             </div>
           ) : <p role="status" className="text-sm text-[var(--muted)]">{t("common.loading")}</p>}
         </div>

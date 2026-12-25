@@ -1,7 +1,9 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
+import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
 import { ApiError } from "../_lib/api";
-import { useAdminDirty } from "./admin-navigation";
+import { AdminPanelHeading, useAdminDirty, useAdminLanguage } from "./admin-navigation";
 import { use, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import {
   loadAdminContentAttributeTemplates,
@@ -66,7 +68,7 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
   const [filter, setFilter] = useState("");
   const [draft, setDraft] = useState<ModContentTemplateDefinition>();
   const [pageLocalizations, setPageLocalizations] = useState<Record<string, PageLocalizationDraft>>({});
-  const [selectedEditingLocale, setSelectedEditingLocale] = useState<string>(locale);
+  const [selectedEditingLocale, setSelectedEditingLocale] = useAdminLanguage(locale);
   const [persistedTypes, setPersistedTypes] = useState<Set<string>>(new Set());
   const [persistedFields, setPersistedFields] = useState<Set<string>>(new Set());
   const [newTypeCode, setNewTypeCode] = useState("");
@@ -161,6 +163,7 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
   const selectedItem = items.find((item) => item.templatePublicId === selectedTemplateId);
   const entryTypes = (draft?.entryTypes || []).filter((entryType) => entryType.code !== "default");
   const selectedType = entryTypes.find((entryType) => entryType.code === selectedTypeCode);
+  const localizationPanel = useId();
   const selectedEditingLanguage = supportedLocales.find((language) => language.code === selectedEditingLocale) || supportedLocales[0];
   const selectedPageLocalization = pageLocalizations[selectedEditingLanguage.code] || { name: "", description: "" };
 
@@ -290,12 +293,12 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
   const conflict = conflicts[selectedTemplateId];
   return <section className="grid gap-5">
     <header>
-      <h2 className="text-2xl font-black">{t("admin.resourceAttributes.title")}</h2>
+      <AdminPanelHeading className="text-2xl font-semibold">{t("admin.resourceAttributes.title")}</AdminPanelHeading>
       <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--muted)]">{t("admin.resourceAttributes.description")}</p>
     </header>
 
     <form className="flex flex-wrap gap-2 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4" onSubmit={(event) => { event.preventDefault(); setFilter(query); if (!items.length && !loading && error) { setLoading(true); setLoadAttempt((attempt) => attempt + 1); } }}>
-      <input className="field min-w-64 flex-1" placeholder={t("admin.resourceAttributes.searchPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} />
+      <label>{t("common.search")}<input name="q" autoComplete="off" className="field" placeholder={t("admin.resourceAttributes.searchPlaceholder") + "…"} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       <button className="button-secondary focus-ring" type="submit">{t("common.search")}</button>
     </form>
 
@@ -359,18 +362,15 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
               <h3 className="font-black">{t("admin.resourceAttributes.pageLocalization")}</h3>
               <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t("admin.resourceAttributes.pageLocalizationHint")}</p>
             </div>
-            <label className="grid w-full gap-1 text-xs font-bold text-[var(--muted)] sm:w-72">
-              {t("admin.resourceAttributes.editingLanguage")}
-              <select className="field text-[var(--foreground)]" value={selectedEditingLanguage.code} onChange={(event) => setSelectedEditingLocale(event.target.value)}>
-                {supportedLocales.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
-              </select>
-            </label>
           </div>
+          <CompactLocaleTabs panelId={localizationPanel} label={t("admin.resourceAttributes.editingLanguage")}
+            value={selectedEditingLanguage.code} onChange={setSelectedEditingLocale} defaultLocale="zh-CN"
+            locales={supportedLocales.map(item => ({ ...item, complete: !!pageLocalizations[item.code]?.name.trim(),
+              hint: editedLocales[selectedTemplateId]?.includes(item.code) ? t("interaction.unsaved") : undefined }))}>
           <fieldset disabled={readOnly} className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4" onChange={() => {
             setChanged(current => ({ ...current, [selectedTemplateId]: true }));
             setEditedLocales(current => ({ ...current, [selectedTemplateId]: Array.from(new Set([...(current[selectedTemplateId] ?? []), selectedEditingLanguage.code])) }));
           }}>
-            <legend className="px-1 text-sm font-black">{selectedEditingLanguage.label}</legend>
             <label className="grid gap-1 text-xs font-bold text-[var(--muted)]">
               {t("admin.resourceAttributes.pageName")}
               <input className="field text-[var(--foreground)]" maxLength={512} value={selectedPageLocalization.name} onChange={(event) => setPageLocalizations((current) => ({ ...current, [selectedEditingLanguage.code]: { ...selectedPageLocalization, name: event.target.value } }))} />
@@ -380,14 +380,15 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
               <textarea className="field min-h-28 resize-y text-[var(--foreground)]" maxLength={4096} value={selectedPageLocalization.description} onChange={(event) => setPageLocalizations((current) => ({ ...current, [selectedEditingLanguage.code]: { ...selectedPageLocalization, description: event.target.value } }))} />
             </label>
           </fieldset>
+          </CompactLocaleTabs>
         </section>
 
         <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
           <h3 className="font-black">{t("admin.resourceAttributes.attributeTypes")}</h3>
-          <div className="mt-3 flex gap-2 overflow-x-auto pb-2">{entryTypes.map((entryType) => <button className={`focus-ring shrink-0 rounded-lg px-3 py-2 font-bold ${selectedTypeCode === entryType.code ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--panel-subtle)]"} ${entryType.enabled === false ? "opacity-55" : ""}`} key={entryType.code} type="button" onClick={() => { setGroupCode(""); setRemoved(undefined); setSelectedTypeCode(entryType.code); }}>{localizedValue(entryType.names, locale) || entryType.code}{entryType.enabled === false ? ` · ${t("admin.resourceAttributes.disabled")}` : ""}</button>)}</div>
-          <fieldset disabled={readOnly} className="mt-4 grid gap-3 border-t border-[var(--line)] pt-4 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)_auto]">
-            <input className="field font-mono" maxLength={64} placeholder={t("admin.resourceAttributes.typeId")} value={newTypeCode} onChange={(event) => setNewTypeCode(event.target.value)} />
-            <input className="field" maxLength={160} placeholder={t("admin.resourceAttributes.typeName")} value={newTypeName} onChange={(event) => setNewTypeName(event.target.value)} />
+          <div className="focus-scroll mt-3 flex gap-2 overflow-x-auto pb-2">{entryTypes.map((entryType) => <button className={`focus-ring shrink-0 rounded-lg px-3 py-2 font-bold ${selectedTypeCode === entryType.code ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--panel-subtle)]"} ${entryType.enabled === false ? "opacity-55" : ""}`} key={entryType.code} type="button" onClick={() => { setGroupCode(""); setRemoved(undefined); setSelectedTypeCode(entryType.code); }}>{localizedValue(entryType.names, locale) || entryType.code}{entryType.enabled === false ? ` · ${t("admin.resourceAttributes.disabled")}` : ""}</button>)}</div>
+          <fieldset disabled={readOnly} className="mt-4 grid grid-cols-1 items-end gap-3 border-t border-[var(--line)] pt-4 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)_auto]">
+            <label>{t("admin.resourceAttributes.typeId")}<input name="typeId" autoComplete="off" spellCheck={false} className="field font-mono" maxLength={64} value={newTypeCode} onChange={(event) => setNewTypeCode(event.target.value)} /></label>
+            <label>{t("admin.resourceAttributes.typeName")}<input name="typeName" autoComplete="off" className="field" maxLength={160} value={newTypeName} onChange={(event) => setNewTypeName(event.target.value)} /></label>
             <button className="button-secondary focus-ring" type="button" onClick={addType}>{t("admin.resourceAttributes.addType")}</button>
           </fieldset>
         </section>
@@ -437,10 +438,10 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
           <label>{t("admin.flow.group")}<select className="field" value={groupCode || selectedType.groups[0]?.code || ""} onChange={event => setGroupCode(event.target.value)}>
             {selectedType.groups.map(group => <option key={group.code} value={group.code}>{localizedValue(group.names, locale)} · {group.code}</option>)}
           </select></label>
-          <div className="grid gap-3 border-t border-[var(--line)] pt-4 lg:grid-cols-[minmax(0,180px)_minmax(0,1fr)_minmax(0,220px)_auto]">
-            <input className="field font-mono" maxLength={64} placeholder={t("admin.resourceAttributes.fieldId")} value={newFieldCode} onChange={(event) => setNewFieldCode(event.target.value)} />
-            <input className="field" maxLength={160} placeholder={t("admin.resourceAttributes.fieldName")} value={newFieldName} onChange={(event) => setNewFieldName(event.target.value)} />
-            <select className="field" value={newFieldType} onChange={(event) => setNewFieldType(event.target.value as FieldInputKind)}>{fieldTypeOptions.map((option) => <option key={option.value} value={option.value}>{t(`admin.resourceAttributes.fieldTypes.${option.value}`)}</option>)}</select>
+          <div className="grid grid-cols-1 items-end gap-3 border-t border-[var(--line)] pt-4 lg:grid-cols-[minmax(0,180px)_minmax(0,1fr)_minmax(0,220px)_auto]">
+            <label>{t("admin.resourceAttributes.fieldId")}<input name="fieldId" autoComplete="off" spellCheck={false} className="field font-mono" maxLength={64} value={newFieldCode} onChange={(event) => setNewFieldCode(event.target.value)} /></label>
+            <label>{t("admin.resourceAttributes.fieldName")}<input name="fieldName" autoComplete="off" className="field" maxLength={160} value={newFieldName} onChange={(event) => setNewFieldName(event.target.value)} /></label>
+            <label>{t("admin.resourceAttributes.fieldType")}<select name="fieldType" className="field" value={newFieldType} onChange={(event) => setNewFieldType(event.target.value as FieldInputKind)}>{fieldTypeOptions.map((option) => <option key={option.value} value={option.value}>{t(`admin.resourceAttributes.fieldTypes.${option.value}`)}</option>)}</select></label>
             <button className="button-secondary focus-ring" type="button" onClick={addField}>{t("admin.resourceAttributes.addField")}</button>
           </div>
           {persistedTypes.has(selectedType.code) ? <p className="text-xs text-[var(--muted)]">{t("admin.resourceAttributes.immutableHint")}</p> : null}
@@ -466,7 +467,7 @@ function FieldEditor({ field, language, locked, onChange, remove, rawPaths, inva
   return <article data-template-field className="rounded-xl border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
     <div className="grid gap-3 lg:grid-cols-[minmax(0,180px)_minmax(0,220px)_minmax(0,1fr)]">
       <label className="grid gap-1 text-xs font-bold text-[var(--muted)]">{t("admin.resourceAttributes.fieldId")}<input className="field font-mono text-[var(--foreground)]" disabled={locked} aria-invalid={invalidId} aria-describedby={invalidId ? idErrorId : undefined} value={field.code} onChange={event => onChange({ ...field, code: event.target.value })} />{invalidId && <span id={idErrorId} role="alert">{t("admin.resourceAttributes.invalidOrDuplicateId")}</span>}</label>
-      {!locked && <button type="button" className="button-secondary focus-ring" onClick={remove}>{t("common.delete")} · {field.code}</button>}
+      {!locked && <IconButton icon="trash" tone="danger" label={t("common.delete") + " · " + (field.code)} onClick={() => { if (window.confirm(t("editorFlow.confirmDelete"))) remove(); }} />}
       <label className="grid gap-1 text-xs font-bold text-[var(--muted)]">{t("admin.resourceAttributes.fieldType")}<select className="field text-[var(--foreground)]" value={inputKind} onChange={(event) => onChange(applyFieldType(field, fieldTypeOptions.find((option) => option.value === event.target.value) || fieldTypeOptions[0]))}>
         {fieldTypeOptions.map((option) => <option disabled={locked && fieldStorageSignature(option) !== storageSignature} key={option.value} value={option.value}>{t(`admin.resourceAttributes.fieldTypes.${option.value}`)}</option>)}
       </select></label>
@@ -500,7 +501,7 @@ function FieldEditor({ field, language, locked, onChange, remove, rawPaths, inva
 }
 
 function LocalizedNameEditor({ language, names, onChange }: { language: SupportedLocale; names: Record<string, string>; onChange: (names: Record<string, string>) => void }) {
-  return <label className="grid gap-1 text-xs font-bold text-[var(--muted)]">{language.label}<input className="field text-[var(--foreground)]" maxLength={160} value={names[language.code] || ""} onChange={(event) => onChange({ ...names, [language.code]: event.target.value })} /></label>;
+  return <label className="grid gap-1 text-xs font-bold text-[var(--muted)]">{language.label}<input className="field text-[var(--foreground)]" name="localizedName" lang={language.code} maxLength={160} value={names[language.code] || ""} onChange={(event) => onChange({ ...names, [language.code]: event.target.value })} /></label>;
 }
 
 function fieldForType(code: string, names: Record<string, string>, option: FieldTypeOption): ModContentEntryField {

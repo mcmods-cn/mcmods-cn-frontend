@@ -1,24 +1,19 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element */
-
-import Link from "next/link";
+import { AdminSidebar } from "./admin-sidebar";
+import { Badge } from "./ui/controls";
 import { useRouter } from "next/navigation";
-import { AdminDraftContext, adminURL, navigateAdmin, useAdminQuery, DraftState } from "./admin-navigation";
-import { Activity, useEffect, useRef, useState } from "react";
-import { canAccessAdmin, clearAuth, useAuthSnapshot } from "../_lib/auth";
+import { AdminPageTitle, AdminDraftContext, adminURL, navigateAdmin, useAdminQuery, DraftState } from "./admin-navigation";
+import { Activity, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { canAccessAdmin, clearAuth, hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
-import { useTheme } from "./theme-provider";
-import { useSiteBrand } from "./site-brand-provider";
 import { AdminGateMessage, AdminNotice, AdminNoticeDialog } from "./admin-console-shared";
 
-import { adminNavGroups, adminPanels, panelAccess, type PanelId } from "./admin-panels";
+import { adminPanels, panelAccess, type PanelId } from "./admin-panels";
 
 export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib/sticker-preflight.mts").StickerLimits }) {
   const router = useRouter();
-  const { toggleTheme } = useTheme();
   const { t } = useI18n();
-  const brand = useSiteBrand();
   const auth = useAuthSnapshot();
   const query = useAdminQuery();
   const requested = query.get("panel") ?? (query.has("project") ? "projects" : "overview");
@@ -26,8 +21,7 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
   const scope = JSON.stringify([auth.loginRevision, auth.user?.id, auth.user?.permissionRules, auth.user?.roleCodes, auth.user?.projectAclVersion]);
   const [drafts, setDrafts] = useState(() => ({ scope, panels: {} as Partial<Record<PanelId, DraftState>> }));
   if (scope !== drafts.scope) setDrafts({ scope, panels: {} });
-  const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
-  const [expanded, setExpanded] = useState(["workbench"]);
+  const [compact, setCompact] = useState(false);
   const [noticeDialog, setNoticeDialog] = useState<AdminNotice | null>(null);
   const authReady = auth.ready;
   const allowed = canAccessAdmin(auth.user);
@@ -115,12 +109,6 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
     }
   }, [requestedAddress, allowed, auth.token, auth.logoutStatus, authReady, router]);
 
-  function toggleGroup(groupId: string) {
-    setExpanded((current) =>
-      current.includes(groupId) ? current.filter((id) => id !== groupId) : [...current, groupId],
-    );
-  }
-
   function confirmExit() {
     return !Object.values(panels).some(item => item.dirty) || window.confirm(t("admin.flow.discard"));
   }
@@ -155,92 +143,28 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
   }
 
   return (
-    <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <div className="flex min-h-screen flex-col lg:grid lg:grid-cols-[292px_minmax(0,1fr)]">
-        <aside className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--panel)] lg:static lg:z-auto lg:border-b-0 lg:border-r">
-          <div className="flex max-h-[80vh] flex-col lg:sticky lg:top-0 lg:h-screen lg:max-h-none">
-            <div className="flex items-center gap-3 border-b border-[var(--line)] p-3 lg:block lg:p-4">
-              <Link className="flex min-w-0 flex-1 items-center gap-3" href="/" onNavigate={event => { if (!confirmExit()) event.preventDefault(); }}>
-                {brand.logoUrl ? <img alt="" className="h-10 w-10 rounded-lg object-contain" src={brand.logoUrl} /> : <span className="grid h-10 w-10 place-items-center rounded-lg bg-[var(--accent)] font-bold text-[var(--on-accent)]">M</span>}
-                <span>
-                  <span className="block text-sm font-semibold text-[var(--muted)]">{brand.siteName}</span>
-                  <span className="block text-xl font-bold">{t("admin.title")}</span>
-                </span>
-              </Link>
-              <button aria-controls="admin-navigation" aria-expanded={mobileNavigationOpen} aria-label={t("admin.navigation")} className="button-secondary focus-ring shrink-0 px-3 py-2 lg:hidden" type="button" onClick={() => setMobileNavigationOpen((value) => !value)}>{mobileNavigationOpen ? "×" : "☰"}</button>
-            </div>
-
-            <nav id="admin-navigation" className={`${mobileNavigationOpen ? "block" : "hidden"} min-h-0 flex-1 overflow-y-auto p-3 lg:block`}>
-              {adminNavGroups.map((group) => {
-                const visibleItems = group.panels.filter(panel => panelAccess(auth.user, panel).read);
-                if (visibleItems.length === 0) return null;
-                const open = expanded.includes(group.id);
-                return (
-                  <section key={group.id} className="mb-2">
-                    <button
-                      aria-expanded={open}
-                      data-admin-group={group.id}
-                      className="focus-ring flex w-full items-center justify-between rounded-lg px-3 py-3 text-left font-bold hover:bg-[var(--panel-subtle)]"
-                      type="button"
-                      onClick={() => toggleGroup(group.id)}
-                    >
-                      {t(group.title)}
-                      <span className="text-lg text-[var(--muted)]">{open ? "-" : "+"}</span>
-                    </button>
-                    {open ? (
-                      <div className="mt-1 grid gap-1 pl-2">
-                        {visibleItems.map((panel) => (
-                          <button
-                            key={panel}
-                            aria-current={visiblePanel === panel ? "page" : undefined}
-                            data-admin-panel={panel}
-                            className={`focus-ring rounded-lg px-3 py-2 text-left ${
-                              visiblePanel === panel
-                                ? "bg-[var(--accent)] text-[var(--on-accent)]"
-                                : "text-[var(--muted)] hover:bg-[var(--panel-subtle)] hover:text-[var(--foreground)]"
-                            }`}
-                            type="button"
-                            onClick={() => { if (panel !== visiblePanel && leave()) navigateAdmin(panel); setMobileNavigationOpen(false); }}
-                          >
-                            <span className="block text-sm font-semibold">{t(adminPanels[panel].title)}</span>
-                            <span className="mt-0.5 block text-xs opacity-80">{t(adminPanels[panel].description)}</span>
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
-                  </section>
-                );
-              })}
-            </nav>
-
-            <div className={`${mobileNavigationOpen ? "block" : "hidden"} border-t border-[var(--line)] p-3 lg:block`}>
-              <button className="button-secondary focus-ring w-full" type="button" onClick={toggleTheme}>
-                {t("common.toggleTheme")}
-              </button>
-              {auth.user ? (
-                <button className="button-secondary focus-ring mt-2 w-full" type="button" onClick={logout}>
-                  {t("common.logout")}
-                </button>
-              ) : (
-                <Link className="button-primary focus-ring mt-2 block w-full text-center" href="/login?next=/admin">
-                  {t("admin.loginAdmin")}
-                </Link>
-              )}
-            </div>
+    <main className="admin-console" data-compact={compact}>
+      <a className="admin-skip" href="#admin-title">{t("adminUI.skip")}</a>
+      {auth.user && <AdminSidebar user={auth.user} panel={visiblePanel} compact={compact} setCompact={setCompact}
+        confirmExit={confirmExit} logout={logout} select={panel => {
+          if (panel === visiblePanel) return true;
+          if (!leave()) return false;
+          navigateAdmin(panel);
+          return true;
+        }} />}
+      <section className="admin-workspace" aria-labelledby="admin-title">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <h1 id="admin-title" tabIndex={-1}>{t(selected.title)}</h1>
+            {draft && <DirtyIndicator state={draft} />}
           </div>
-        </aside>
-
-        <section className="min-w-0 px-4 py-5 [overflow-wrap:anywhere] md:px-8">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="text-2xl font-bold">{t(selected.title)}</h1>
-            </div>
-            {auth.user ? (
-              <div className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-2 text-sm">
-                {auth.user.username} / {(auth.user.roleCodes ?? []).join(", ") || t("admin.ungrouped")}
-              </div>
-            ) : null}
-          </div>
+          {auth.user && <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+            <strong>{auth.user.username}</strong>
+            <Badge>{auth.user.roleCodes.length
+              ? t("adminUI.assigned") + " · " + auth.user.roleCodes.join(", ")
+              : t(hasPermission(auth.user, "admin.*") ? "editorFlow.adminGrant" : "editorFlow.directGrant")}</Badge>
+          </div>}
+        </header>
 
           {(Object.keys(panels) as PanelId[]).map(panel => {
             const state = panels[panel]!;
@@ -256,14 +180,21 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
                   state.change(input.type === "password" || input.type === "file" ||
                   ["mail", "nats", "auth", "users", "oss-config", "ai-providers", "reports"].includes(panel));
                 }}>
-                  {entry.render({ stickerLimits, user: auth.user, token: auth.token, access, title: t(entry.title) })}
+                  <AdminPageTitle value={t(entry.title)}>
+                    {entry.render({ stickerLimits, user: auth.user, token: auth.token, access, title: t(entry.title) })}
+                  </AdminPageTitle>
                 </div>
               </AdminDraftContext.Provider>
             </Activity>;
           })}
-        </section>
-      </div>
+      </section>
       {noticeModal}
     </main>
   );
+}
+
+function DirtyIndicator({ state }: { state: DraftState }) {
+  const { t } = useI18n();
+  const dirty = useSyncExternalStore(state.subscribe, () => state.dirty, () => false);
+  return dirty ? <Badge tone="warning" role="status">{t("adminUI.draft")}</Badge> : null;
 }

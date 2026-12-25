@@ -1,5 +1,7 @@
 "use client";
 
+import { Icon } from "./ui/icon";
+import { IconLink } from "./ui/icon-button";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
@@ -43,11 +45,13 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
   return (
     <main className="min-h-screen [overflow-wrap:anywhere] bg-[var(--background)] text-[var(--foreground)]">
       <header className="border-b border-[var(--line)] bg-[var(--panel)]">
-        <div className="mx-auto max-w-[1440px] px-4 py-7 lg:px-6">
+        <div className="mx-auto max-w-7xl px-4 py-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Link className="text-sm font-bold text-[var(--accent)] hover:underline" href="/mods">{t("mods.detail.back")}</Link>
-            {published ? <><ProjectFollowButton publicId={mod.uniqueId} />
-            <div className="flex w-full flex-wrap gap-2 sm:w-auto"><Link className="button-secondary focus-ring" href={`/mods/${mod.siteId}/history`}>{t("mods.detail.history")}</Link><UnifiedReportButton targetAuthor={mod.authors.join("、")} targetId={mod.uniqueId} targetSummary={displayName} targetType="mod" /><ProjectEditorApplicationButton canEdit={canEdit} projectId={mod.uniqueId} projectName={displayName} projectType="mod" returnPath={`/mods/${mod.siteId}`} /><ReviewAwareEditAction canEdit={canEdit} editHref={`/mods/${mod.siteId}/edit`} entityType="mod" publicId={mod.uniqueId} /></div></> : <div className="flex flex-wrap gap-2">
+            <Link className="target-link text-sm font-bold text-[var(--accent)] hover:underline" href="/mods">{t("mods.detail.back")}</Link>
+            {published ? <div className="flex flex-wrap items-center gap-2">
+              <IconLink icon="history" href={`/mods/${encodeURIComponent(mod.siteId)}/history`} label={t("mods.detail.history")} />
+              <UnifiedReportButton targetAuthor={mod.authors.join("、")} targetId={mod.uniqueId} targetSummary={displayName} targetType="mod" /><ProjectEditorApplicationButton canEdit={canEdit} projectId={mod.uniqueId} projectName={displayName} projectType="mod" returnPath={`/mods/${mod.siteId}`} /><ReviewAwareEditAction canEdit={canEdit} editHref={`/mods/${mod.siteId}/edit`} entityType="mod" publicId={mod.uniqueId} />
+            </div> : <div className="flex flex-wrap gap-2">
               <Link prefetch={false} className="button-secondary focus-ring" href={`/mods/${encodeURIComponent(mod.siteId)}/history`}>{t("interaction.reviewProgress")}</Link>
               {token && <Link prefetch={false} className="button-secondary focus-ring" href="/user?section=drafts">{t("interaction.backDrafts")}</Link>}
             </div>}
@@ -56,13 +60,18 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
             <ModIcon icon={mod.icon} name={displayName} alt={t("mods.card.iconAlt", { name: displayName })} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-black sm:text-3xl">{mod.abbreviation ? `[${mod.abbreviation}] ` : ""}{displayName}</h1>
+                <h1 className="font-bold">{mod.abbreviation ? `[${mod.abbreviation}] ` : ""}{displayName}</h1>
                 <StatusBadge>{t(`mods.statuses.${mod.status}`)}</StatusBadge>
                 {mod.certified ? <StatusBadge accent>{t("mods.card.verified")}</StatusBadge> : null}
                 {mod.reviewStatus === "pending" ? <StatusBadge warning>{t("mods.detail.pendingReview")}</StatusBadge> : null}
               </div>
               {secondaryName && secondaryName !== displayName ? <p className="mt-1 font-semibold text-[var(--muted)]">{secondaryName}</p> : null}
-              {published && <Link prefetch={false} className="button-primary focus-ring mt-3 min-h-11" href={`/mods/${encodeURIComponent(mod.siteId)}?tab=downloads`}>{t("mods.card.viewDownloads")}</Link>}
+              {published && <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Link prefetch={false} className="button-primary" href={`/mods/${encodeURIComponent(mod.siteId)}?tab=downloads`}>
+                  <Icon name="download" />{t("mods.card.viewDownloads")}
+                </Link>
+                <ProjectFollowButton publicId={mod.uniqueId} />
+              </div>}
               <p className="mt-2 text-sm font-semibold">{[...mod.loaders.slice(0, 3), ...mod.versions.slice(0, 3)].join(" · ")}{mod.versions.length > 3 || mod.loaders.length > 3 ? " …" : ""}</p>
               {summary ? <p className="mt-4 max-w-4xl text-sm leading-7 text-[var(--muted)] sm:text-base">{summary}</p> : null}
               <div className="mt-4 flex flex-wrap gap-2"><DetailTag>{t(`mods.categories.${mod.primaryCategory}`)}</DetailTag>{mod.tags.slice(0, 6).map((tag) => <DetailTag key={tag}>{t(`mods.tags.${tag}`)}</DetailTag>)}</div>
@@ -71,7 +80,7 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6">
+      <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
         {published && <ProjectSections project="mods" current={tab} tabs={MOD_DETAIL_TABS} onSelect={selectTab} />}
         <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0">

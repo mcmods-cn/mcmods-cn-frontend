@@ -3,7 +3,7 @@ import type { Messages } from "./locale-dictionaries.mts";
 // Every route includes the header and its signed-in menu. Keep the projection
 // server-side so the browser never imports the source dictionary to filter it.
 const shell = "common nav site user.title user.settings user.fileManager user.accountSections user.economyAndProgression favorites.title skins.playerProfiles";
-const shared = "editorFlow interaction social apiErrors contentLanguage antiAbuse reviewStatuses";
+const shared = "browse editorFlow interaction social apiErrors contentLanguage antiAbuse reviewStatuses";
 const pickers = "minecraftLanguagePicker minecraftVersionPicker timezonePicker admin.minecraftVersions.types";
 const catalog = "catalogSort mods modpacks largeProjects projectSubmission servers skins blueprints creators globalCatalog communityPosts home";
 const reading = "markdown preview commentFeedback stickers user reports contentTranslation contentHistory contentMetrics reviewLock uploadBatch ratings projectFollows favorites tools";
@@ -12,7 +12,7 @@ const recipeLabels = "catalogEditor.applicableVersions catalogEditor.candidates 
 const editing = "catalogEditor resourceEditor assetEditor drafts importReceipt modImportHistory projectAutomation changelog modContent admin.community admin.ai.applyEdits admin.ai.discardEdits admin.ai.discardHelp admin.ai.structuralConflict admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody";
 
 export const messageBundles = {
-  home: "home communityPosts.categories",
+  home: "home browse.searchHint communityPosts.categories mods.card.updated",
   login: "login apiErrors antiAbuse.challengeDescription contentLanguage minecraftLanguagePicker timezonePicker",
   logs: "logShare apiErrors uploadBatch interaction.continueSearch interaction.matches interaction.deleted interaction.copied",
   tools: "tools apiErrors social.undo interaction.proxy interaction.longDiagram",
@@ -24,10 +24,10 @@ export const messageBundles = {
   article: [shared, reading, recipeLabels, resourcePicker, pickers, "communityPosts creators globalCatalog catalogSort largeProjects.types servers.title mods.card.details mods.applications mods.submission.relationshipPicker mods.submission.actions mods.comments mods.pagination mods.detail blueprints modContent changelog"].join(" "),
   detail: [shared, catalog, reading, pickers, recipeLabels, resourcePicker, "modContent drafts resourceEditor projectAutomation changelog importReceipt modImportHistory admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody"].join(" "),
   editor: [shared, catalog, pickers, editing, "markdown stickers tools preview reviewLock uploadBatch contentTranslation contentHistory user"].join(" "),
-  admin: [shared, pickers, "admin permissions commentModeration creators servers mods catalogSort user.pending login.password",
+  admin: [shared, pickers, "admin adminUI siteAffairs permissions commentModeration creators servers mods catalogSort user.pending login.password",
     "resourceEditor catalogEditor globalCatalog contentTranslation uploadBatch projectSubmission.invalidImportQuery",
     "markdown tools stickers blueprints"].join(" "),
-  review: [shared, catalog, pickers, recipeLabels, "admin permissions commentModeration uploadBatch"].join(" "),
+  review: [shared, catalog, pickers, recipeLabels, "admin adminUI siteAffairs permissions commentModeration uploadBatch"].join(" "),
   short: "blueprints apiErrors",
 } as const;
 

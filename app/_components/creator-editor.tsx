@@ -1,10 +1,13 @@
 "use client";
+import { Button } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
 import { saveReceipt } from "./submission-receipt";
 
 import { CreatorIdentityAvatar } from "./creator-identity";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { apiErrorMessage } from "../_lib/api-error.mts";
 import { ApiError, apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import {
@@ -177,6 +180,8 @@ function CreatorEditorForm({
   const [links, setLinks] = useState<CreatorLink[]>(detail?.links ?? []);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarCropFile, setAvatarCropFile] = useState<File>();
+  const avatarPicker = useRef<HTMLInputElement>(null);
+  const [avatarFailure, setAvatarFailure] = useState<{ message: string; file: File }>();
   const [importUrl, setImportUrl] = useState("");
   const [importing, setImporting] = useState(false);
   const [importedAvatarPreviewUrl, setImportedAvatarPreviewUrl] = useState("");
@@ -268,6 +273,7 @@ function CreatorEditorForm({
     if (mutationInFlight.current || busy) return;
     mutationInFlight.current = true;
     setUploadingAvatar(true);
+    setAvatarFailure(undefined);
     avatarPreviewGeneration.current++;
     try {
       const uploaded = await uploadUserFileToOSS(
@@ -284,11 +290,7 @@ function CreatorEditorForm({
       setAvatarPreviewError(false);
       setImportedAvatarPreviewUrl("");
     } catch (uploadError) {
-      notifySite(
-        uploadError instanceof Error ? uploadError.message : t("creators.avatarUploadFailed"),
-        t("creators.avatar"),
-        "danger",
-      );
+      setAvatarFailure({ file, message: apiErrorMessage(uploadError, t, t("creators.avatarUploadFailed")) });
     } finally {
       mutationInFlight.current = false;
       setUploadingAvatar(false);
@@ -394,9 +396,11 @@ function CreatorEditorForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!snapshot.name || nameTooLong) {
+      document.getElementById("creator-name")?.focus();
+      return;
+    }
     if (
-      !snapshot.name ||
-      nameTooLong ||
       busy ||
       mutationInFlight.current ||
       (editing && (baseRevisionId === null || revisionConflict))
@@ -520,7 +524,7 @@ function CreatorEditorForm({
           </Link>
           <header className="mt-4 flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] pb-5">
             <div>
-              <h1 className="text-3xl font-black">
+              <h1 className="text-3xl font-bold">
                 {editing ? t("creators.editTitle", { name: detail!.creator.name }) : t("creators.createTitle")}
               </h1>
               <p className="mt-2 text-sm text-[var(--muted)]">{t("creators.editReviewHint")}</p>
@@ -544,13 +548,6 @@ function CreatorEditorForm({
               >
                 {t("common.cancel")}
               </Link>
-              <button
-                className="button-primary focus-ring"
-                disabled={busy || !name.trim() || nameTooLong || revisionConflict}
-                type="submit"
-              >
-                {saving ? t("common.loading") : t(editing ? "common.save" : "common.create")}
-              </button>
             </div>
           </header>
 
@@ -612,7 +609,7 @@ function CreatorEditorForm({
           ) : null}
           <fieldset className="min-w-0" disabled={!!comparison}>
             <section className="mt-6 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4">
-              <h2 className="font-black">{t("creators.importProfile")}</h2>
+              <h2 className="font-bold">{t("creators.importProfile")}</h2>
               <p className="mt-1 text-sm leading-6 text-[var(--muted)]">
                 {t(kind === "team" ? "creators.importTeamHint" : "creators.importAuthorHint")}
               </p>
@@ -620,10 +617,10 @@ function CreatorEditorForm({
                 <input
                   className="field"
                   placeholder={
-                    kind === "team" ? "https://modrinth.com/organization/..." : "https://modrinth.com/user/..."
+                    kind === "team" ? "https://modrinth.com/organization/…" : "https://modrinth.com/user/…"
                   }
                   form="creator-import"
-                  type="url"
+                  type="url" name="importUrl" autoComplete="off" spellCheck={false}
                   aria-label={t("creators.importProfile")}
                   value={importUrl}
                   onChange={(event) => setImportUrl(event.target.value)}
@@ -632,9 +629,9 @@ function CreatorEditorForm({
                   <input
                     className="field"
                     form="creator-import"
-                    type="url"
+                    type="url" name="projectUrl" autoComplete="off" spellCheck={false}
                     aria-label={t("editorFlow.creatorProject")}
-                    placeholder={t("editorFlow.creatorProject")}
+                    placeholder="https://modrinth.com/mod/…"
                     value={projectUrl}
                     onChange={(e) => setProjectUrl(e.target.value)}
                   />
@@ -699,7 +696,7 @@ function CreatorEditorForm({
                       >
                         <CreatorIdentityAvatar size="large" creator={member} />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate font-black">{member.name}</span>
+                          <span className="block truncate font-bold">{member.name}</span>
                           <span className="block truncate text-xs text-[var(--muted)]">
                             {member.externalRole || t("creators.importRoleUnknown")} → {member.suggestedRole}
                           </span>
@@ -723,7 +720,7 @@ function CreatorEditorForm({
             <div className="mt-6 grid gap-4 lg:grid-cols-2">
               {!editing ? (
                 <label className="block">
-                  <span className="mb-1 block text-sm font-black">{t("creators.kind")}</span>
+                  <span className="mb-1 block text-sm font-bold">{t("creators.kind")}</span>
                   <select
                     className="field"
                     value={kind}
@@ -742,10 +739,10 @@ function CreatorEditorForm({
                 </label>
               ) : null}
               <label className={`block ${editing ? "lg:col-span-2" : ""}`}>
-                <span className="mb-1 block text-sm font-black">{t("creators.name")}</span>
+                <span className="mb-1 block text-sm font-bold">{t("creators.name")}</span>
                 <input
                   className="field"
-                  autoFocus={!editing}
+                  autoFocus={!editing} name="creatorName" id="creator-name"
                   maxLength={creatorNameMaxBytes}
                   aria-invalid={nameTooLong || undefined}
                   aria-describedby={nameTooLong ? "creator-name-limit" : undefined}
@@ -765,12 +762,12 @@ function CreatorEditorForm({
             </div>
 
             <div className="mt-6 grid gap-3 lg:grid-cols-[1fr_260px]">
-              <ContentLanguageSwitcher
+              <ContentLanguageSwitcher defaultLocale={defaultLocale}
                 value={selectedLocale}
                 versions={localizationVersions}
                 onChange={setSelectedLocale}
               />
-              <label className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-black">
+              <label className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold">
                 {t("mods.submission.defaultLocale")}
                 <select
                   className="field mt-3"
@@ -793,7 +790,7 @@ function CreatorEditorForm({
 
             <div className="mt-6 grid gap-5 xl:grid-cols-2">
               <section className="rounded-lg border border-[var(--line)] p-4">
-                <h2 className="font-black">{t("creators.avatar")}</h2>
+                <h2 className="font-bold">{t("creators.avatar")}</h2>
                 <div className="mt-3 flex items-center gap-3">
                   <CreatorIdentityAvatar
                     size="large"
@@ -804,10 +801,10 @@ function CreatorEditorForm({
                       void refreshAvatarPreview();
                     }}
                   />
-                  <label className="button-secondary focus-ring cursor-pointer">
-                    {uploadingAvatar ? t("common.loading") : t("creators.chooseAvatar")}
-                    <input
-                      className="sr-only"
+                  <Button busy={uploadingAvatar} onClick={() => avatarPicker.current?.click()}>
+                    {t("creators.chooseAvatar")}
+                  </Button>
+                  <input ref={avatarPicker} hidden aria-label={t("creators.chooseAvatar")}
                       accept="image/png,image/jpeg,image/webp,image/gif,image/apng,.apng"
                       disabled={uploadingAvatar}
                       type="file"
@@ -817,8 +814,12 @@ function CreatorEditorForm({
                         if (file) setAvatarCropFile(file);
                       }}
                     />
-                  </label>
                 </div>
+                {avatarFailure && <div role="alert" className="editor-error mt-2 flex items-center gap-2">
+                  {avatarFailure.message}
+                  <IconButton icon="refresh" label={t("common.retry")} disabled={busy} onClick={() => void uploadAvatar(avatarFailure.file)} />
+                  <IconButton icon="close" label={t("editorFlow.discardUpload")} onClick={() => setAvatarFailure(undefined)} />
+                </div>}
                 {avatarPreviewError || avatarReferenceNeedsVerification ? (
                   <button
                     className="button-secondary focus-ring mt-2"
@@ -844,7 +845,7 @@ function CreatorEditorForm({
             </div>
             <section className="mt-6">
               <div className="mb-2 flex items-center justify-between gap-3">
-                <h2 className="font-black">
+                <h2 id="creator-editor-heading" className="font-bold">
                   {t("creators.introduction")} ({selectedLocale})
                 </h2>
                 <span className="text-xs text-[var(--muted)]">Markdown</span>
@@ -852,7 +853,7 @@ function CreatorEditorForm({
               <ToolsPlayground
                 embedded
                 documentId={`creator:${detail?.creator.publicId || `new:${initialKind}`}:${selectedLocale}:content`}
-                editorTitle={`${t("creators.introduction")} (${selectedLocale})`}
+                labelledBy="creator-editor-heading"
                 value={localized.contentMarkdown}
                 onBusyChange={setMarkdownUploading}
                 onChange={(contentMarkdown) =>
@@ -861,6 +862,11 @@ function CreatorEditorForm({
               />
             </section>
           </fieldset>
+          <div className="editor-actions">
+            <Button variant="primary" disabled={busy || revisionConflict} busy={saving} type="submit">
+              {t(editing ? "common.save" : "common.create")}
+            </Button>
+          </div>
         </fieldset>
       </form>
       <SquareImageCropDialog
@@ -892,7 +898,7 @@ function LinkEditor({
   return (
     <section className="rounded-lg border border-[var(--line)] p-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-black">{t("creators.relatedLinks")}</h2>
+        <h2 className="font-bold">{t("creators.relatedLinks")}</h2>
         <button
           className="button-secondary focus-ring px-3 py-1.5 text-sm"
           type="button"
@@ -919,7 +925,7 @@ function LinkEditor({
                   )
                 }
               />
-              <input
+              <input aria-label={t("creators.linkLabel")}
                 className="field"
                 placeholder={t("creators.linkLabel")}
                 value={link.label}
@@ -935,9 +941,10 @@ function LinkEditor({
             <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
               <input
                 className="field"
-                id={"creator-link-" + index + "-url"}
+                id={"creator-link-" + index + "-url"} aria-label={"URL " + (index + 1)}
+                name="linkUrl" inputMode="url" spellCheck={false} autoComplete="off"
                 aria-invalid={error === index}
-                placeholder="https://"
+                placeholder="https://…"
                 type="url"
                 value={link.url}
                 onChange={(event) =>
@@ -946,13 +953,7 @@ function LinkEditor({
                   )
                 }
               />
-              <button
-                className="button-secondary focus-ring"
-                type="button"
-                onClick={() => onChange(links.filter((_, itemIndex) => itemIndex !== index))}
-              >
-                {t("common.delete")}
-              </button>
+              <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={() => window.confirm(t("editorFlow.confirmDelete")) && onChange(links.filter((_, itemIndex) => itemIndex !== index))} />
             </div>
             {error === index && <p role="alert">{t("editorFlow.incompleteLink")}</p>}
           </div>

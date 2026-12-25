@@ -1,3 +1,4 @@
+import { IconButton } from "../ui/icon-button";
 import type { BackendModCompatibility, BackendModRecord, MinecraftVersionConfig } from "../../_lib/mod-api";
 import { minecraftLoaderCodeKey } from "../../_lib/minecraft-version-selection.mts";
 import { loaderOptions } from "../../_lib/mod-catalog-data";
@@ -26,6 +27,7 @@ export function ModLinkEditor({
           <div className="grid min-w-0 flex-1 gap-2 lg:grid-cols-[220px_minmax(260px,1fr)_minmax(220px,0.8fr)]">
             <select
               className="field"
+              aria-label={t("mods.submission.sections.links") + " · " + (index + 1)}
               value={link.type}
               onChange={(event) => onChange(replaceAt(links, index, { ...link, type: event.target.value }))}
             >
@@ -43,26 +45,20 @@ export function ModLinkEditor({
               aria-label={t("mods.submission.sections.links") + " " + (index + 1)}
               className="field"
               required
-              type="url"
+              type="url" inputMode="url" name={`links[${index}]`} autoComplete="off" spellCheck={false}
               value={link.url}
-              placeholder="https://"
+              placeholder="https://…"
               onChange={(event) => onChange(replaceAt(links, index, { ...link, url: event.target.value }))}
             />
             <input
               className="field"
               maxLength={240}
               value={link.note ?? ""}
-              placeholder={t("mods.submission.placeholders.linkNote")}
+              aria-label={t("mods.submission.placeholders.linkNote") + " " + (index + 1)}
               onChange={(event) => onChange(replaceAt(links, index, { ...link, note: event.target.value }))}
             />
           </div>
-          <button
-            className="button-secondary focus-ring shrink-0"
-            type="button"
-            onClick={() => onChange(links.filter((_, itemIndex) => itemIndex !== index))}
-          >
-            {t("common.delete")}
-          </button>
+          <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={() => window.confirm(t("editorFlow.confirmDelete")) && onChange(links.filter((_, itemIndex) => itemIndex !== index))} />
         </div>
       ))}
       <button
@@ -98,7 +94,7 @@ export function CompatibilityEditor({
   return (
     <div className="grid gap-4">
       <div>
-        <h3 className="text-sm font-black">{t("mods.submission.compatibility.loaders")}</h3>
+        <h3 className="text-sm font-bold">{t("mods.submission.compatibility.loaders")}</h3>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3">
           {config.loaders.map((loader) => (
             <label key={loader.code} className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
@@ -121,7 +117,7 @@ export function CompatibilityEditor({
         return (
           <section key={compatibility.loader} className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="font-black">{loader?.name ?? compatibility.loader}</h3>
+              <h3 className="font-bold">{loader?.name ?? compatibility.loader}</h3>
               <span className="text-xs font-bold text-[var(--muted)]">
                 {t("mods.submission.compatibility.selectedCount", { count: compatibility.versions.length })}
               </span>

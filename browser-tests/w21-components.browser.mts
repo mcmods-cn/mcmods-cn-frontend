@@ -104,7 +104,7 @@ test("M-1648 M-1686 M-1324 changing a saved preference clears success, unbound l
       },
       `root.render(h(React.Fragment,null,h(require("prefs").ContentLanguagePreferences,{token:"viewer-token"}),
  h(require("zone").FileDropZone,{title:"Files",hint:"ZIP",accept:".zip",multiple:true,onFiles:files=>window.accepted=files.map(f=>f.name)}),
- h(require("switcher").ContentLanguageSwitcher,{value:"en-US",versions:[],onChange:()=>{}})));`,
+ h(require("switcher").ContentLanguageSwitcher,{defaultLocale:"en-US",value:"en-US",versions:[],onChange:()=>{}})));`,
     );
     const host = page.locator("#component-test");
     await host.getByRole("button", { name: "en-US", exact: true }).click();
@@ -113,8 +113,8 @@ test("M-1648 M-1686 M-1324 changing a saved preference clears success, unbound l
     await host.getByRole("button", { name: "ja-JP" }).click();
     await host.getByText("Unsaved changes", { exact: true }).waitFor();
     assert.equal(await host.getByText(/preferences saved/).count(), 0);
-    assert.equal(await host.getByRole("tab").count(), 0);
-    assert.equal(await host.getByRole("button", { name: "English" }).getAttribute("aria-pressed"), "true");
+    assert.equal(await host.getByRole("tab").count(), 2);
+    assert.equal(await host.getByRole("tab", { name: /^English/ }).getAttribute("aria-selected"), "true");
     await host
       .locator("input[type=file]")
       .setInputFiles(

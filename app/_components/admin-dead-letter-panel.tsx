@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -132,7 +133,7 @@ export function AdminDeadLetterPanel({ token, canReplay }: { token: string; canR
         <button className="button-secondary focus-ring self-end" disabled={loading || replayingID !== null} type="submit">{t("common.search")}</button>
       </form>
       {receipt && <p role="status" className="wrap-anywhere">{receipt}</p>}
-      {failed && <button className="button-secondary" disabled={loading} onClick={() => { setLoading(true); setReloadKey(v => v + 1); }}>{t("common.retry")}</button>}
+      {failed && <IconButton icon="refresh" label={t("common.retry")} disabled={loading} onClick={() => { setLoading(true); setReloadKey(v => v + 1); }} />}
       {error ? <p role="alert" className="mt-3 rounded-lg border border-[var(--danger)] p-3 text-sm text-[var(--danger)]">{error}</p> : null}
       <div className="mt-4 grid grid-cols-1 gap-3 wrap-anywhere">
         {page?.items.map((item) => (

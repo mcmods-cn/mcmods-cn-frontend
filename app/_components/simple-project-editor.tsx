@@ -30,7 +30,10 @@ import { FileDropZone } from "./file-drop-zone";
 import { MinecraftVersionPicker } from "./minecraft-version-picker";
 import { ModLinkEditor } from "./editor/project-fields";
 import { ReviewLockGate } from "./review-edit-lock";
-import { SquareImageCropDialog } from "./square-image-crop-dialog";
+import { ContentLanguageSwitcher } from "./editor/content-language-switcher";
+import { ProjectIconField } from "./editor/project-icon-field";
+import { Button } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
 import { ToolsPlayground } from "./tools-playground";
 import { useAutoDraft } from "../_lib/use-auto-draft";
 import { mergeImported } from "../_lib/editor-merge.mts";
@@ -95,7 +98,6 @@ function SimpleProjectEditorForm({
   const [selectedLocale, setSelectedLocale] = useState<Locale>("zh-CN");
   const [parentType, setParentType] = useState<ProjectResourceType>("mod");
   const [changeReason, setChangeReason] = useState("");
-  const [iconCropFile, setIconCropFile] = useState<File>();
   const [loading, setLoading] = useState(Boolean(siteId));
   const [message, setMessage] = useState("");
   const automaticImportRef = useRef(false);
@@ -107,8 +109,7 @@ function SimpleProjectEditorForm({
     stableDraft,
     iconFileId,
     restoreIcon,
-    uploadIcon,
-    iconPreviewUrl,
+    iconField,
     setIconPreviewUrl,
     iconUploading,
     uploadGallery,
@@ -243,20 +244,20 @@ function SimpleProjectEditorForm({
     return () => window.clearTimeout(timer);
   });
 
-  const { challenge, dismissChallenge, submitting, persistSubmission } = useProjectSubmission<SimpleProjectPayload>({
-    siteId,
-    token,
-    completeDraft: autoDraft.completeDraft,
-    onMessage: setMessage,
-    blocked:
-      loading ||
+  const blocked = loading ||
       importing ||
       conflict ||
       autoDraft.recovery !== "ready" ||
       !recordLoaded ||
       iconUploading ||
       galleryUploading ||
-      markdownUploading,
+      markdownUploading;
+  const { challenge, dismissChallenge, submitting, persistSubmission, review, iconIssue, clearIconIssue } = useProjectSubmission<SimpleProjectPayload>({
+    siteId,
+    token,
+    completeDraft: autoDraft.completeDraft,
+    onMessage: setMessage,
+    blocked,
     endpoint: `/api/v1/content-projects/${projectType}`,
     pagePath: config.path,
     keyPrefix: `simple-project:${projectType}`,
@@ -287,7 +288,7 @@ function SimpleProjectEditorForm({
       <PageFeedback
         title={importing ? t("mods.submission.importProgress", { progress: importProgress }) : t("common.loading")}
         progress={importing ? importProgress : undefined}
-        action={importing ? <ProjectImportState state={importState} /> : undefined}
+        action={importing ? <ProjectImportState state={importState} origin={siteId ? undefined : draft.submissionMethod} /> : undefined}
       />
     );
   if (!token) return <LoginRequiredState nextPath={siteId ? `${config.path}/${siteId}/edit` : `${config.path}/new`} />;
@@ -317,19 +318,19 @@ function SimpleProjectEditorForm({
       <form
         noValidate
         onInputCapture={autoDraft.markEdited}
-        className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6"
+        className="editor-form mx-auto max-w-7xl px-4 py-6 lg:px-6"
         onSubmit={submit}
       >
         <fieldset disabled={submitting || Boolean(challenge)} className="min-w-0">
           <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
             <div>
               <Link
-                className="text-sm font-bold text-[var(--accent)] hover:underline"
+                className="target-link text-sm font-bold text-[var(--accent)] hover:underline"
                 href={siteId ? `${config.path}/${siteId}` : config.path}
               >
                 ← {t("largeProjects.detail.back")}
               </Link>
-              <h1 className="mt-2 text-3xl font-black">
+              <h1 className="mt-2">
                 {t(siteId ? "largeProjects.editor.editTitle" : "largeProjects.editor.createTitle", {
                   type: t(`largeProjects.types.${projectType}`),
                 })}
@@ -348,23 +349,10 @@ function SimpleProjectEditorForm({
                   {t("editorFlow.continuePublished")}
                 </button>
               )}
-              <button
-                className="button-primary focus-ring"
-                disabled={
-                  submitting ||
-                  conflict ||
-                  autoDraft.recovery !== "ready" ||
-                  iconUploading ||
-                  galleryUploading ||
-                  markdownUploading
-                }
-                type="submit"
-              >
-                {submitting ? t("mods.submission.actions.submitting") : t("common.save")}
-              </button>
+              <Button type="submit" variant="primary" busy={submitting} disabled={blocked || review.waiting}>{t("common.save")}</Button>
             </div>
           </header>
-          <ProjectImportState state={importState} />
+          <ProjectImportState state={importState} origin={siteId ? undefined : draft.submissionMethod} />
           {validation.length > 0 && (
             <ul className="mb-4 rounded border border-[var(--red)] p-3" role="alert">
               {validation.map((issue, index) => (
@@ -384,28 +372,16 @@ function SimpleProjectEditorForm({
               setDraft,
               publicId,
               selectLocale,
-              token,
-              iconFileId,
-              iconPreviewUrl,
-              iconUploading,
-              setIconCropFile,
             }}
+            icon={<ProjectIconField {...iconField} external={!siteId && draft.submissionMethod !== "manual"}
+              issue={iconIssue} onClear={clearIconIssue} blocked={blocked || review.waiting} />}
           />
 
           <FormSection title={t("largeProjects.editor.localizedContent")}>
-            <div className="flex flex-wrap gap-2">
-              {supportedLocales.map((item) => (
-                <button
-                  className={`focus-ring rounded-md border px-3 py-2 text-sm font-bold ${selectedLocale === item.code ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)]"}`}
-                  key={item.code}
-                  aria-pressed={selectedLocale === item.code}
-                  type="button"
-                  onClick={() => selectLocale(item.code)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+            <ContentLanguageSwitcher defaultLocale={draft.defaultLocale} value={selectedLocale}
+              onChange={selectLocale} disabled={markdownUploading}
+              versions={draft.localizations.map(item => ({ locale: item.locale, fields: item,
+                provenance: "human", reviewStatus: "approved", editable: true }))}>
             <div className="grid gap-4 md:grid-cols-2">
               <Field label={t("largeProjects.fields.name")}>
                 <input
@@ -426,6 +402,7 @@ function SimpleProjectEditorForm({
                 />
               </Field>
             </div>
+            </ContentLanguageSwitcher>
           </FormSection>
 
           <ClassificationFields {...{ draft, setDraft, config, keywordsInput, setKeywordsInput }} />
@@ -454,6 +431,7 @@ function SimpleProjectEditorForm({
               <Field label={t("mods.submission.fields.curseforgeProjectId")}>
                 <input
                   className="field font-mono"
+                  name="curseforgeProjectId" autoComplete="off" spellCheck={false} inputMode="numeric"
                   value={draft.curseforgeProjectId}
                   onChange={(event) => setDraft({ ...draft, curseforgeProjectId: event.target.value })}
                 />
@@ -461,15 +439,16 @@ function SimpleProjectEditorForm({
               <Field label={t("mods.submission.fields.modrinthProjectId")}>
                 <input
                   className="field font-mono"
+                  name="modrinthProjectId" autoComplete="off" spellCheck={false}
                   value={draft.modrinthProjectId}
                   onChange={(event) => setDraft({ ...draft, modrinthProjectId: event.target.value })}
                 />
               </Field>
             </div>
           </FormSection>
-          <FormSection
+          <FormSection headingId="simple-project-editor-heading"
             field="body"
-            title={t("mods.submission.sections.body")}
+            title={`${t("mods.submission.sections.body")} (${selectedLocale})`}
             description={t("mods.submission.sections.bodyHint")}
           >
             <div className="overflow-hidden rounded-lg border border-[var(--line)]">
@@ -477,7 +456,7 @@ function SimpleProjectEditorForm({
                 embedded
                 onBusyChange={setMarkdownUploading}
                 documentId={`simple-project:${projectType}:${siteId || "draft"}:${selectedLocale}:body`}
-                editorTitle={`${t("mods.submission.sections.body")} (${selectedLocale})`}
+                labelledBy="simple-project-editor-heading" describedBy="simple-project-editor-heading-hint"
                 uploadSource={`simple_project_text:${projectType}:${siteId || "draft"}`}
                 value={localization.bodyMarkdown}
                 onChange={(bodyMarkdown) => updateLocalization(setDraft, selectedLocale, { bodyMarkdown })}
@@ -502,7 +481,7 @@ function SimpleProjectEditorForm({
           </FormSection>
           {siteId ? (
             <FormSection title={t("mods.submission.changeReason")}>
-              <textarea
+              <textarea aria-label={t("mods.submission.changeReason")}
                 className="field min-h-24"
                 value={changeReason}
                 onChange={(event) => setChangeReason(event.target.value)}
@@ -515,32 +494,10 @@ function SimpleProjectEditorForm({
               {message}
             </p>
           ) : null}
-          <div className="flex justify-end">
-            <button
-              className="button-primary focus-ring"
-              disabled={
-                submitting ||
-                conflict ||
-                autoDraft.recovery !== "ready" ||
-                iconUploading ||
-                galleryUploading ||
-                markdownUploading
-              }
-              type="submit"
-            >
-              {t("common.save")}
-            </button>
+          <div className="editor-actions">
+            {review.controls}
+            <Button type="submit" variant="primary" busy={submitting} disabled={blocked || review.waiting}>{t("common.save")}</Button>
           </div>
-          <SquareImageCropDialog
-            file={iconCropFile}
-            minimumSize={128}
-            outputSizes={[128]}
-            onCancel={() => setIconCropFile(undefined)}
-            onConfirm={(output) => {
-              setIconCropFile(undefined);
-              void uploadIcon(output);
-            }}
-          />
         </fieldset>
       </form>
       {challenge ? (
@@ -636,7 +593,7 @@ function OptionGrid({
   const { t } = useI18n();
   return (
     <fieldset data-field={field} className="mt-5 rounded-xl border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
-      <legend className="px-2 font-black">{label}</legend>
+      <legend className="px-2 font-bold">{label}</legend>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {options.map((option) => (
           <label className="flex items-center gap-2 text-sm font-bold" key={option}>
@@ -670,14 +627,8 @@ function ParentList({ parents, onRemove }: { parents: SimpleProjectParent[]; onR
             <strong className="block truncate">{parent.name || parent.identifier}</strong>
             <small>{t(`largeProjects.types.${parent.type}`)}</small>
           </span>
-          <button
-            aria-label={`${t("common.delete")} ${parent.name || parent.identifier || ""}`}
-            className="font-bold text-[var(--red)]"
-            type="button"
-            onClick={() => onRemove(index)}
-          >
-            ×
-          </button>
+          <IconButton icon="trash" tone="danger" label={`${t("common.delete")} ${parent.name || parent.identifier || ""}`}
+            onClick={() => onRemove(index)} />
         </div>
       ))}
     </div>
@@ -689,19 +640,11 @@ function IdentityFields({
   setDraft,
   publicId,
   selectLocale,
-  token,
-  iconFileId,
-  iconPreviewUrl,
-  iconUploading,
-  setIconCropFile,
+  icon,
 }: DraftFields & {
   publicId: string;
   selectLocale: (locale: Locale) => void;
-  token: string;
-  iconFileId?: string;
-  iconPreviewUrl?: string;
-  iconUploading: boolean;
-  setIconCropFile: (file: File) => void;
+  icon: React.ReactNode;
 }) {
   const { t } = useI18n();
   return (
@@ -748,34 +691,7 @@ function IdentityFields({
           </select>
         </Field>
       </div>
-      <div className="mt-4 flex items-center gap-4">
-        <div className="grid h-28 w-28 place-items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]">
-          {draft.iconUrl ? (
-            <FilePreview
-              token={token}
-              alt={t("mods.submission.fields.icon")}
-              className="h-full w-full object-contain"
-              fileId={iconFileId}
-              source={iconPreviewUrl}
-            />
-          ) : (
-            "?"
-          )}
-        </div>
-        <label className="button-secondary focus-ring cursor-pointer">
-          {iconUploading ? t("mods.submission.actions.uploadingIcon") : t("mods.submission.actions.uploadIcon")}
-          <input
-            accept="image/*"
-            className="sr-only"
-            type="file"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) setIconCropFile(file);
-            }}
-          />
-        </label>
-      </div>
+      {icon}
     </FormSection>
   );
 }
@@ -899,7 +815,7 @@ function ParentsFields({
       description={t("largeProjects.editor.parentProjectsHint")}
     >
       <div className="mb-4 grid gap-3 sm:grid-cols-[240px_1fr]">
-        <select
+        <select aria-label={t("interaction.projectType")}
           className="field"
           value={parentType}
           onChange={(event) => setParentType(event.target.value as ProjectResourceType)}
@@ -974,16 +890,10 @@ function GalleryEditor({
             >
               {index + 1}. {image.name || image.fileId}
             </button>
-            <button
-              className="button-secondary focus-ring"
-              type="button"
-              onClick={() => {
+            <IconButton icon="trash" tone="danger" label={t("common.delete") + " · " + (image.name || index + 1)} onClick={() => {
                 setRemoved([...removed, { image, index }]);
                 onChange(images.filter((item) => item !== image));
-              }}
-            >
-              {t("common.delete")}
-            </button>
+              }} />
           </article>
         ))}
       </div>

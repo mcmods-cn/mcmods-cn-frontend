@@ -306,7 +306,8 @@ function baselineAPI(path: string, role: FixtureRole, projectId?: string): unkno
     case "/api/v1/minecraft/versions": return { versions: [], loaders: [] };
     case "/api/v1/site/config": return { siteName: "MCMods browser test", logoUrl: "" };
     case "/api/v1/site/presence": return { online: true };
-    case "/api/v1/me/unread-summary": return { total: 0 };
+    case "/api/v1/me/unread-summary": return { total: 0, notifications: 0, messages: 0 };
+    case "/api/v1/users/me/economy": return { level: 2, balances: [] };
     case "/api/v1/admin/config": return { general: { siteName: "Test", logoUrl: "" }, features: {} };
     case "/api/v1/admin/permissions": return { roles: [], permissions: [] };
     case "/api/v1/admin/users": return { items: [], hasMore: false, nextCursor: "" };
@@ -320,7 +321,7 @@ function baselineAPI(path: string, role: FixtureRole, projectId?: string): unkno
 export async function navigateAdminPanel(page: Page, origin: string, label: string, group = "Reviews") {
   await page.goto(`${origin}/admin`);
   await page.getByRole("button", { name: /^Workbench/ }).waitFor();
-  const panel = page.getByRole("button", { name: new RegExp(`^${label}`) });
+  const panel = page.getByRole("link", { name: new RegExp(`^${label}`) });
   // Groups are collapsible. Open the real containing group if needed.
   if (await panel.count() === 0) await page.getByRole("button", { name: new RegExp(`^${group}`) }).click();
   await panel.click();

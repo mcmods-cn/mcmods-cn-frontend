@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
 
 const imageLimits = { small: 32, large: 128, max: 1024 };
@@ -854,7 +855,7 @@ function ModContentResourceEditorSession({
       deleting={deleting}
       description={t(mode === "create" ? "modContent.sectionActions.addHint" : "modContent.resourceEdit.hint")}
       languageSwitcher={
-        <ContentLanguageSwitcher
+        <ContentLanguageSwitcher defaultLocale={defaultLocale}
           disabled={busy || deleting || Boolean(uploadingAsset) || uploadingMarkdownAsset}
           panelId={localizationPanelId}
           value={selectedLocale}
@@ -902,7 +903,7 @@ function ModContentResourceEditorSession({
       onSubmit={save}
     >
       <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
-        <h2 className="text-xl font-black">{t("catalogEditor.invariantFields")}</h2>
+        <h2 className="text-xl font-bold">{t("catalogEditor.invariantFields")}</h2>
         <div className="mt-4 grid gap-4">
           <label className="grid gap-2 font-bold">
             <span>{t("resourceEditor.entryType")}</span>
@@ -1018,7 +1019,7 @@ function ModContentResourceEditorSession({
         tabIndex={0}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-black">{t("catalogEditor.localizedFields")}</h2>
+          <h2 className="text-xl font-bold">{t("catalogEditor.localizedFields")}</h2>
           <code className="rounded bg-[var(--panel-subtle)] px-2 py-1 text-xs font-bold">{selectedLocale}</code>
         </div>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -1094,10 +1095,11 @@ function ModContentResourceEditorSession({
       {kindCode !== "minecraft.loot_table" ? <DefinitionJSONViewer definition={effectiveDefinition} /> : null}
 
       <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
+        <h2 id="mod-content-resource-editor-heading" className="mb-3 text-xl font-bold">{t("modContent.sectionActions.content")} ({selectedLocale})</h2>
         <ToolsPlayground
           embedded
           documentId={`mod-content:${siteId}:${resourceId || "staging"}:${selectedLocale}:content`}
-          editorTitle={`${t("modContent.sectionActions.content")} (${selectedLocale})`}
+          labelledBy="mod-content-resource-editor-heading"
           uploadSource={`mod_text:${siteId}:${resourceId || "staging"}`}
           value={fields.contentMarkdown}
           onBusyChange={setUploadingMarkdownAsset}
@@ -1138,7 +1140,7 @@ function ResourceAssetPanel({
   const { t } = useI18n();
   return (
     <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
-      <h2 className="text-xl font-black">{t("resourceEditor.assetsTitle")}</h2>
+      <h2 className="text-xl font-bold">{t("resourceEditor.assetsTitle")}</h2>
       <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("resourceEditor.assetsDescription", imageLimits)}</p>
       <p className="text-sm leading-6 text-[var(--muted)]">{t("resourceEditor.renderHint", imageLimits)}</p>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
@@ -1231,14 +1233,8 @@ function AssetUploadCard({
             />
           </label>
           {canClear ? (
-            <button
-              className="button-secondary focus-ring text-[var(--red)]"
-              disabled={disabled}
-              type="button"
-              onClick={() => onClear(kind)}
-            >
-              {t("common.delete")}
-            </button>
+            <IconButton icon="trash" tone="danger" label={t("common.delete")} disabled={disabled}
+              onClick={() => window.confirm(t("editorFlow.confirmDelete")) && onClear(kind)} />
           ) : null}
         </div>
       </div>
@@ -1263,7 +1259,7 @@ function EditorAside({
   return (
     <div className="space-y-4">
       <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4">
-        <h2 className="font-black">{t("catalogEditor.publishSettings")}</h2>
+        <h2 className="font-bold">{t("catalogEditor.publishSettings")}</h2>
         <label className="mt-4 grid gap-2 text-sm font-bold">
           <span>{t("catalogEditor.defaultLocale")}</span>
           <select
@@ -1290,7 +1286,7 @@ function EditorAside({
         <p className="mt-3 text-xs leading-5 text-[var(--muted)]">{t("catalogEditor.reviewHint")}</p>
       </section>
       <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4">
-        <h2 className="font-black">{t("mods.detail.dataVersion")}</h2>
+        <h2 className="font-bold">{t("mods.detail.dataVersion")}</h2>
         <code className="mt-3 block break-all rounded bg-[var(--panel-subtle)] p-2 text-xs">{activeVersionId}</code>
       </section>
     </div>

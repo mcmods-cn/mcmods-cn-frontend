@@ -1,6 +1,6 @@
 import { pageMetadata } from "./_lib/page-metadata";
 import { cache } from "react";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { LocaleRoute } from "./_components/locale-route";
 import { bundleForPath, projectMessages } from "./_lib/route-messages.mts";
 import { cookies, headers } from "next/headers";
@@ -20,6 +20,8 @@ import { serverAPIURL } from "./_lib/server-api-url";
 
 // Nonces and the initial dictionary belong to the current request only.
 export const dynamic = "force-dynamic";
+
+export const viewport: Viewport = { colorScheme: "light dark", viewportFit: "cover" };
 
 const requestBrand = cache(() => loadPublicBrand(serverAPIURL));
 
@@ -47,7 +49,7 @@ export default async function RootLayout({
   return (
     <html lang={initialLocale} dir="ltr" className="h-full" suppressHydrationWarning>
       <head><script nonce={request.get("x-nonce") ?? undefined} dangerouslySetInnerHTML={{ __html: initializeTheme }} /></head>
-      <body className="min-h-full">
+      <body className="min-h-full font-sans antialiased">
         <IconfontLoader symbolUrl={iconfontConfig?.symbolUrl} integrity={iconfontConfig?.integrity} />
         <ThemeProvider>
           <LocaleRoute initial={bundle}>

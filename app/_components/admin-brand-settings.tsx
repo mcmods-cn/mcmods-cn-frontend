@@ -73,7 +73,7 @@ export function GeneralSettingsPanel({ initialConfig, token }: { initialConfig: 
       </label>
       <section>
       <h3 className="text-sm font-semibold">{t("admin.generalSettings.siteLogo")}</h3>
-      <div className="mt-3 flex flex-wrap items-center gap-4">{logoUrl ? <img alt="" className="h-20 w-20 rounded-lg border border-[var(--line)] object-contain" src={logoPreviewUrl || logoUrl} /> : <span className="grid h-20 w-20 place-items-center rounded-lg bg-[var(--accent)] text-2xl font-black text-[var(--on-accent)]">M</span>}<div className="flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-4">{logoUrl ? <img width={80} height={80} alt="" className="h-20 w-20 rounded-lg border border-[var(--line)] object-contain" src={logoPreviewUrl || logoUrl} /> : <span className="grid h-20 w-20 place-items-center rounded-lg bg-[var(--accent)] text-2xl font-black text-[var(--on-accent)]">M</span>}<div className="flex flex-wrap gap-2">
       <label className="button-secondary focus-ring cursor-pointer">
       <span>{uploading ? t("tools.playground.uploading") : t("admin.generalSettings.uploadLogo")}</span>
       <input className="hidden" disabled={uploading || saving} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void uploadLogo(file); }} />

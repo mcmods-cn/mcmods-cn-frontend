@@ -120,6 +120,7 @@ type BoundUpload = {
   signal?: AbortSignal;
   onProgress?: Parameters<typeof putFileToOSS>[2];
   authorizeTicket?: Parameters<typeof uploadUserFileToOSS>[5];
+  onReceipt?: (discard: () => void) => void;
   onRegistered?: (record: OSSFileRecord) => void;
   onConfirming?: () => void;
   onReused?: (record: OSSFileRecord) => void;
@@ -180,9 +181,10 @@ export async function uploadBoundFile(file: File, token: string, options: BoundU
       ticket = await presign();
       if (ticket.uploadRequired === false) {
         if (!ticket.file?.id) throw new Error("Missing reusable upload record");
-        options.onRegistered?.(ticket.file);
-        options.onReused?.(ticket.file);
-        return normalizeUploadResult(ticket.file, ticket);
+        const reused = normalizeUploadResult(ticket.file, ticket);
+        options.onRegistered?.(reused);
+        options.onReused?.(reused);
+        return reused;
       }
       try {
         signal.throwIfAborted();
@@ -198,6 +200,10 @@ export async function uploadBoundFile(file: File, token: string, options: BoundU
     }
     saveReceipt(key, JSON.stringify(ossUploadCompletionPayload(ticket)));
   }
+  const receipt = pendingReceipts.get(key);
+  options.onReceipt?.(() => {
+    if (pendingReceipts.get(key) === receipt) saveReceipt(key);
+  });
   options.onConfirming?.();
   try {
     const record = await completeOSSUpload<OSSFileRecord>(endpoint, ticket, token, signal,
@@ -289,9 +295,11 @@ export async function completeOSSUpload<T = OSSFileRecord>(
     } catch (error) {
       signal?.throwIfAborted();
       const temporary = error instanceof TypeError || error instanceof ApiError
+        && !["OSS_UPLOAD_READ_DENIED", "OSS_STORAGE_DISABLED", "OSS_STORAGE_UNAVAILABLE"].includes(error.code)
         && error.retryAfter <= 60 && [408, 429, 500, 502, 503, 504].includes(error.status);
       if (attempt >= 2 || !temporary) throw error;
-      await uploadRetryDelay((error instanceof ApiError && error.retryAfter * 1000) || 500 * 2 ** attempt, signal);
+      const delay = (error instanceof ApiError && error.retryAfter * 1000) || 500 * 2 ** attempt;
+      await uploadRetryDelay(error instanceof ApiError && error.code === "OSS_READ_RETRY" ? Math.max(1000, delay) : delay, signal);
     }
   }
 }
@@ -510,8 +518,10 @@ function uploadRetryDelay(milliseconds: number, signal?: AbortSignal) {
 function normalizeUploadResult(record: OSSFileRecord, ticket: OSSDirectUploadTicket) {
   return {
     ...record,
-    // Conversion may have consumed the presigned source object already.
-    accessUrl: record.accessUrl || record.url,
+    // Only a reuse receipt describes the final object at the top level.
+    // A normal presign points to staging, which conversion can consume.
+    accessUrl: record.accessUrl || record.url || (ticket.uploadRequired === false ? ticket.accessUrl : undefined),
+    storageUrl: record.storageUrl || (ticket.uploadRequired === false ? ticket.storageUrl : undefined),
     blueprintId: record.blueprintId || ticket.blueprintId || record.blueprint?.id || ticket.blueprint?.id,
     blueprint: record.blueprint || ticket.blueprint,
   };

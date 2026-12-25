@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton, IconLink } from "./ui/icon-button";
 import Image from "next/image";
 import { useLibraryReturn } from "./use-library-location";
 import Link from "next/link";
@@ -10,7 +11,7 @@ import { PickerDialog } from "./picker-dialog";
 import { csvCell } from "../_lib/blueprint-csv.mts";
 import { retainBlueprintAssetIndex, type BlueprintDetailRecord, type BlueprintMaterial } from "../_lib/blueprint-api";
 import { useAuthSnapshot } from "../_lib/auth";
-import { loadFavoriteMembershipSummary } from "../_lib/favorite-api";
+import { FavoriteAction, useFavoriteStatus } from "./favorite-status";
 import { useI18n } from "../_lib/i18n-provider";
 import { loadOwnedResolvedContent, loadResolvedContent } from "../_lib/editor-api";
 import { minecraftLocale, modExportAssetURL } from "../_lib/mod-export-api";
@@ -40,7 +41,7 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
   const [loadError, setLoadError] = useState("");
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [favoriteOpen, setFavoriteOpen] = useState(false);
-  const [favorited, setFavorited] = useState(false);
+  const favorites = useFavoriteStatus("blueprint", [publicId]);
   const downloading = useRef(new Set<string>());
   const loadGeneration = useRef(0);
   const loadController = useRef<AbortController | null>(null);
@@ -90,14 +91,6 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
     const timer = window.setInterval(() => void load(true), 3000);
     return () => window.clearInterval(timer);
   }, [load, processing]);
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    loadFavoriteMembershipSummary(token, "blueprint", [publicId])
-      .then((summary) => { if (!cancelled) setFavorited(summary.entityPublicIds.length > 0); })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [publicId, token]);
 
   const availableFormats = useMemo(() => new Set(record?.variants.filter((item) => item.status === "ready").map((item) => normalizeBlueprintFormat(item.format)) ?? []), [record?.variants]);
 
@@ -141,7 +134,7 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
 
   return <main className="min-h-screen overflow-x-hidden bg-[var(--background)] text-[var(--foreground)]">
     {loadError ? <p role="alert" className="mx-auto max-w-7xl p-4 text-[var(--red)]">{loadError}<button className="button-secondary focus-ring ml-3" type="button" onClick={() => void load()}>{t("common.retry")}</button></p> : null}
-<header className="border-b border-[var(--line)] bg-[var(--panel)]"><div className="mx-auto max-w-7xl px-4 py-7"><div className="flex flex-wrap items-start justify-between gap-4"><div><Link className="text-sm font-bold text-[var(--accent)]" href={library}>{t("blueprints.title")}</Link><h1 className="mt-2 text-3xl font-black">{record.title}</h1><div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-[var(--muted)]"><code>{record.id}</code><span>{record.sourceFormat.toUpperCase()}</span><span className="font-bold text-[var(--accent)]">{statusText(t, record.status)}</span></div></div><div className="flex flex-wrap gap-2">{token ? <button className="button-secondary focus-ring" aria-pressed={favorited} type="button" onClick={() => setFavoriteOpen(true)}>{t(favorited ? "mods.card.favorited" : "mods.card.favorite")}</button> : null}<UnifiedReportButton targetAuthor={record.uploader.username} targetId={publicId} targetSummary={record.title} targetType="blueprint" /><ProjectEditorApplicationButton canEdit={record.canEdit} projectId={publicId} projectName={record.title} projectType="blueprint" returnPath={`/blueprints/${publicId}`} />{record.canEdit ? <Link className="button-secondary focus-ring" href={`/blueprints/${publicId}/edit`} target="_blank" rel="noopener noreferrer">{t("blueprints.edit")} ↗</Link> : null}</div></div><dl className="mt-6 grid gap-4 sm:grid-cols-3"><Metric label={t("blueprints.dimensions")} value={record.size.join(" × ")} /><Metric label={t("blueprints.blocks")} value={record.blockCount.toLocaleString()} /><Metric label={t("blueprints.uploader")} value={record.uploader.username} /></dl><BlueprintRequiredMods mods={record.requiredMods} /></div></header>
+<header className="border-b border-[var(--line)] bg-[var(--panel)]"><div className="mx-auto max-w-7xl px-4 py-7"><div className="flex flex-wrap items-start justify-between gap-4"><div><Link className="text-sm font-bold text-[var(--accent)]" href={library}>{t("blueprints.title")}</Link><h1 className="mt-2 text-3xl font-black">{record.title}</h1><div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-[var(--muted)]"><code>{record.id}</code><span>{record.sourceFormat.toUpperCase()}</span><span className="font-bold text-[var(--accent)]">{statusText(t, record.status)}</span></div></div><div className="flex flex-wrap gap-2">{token ? <FavoriteAction title={record.title} value={favorites.value(publicId)} onClick={() => setFavoriteOpen(true)} /> : null}<UnifiedReportButton targetAuthor={record.uploader.username} targetId={publicId} targetSummary={record.title} targetType="blueprint" /><ProjectEditorApplicationButton canEdit={record.canEdit} projectId={publicId} projectName={record.title} projectType="blueprint" returnPath={`/blueprints/${publicId}`} />{record.canEdit ? <IconLink icon="edit" label={t("blueprints.edit")} href={`/blueprints/${publicId}/edit`} target="_blank" rel="noopener noreferrer" /> : null}</div></div>{favorites.notice}<dl className="mt-6 grid gap-4 sm:grid-cols-3"><Metric label={t("blueprints.dimensions")} value={record.size.join(" × ")} /><Metric label={t("blueprints.blocks")} value={record.blockCount.toLocaleString()} /><Metric label={t("blueprints.uploader")} value={record.uploader.username} /></dl><BlueprintRequiredMods mods={record.requiredMods} /></div></header>
     {processing ? <section className="mx-auto max-w-7xl px-4 py-8"><div className="surface rounded-lg border border-[var(--line)] p-6"><p className="font-bold">{t("blueprints.processing")}</p><div className="mt-4 h-1 overflow-hidden rounded bg-[var(--panel-subtle)]"><div className="h-full w-2/5 animate-pulse bg-[var(--accent)]" /></div></div></section> : null}
     {record.status === "failed" ? <section className="mx-auto max-w-7xl px-4 py-8"><div className="rounded-lg border border-[var(--red)] p-6"><h2 className="text-xl font-black text-[var(--red)]">{t("blueprints.failed")}</h2><p className="mt-2 text-sm text-[var(--muted)]">{record.lastError}</p>{record.canEdit ? <button className="button-primary focus-ring mt-4" type="button" onClick={() => void retry()}>{t("blueprints.retry")}</button> : null}</div></section> : null}
 
@@ -164,8 +157,8 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
       </aside></div>
     <div className="mx-auto max-w-7xl px-4 pb-10"><div className="mb-4"><ProjectFollowButton publicId={publicId} /></div><CommentSection targetKey={publicId} targetType="blueprint" /></div>
 
-    {materialsOpen ? <PickerDialog layout="form" aria-label={t("blueprints.materials")} className="max-w-5xl" onDismiss={() => setMaterialsOpen(false)}><header className="flex items-center justify-between gap-3 border-b border-[var(--line)] p-4"><div><h2 className="text-xl font-black">{t("blueprints.materials")}</h2><p className="text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materials.length })}</p></div><button className="button-secondary focus-ring" type="button" onClick={() => setMaterialsOpen(false)}>{t("common.close")}</button></header><div className="min-h-0 overflow-y-auto p-4"><MaterialList items={record.materials} /></div></PickerDialog> : null}
-    {favoriteOpen && token ? <FavoritePickerModal entityType="blueprint" entityPublicId={publicId} title={record.title} token={token} onClose={() => setFavoriteOpen(false)} onSaved={(selected) => { setFavorited(selected); setFavoriteOpen(false); notifySite(t(selected ? "mods.notices.favorited" : "mods.notices.unfavorited"), t("blueprints.title"), "success"); }} /> : null}
+    {materialsOpen ? <PickerDialog layout="form" aria-label={t("blueprints.materials")} className="max-w-5xl" onDismiss={() => setMaterialsOpen(false)}><header className="flex items-center justify-between gap-3 border-b border-[var(--line)] p-4"><div><h2 className="text-xl font-black">{t("blueprints.materials")}</h2><p className="text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materials.length })}</p></div><IconButton icon="close" label={t("common.close")} onClick={() => setMaterialsOpen(false)} /></header><div className="min-h-0 overflow-y-auto p-4"><MaterialList items={record.materials} /></div></PickerDialog> : null}
+    {favoriteOpen && token ? <FavoritePickerModal entityType="blueprint" entityPublicId={publicId} title={record.title} token={token} onClose={() => setFavoriteOpen(false)} onSaved={(selected) => { favorites.commit(publicId, selected); setFavoriteOpen(false); notifySite(t(selected ? "mods.notices.favorited" : "mods.notices.unfavorited"), t("blueprints.title"), "success"); }} /> : null}
   </main>;
 }
 

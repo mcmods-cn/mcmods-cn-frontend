@@ -74,7 +74,7 @@ export function FileDropZone({
     <>
       <label
         aria-disabled={disabled}
-        className={`grid place-items-center rounded-xl border border-dashed text-center transition-colors focus-within:ring-2 focus-within:ring-[var(--accent)] ${className} ${disabled ? "cursor-not-allowed border-[var(--line)] bg-[var(--panel-subtle)] opacity-60" : dragging ? "cursor-copy border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "cursor-pointer border-[var(--line)] bg-[var(--panel-subtle)] hover:border-[var(--accent)]"}`}
+        className={`grid place-items-center rounded-xl border border-dashed text-center focus-group ${className} ${disabled ? "cursor-not-allowed border-[var(--line)] bg-[var(--panel-subtle)] opacity-60" : dragging ? "cursor-copy border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "cursor-pointer border-[var(--line)] bg-[var(--panel-subtle)] hover:border-[var(--accent)]"}`}
         onDragEnter={handleDragEnter}
         onDragLeave={handleDragLeave}
         onDragOver={handleDragOver}

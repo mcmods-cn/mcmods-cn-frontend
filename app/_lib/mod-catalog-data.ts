@@ -129,6 +129,12 @@ export const emptyModFeatures: Record<ModFeature, boolean> = {
   severeIssues: false,
 };
 
+export function projectDisplayNames(item: Pick<ModCatalogEntry, "name" | "localizedName">, locale: string) {
+  const [displayName, secondaryName] = locale.startsWith("zh")
+    ? [item.localizedName, item.name] : [item.name, item.localizedName];
+  return { displayName: displayName || secondaryName, secondaryName };
+}
+
 export function baseProjectCatalogEntry(record: BaseCatalogProjectSource): BaseCatalogProjectEntry {
   return {
     siteId: record.siteId,

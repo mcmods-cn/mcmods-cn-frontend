@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { useAdminDirty } from "./admin-navigation";
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -17,7 +18,7 @@ function AIProvidersForm({ draft, setDraft }: FormProps) {
     <div className="grid gap-4">
       <div className="surface min-w-0 rounded-lg p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-bold">{t("admin.ai.providerList")}</h3>
+          <h2 className="text-lg">{t("admin.ai.providerList")}</h2>
           <button className="button-secondary focus-ring" type="button" onClick={() => setDraft({ ...draft, providers: [...draft.providers, { code: "", name: "", enabled: false, baseUrl: "", apiKey: "", protocol: "openai-compatible", notes: "" }] })}>
             {t("admin.ai.addProvider")}
           </button>
@@ -26,13 +27,13 @@ function AIProvidersForm({ draft, setDraft }: FormProps) {
           {draft.providers.map((provider, index) => (
             <div key={`ai-provider-${index}`} className="grid min-w-0 gap-3 rounded-lg border border-[var(--line)] p-3 sm:grid-cols-2">
               <label className="grid min-w-0 gap-1 text-sm">{t("admin.name")}
-                <input className="field" value={provider.name} placeholder={t("admin.name")} onChange={event => setAIProvider(draft, setDraft, index, { name: event.target.value })} />
+                <input className="field" name="name" autoComplete="off" value={provider.name} onChange={event => setAIProvider(draft, setDraft, index, { name: event.target.value })} />
               </label>
               <label className="grid min-w-0 gap-1 text-sm">{t("admin.ai.providerCode")}
-                <input className="field" value={provider.code} placeholder={t("admin.ai.providerCode")} onChange={event => setAIProvider(draft, setDraft, index, { code: event.target.value, clearApiKey: false })} />
+                <input className="field" name="code" autoComplete="off" spellCheck={false} value={provider.code} onChange={event => setAIProvider(draft, setDraft, index, { code: event.target.value, clearApiKey: false })} />
               </label>
               <label className="grid min-w-0 gap-1 text-sm">Base URL
-                <input className="field" value={provider.baseUrl} placeholder="Base URL" onChange={event => setAIProvider(draft, setDraft, index, { baseUrl: event.target.value })} />
+                <input className="field" value={provider.baseUrl} type="url" inputMode="url" name="baseUrl" autoComplete="off" spellCheck={false} onChange={event => setAIProvider(draft, setDraft, index, { baseUrl: event.target.value })} />
               </label>
               <label className="grid min-w-0 gap-1 text-sm">{t("admin.ai.protocol")}
                 <select className="field" value={provider.protocol || "openai-compatible"} onChange={event => setAIProvider(draft, setDraft, index, { protocol: event.target.value as AIProviderProtocol })}>
@@ -41,17 +42,22 @@ function AIProvidersForm({ draft, setDraft }: FormProps) {
                 </select>
               </label>
               <label className="grid min-w-0 gap-1 text-sm">API Key
-                <input className="field" value={provider.apiKey ?? ""} placeholder={provider.hasApiKey ? t("admin.clientSecretSaved") : "API Key"} type="password" autoComplete="new-password" disabled={provider.clearApiKey} onChange={event => setAIProvider(draft, setDraft, index, { apiKey: event.target.value })} />
+                <input className="field" value={provider.apiKey ?? ""} placeholder={provider.hasApiKey ? t("admin.clientSecretSaved") : undefined} type="password" autoComplete="new-password" disabled={provider.clearApiKey} onChange={event => setAIProvider(draft, setDraft, index, { apiKey: event.target.value })} />
               </label>
               <label className="grid min-w-0 gap-1 text-sm">{t("admin.description")}
-                <input className="field" value={provider.notes} placeholder={t("admin.description")} onChange={event => setAIProvider(draft, setDraft, index, { notes: event.target.value })} />
+                <input className="field" name="notes" autoComplete="off" value={provider.notes} onChange={event => setAIProvider(draft, setDraft, index, { notes: event.target.value })} />
               </label>
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
                 <label className="flex items-center gap-2 text-sm"><input checked={provider.enabled} type="checkbox" onChange={event => setAIProvider(draft, setDraft, index, { enabled: event.target.checked })} />{t("common.enabled")}</label>
                 {provider.hasApiKey && <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={!!provider.clearApiKey} onChange={event => setAIProvider(draft, setDraft, index, { clearApiKey: event.target.checked, apiKey: "" })} />{t("admin.ai.clearKey")}
+                  <input type="checkbox" checked={!!provider.clearApiKey} onChange={event => {
+                    if (!event.target.checked || window.confirm(t("adminUI.deleteKey"))) setAIProvider(draft, setDraft, index, { clearApiKey: event.target.checked, apiKey: "" });
+                  }} />{t("admin.ai.clearKey")}
                 </label>}
-                <button className="button-secondary focus-ring sm:ml-auto" type="button" onClick={() => setDraft({ ...draft, providers: draft.providers.filter((_, row) => row !== index) })}>{t("common.delete")}</button>
+                <IconButton icon="trash" tone="danger" className="justify-self-end" label={t("common.delete") + " · " + (provider.name || index + 1)}
+                onClick={() => {
+                  if (window.confirm(t("common.delete") + " " + (provider.name || index + 1) + "?")) setDraft({ ...draft, providers: draft.providers.filter((_, row) => row !== index) });
+                }} />
               </div>
             </div>
           ))}
@@ -69,7 +75,7 @@ function AIModelsForm({ draft, setDraft }: FormProps) {
     <div className="grid gap-4">
       <div className="surface min-w-0 rounded-lg p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-bold">{t("admin.ai.modelList")}</h3>
+          <h2 className="text-lg">{t("admin.ai.modelList")}</h2>
           <button className="button-secondary focus-ring" type="button" onClick={() => setDraft({ ...draft, models: [...draft.models, { provider: availableProviders[0]?.code ?? "", model: "", displayName: "", enabled: false, contextTokens: 0, maxOutputTokens: 0, inputPricePerMillion: 0, outputPricePerMillion: 0 }] })}>
             {t("admin.ai.addModel")}
           </button>
@@ -88,15 +94,16 @@ function AIModelsForm({ draft, setDraft }: FormProps) {
                   <option key={provider.code} value={provider.code}>{provider.name ? `${provider.name} (${provider.code})` : provider.code}</option>
                 ))}
               </select></label>
-              <label>{t("admin.ai.modelId")}<input className="field" value={model.model} placeholder={t("admin.ai.modelId")} onChange={(event) => setAIModel(draft, setDraft, index, { model: event.target.value })} /></label>
-              <label>{t("admin.displayName")}<input className="field" value={model.displayName} placeholder={t("admin.displayName")} onChange={(event) => setAIModel(draft, setDraft, index, { displayName: event.target.value })} /></label>
-              <label>{t("admin.ai.contextTokens")}<input className="field" type="number" min={0} step="1" value={model.contextTokens} placeholder={t("admin.ai.contextTokens")} onChange={(event) => setAIModel(draft, setDraft, index, { contextTokens: Number(event.target.value) })} /></label>
-              <label>{t("admin.ai.maxOutputTokens")}<input className="field" type="number" min={0} step="1" value={model.maxOutputTokens} placeholder={t("admin.ai.maxOutputTokens")} onChange={(event) => setAIModel(draft, setDraft, index, { maxOutputTokens: Number(event.target.value) })} /></label>
-              <label>{t("admin.ai.inputPrice")} (CNY)<input className="field" type="number" min={0} step="any" value={model.inputPricePerMillion} placeholder={t("admin.ai.inputPrice")} onChange={(event) => setAIModel(draft, setDraft, index, { inputPricePerMillion: Number(event.target.value) })} /></label>
-              <label>{t("admin.ai.outputPrice")} (CNY)<input className="field" type="number" min={0} step="any" value={model.outputPricePerMillion} placeholder={t("admin.ai.outputPrice")} onChange={(event) => setAIModel(draft, setDraft, index, { outputPricePerMillion: Number(event.target.value) })} /></label>
-              <button className="button-secondary focus-ring" type="button" onClick={() => setDraft({ ...draft, models: draft.models.filter((_, itemIndex) => itemIndex !== index) })}>
-                {t("common.delete")}
-              </button>
+              <label>{t("admin.ai.modelId")}<input className="field" name="model" autoComplete="off" spellCheck={false} value={model.model} onChange={(event) => setAIModel(draft, setDraft, index, { model: event.target.value })} /></label>
+              <label>{t("admin.displayName")}<input className="field" name="displayName" autoComplete="off" value={model.displayName} onChange={(event) => setAIModel(draft, setDraft, index, { displayName: event.target.value })} /></label>
+              <label>{t("admin.ai.contextTokens")}<input className="field" type="number" min={0} step="1" name="contextTokens" autoComplete="off" value={model.contextTokens} onChange={(event) => setAIModel(draft, setDraft, index, { contextTokens: Number(event.target.value) })} /></label>
+              <label>{t("admin.ai.maxOutputTokens")}<input className="field" type="number" min={0} step="1" name="maxOutputTokens" autoComplete="off" value={model.maxOutputTokens} onChange={(event) => setAIModel(draft, setDraft, index, { maxOutputTokens: Number(event.target.value) })} /></label>
+              <label>{t("admin.ai.inputPrice")} (CNY)<input className="field" type="number" min={0} step="any" name="inputPricePerMillion" autoComplete="off" value={model.inputPricePerMillion} onChange={(event) => setAIModel(draft, setDraft, index, { inputPricePerMillion: Number(event.target.value) })} /></label>
+              <label>{t("admin.ai.outputPrice")} (CNY)<input className="field" type="number" min={0} step="any" name="outputPricePerMillion" autoComplete="off" value={model.outputPricePerMillion} onChange={(event) => setAIModel(draft, setDraft, index, { outputPricePerMillion: Number(event.target.value) })} /></label>
+              <IconButton icon="trash" tone="danger" className="justify-self-end" label={t("common.delete") + " · " + (model.model || index + 1)}
+                onClick={() => {
+                  if (window.confirm(t("common.delete") + " " + (model.model || index + 1) + "?")) setDraft({ ...draft, models: draft.models.filter((_, row) => row !== index) });
+                }} />
             </div>
           ))}
         </div>
@@ -125,7 +132,7 @@ function AITaskModelsForm({ draft, setDraft }: FormProps) {
                   return <option key={key} value={key}>{model.displayName ? `${model.displayName} (${key})` : key}</option>;
                 })}
               </select></label>
-              <label>{t("admin.ai.timeoutSeconds")}<input className="field" type="number" min={1} max={item.modelKey ? Math.min(600, (draft.queueTimeoutSeconds ?? 610) - 10) : 600} value={item.timeoutSeconds} placeholder={t("admin.ai.timeoutSeconds")} onChange={(event) => setAITaskModel(draft, setDraft, index, { timeoutSeconds: Number(event.target.value) })} /></label>
+              <label>{t("admin.ai.timeoutSeconds")}<input className="field" type="number" min={1} max={item.modelKey ? Math.min(600, (draft.queueTimeoutSeconds ?? 610) - 10) : 600} name="timeoutSeconds" autoComplete="off" value={item.timeoutSeconds} onChange={(event) => setAITaskModel(draft, setDraft, index, { timeoutSeconds: Number(event.target.value) })} /></label>
               <label>{t("admin.ai.prompt")}<textarea
                 className="field min-h-24 resize-y py-2"
                 value={item.prompt ?? ""}
@@ -271,7 +278,7 @@ export function AISettingsPanel({ section, token, canWrite }: { section: AISecti
     {busy === "load" && <p role="status" className="text-sm text-[var(--muted)]">{t("common.loading")}</p>}
     {loadError !== null && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-[var(--danger)]">
       {apiErrorMessage(loadError, t, t("common.loadFailed"))}
-      {!denied && <button className="button-secondary focus-ring" type="button" onClick={() => requestRead(conflict)}>{t("common.retry")}</button>}
+      {!denied && <IconButton icon="refresh" label={t("common.retry")} onClick={() => requestRead(conflict)} />}
     </div>}
     {denied && <p role="status">{t("admin.permissionDeniedBody")}</p>}
     {base && (!canWrite || !base.revision) && <p role="status" className="text-sm">{t(base.revision ? "admin.ai.readOnly" : "admin.ai.noRevision")}</p>}

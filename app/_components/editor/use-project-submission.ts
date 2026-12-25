@@ -1,3 +1,6 @@
+import { retryAuthentication } from "../../_lib/auth";
+import { projectIssue, type ProjectIssue } from "../../_lib/project-submission.mts";
+import { useReviewSubmit } from "./use-review-submit";
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthSnapshot } from "../../_lib/auth";
@@ -10,9 +13,11 @@ import { useProjectSubmissionChallenge, type ProjectSubmission } from "./use-pro
 type CompleteDraft = (completion: DraftCompletion) => Promise<void>;
 
 export function useProjectEditorKey(type: string, siteId: string | undefined, importMethod: string, importURL: string) {
-  const { generation, user, token } = useAuthSnapshot();
+  // Creating a project updates ACLs. Remounting on that refresh would start
+  // the import again before the success route loads. Session changes still reset everything.
+  const { generation, loginRevision, user, token } = useAuthSnapshot();
   const draft = useSearchParams().get("draft");
-  return JSON.stringify([type, siteId, importMethod, importURL, draft, user?.id, token, generation]);
+  return JSON.stringify([type, siteId, importMethod, importURL, draft, user?.id, token, siteId ? generation : loginRevision]);
 }
 
 export function useFinishProjectDraft(completeDraft: CompleteDraft) {
@@ -49,12 +54,14 @@ export function useProjectSubmission<Snapshot extends { siteId: string }>(option
 }) {
   const { t } = useI18n();
   const write = useEditorWrite();
+  const review = useReviewSubmit(options.token, options.siteId ? "" : options.endpoint);
+  const [iconIssue, setIconIssue] = useState<ProjectIssue>();
   const { challenge, dismissChallenge, rememberChallenge } = useProjectSubmissionChallenge<Snapshot>();
   const [submitting, setSubmitting] = useState(false);
   const finish = useFinishProjectDraft(options.completeDraft);
 
   async function persistSubmission(attempt: ProjectSubmission<Snapshot>, proof?: string) {
-    if (options.blocked || !options.token) return;
+    if (options.blocked || review.waiting || !options.token) return;
     const request = write.beginWrite();
     if (!request) return;
     const { signal } = request;
@@ -62,16 +69,15 @@ export function useProjectSubmission<Snapshot extends { siteId: string }>(option
     let navigating = false;
     setSubmitting(true);
     options.onMessage("");
+    setIconIssue(undefined);
     try {
-      let record = attempt.snapshot;
+      const record = attempt.snapshot;
       let receipt: ProjectReceipt;
       if (options.siteId) {
         receipt = await apiRequest<ProjectReceipt>(options.endpoint + "/" + encodeURIComponent(options.siteId),
           { method: "PUT", signal, headers, body: JSON.stringify(attempt) }, options.token);
       } else {
-        const created = await apiRequest<Snapshot & ProjectReceipt>(options.endpoint,
-          { method: "POST", signal, headers, body: JSON.stringify(record) }, options.token);
-        record = created;
+        const created = await review.post<ProjectReceipt>(JSON.stringify(record), signal, proof);
         receipt = created;
       }
       if (signal.aborted) return;
@@ -86,11 +92,17 @@ export function useProjectSubmission<Snapshot extends { siteId: string }>(option
     } catch (error) {
       if (signal.aborted) return;
       if (rememberChallenge(error, attempt)) options.onMessage(t("antiAbuse.challengeRequired"));
-      else options.onMessage(error instanceof ApiError ? error.message : options.failure);
+      else {
+        const issue = projectIssue(error, t, options.failure);
+        if (issue.field === "iconUrl") setIconIssue(issue);
+        else options.onMessage(issue.text);
+        if (error instanceof ApiError && error.code === "PROJECT_CREATE_FORBIDDEN") void retryAuthentication();
+      }
     } finally {
       // Keep the accepted write locked while the route transition is pending.
       if (!navigating && write.finishWrite(request)) setSubmitting(false);
     }
   }
-  return { challenge, dismissChallenge, submitting, persistSubmission };
+  return { challenge, dismissChallenge, submitting, persistSubmission, review, iconIssue,
+    clearIconIssue: () => setIconIssue(undefined) };
 }

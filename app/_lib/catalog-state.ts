@@ -1,7 +1,7 @@
 "use client";
 
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { type CatalogSortDirection, normalizeCatalogSortDirection } from "./catalog-sort";
 
@@ -59,7 +59,6 @@ export function useCatalogSearchDraft(q: string) {
 
 export function useCatalogControls<TSort extends string>(options: CatalogControlOptions<TSort>) {
   const pathname = usePathname();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const [preferences, setPreferences] = useState<CatalogPreferences<TSort>>({
     view: "list",
@@ -67,6 +66,7 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
     sort: options.defaultSort,
     sortDirection: options.defaultSortDirection ?? "desc",
   });
+  const [loadedPreferenceKey, setLoadedPreferenceKey] = useState<string>();
   const [expandedGroups, setExpandedGroups] = useState(() => new Set(options.defaultExpandedGroups));
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [queryDraft, setQueryDraft] = useCatalogSearchDraft(searchParams.get("q") ?? "");
@@ -86,6 +86,7 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
         options.defaultSort,
         options.defaultSortDirection ?? "desc",
       ));
+      setLoadedPreferenceKey(options.preferenceStorageKey);
       setExpandedGroups(readStoredStringSet(
         options.expandedStorageKey,
         JSON.parse(defaultExpandedGroupsKey) as string[],
@@ -100,17 +101,21 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const replaceParams = useCallback((updates: Record<string, CatalogParamValue>, resetPage = true) => {
+  const replaceParams = useCallback((updates: Record<string, CatalogParamValue>, resetPage = true, correct = false) => {
     if ("q" in updates) setQueryDraft(String(updates.q ?? ""));
-    const query = updatedCatalogQuery(paramsKey, updates, resetPage);
-    if (query === paramsKey) return;
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  }, [paramsKey, pathname, router, setQueryDraft]);
+    // Commit against the latest address, including a preceding change before React repaints.
+    const current = window.location.search.slice(1);
+    const query = updatedCatalogQuery(current, updates, resetPage);
+    if (query === current) return;
+    const url = query ? `${pathname}?${query}` : pathname;
+    if (correct) window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
+  }, [pathname, setQueryDraft]);
 
   const toggleListParam = useCallback((key: string, value: string) => {
-    const current = readCatalogList(new URLSearchParams(paramsKey), key);
+    const current = readCatalogList(new URLSearchParams(window.location.search), key);
     replaceParams({ [key]: current.includes(value) ? current.filter((item) => item !== value) : [...current, value] });
-  }, [paramsKey, replaceParams]);
+  }, [replaceParams]);
 
   const clearFilters = useCallback(() => {
     const filterParams = JSON.parse(filterParamsKey) as string[];
@@ -123,8 +128,9 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
   }, [queryDraft, replaceParams]);
 
   const changePreference = useCallback((next: Partial<CatalogPreferences<TSort>>) => {
-    const value = { ...preferences, ...next };
-    setPreferences(value);
+    // Keep the URL-less entry bound to its original defaults on Back.
+    const value = { ...readCatalogPreferences(options.preferenceStorageKey, options.sortOptions,
+      options.defaultSort, options.defaultSortDirection ?? "desc"), ...next };
     writeBrowserStorage(options.preferenceStorageKey, JSON.stringify(value));
     replaceParams({
       ...(next.view ? { view: next.view } : {}),
@@ -132,7 +138,7 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
       ...(next.sort ? { sort: next.sort } : {}),
       ...(next.sortDirection ? { order: next.sortDirection } : {}),
     });
-  }, [options.preferenceStorageKey, preferences, replaceParams]);
+  }, [options, replaceParams]);
 
   const toggleGroup = useCallback((group: string, open: boolean) => {
     setExpandedGroups((current) => {
@@ -153,6 +159,7 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
     searchParams,
     paramsKey,
     preferences,
+    preferencesReady: loadedPreferenceKey === options.preferenceStorageKey,
     expandedGroups,
     mobileFiltersOpen,
     setMobileFiltersOpen,

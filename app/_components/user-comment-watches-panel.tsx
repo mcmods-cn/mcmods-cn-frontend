@@ -84,13 +84,13 @@ export function UserCommentWatchesPanel({ token }: { token: string }) {
           <p className="mt-1 text-sm text-[var(--muted)]">{t("commentWatches.description")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <select disabled={!!pending.size} className="field py-2" aria-label={t("commentWatches.filter")} value={filter} onChange={(event) => { setSelected([]); setCursors([""]); setFilter(event.target.value); }}>
+          <select disabled={!!pending.size} className="field" aria-label={t("commentWatches.filter")} value={filter} onChange={(event) => { setSelected([]); setCursors([""]); setFilter(event.target.value); }}>
             <option value="all">{t("commentWatches.all")}</option>
             <option value="unread">{t("commentWatches.unread")}</option>
             <option value="unavailable">{t("social.unavailableWatches")}</option>
             <option value="muted">{t("commentWatches.muted")}</option>
           </select>
-          <select disabled={!!pending.size} className="field py-2" aria-label={t("commentWatches.sort")} value={sort} onChange={(event) => { setSelected([]); setCursors([""]); setSort(event.target.value); }}>
+          <select disabled={!!pending.size} className="field" aria-label={t("commentWatches.sort")} value={sort} onChange={(event) => { setSelected([]); setCursors([""]); setSort(event.target.value); }}>
             <option value="activity">{t("commentWatches.sortActivity")}</option>
             <option value="created">{t("commentWatches.sortCreated")}</option>
             <option value="unread">{t("commentWatches.sortUnread")}</option>
@@ -134,7 +134,7 @@ export function UserCommentWatchesPanel({ token }: { token: string }) {
               <button className="button-secondary focus-ring px-3 py-2 text-sm" disabled={saving || !item.unreadCount} type="button" onClick={() => void updateWatch([item.id], () => markCommentWatchRead(item.id, token))}>{t("commentWatches.markRead")}</button>
               <label className="flex items-center gap-2 text-xs font-bold text-[var(--muted)]">
                 {t("commentWatches.mute")}
-                <select className="field py-2" disabled={saving} value={muteState.selection} onChange={(event) => {
+                <select className="field" disabled={saving} value={muteState.selection} onChange={(event) => {
                   const value = event.target.value;
                   if (value === "until" || value === "invalid") return;
                   void updateWatch([item.id], () => updateCommentWatchMute(item.id, value as "none" | "1h" | "24h" | "7d" | "forever", token));

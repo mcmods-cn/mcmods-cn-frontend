@@ -96,7 +96,7 @@ export function ToolsPlantUML() {
             </div>
             <textarea
               aria-label={t("tools.plantuml.editorTitle")}
-              className="min-h-0 flex-1 resize-none bg-transparent p-4 font-mono text-sm leading-6 outline-none"
+              className="m-1 min-h-0 flex-1 resize-none bg-transparent p-3 font-mono text-sm leading-6"
               spellCheck={false}
               value={source}
               onChange={(event) => setSource(event.target.value)}
@@ -113,7 +113,7 @@ export function ToolsPlantUML() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   alt={t("tools.plantuml.previewAlt")}
-                  className="mx-auto max-w-full rounded-lg border border-[var(--line)] bg-white p-4 shadow-sm"
+                  className="mx-auto max-w-full rounded-lg border border-[var(--line)] bg-white p-4"
                   key={previewUrl} onError={() => setFailed(previewUrl)} src={previewUrl}
                 />
               ) : (

@@ -138,12 +138,12 @@ function NetworkTab({ active, count, href, label }: { active: boolean; count?: n
 function UserConnectionCard({ item, onUnblock, unblocking }: { item: UserConnection; unblocking: boolean; onUnblock?: (item: UserConnection) => void }) {
   const { t } = useI18n();
   return (
-    <article className="flex min-w-0 items-center gap-3 rounded-lg border border-[var(--line)] p-4 transition hover:border-[var(--accent)]">
+    <article className="flex min-w-0 items-center gap-3 rounded-lg border border-[var(--line)] p-4 hover:border-[var(--accent)]">
       <Link className="focus-ring flex min-w-0 flex-1 items-center gap-4" href={`/user/${encodeURIComponent(item.id)}`}>
         <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--accent)] text-xl font-black text-[var(--on-accent)]">
           {item.avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img alt="" className="h-full w-full object-cover" src={item.avatarUrl} />
+            <img width={48} height={48} alt="" className="h-full w-full object-cover" src={item.avatarUrl} />
           ) : item.username.slice(0, 1).toUpperCase()}
         </span>
         <span className="min-w-0">

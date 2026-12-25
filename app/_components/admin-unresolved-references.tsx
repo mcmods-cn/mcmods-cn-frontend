@@ -1,5 +1,7 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
+import { AdminPanelHeading } from "./admin-navigation";
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -133,24 +135,24 @@ export function AdminUnresolvedReferences({ token }: { token: string }) {
 
   return <section className="surface overflow-hidden rounded-lg border border-[var(--line)]">
     <header className="border-b border-[var(--line)] p-5">
-      <h2 className="text-xl font-black">{t("admin.unresolved.title")}</h2>
+      <AdminPanelHeading className="text-xl font-semibold">{t("admin.unresolved.title")}</AdminPanelHeading>
       <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("admin.unresolved.description")}</p>
       <form className="mt-4 grid gap-2 lg:grid-cols-[minmax(0,1fr)_190px_170px_auto]" onSubmit={search}>
-        <input className="field" maxLength={64} minLength={2} type="search" value={query} placeholder={t("admin.unresolved.search")} onChange={(event) => setQuery(event.target.value)} />
-				<select className="field" value={type} onChange={(event) => { resetPagination(); setType(event.target.value); }}>
+        <label>{t("common.search")}<input name="q" autoComplete="off" className="field" maxLength={64} minLength={2} type="search" value={query} placeholder={t("admin.unresolved.search") + "…"} onChange={(event) => setQuery(event.target.value)} /></label>
+				<label>{t("adminUI.type")}<select name="type" className="field" value={type} onChange={(event) => { resetPagination(); setType(event.target.value); }}>
           <option value="">{t("admin.unresolved.allTypes")}</option>
           {referenceTypes.map((item) => <option key={item} value={item}>{unresolvedReferenceTypeLabel(item, t)}</option>)}
-        </select>
-				<select className="field" value={status} onChange={(event) => { resetPagination(); setStatus(event.target.value); }}>
+        </select></label>
+				<label>{t("admin.status")}<select name="status" className="field" value={status} onChange={(event) => { resetPagination(); setStatus(event.target.value); }}>
           {["pending", "resolved", "ignored", "all"].map((item) => <option key={item} value={item}>{t(`admin.unresolved.statuses.${item}`)}</option>)}
-        </select>
+        </select></label>
         <button className="button-primary focus-ring" type="submit">{t("common.search")}</button>
       </form>
     </header>
 
     {error ? <p className="m-5 rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]" role="alert">{error}</p> : null}
-    {error && <button className="button-secondary focus-ring m-5" disabled={loading} onClick={() => { setLoading(true); setRequestVersion(current => current + 1); }}>{t("common.retry")}</button>}
-    {referenceTypesError ? <div className="m-5"><p className="rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]" role="alert">{referenceTypesError}</p><button className="button-secondary focus-ring mt-3" disabled={referenceTypesLoading} type="button" onClick={() => setReferenceTypesAttempt((current) => current + 1)}>{t("common.retry")}</button></div> : null}
+    {error && <IconButton icon="refresh" label={t("common.retry")} disabled={loading} onClick={() => { setLoading(true); setRequestVersion(current => current + 1); }} />}
+    {referenceTypesError ? <div className="m-5"><p className="rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]" role="alert">{referenceTypesError}</p><IconButton icon="refresh" label={t("common.retry")} disabled={referenceTypesLoading} onClick={() => setReferenceTypesAttempt((current) => current + 1)} /></div> : null}
     {loading ? <p className="grid min-h-52 place-items-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
     {!loading && !result.items.length ? <p className="grid min-h-52 place-items-center text-sm text-[var(--muted)]">{t("admin.unresolved.empty")}</p> : null}
     {!loading && result.items.length ? <div className="overflow-x-auto">

@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "../ui/icon-button";
 import { apiRecord as record, apiText as stringValue, apiStringRecord as stringRecord } from "../../_lib/api-normalizers.ts";
 import { useEffect, useMemo, useId, type ReactNode, useState } from "react";
 import { catalogRegistryForKind } from "../../_lib/catalog-resource-identifiers";
@@ -74,7 +75,7 @@ export function LootTableVisualEditor({
 
   return <section className="min-w-0 rounded-lg border border-[var(--line)] bg-[var(--panel)] [overflow-wrap:anywhere] [&_input]:min-w-0 [&_select]:min-w-0 [&_button]:max-w-full">
     <header className="border-b border-[var(--line)] bg-[var(--panel-subtle)] p-5">
-      <h2 className="text-xl font-black">{t("resourceEditor.lootEditor.title")}</h2>
+      <h2 className="text-xl font-bold">{t("resourceEditor.lootEditor.title")}</h2>
       <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("resourceEditor.lootEditor.description")}</p>
     </header>
 
@@ -145,13 +146,13 @@ function LootPoolEditor({
   return <article className="min-w-0 rounded-lg border border-[var(--line)]">
     <header className="flex flex-wrap items-center justify-between gap-3 bg-[var(--panel-subtle)] px-4 py-3">
       <div>
-        <h3 className="font-black">{t("resourceEditor.lootEditor.pool", { number: poolIndex + 1 })}</h3>
+        <h3 className="font-bold">{t("resourceEditor.lootEditor.pool", { number: poolIndex + 1 })}</h3>
         <span className="text-xs font-bold text-[var(--muted)]">{t("resourceEditor.lootEditor.entryCount", { count: entries.length })}</span>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button aria-label={t("resourceEditor.lootEditor.moveUp")} className="button-secondary focus-ring px-3" disabled={poolIndex === 0} type="button" onClick={() => onMove(-1)}>↑</button>
-        <button aria-label={t("resourceEditor.lootEditor.moveDown")} className="button-secondary focus-ring px-3" type="button" onClick={() => onMove(1)}>↓</button>
-        <button className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={onRemove}>{t("common.delete")}</button>
+        <IconButton icon="up" label={t("resourceEditor.lootEditor.moveUp")} disabled={poolIndex === 0} onClick={() => onMove(-1)} />
+        <IconButton icon="down" label={t("resourceEditor.lootEditor.moveDown")} onClick={() => onMove(1)} />
+        <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={onRemove} />
       </div>
     </header>
     <div className="grid min-w-0 grid-cols-1 gap-4 border-t border-[var(--line)] p-4 md:grid-cols-2">
@@ -160,7 +161,7 @@ function LootPoolEditor({
     </div>
     <div className="space-y-3 border-t border-[var(--line)] p-2 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h4 className="font-black">{t("resourceEditor.lootEditor.entries")}</h4>
+        <h4 className="font-bold">{t("resourceEditor.lootEditor.entries")}</h4>
         <div className="flex flex-wrap gap-2">
           <button className="button-secondary focus-ring" type="button" onClick={() => updateEntries([...entries, defaultLootEntry("item")])}>+ {t("resourceEditor.lootEditor.addEntry")}</button>
           <button className="button-secondary focus-ring" type="button" onClick={() => updateEntries([...entries, defaultLootEntry("alternatives")])}>+ {t("resourceEditor.lootEditor.addGroup")}</button>
@@ -232,9 +233,9 @@ function LootEntryEditor({
     <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2">
       <strong className="text-sm">{t("resourceEditor.lootEditor.entry", { number: entryIndex + 1 })}</strong>
       <div className="flex gap-2">
-        <button aria-label={t("resourceEditor.lootEditor.moveUp")} className="button-secondary focus-ring px-2 py-1" disabled={entryIndex === 0} type="button" onClick={() => onMove(-1)}>↑</button>
-        <button aria-label={t("resourceEditor.lootEditor.moveDown")} className="button-secondary focus-ring px-2 py-1" type="button" onClick={() => onMove(1)}>↓</button>
-        <button className="button-secondary focus-ring px-2 py-1 text-[var(--red)]" type="button" onClick={onRemove}>{t("common.delete")}</button>
+        <IconButton icon="up" label={t("resourceEditor.lootEditor.moveUp")} disabled={entryIndex === 0} onClick={() => onMove(-1)} />
+        <IconButton icon="down" label={t("resourceEditor.lootEditor.moveDown")} onClick={() => onMove(1)} />
+        <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={onRemove} />
       </div>
     </header>
     <div className="grid min-w-0 grid-cols-1 gap-3 p-3 md:grid-cols-2 xl:grid-cols-4">
@@ -334,7 +335,7 @@ function LootResourceSelector({
         <span className="min-w-0 flex-1"><strong className="block truncate">{displayName || t("resourceEditor.unset")}</strong>{identifier ? <code className="block truncate text-[10px] font-normal text-[var(--muted)]">{tagPicker ? `#${identifier}` : identifier}</code> : null}</span>
         <span className="shrink-0 text-[var(--accent)]">{t("common.select")}</span>
       </button>
-      {identifier ? <button aria-label={t("common.delete")} className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={() => { setPickedResource(undefined); onSelect(""); }}>×</button> : null}
+      {identifier ? <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={() => { setPickedResource(undefined); onSelect(""); }} /> : null}
     </div>
     <ResourcePickerDialog
       allowUnresolved
@@ -391,7 +392,7 @@ function LootNumberProviderEditor({
   return <div className="grid min-w-0 grid-cols-1 gap-2 text-xs font-bold">
     <span>{label}</span>
     <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[140px_minmax(0,1fr)]">
-      <select className="field" value={mode} onChange={(event) => {
+      <select aria-label={label} className="field" value={mode} onChange={(event) => {
         const nextMode = event.target.value;
         setAdvanced(nextMode === "advanced");
         if (nextMode === "constant") onChange(finiteNumber(value, 1));
@@ -403,7 +404,7 @@ function LootNumberProviderEditor({
         <option value="binomial">{t("resourceEditor.lootEditor.providerTypes.binomial")}</option>
         <option value="advanced">{t("resourceEditor.lootEditor.providerTypes.advanced")}</option>
       </select>
-      {mode === "constant" ? <input className="field" inputMode="decimal" type="number" value={finiteNumber(value, 1)} onChange={(event) => onChange(finiteNumber(event.target.value, 0))} /> : null}
+      {mode === "constant" ? <input aria-label={label + " · " + t("resourceEditor.lootEditor.providerTypes.constant")} className="field" inputMode="decimal" type="number" value={finiteNumber(value, 1)} onChange={(event) => onChange(finiteNumber(event.target.value, 0))} /> : null}
       {mode === "uniform" ? <div className="grid grid-cols-2 gap-2"><input aria-label={t("resourceEditor.lootEditor.minimum")} className="field" inputMode="decimal" type="number" value={finiteNumber(provider.min, 0)} onChange={(event) => onChange({ ...provider, type: "minecraft:uniform", min: finiteNumber(event.target.value, 0) })} /><input aria-label={t("resourceEditor.lootEditor.maximum")} className="field" inputMode="decimal" type="number" value={finiteNumber(provider.max, 1)} onChange={(event) => onChange({ ...provider, type: "minecraft:uniform", max: finiteNumber(event.target.value, 0) })} /></div> : null}
       {mode === "binomial" ? <div className="grid grid-cols-2 gap-2"><input aria-label={t("resourceEditor.lootEditor.trials")} className="field" inputMode="numeric" type="number" value={finiteNumber(provider.n, 1)} onChange={(event) => onChange({ ...provider, type: "minecraft:binomial", n: finiteNumber(event.target.value, 0) })} /><input aria-label={t("resourceEditor.lootEditor.probability")} className="field" inputMode="decimal" max={1} min={0} step="any" type="number" value={finiteNumber(provider.p, 0.5)} onChange={(event) => onChange({ ...provider, type: "minecraft:binomial", p: finiteNumber(event.target.value, 0) })} /></div> : null}
     </div>

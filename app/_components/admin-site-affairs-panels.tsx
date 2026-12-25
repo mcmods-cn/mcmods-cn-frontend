@@ -1,11 +1,13 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { IconButton } from "./ui/icon-button";
+import { FormEvent, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import {
   canSubmitAboutDraft,
   isCurrentAboutDraftResponse,
 } from "../_lib/about-locale-editor";
+import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
 import { supportedLocales, useI18n } from "../_lib/i18n-provider";
 import {
   changelogDraftForLocale,
@@ -18,8 +20,41 @@ import {
   errorMessage,
   today,
 } from "./admin-governance-shared";
-import { useAdminDirty } from "./admin-navigation";
+import { updateAdminQuery, useAdminDirty, useAdminLanguage } from "./admin-navigation";
 import { MarkdownRenderer } from "./markdown-renderer";
+
+function useArticleScroll(key: string, loading = false) {
+  const offsets = useRef(new Map<string, number>());
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const field = ref.current;
+    if (!field || loading) return;
+    field.scrollTop = offsets.current.get(key) ?? 0;
+    // Capture scroll while this language still owns the textarea. A controlled
+    // value replacement can reset scrollTop before layout cleanup runs.
+    const remember = () => offsets.current.set(key, field.scrollTop);
+    field.addEventListener("scroll", remember);
+    return () => field.removeEventListener("scroll", remember);
+  }, [key, loading]);
+  return ref;
+}
+
+type ArticleText = { title: string; bodyMarkdown: string };
+
+function ArticleReference({ active, articles }: { active: string; articles: Record<string, ArticleText | undefined> }) {
+  const { t } = useI18n();
+  const reference = supportedLocales.find(item => item.code !== active &&
+    (articles[item.code]?.title.trim() || articles[item.code]?.bodyMarkdown.trim()));
+  if (!reference) return null;
+  const text = articles[reference.code]!;
+  return <details className="text-sm">
+    <summary>{t("adminUI.reference")} · {reference.label}</summary>
+    <div lang={reference.code} tabIndex={0} className="mt-2 max-h-56 overflow-auto rounded-md bg-[var(--panel-subtle)] p-3 wrap-anywhere">
+      <strong>{text.title}</strong>
+      <p className="mt-2 whitespace-pre-wrap">{text.bodyMarkdown}</p>
+    </div>
+  </details>;
+}
 
 type AboutDraft = {
   locale: string;
@@ -30,7 +65,9 @@ type AboutDraft = {
 };
 export function AboutAdminPanel({ token }: { token: string }) {
   const { locale: currentLocale, t } = useI18n();
-  const [locale, setLocale] = useState<string>(currentLocale);
+  const localePanel = useId();
+  const [address, navigate] = useAdminLanguage(currentLocale);
+  const [locale, setLocale] = useState<string>(address);
   const [draft, setDraft] = useState<AboutDraft>();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -42,6 +79,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
   const selectedLocale = useRef(locale);
   const [drafts, setDrafts] = useState<Record<string, AboutDraft>>({});
   const [original, setOriginal] = useState<AboutDraft>();
+  const [loaded, setLoaded] = useState<Record<string, ArticleText>>({});
   const bases = useRef(new Map<string, AboutDraft>());
   const [remote, setRemote] = useState<AboutDraft>();
   const [conflict, setConflict] = useState(false);
@@ -93,6 +131,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
         }
         const local = drafts[requestedLocale];
         setOriginal(value);
+        setLoaded(state => ({ ...state, [requestedLocale]: value }));
         setDraft(local ?? value);
         if (local && value.revision !== local.revision) { setRemote(value); setConflict(true); }
         setLoadError("");
@@ -119,7 +158,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
     },
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     selectedLocale.current = locale;
     const controller = new AbortController();
     const requestGeneration = ++loadGeneration.current;
@@ -145,11 +184,13 @@ export function AboutAdminPanel({ token }: { token: string }) {
     if (clearMessage) setMessage("");
   }
 
+  const article = useArticleScroll(locale, loading);
   function changeLocale(nextLocale: string) {
-    selectedLocale.current = nextLocale;
     prepareLoad(true);
     setLocale(nextLocale);
   }
+  // Keep every field on the same language snapshot, including history navigation.
+  if (address !== locale && !saving) changeLocale(address);
 
   function retryLoad() {
     prepareLoad(true);
@@ -174,6 +215,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
         },
         token,
       );
+      setLoaded(state => ({ ...state, [saveDraft.locale]: saveDraft }));
       bases.current.delete(saveDraft.locale);
       setDrafts(previous => { const next = { ...previous }; delete next[saveDraft.locale]; return next; });
       if (selectedLocale.current === saveDraft.locale) {
@@ -207,13 +249,8 @@ export function AboutAdminPanel({ token }: { token: string }) {
         <Notice text={t("common.loading")} />
       ) : null}
       {loadError ? (
-        <button
-          className="button-secondary focus-ring mt-3"
-          type="button"
-          onClick={retryLoad}
-        >
-          {t("common.retry")}
-        </button>
+        <IconButton icon="refresh" label={t("common.retry")}
+          onClick={retryLoad} />
       ) : null}
       {Object.keys(drafts).length > 0 && <p>{t("admin.ai.localDraft")} · {Object.keys(drafts).join(", ")}</p>}
       {conflict && draft && <CompareDraft current={draft} latest={remote}
@@ -228,26 +265,17 @@ export function AboutAdminPanel({ token }: { token: string }) {
           } : remote);
           setConflict(false); setRemote(undefined); setMessage("");
         }} />}
-      <div className="mt-5 flex flex-wrap gap-2">
-        <select
-          className="field w-auto"
-          value={locale}
-          disabled={saving} onChange={(event) => changeLocale(event.target.value)}
-        >
-          {supportedLocales.map((item) => (
-            <option key={item.code} value={item.code}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-        <button
-          className="button-secondary focus-ring"
+      <CompactLocaleTabs panelId={localePanel} defaultLocale="zh-CN" disabled={saving} onChange={navigate}
+        value={supportedLocales.find(item => item.code === locale)?.code ?? currentLocale}
+        locales={supportedLocales.map(item => {
+          const local = drafts[item.code] ?? loaded[item.code];
+          return { ...item, complete: !!(local?.title.trim() && local.bodyMarkdown.trim()),
+            hint: drafts[item.code] ? t("interaction.unsaved") : loaded[item.code] === undefined ? t("editorFlow.translationUnknown") : undefined };
+        })}>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <IconButton icon="eye" label={t("admin.governance.preview")} pressed={preview}
           disabled={!canEdit}
-          type="button"
-          onClick={() => setPreview((value) => !value)}
-        >
-          {t("admin.governance.preview")}
-        </button>
+          onClick={() => setPreview((value) => !value)} />
         <button
           className="button-secondary focus-ring"
           disabled={!canEdit || conflict}
@@ -265,30 +293,23 @@ export function AboutAdminPanel({ token }: { token: string }) {
           {t("admin.governance.publish")}
         </button>
       </div>
-      <input
-        className="field mt-4"
-        disabled={!canEdit}
-        value={draft?.title || ""}
-        onChange={(event) =>
-          change(draft ? { ...draft, title: event.target.value } : draft)
-        }
-        placeholder={t("admin.governance.titleField")}
-      />
-      <textarea
-        className="field mt-4 min-h-[420px] font-mono"
-        disabled={!canEdit}
-        value={draft?.bodyMarkdown || ""}
-        onChange={(event) =>
-          change(
-            draft ? { ...draft, bodyMarkdown: event.target.value } : draft,
-          )
-        }
-      />
+      <div className="mt-4 grid gap-3">
+        <ArticleReference active={locale} articles={{ ...loaded, ...drafts }} />
+        <label className="grid gap-2 text-sm font-semibold">{t("admin.governance.titleField")}
+          <input name="title" className="field" lang={locale} disabled={!canEdit} value={draft?.title || ""}
+            onChange={event => change(draft ? { ...draft, title: event.target.value } : draft)} />
+        </label>
+        <label className="grid gap-2 text-sm font-semibold">{t("editorFlow.bodyField")}
+          <textarea key={locale} ref={article} name="body" className="field min-h-56 font-mono" lang={locale} disabled={!canEdit}
+            value={draft?.bodyMarkdown || ""} onChange={event => change(draft ? { ...draft, bodyMarkdown: event.target.value } : draft)} />
+        </label>
+      </div>
       {preview && draft ? (
         <div className="markdown-preview mt-5 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
           <MarkdownRenderer emptyText="" markdown={draft.bodyMarkdown} />
         </div>
       ) : null}
+      </CompactLocaleTabs>
     </section>
   );
 }
@@ -324,7 +345,9 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
     Record<string, ChangelogLocaleDraft>
   >({});
   const [baseUpdatedAt, setBaseUpdatedAt] = useState("");
-  const [locale, setLocale] = useState<string>(currentLocale);
+  const localePanel = useId();
+  const [address, navigate] = useAdminLanguage(currentLocale);
+  const [locale, setLocale] = useState<string>(address);
   const [date, setDate] = useState(today());
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -398,7 +421,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
     const item = entry?.item ?? target;
     const language = entry?.locale ?? locale;
     const value = changelogDraftForLocale(item?.translations ?? {}, language, entry?.drafts);
-    setEditingItem(item); setLocale(language);
+    setEditingItem(item); setLocale(language); updateAdminQuery({ lang: language }, true);
     setLocaleDrafts(entry?.drafts ?? {});
     setBaseUpdatedAt(item?.updatedAt ?? "");
     setDate(entry?.date ?? item?.changeDate.slice(0, 10) ?? today());
@@ -424,6 +447,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
     setTitle(value.title); setBody(value.bodyMarkdown); setPublish(value.publish);
     setRemote(undefined); setConflict(false); setMessage("");
   }
+  const article = useArticleScroll(key + ":" + locale);
   function changeChangelogLocale(nextLocale: string) {
     const switched = switchChangelogLocaleDraft({
       currentDraft: { bodyMarkdown: body, publish, title },
@@ -438,6 +462,8 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
     setTitle(switched.nextDraft.title);
     setBody(switched.nextDraft.bodyMarkdown);
   }
+  // Keep every field on the same language snapshot, including history navigation.
+  if (address !== locale && !saving) changeChangelogLocale(address);
   async function save(event: FormEvent) {
     event.preventDefault();
     if (savePending.current || conflict || comparing) return;
@@ -478,6 +504,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
         };
         setEditingItem(item);
         setBaseUpdatedAt(item.updatedAt);
+        updateAdminQuery({ lang: nextLocale }, true);
         setLocale(nextLocale);
         setTitle(remaining[nextLocale].title);
         setBody(remaining[nextLocale].bodyMarkdown);
@@ -492,6 +519,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
         const initial = changelogDraftForLocale({}, fresh?.locale ?? locale, fresh?.drafts);
         setEditingItem(undefined); setBaseUpdatedAt("");
         setStored(previous => { const next = { ...previous }; delete next.new; return next; });
+        updateAdminQuery({ lang: fresh?.locale ?? locale }, true);
         setLocale(fresh?.locale ?? locale); setLocaleDrafts(fresh?.drafts ?? {}); setDate(fresh?.date ?? today());
         setTitle(initial.title); setBody(initial.bodyMarkdown); setPublish(initial.publish);
       }
@@ -543,9 +571,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
           {pageError ? (
             <div>
               <p role="alert">{pageError}</p>
-              <button className="button-secondary focus-ring" type="button" onClick={() => void load()}>
-                {t("common.retry")}
-              </button>
+              <IconButton icon="refresh" label={t("common.retry")} onClick={() => void load()} />
             </div>
           ) : null}
           {page.items.map((item) => (
@@ -593,7 +619,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
             <input
               className="field w-auto"
               required
-              type="date"
+              type="date" name="date" aria-label={t("editorFlow.changeDate")}
               value={date}
               onChange={(event) => setDate(event.target.value)}
             />
@@ -604,31 +630,25 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
             >
               {t("admin.governance.today")}
             </button>
-            <select
-              className="field w-auto"
-              value={locale}
-              onChange={(event) => changeChangelogLocale(event.target.value)}
-            >
-              {supportedLocales.map((item) => (
-                <option key={item.code} value={item.code}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
           </div>
-          <input
-            className="field"
-            required
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder={t("admin.governance.titleField")}
-          />
-          <textarea
-            className="field min-h-72 font-mono"
-            required
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
-          />
+          <CompactLocaleTabs panelId={localePanel} defaultLocale="zh-CN" onChange={navigate}
+            value={supportedLocales.find(item => item.code === locale)?.code ?? currentLocale}
+            locales={supportedLocales.map(item => {
+              const local = changelogDraftForLocale(editingItem?.translations ?? {}, item.code, pendingDrafts);
+              return { ...item, complete: !!local.title.trim() && !!local.bodyMarkdown.trim(),
+                hint: pendingDrafts[item.code] ? t("interaction.unsaved") : undefined };
+            })}>
+          <div className="grid min-w-0 gap-3">
+            <ArticleReference active={locale} articles={{ ...editingItem?.translations, ...pendingDrafts }} />
+            <label className="grid gap-2 text-sm font-semibold">{t("admin.governance.titleField")}
+              <input className="field" required name="title" lang={locale} value={title} onChange={event => setTitle(event.target.value)} />
+            </label>
+            <label className="grid gap-2 text-sm font-semibold">{t("editorFlow.bodyField")}
+              <textarea key={key + ":" + locale} ref={article} className="field min-h-56 font-mono" name="body" lang={locale} required
+                value={body} onChange={event => setBody(event.target.value)} />
+            </label>
+          </div>
+          </CompactLocaleTabs>
           <label className="flex gap-2 font-bold">
             <input
               checked={publish}
@@ -638,13 +658,8 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
             {t("admin.governance.publish")}
           </label>
           <div className="flex gap-2">
-            <button
-              className="button-secondary focus-ring"
-              type="button"
-              onClick={() => setPreview((value) => !value)}
-            >
-              {t("admin.governance.preview")}
-            </button>
+            <IconButton icon="eye" label={t("admin.governance.preview")} pressed={preview}
+              onClick={() => setPreview((value) => !value)} />
             <button className="button-primary focus-ring" disabled={conflict || comparing} type="submit">
               {editingItem ? t("common.save") : t("common.create")}
             </button>

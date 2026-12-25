@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "../ui/icon-button";
 import { findLocalizationVersion } from "../../_lib/content-language";
 import { recipeMutationLocalizations, useRecipeLocalizations } from "./use-recipe-localizations";
 import { useEditorWrite } from "./use-editor-write";
@@ -350,7 +351,7 @@ export function RecipeTemplateEditor({
 
   return (
     <fieldset disabled={saving || deleting || uploading} className="grid min-w-0 gap-5">
-      <ContentLanguageSwitcher
+      <ContentLanguageSwitcher defaultLocale={contentDefaultLocale} dirtyLocales={dirtyLocales}
         labels={{ title: labels.localization }}
         value={activeLocale}
         versions={versions}
@@ -358,7 +359,7 @@ export function RecipeTemplateEditor({
       />
 
       <section className="surface grid gap-4 rounded-lg border border-[var(--line)] p-4">
-        <h2 className="text-lg font-black">{labels.localization}</h2>
+        <h2 className="text-lg font-bold">{labels.localization}</h2>
         <label className="grid gap-2 text-sm font-bold">
           {labels.localizedName}
           <input
@@ -386,7 +387,7 @@ export function RecipeTemplateEditor({
       </section>
 
       <section className="surface grid gap-4 rounded-lg border border-[var(--line)] p-4">
-        <h2 className="text-lg font-black">{labels.invariantSettings}</h2>
+        <h2 className="text-lg font-bold">{labels.invariantSettings}</h2>
         <label className="grid gap-2 text-sm font-bold">
           {labels.templateKey}
           <input
@@ -397,7 +398,7 @@ export function RecipeTemplateEditor({
           />
         </label>
         <fieldset className="grid gap-3 rounded-lg border border-[var(--line)] p-3">
-          <legend className="px-1 text-sm font-black">{labels.background}</legend>
+          <legend className="px-1 text-sm font-bold">{labels.background}</legend>
           <div className="flex flex-wrap items-center gap-2">
             <label
               className={`button-secondary focus-ring cursor-pointer ${uploading ? "pointer-events-none opacity-60" : ""}`}
@@ -412,19 +413,13 @@ export function RecipeTemplateEditor({
               />
             </label>
             {draft.backgroundFileId || draft.backgroundUrl || backgroundPreview ? (
-              <button
-                className="button-secondary focus-ring text-[var(--red)]"
-                disabled={uploading}
-                type="button"
-                onClick={removeBackground}
-              >
-                {labels.removeBackground}
-              </button>
+              <IconButton icon="trash" tone="danger" label={labels.removeBackground} disabled={uploading}
+                onClick={removeBackground} />
             ) : null}
           </div>
         </fieldset>
         <fieldset className="grid gap-3 rounded-lg border border-[var(--line)] p-3">
-          <legend className="px-1 text-sm font-black">{labels.canvas}</legend>
+          <legend className="px-1 text-sm font-bold">{labels.canvas}</legend>
           <div className="grid gap-3 sm:grid-cols-3">
             <NumberField
               label={labels.canvasWidth}
@@ -451,14 +446,14 @@ export function RecipeTemplateEditor({
       <section className="surface rounded-lg border border-[var(--line)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-black">{labels.slotPalette}</h2>
+            <h2 className="text-lg font-bold">{labels.slotPalette}</h2>
             <p className="mt-1 text-sm text-[var(--muted)]">{labels.addSlotHint}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {(["input", "output", "catalyst"] as const).map((role) => (
               <button
                 aria-pressed={newSlotRole === role}
-                className={`focus-ring rounded-md border px-3 py-2 text-sm font-black ${newSlotRole === role ? roleButtonClass(role) : "border-[var(--line)] bg-[var(--panel-subtle)]"}`}
+                className={`focus-ring rounded-md border px-3 py-2 text-sm font-bold ${newSlotRole === role ? roleButtonClass(role) : "border-[var(--line)] bg-[var(--panel-subtle)]"}`}
                 key={role}
                 type="button"
                 onClick={() => setNewSlotRole(role)}
@@ -494,7 +489,7 @@ export function RecipeTemplateEditor({
             {draft.slots.map((slot, index) => (
               <button
                 aria-label={`${roleLabel(slot.role, labels)} ${slot.slotKey}`}
-                className={`absolute touch-none border-2 shadow-sm ${slotClass(slot.role, index === selectedSlot)}`}
+                className={`absolute touch-none border-2 ${slotClass(slot.role, index === selectedSlot)}`}
                 key={`${slot.ordinal}:${index}`}
                 style={rectStyle(slot.rect, draft.canvas.width, draft.canvas.height)}
                 title={slot.slotKey}
@@ -524,7 +519,7 @@ export function RecipeTemplateEditor({
                 }}
                 onPointerDown={(event) => beginPointer(event, index, "move")}
               >
-                <span className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden text-[9px] font-black leading-none text-white [text-shadow:0_1px_2px_#000]">
+                <span className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden text-[9px] font-bold leading-none text-white [text-shadow:0_1px_2px_#000]">
                   {index + 1}
                 </span>
                 <span
@@ -539,7 +534,7 @@ export function RecipeTemplateEditor({
       </section>
 
       <section className="surface rounded-lg border border-[var(--line)] p-4">
-        <h2 className="text-lg font-black">{labels.slots}</h2>
+        <h2 className="text-lg font-bold">{labels.slots}</h2>
         {!activeSlot ? (
           <p className="mt-4 rounded-lg border border-dashed border-[var(--line)] p-6 text-center text-sm text-[var(--muted)]">
             {labels.emptySlots}
@@ -606,13 +601,7 @@ export function RecipeTemplateEditor({
               value={activeSlot.rect.height}
               onChange={(value) => updateSlotRect(selectedSlot, "height", value)}
             />
-            <button
-              className="button-secondary focus-ring justify-self-start text-[var(--red)] md:col-span-2 xl:col-span-4"
-              type="button"
-              onClick={() => removeSlot(selectedSlot)}
-            >
-              {labels.removeSlot}
-            </button>
+            <IconButton icon="trash" tone="danger" label={labels.removeSlot} onClick={() => removeSlot(selectedSlot)} />
           </div>
         )}
       </section>

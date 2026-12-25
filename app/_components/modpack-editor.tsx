@@ -30,7 +30,9 @@ import { FileDropZone } from "./file-drop-zone";
 import { ReviewLockGate } from "./review-edit-lock";
 import { CompatibilityEditor, fallbackMinecraftConfig, ModLinkEditor } from "./editor/project-fields";
 import { ModResourcePickerDialog } from "./editor/mod-resource-picker";
-import { SquareImageCropDialog } from "./square-image-crop-dialog";
+import { ProjectIconField } from "./editor/project-icon-field";
+import { Button } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
 import { ToolsPlayground } from "./tools-playground";
 import { useAutoDraft } from "../_lib/use-auto-draft";
 import { mergeImported } from "../_lib/editor-merge.mts";
@@ -113,7 +115,6 @@ function ModpackEditorForm({
   const [message, setMessage] = useState("");
   const [changeReason, setChangeReason] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [iconCropFile, setIconCropFile] = useState<File>();
   const automaticImportRef = useRef(false);
   const loadedEditorKey = useRef("");
   const [recordLoaded, setRecordLoaded] = useState(!siteId);
@@ -123,8 +124,7 @@ function ModpackEditorForm({
     stableDraft,
     iconFileId,
     restoreIcon,
-    uploadIcon,
-    iconPreviewUrl,
+    iconField,
     setIconPreviewUrl,
     iconUploading,
     uploadGallery,
@@ -222,7 +222,7 @@ function ModpackEditorForm({
     iconUploading ||
     galleryUploading ||
     markdownUploading;
-  const { challenge, dismissChallenge, submitting, persistSubmission } = useProjectSubmission<CreateModpackPayload>({
+  const { challenge, dismissChallenge, submitting, persistSubmission, review, iconIssue, clearIconIssue } = useProjectSubmission<CreateModpackPayload>({
     siteId,
     token,
     completeDraft: autoDraft.completeDraft,
@@ -291,28 +291,26 @@ function ModpackEditorForm({
       />
     );
 
-  const submitButton = (
-    <button className="button-primary focus-ring" disabled={submitting || blocked} type="submit">
-      {submitting ? t("mods.submission.actions.submitting") : t("common.save")}
-    </button>
-  );
+  const submitButton = <Button type="submit" variant="primary" busy={submitting} disabled={blocked || review.waiting}>
+    {t("common.save")}
+  </Button>;
   const editor = (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <form
         onInputCapture={autoDraft.markEdited}
-        className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6"
+        className="editor-form mx-auto max-w-7xl px-4 py-6 lg:px-6"
         onSubmit={submit}
       >
         <fieldset disabled={submitting || Boolean(challenge)} className="min-w-0">
           <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
             <div>
               <Link
-                className="text-sm font-bold text-[var(--accent)] hover:underline"
+                className="target-link text-sm font-bold text-[var(--accent)] hover:underline"
                 href={siteId ? `/modpacks/${siteId}` : "/modpacks"}
               >
                 {t("modpacks.detail.back")}
               </Link>
-              <h1 className="mt-2 text-3xl font-black">
+              <h1 className="mt-2">
                 {t(siteId ? "modpacks.editor.editTitle" : "modpacks.editor.createTitle")}
               </h1>
             </div>
@@ -332,7 +330,7 @@ function ModpackEditorForm({
               {submitButton}
             </div>
           </header>
-          <ProjectImportState state={importState} />
+          <ProjectImportState state={importState} origin={siteId ? undefined : draft.submissionMethod} />
 
           <FormSection title={t("mods.submission.sections.identity")}>
             <div className="grid gap-4 md:grid-cols-2">
@@ -410,34 +408,8 @@ function ModpackEditorForm({
                 onChange={(event) => setDraft({ ...draft, summary: event.target.value })}
               />
             </Field>
-            <div className="mt-4 flex items-center gap-4">
-              <div className="grid h-28 w-28 place-items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]">
-                {draft.iconUrl ? (
-                  <FilePreview
-                    token={token}
-                    alt={t("mods.submission.fields.icon")}
-                    className="h-full w-full object-contain"
-                    fileId={iconFileId}
-                    source={iconPreviewUrl}
-                  />
-                ) : (
-                  "?"
-                )}
-              </div>
-              <label className="button-secondary focus-ring cursor-pointer">
-                {iconUploading ? t("mods.submission.actions.uploadingIcon") : t("mods.submission.actions.uploadIcon")}
-                <input
-                  accept="image/*"
-                  className="sr-only"
-                  type="file"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    if (file) setIconCropFile(file);
-                  }}
-                />
-              </label>
-            </div>
+            <ProjectIconField {...iconField} external={!siteId && draft.submissionMethod !== "manual"}
+              issue={iconIssue} onClear={clearIconIssue} blocked={blocked || review.waiting} />
           </FormSection>
 
           <PackClassification draft={draft} setDraft={setDraft} minecraftConfig={minecraftConfig} />
@@ -469,12 +441,12 @@ function ModpackEditorForm({
               + {t("modpacks.editor.selectMods")}
             </button>
           </FormSection>
-          <FormSection title={t("mods.submission.sections.body")}>
+          <FormSection headingId="modpack-editor-heading" title={t("mods.submission.sections.body")}>
             <ToolsPlayground
               embedded
               onBusyChange={setMarkdownUploading}
               documentId={`modpack:${siteId || "draft"}:body`}
-              editorTitle={t("mods.submission.sections.body")}
+              labelledBy="modpack-editor-heading"
               value={draft.bodyMarkdown}
               onChange={(bodyMarkdown) => setDraft({ ...draft, bodyMarkdown })}
             />
@@ -492,26 +464,22 @@ function ModpackEditorForm({
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               {draft.galleryImages.map((image, index) => (
                 <div className="rounded-lg border border-[var(--line)] p-2" key={`${image.fileId}-${index}`}>
+                  <FilePreview token={token} fileId={image.fileId} source={image.url} alt={image.name || "Gallery"}
+                    className="aspect-video w-full rounded-lg object-cover" />
                   <span className="block truncate text-sm">{image.name}</span>
-                  <button
-                    className="mt-2 text-sm font-bold text-[var(--red)]"
-                    type="button"
-                    onClick={() =>
+                  <IconButton icon="trash" tone="danger" label={t("common.delete") + " · " + (image.name || index + 1)} onClick={() => window.confirm(t("editorFlow.confirmDelete")) &&
                       setDraft((current) => ({
                         ...current,
                         galleryImages: current.galleryImages.filter((_, itemIndex) => itemIndex !== index),
                       }))
-                    }
-                  >
-                    {t("common.delete")}
-                  </button>
+                    } />
                 </div>
               ))}
             </div>
           </FormSection>
           {siteId ? (
             <FormSection title={t("mods.submission.changeReason")}>
-              <textarea
+              <textarea aria-label={t("mods.submission.changeReason")}
                 className="field min-h-24"
                 value={changeReason}
                 onChange={(event) => setChangeReason(event.target.value)}
@@ -524,17 +492,7 @@ function ModpackEditorForm({
               {message}
             </p>
           ) : null}
-          <div className="flex justify-end">{submitButton}</div>
-          <SquareImageCropDialog
-            file={iconCropFile}
-            minimumSize={128}
-            outputSizes={[128]}
-            onCancel={() => setIconCropFile(undefined)}
-            onConfirm={(output) => {
-              setIconCropFile(undefined);
-              void uploadIcon(output);
-            }}
-          />
+          <div className="editor-actions">{review.controls}{submitButton}</div>
           <ModResourcePickerDialog
             open={pickerOpen}
             token={token}
@@ -593,7 +551,7 @@ function ModRows({
           className="flex min-w-0 items-center gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3"
           key={`${mod.provider}-${mod.providerProjectId}-${mod.identifier}-${index}`}
         >
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded bg-[var(--panel)] font-black">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded bg-[var(--panel)] font-bold">
             {mod.iconUrl ? (
               <Image alt="" className="h-10 w-10 object-contain" height={40} src={mod.iconUrl} width={40} />
             ) : mod.modPublicId ? (
@@ -623,14 +581,8 @@ function ModRows({
               </label>
             ))}
           </span>
-          <button
-            aria-label={`${t("common.delete")} ${mod.modName || mod.identifier || mod.providerProjectId || mod.fileName || ""}`}
-            className="font-bold text-[var(--red)]"
-            type="button"
-            onClick={() => onRemove(index)}
-          >
-            ×
-          </button>
+          <IconButton icon="trash" tone="danger" label={`${t("common.delete")} ${mod.modName || mod.identifier || mod.providerProjectId || mod.fileName || ""}`}
+            onClick={() => window.confirm(t("editorFlow.confirmDelete")) && onRemove(index)} />
         </div>
       ))}
     </div>
@@ -783,7 +735,7 @@ function PackClassification({
         />
       </div>
       <div className="mt-4">
-        <h3 className="mb-2 font-black">{t("modpacks.editor.categories")}</h3>
+        <h3 className="mb-2 font-bold">{t("modpacks.editor.categories")}</h3>
         <div className="grid gap-2 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 sm:grid-cols-2 lg:grid-cols-4">
           {modpackCategoryOptions.map((category) => (
             <label className="flex items-center gap-2 text-sm" key={category}>

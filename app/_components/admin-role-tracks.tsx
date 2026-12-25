@@ -1,4 +1,5 @@
 "use client";
+import { IconButton } from "./ui/icon-button";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import type { RoleTrack } from "../_lib/community-api";
@@ -134,7 +135,7 @@ export function RoleTracksPanel({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h3 className="text-lg font-bold">{selectedCode ? t("admin.roleTracks.editTrack") : t("admin.roleTracks.newTrack")}</h3><p className="text-sm text-[var(--muted)]">{t("admin.roleTracks.orderHint")}</p></div>
             <div className="flex gap-2">
-              {selectedCode ? <button className="button-secondary focus-ring border-red-600 text-red-600" disabled={saving} type="button" onClick={() => void deleteTrack()}>{t("common.delete")}</button> : null}
+              {selectedCode ? <IconButton icon="trash" label={t("common.delete")} tone="danger" disabled={saving} onClick={() => void deleteTrack()} /> : null}
               <button className="button-primary focus-ring" disabled={saving} type="button" onClick={() => void saveTrack()}>{t("common.save")}</button>
             </div>
           </div>
@@ -147,10 +148,16 @@ export function RoleTracksPanel({
             <div className="flex items-center justify-between gap-3"><h4 className="font-bold">{t("admin.roleTracks.orderedRoles")}</h4><button className="button-secondary focus-ring" type="button" onClick={() => setDraft((current) => ({ ...current, roles: [...current.roles, ""] }))}>{t("admin.roleTracks.addRole")}</button></div>
             <div className="mt-3 grid gap-2">
               {draft.roles.map((role, index) => (
-                <div key={`${index}-${role}`} className="grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--line)] py-2">
+                <div key={`${index}-${role}`} className="grid grid-cols-[36px_minmax(0,1fr)] sm:grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--line)] py-2">
                   <span className="text-center font-mono text-sm text-[var(--muted)]">{index + 1}</span>
-                  <select className="field" value={role} onChange={(event) => updateRoleAt(index, event.target.value)}><option value="">{t("admin.roleTracks.selectRole")}</option>{catalog.roles.map((item) => <option key={item.code} value={item.code}>{item.name || item.code} ({item.code})</option>)}</select>
-                  <div className="flex gap-1"><button className="button-secondary focus-ring px-3" disabled={index === 0} title={t("admin.roleTracks.moveUp")} type="button" onClick={() => moveRole(index, -1)}>↑</button><button className="button-secondary focus-ring px-3" disabled={index === draft.roles.length - 1} title={t("admin.roleTracks.moveDown")} type="button" onClick={() => moveRole(index, 1)}>↓</button><button className="button-secondary focus-ring px-3" title={t("common.delete")} type="button" onClick={() => setDraft((current) => ({ ...current, roles: current.roles.filter((_, itemIndex) => itemIndex !== index) }))}>×</button></div>
+                  <select className="field" aria-label={t("admin.roleTracks.selectRole") + " " + (index + 1)} value={role} onChange={(event) => updateRoleAt(index, event.target.value)}><option value="">{t("admin.roleTracks.selectRole")}</option>{catalog.roles.map((item) => <option key={item.code} value={item.code}>{item.name || item.code} ({item.code})</option>)}</select>
+                  <div className="col-start-2 flex gap-2 sm:col-start-auto">
+                    <IconButton icon="up" disabled={index === 0} label={t("admin.roleTracks.moveUp") + " · " + (index + 1)} onClick={() => moveRole(index, -1)} />
+                    <IconButton icon="down" disabled={index === draft.roles.length - 1} label={t("admin.roleTracks.moveDown") + " · " + (index + 1)} onClick={() => moveRole(index, 1)} />
+                    <IconButton icon="trash" tone="danger" label={t("common.delete") + " · " + (role || index + 1)} onClick={() => {
+                      if (!role || window.confirm(t("admin.flow.remove", { code: role }))) setDraft(current => ({ ...current, roles: current.roles.filter((_, i) => i !== index) }));
+                    }} />
+                  </div>
                 </div>
               ))}
             </div>
@@ -160,8 +167,8 @@ export function RoleTracksPanel({
             <h4 className="font-bold">{t("admin.roleTracks.quickAdjust")}</h4>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.roleTracks.quickAdjustDescription")}</p>
             <div className="mt-3 grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
-              <select className="field" value={selectedUser} onChange={(event) => setChosenUser(options.find((item) => item.id === event.target.value))}><option value="">{t("admin.roleTracks.selectUser")}</option>{options.map((item) => <option key={item.id} value={item.id}>{item.username} (UID {item.id})</option>)}</select>
-              <select className="field" value={selectedTrack} onChange={(event) => setSelectedTrack(event.target.value)}><option value="">{t("admin.roleTracks.selectTrack")}</option>{tracks.map((track) => <option key={track.code} value={track.code}>{track.name}</option>)}</select>
+              <label>{t("admin.username")}<select name="user" className="field" value={selectedUser} onChange={(event) => setChosenUser(options.find((item) => item.id === event.target.value))}><option value="">{t("admin.roleTracks.selectUser")}</option>{options.map((item) => <option key={item.id} value={item.id}>{item.username} (UID {item.id})</option>)}</select></label>
+              <label>{t("admin.roleTracks.selectTrack")}<select name="track" className="field" value={selectedTrack} onChange={(event) => setSelectedTrack(event.target.value)}><option value="">{t("admin.roleTracks.selectTrack")}</option>{tracks.map((track) => <option key={track.code} value={track.code}>{track.name}</option>)}</select></label>
               <button className="button-primary focus-ring" disabled={saving || !selectedUser || !selectedTrack} type="button" onClick={() => void moveUser("upgrade")}>{t("admin.roleTracks.upgrade")}</button>
               <button className="button-secondary focus-ring" disabled={saving || !selectedUser || !selectedTrack} type="button" onClick={() => void moveUser("downgrade")}>{t("admin.roleTracks.downgrade")}</button>
             </div>

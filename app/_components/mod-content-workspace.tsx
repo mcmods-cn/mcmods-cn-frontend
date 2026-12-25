@@ -5,7 +5,12 @@ import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, u
 import { apiRequest } from "../_lib/api";
 import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage.mts";
 import { normalizeContentLanguage } from "../_lib/content-language";
-import { supportedLocales, useI18n } from "../_lib/i18n-provider";
+import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
+import { Dialog } from "./ui/dialog";
+import { IconButton } from "./ui/icon-button";
+import { Button, Input, Select, Textarea } from "./ui/controls";
+import { normalizeUILocale } from "../_lib/ui-locale.mts";
+import { supportedLocales, useI18n, type Locale } from "../_lib/i18n-provider";
 import type { BackendModCompatibility, BackendModRecord, MinecraftVersionConfig } from "../_lib/mod-api";
 import { loadMinecraftVersionConfig } from "../_lib/minecraft-version-api";
 import { MinecraftVersionPicker, summarizeMinecraftVersions } from "./minecraft-version-picker";
@@ -873,13 +878,13 @@ function VersionForm({
             {t("modContent.versionEditor.noCompatibility")}
           </p>
         )}
-        <input
+        <input aria-label={t("modContent.modVersion")}
           className="field"
           placeholder={t("modContent.modVersion")}
           value={draft.modVersion}
           onChange={(event) => onChange({ ...draft, modVersion: event.target.value })}
         />
-        <input
+        <input aria-label={t("modContent.reason")}
           className="field"
           placeholder={t("modContent.reason")}
           value={draft.reason}
@@ -976,7 +981,7 @@ function ContentTypeCard({
       ? t("modContent.versionEditor.advancementTitle")
       : t(section.displayMode === "compact" ? "modContent.compact" : "modContent.large");
   return (
-    <article className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 transition hover:border-[var(--accent)]">
+    <article className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 hover:border-[var(--accent)]">
       <div className="flex items-start justify-between gap-3">
         <div>
           <Link
@@ -1006,7 +1011,7 @@ function ContentTypeCard({
         >
           <button
             aria-pressed={section.displayMode === "compact"}
-            className={`focus-ring rounded-md px-2 py-1.5 text-xs font-bold ${section.displayMode === "compact" ? "bg-[var(--panel)] text-[var(--accent)] shadow-sm" : "text-[var(--muted)]"}`}
+            className={`focus-ring rounded-md px-2 py-1.5 text-xs font-bold ${section.displayMode === "compact" ? "bg-[var(--panel)] text-[var(--accent)]" : "text-[var(--muted)]"}`}
             disabled={busy}
             type="button"
             onClick={() => onDisplayModeChange("compact")}
@@ -1015,7 +1020,7 @@ function ContentTypeCard({
           </button>
           <button
             aria-pressed={section.displayMode === "large"}
-            className={`focus-ring rounded-md px-2 py-1.5 text-xs font-bold ${section.displayMode === "large" ? "bg-[var(--panel)] text-[var(--accent)] shadow-sm" : "text-[var(--muted)]"}`}
+            className={`focus-ring rounded-md px-2 py-1.5 text-xs font-bold ${section.displayMode === "large" ? "bg-[var(--panel)] text-[var(--accent)]" : "text-[var(--muted)]"}`}
             disabled={busy}
             type="button"
             onClick={() => onDisplayModeChange("large")}
@@ -1045,7 +1050,7 @@ function AddContentPageCard({ disabled, onClick }: { disabled: boolean; onClick:
   const { t } = useI18n();
   return (
     <button
-      className="focus-ring grid min-h-60 place-items-center rounded-xl border border-dashed border-[var(--line)] bg-[var(--panel-subtle)] p-6 text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
+      className="focus-ring grid min-h-60 place-items-center rounded-xl border border-dashed border-[var(--line)] bg-[var(--panel-subtle)] p-6 text-center hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
       disabled={disabled}
       type="button"
       onClick={onClick}
@@ -1078,7 +1083,7 @@ function AddContentTypeDialog({
   receipt?: SectionReceipt;
   onRestart: () => void;
   templates: ModContentTemplate[];
-  locale: string;
+  locale: Locale;
   busy: boolean;
   message: string;
   onClose: () => void;
@@ -1090,26 +1095,46 @@ function AddContentTypeDialog({
   }) => void;
 }) {
   const { t } = useI18n();
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  useEffect(() => {
-    const node = dialog.current;
-    node?.showModal();
-    return () => node?.close();
-  }, []);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const [dirty, setDirty] = useState(false);
+  const [attempted, setAttempted] = useState(false);
+  function dismiss() {
+    if (!busy && (!dirty || window.confirm(t("common.discardChangesConfirm")))) onClose();
+  }
   const resumed = templates.find((item) => item.publicId === receipt?.templateId);
   const [selected, setSelected] = useState<ModContentTemplate | undefined>(resumed);
   const [custom, setCustom] = useState(false);
   const [displayMode, setDisplayMode] = useState<"compact" | "large">(receipt?.input.displayMode ?? "compact");
-  const [activeLocale, setActiveLocale] = useState(locale);
-  const [defaultLocale, setDefaultLocale] = useState(receipt?.input.defaultLocale ?? locale);
+  const [activeLocale, setActiveLocale] = useState<Locale>(locale);
+  const [defaultLocale, setDefaultLocale] = useState(normalizeUILocale(receipt?.input.defaultLocale) ?? locale);
   const [localizations, setLocalizations] = useState<ModContentLocalization[]>(
     receipt?.input.localizations ?? [emptyLocalization(locale)],
   );
   const value = localizations.find((item) => item.locale === activeLocale) || emptyLocalization(activeLocale);
   const lockedPresentation = selected?.code === "advancement";
+  const tabs = supportedLocales.map(item => ({
+    ...item, complete: Boolean(localizations.find(entry => entry.locale === item.code)?.name.trim()),
+  }));
+  const primary = tabs.find(item => item.code === defaultLocale)!;
+  const missingName = attempted && !primary.complete ? t("editorFlow.missingName", { language: primary.label }) : undefined;
+
+  function submit() {
+    if (!custom) {
+      if (selected) onPreset(selected, lockedPresentation ? selected.defaultDisplayMode : displayMode);
+      return;
+    }
+    if (!primary.complete) {
+      setAttempted(true);
+      setActiveLocale(defaultLocale);
+      nameInput.current?.focus();
+      return;
+    }
+    onCustom({ displayMode, defaultLocale, localizations });
+  }
 
   function updateLocalization(change: Partial<ModContentLocalization>) {
+    setDirty(true);
     const next = { ...value, ...change };
     setLocalizations((items) =>
       items.some((item) => item.locale === activeLocale)
@@ -1125,18 +1150,7 @@ function AddContentTypeDialog({
   }
 
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={titleId}
-      className="surface fixed inset-0 m-auto max-h-[86vh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-xl border border-[var(--line)] p-5 shadow-2xl backdrop:bg-black/55"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !busy) onClose();
-      }}
-    >
+    <Dialog aria-labelledby={titleId} onDismiss={dismiss} className="max-w-2xl overflow-y-auto p-5">
       <fieldset disabled={busy}>
         <header className="flex items-start justify-between gap-3">
           <div>
@@ -1145,9 +1159,7 @@ function AddContentTypeDialog({
             </h2>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("modContent.versionEditor.addTypeHint")}</p>
           </div>
-          <button className="button-secondary focus-ring" type="button" onClick={onClose}>
-            {t("common.close")}
-          </button>
+          <IconButton icon="close" label={t("common.close")} onClick={dismiss} />
         </header>
         {message ? (
           <p role="alert" className="mt-4 text-sm font-bold text-[var(--red)]">
@@ -1214,66 +1226,41 @@ function AddContentTypeDialog({
                 </button>
               </div>
             )}
-            {custom ? (
-              <div className="grid gap-2 rounded-lg border border-[var(--line)] p-3">
-                <select
-                  className="field"
-                  value={activeLocale}
-                  onChange={(event) => setActiveLocale(event.target.value)}
-                >
-                  {supportedLocales.map((item) => (
-                    <option key={item.code} value={item.code}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  className="field"
-                  placeholder={t("modContent.localizedName")}
-                  value={value.name}
-                  onChange={(event) => updateLocalization({ name: event.target.value })}
-                />
-                <textarea
-                  className="field min-h-20"
-                  placeholder={t("modContent.localizedDescription")}
-                  value={value.summary}
-                  onChange={(event) => updateLocalization({ summary: event.target.value })}
-                />
-                <label className="text-xs font-bold text-[var(--muted)]">
-                  {t("modContent.versionEditor.defaultLocale")}
-                </label>
-                <select
-                  className="field"
-                  value={defaultLocale}
-                  onChange={(event) => setDefaultLocale(event.target.value)}
-                >
-                  {supportedLocales.map((item) => (
-                    <option key={item.code} value={item.code}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : null}
-            <button
-              className="button-primary focus-ring"
-              disabled={
-                busy || (custom && !localizations.some((item) => item.locale === defaultLocale && item.name.trim()))
-              }
-              type="button"
-              onClick={() =>
-                custom
-                  ? onCustom({ displayMode, defaultLocale, localizations })
-                  : selected &&
-                    onPreset(selected, selected.code === "advancement" ? selected.defaultDisplayMode : displayMode)
-              }
-            >
+            {custom && <div className="grid min-w-0 gap-3">
+              <label className="text-sm font-semibold">
+                {t("modContent.versionEditor.defaultLocale")}
+                <Select value={defaultLocale} name="defaultLocale" onChange={event => {
+                  setDefaultLocale(event.target.value as Locale);
+                  setDirty(true);
+                }}>
+                  {supportedLocales.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
+                </Select>
+              </label>
+              <CompactLocaleTabs panelId={titleId + "-names"} value={activeLocale} onChange={setActiveLocale}
+                defaultLocale={defaultLocale} locales={tabs.map(tab => tab.code === defaultLocale ? { ...tab, error: missingName } : tab)}>
+                <div className="grid gap-3">
+                  <label>{t("modContent.localizedName")}
+                    <Input ref={nameInput} name="localizedName" lang={activeLocale} value={value.name}
+                      aria-invalid={Boolean(missingName && activeLocale === defaultLocale)}
+                      aria-describedby={missingName && activeLocale === defaultLocale ? titleId + "-error" : undefined}
+                      onChange={event => updateLocalization({ name: event.target.value })} />
+                  </label>
+                  {missingName && activeLocale === defaultLocale &&
+                    <p id={titleId + "-error"} role="alert" className="editor-error">{missingName}</p>}
+                  <label>{t("modContent.localizedDescription")}
+                    <Textarea name="summary" lang={activeLocale} value={value.summary}
+                      onChange={event => updateLocalization({ summary: event.target.value })} />
+                  </label>
+                </div>
+              </CompactLocaleTabs>
+            </div>}
+            <Button variant="primary" busy={busy} onClick={submit}>
               {t("modContent.versionEditor.confirmAdd")}
-            </button>
+            </Button>
           </div>
         ) : null}
       </fieldset>
-    </dialog>
+    </Dialog>
   );
 }
 

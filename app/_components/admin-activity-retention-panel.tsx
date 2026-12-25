@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminPanelHeading } from "./admin-navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import { deletableCleanupActions, parseActivityCleanupObjects } from "../_lib/activity-cleanup-filter.mts";
@@ -183,11 +184,11 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
   if (!data || !config) return <section className="surface mt-4 p-5 text-sm text-[var(--muted)]">{message || t("common.loading")}</section>;
   return (
     <section className="surface mt-4 grid min-w-0 grid-cols-1 gap-6 p-5 wrap-anywhere [&_fieldset]:min-w-0">
-      <div><h2 className="text-xl font-black">{t("admin.activityRetention.title")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.activityRetention.description")}</p></div>
+      <div><AdminPanelHeading className="text-xl font-semibold">{t("admin.activityRetention.title")}</AdminPanelHeading><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.activityRetention.description")}</p></div>
       {message ? <p className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm">{message}</p> : null}
 
       {latest && <div role="alert"><pre className="max-h-52 overflow-auto">{JSON.stringify(latest, null, 2)}</pre>
-        <button className="button-secondary" onClick={() => { setConfig(latest); setData({ ...data, config: latest }); setLatest(undefined); setPreview(null); }}>{t("admin.ai.discardEdits")}</button>
+        <button type="button" className="button-secondary" onClick={() => { setConfig(latest); setData({ ...data, config: latest }); setLatest(undefined); setPreview(null); }}>{t("admin.ai.discardEdits")}</button>
       </div>}
       {progress && <button className="button-secondary" type="button" onClick={() => void checkProgress()}>{t("common.refresh")} · {progress}</button>}
       <fieldset className="rounded-lg border border-[var(--line)] p-4" disabled={!canWrite || busy}>
@@ -196,13 +197,13 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
           <label className="flex items-center gap-2 text-sm font-semibold"><input checked={config.enabled} type="checkbox" onChange={(event) => setConfig({ ...config, enabled: event.target.checked })} />{t("admin.activityRetention.enableAutomatic")}</label>
           <label className="text-sm font-semibold">{t("admin.activityRetention.interval")}<input className="field mt-1" min={10} max={1440} type="number" value={config.runIntervalMinutes} onChange={(event) => setConfig({ ...config, runIntervalMinutes: Number(event.target.value) })} /></label>
         </div>
-        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="text-[var(--muted)]"><th className="border-b p-2">{t("admin.activityRetention.action")}</th><th>{t("admin.activityRetention.enabled")}</th><th>{t("admin.activityRetention.allowDelete")}</th><th>{t("admin.activityRetention.days")}</th><th>{t("admin.activityRetention.batch")}</th></tr></thead><tbody><PolicyRow action={t("admin.activityRetention.defaultPolicy")} policy={config.default} onChange={(patch) => setConfig({ ...config, default: { ...config.default, ...patch } })} />{data.actions.map((action) => <PolicyRow action={action} key={action} policy={policyFor(action)} onChange={(patch) => updatePolicy(action, patch)} />)}</tbody></table></div>
+        <div className="focus-scroll mt-4 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="text-[var(--muted)]"><th scope="col" className="border-b p-2">{t("admin.activityRetention.action")}</th><th scope="col">{t("admin.activityRetention.enabled")}</th><th scope="col">{t("admin.activityRetention.allowDelete")}</th><th scope="col">{t("admin.activityRetention.days")}</th><th scope="col">{t("admin.activityRetention.batch")}</th></tr></thead><tbody><PolicyRow action={t("admin.activityRetention.defaultPolicy")} policy={config.default} onChange={(patch) => setConfig({ ...config, default: { ...config.default, ...patch } })} />{data.actions.map((action) => <PolicyRow action={action} key={action} policy={policyFor(action)} onChange={(patch) => updatePolicy(action, patch)} />)}</tbody></table></div>
       </fieldset>
 
       {canWrite && <div className="rounded-lg border border-[var(--line)] p-4">
         <h3 className="font-black">{t("admin.activityRetention.manual")}</h3><p className="text-sm text-[var(--muted)]">{t("admin.activityRetention.manualDescription")}</p>
         {dirty && <p role="status">{t("admin.ai.localDraft")} · {t("admin.ai.serverVersion")} v{data.config.version}
-          <button className="button-secondary" disabled={busy} onClick={() => void saveConfig()}>{t("common.save")}</button></p>}
+          <button type="button" className="button-secondary" disabled={busy} onClick={() => void saveConfig()}>{t("common.save")}</button></p>}
         <fieldset className="mt-4"><legend className="text-sm font-black">{t("admin.activityRetention.actions")}</legend><div className="mt-2 flex flex-wrap gap-2">{data.actions.map((action) => <label className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${allowedActions.includes(action) ? "border-[var(--line)]" : "border-[var(--line)] opacity-45"}`} key={action}><input className="mr-1.5" checked={actions.includes(action)} disabled={!allowedActions.includes(action)} type="checkbox" onChange={() => setSelectedActions((current) => toggleValue(current, action))} />{action}</label>)}</div></fieldset>
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <div><label className="text-sm font-black">{t("admin.activityRetention.users")}<input className="field mt-1" disabled={!canReadUsers} value={userQuery} placeholder={t("admin.activityRetention.userSearch")} onChange={(event) => setUserQuery(event.target.value)} /></label>{userResults.length ? <div className="mt-1 max-h-40 overflow-y-auto rounded-lg border border-[var(--line)]">{userResults.map((item) => <button className="focus-ring flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-[var(--panel-subtle)]" key={item.id} type="button" onClick={() => { setSelectedUsers((current) => current.some((value) => value.id === item.id) ? current : [...current, item]); setUserQuery(""); setUserResults([]); }}><span>{item.username}</span><code>{item.id}</code></button>)}</div> : null}<div className="mt-2 flex flex-wrap gap-2">{selectedUsers.map((item) => <button className="rounded-full border border-[var(--line)] px-3 py-1 text-xs" key={item.id} type="button" onClick={() => setSelectedUsers((current) => current.filter((value) => value.id !== item.id))}>{item.username} · {item.id} ×</button>)}</div></div>
@@ -213,7 +214,7 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
         <button className="button-secondary focus-ring mt-4" disabled={busy || !actions.length} type="button" onClick={() => void createPreview(Date.now())}>{t("admin.activityRetention.preview")}</button>
       </div>}
 
-      {expired && preview && <button className="button-secondary" disabled={busy} onClick={() => void createPreview(Date.now())}>{t("admin.activityRetention.preview")} · {t("common.retry")}</button>}
+      {expired && preview && <button type="button" className="button-secondary" disabled={busy} onClick={() => void createPreview(Date.now())}>{t("admin.activityRetention.preview")} · {t("common.retry")}</button>}
       {canWrite && currentPreview && <p role="status">{new Date(currentPreview.snapshotBefore).toLocaleString()} → {new Date(expires).toLocaleString()} ({currentPreview.expiresInSeconds} s)</p>}
       {canWrite && currentPreview ? <div className={`rounded-lg border p-4 ${currentPreview.dangerous ? "border-red-500" : "border-[var(--line)]"}`}><h3 className="font-black">{t("admin.activityRetention.previewResult")}</h3><p className="mt-2 text-3xl font-black">{currentPreview.matchedCount.toLocaleString()}</p><p className="text-sm text-[var(--muted)]">{t("admin.activityRetention.matched")}</p><div className="mt-4 grid gap-3 sm:grid-cols-3"><CountGroup title={t("admin.activityRetention.byAction")} values={currentPreview.byAction} /><CountGroup title={t("admin.activityRetention.byObjectType")} values={currentPreview.byObjectType} /><CountGroup title={t("admin.activityRetention.byUser")} values={currentPreview.byUser} /></div>{currentPreview.samples.length ? <pre className="mt-4 max-h-64 overflow-auto rounded-lg bg-[var(--panel-subtle)] p-3 text-xs">{JSON.stringify(currentPreview.samples, null, 2)}</pre> : null}<label className="mt-4 block text-sm font-black">{t("admin.activityRetention.confirm", { text: currentPreview.confirmationText })}<input className="field mt-1" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label><button className="button-primary focus-ring mt-3 border-red-600 bg-red-600" disabled={busy || confirmation !== currentPreview.confirmationText} type="button" onClick={() => void executeCleanup()}>{t("admin.activityRetention.execute")}</button></div> : null}
     </section>
@@ -225,7 +226,20 @@ function CountGroup({ title, values }: { title: string; values: Record<string, n
 }
 
 function PolicyRow({ action, policy, onChange }: { action: string; policy: Policy; onChange: (patch: Partial<Policy>) => void }) {
-  return <tr><th className="border-b border-[var(--line)] p-2 font-mono">{action}</th><td><input checked={policy.enabled} type="checkbox" onChange={(event) => onChange({ enabled: event.target.checked })} /></td><td><input checked={policy.allowDelete} type="checkbox" onChange={(event) => onChange({ allowDelete: event.target.checked })} /></td><td><input className="field w-28" min={1} max={3650} type="number" value={policy.retentionDays} onChange={(event) => onChange({ retentionDays: Number(event.target.value) })} /></td><td><input className="field w-28" min={100} max={5000} type="number" value={policy.batchSize} onChange={(event) => onChange({ batchSize: Number(event.target.value) })} /></td></tr>;
+  const { t } = useI18n();
+  return <tr>
+    <th scope="row" className="border-b border-[var(--line)] p-2 font-mono">{action}</th>
+    {(["enabled", "allowDelete"] as const).map(field => (
+      <td key={field}>
+        <label className="inline-flex size-11 items-center justify-center">
+          <input aria-label={action + " · " + t(`admin.activityRetention.${field}`)} name={field}
+            checked={policy[field]} type="checkbox" onChange={event => onChange({ [field]: event.target.checked })} />
+        </label>
+      </td>
+    ))}
+    <td><input aria-label={action + " · " + t("admin.activityRetention.days")} name="retentionDays" className="field w-28" min={1} max={3650} type="number" value={policy.retentionDays} onChange={(event) => onChange({ retentionDays: Number(event.target.value) })} /></td>
+    <td><input aria-label={action + " · " + t("admin.activityRetention.batch")} name="batchSize" className="field w-28" min={100} max={5000} type="number" value={policy.batchSize} onChange={(event) => onChange({ batchSize: Number(event.target.value) })} /></td>
+  </tr>;
 }
 
 function toggleValue(values: string[], value: string) { return values.includes(value) ? values.filter((item) => item !== value) : [...values, value]; }

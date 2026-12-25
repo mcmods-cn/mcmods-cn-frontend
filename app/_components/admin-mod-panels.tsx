@@ -1,5 +1,7 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
+import { AdminPanelHeading } from "./admin-navigation";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -153,7 +155,7 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
 
   return <section className="space-y-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
-      <div><h2 className="text-2xl font-black">{t("admin.minecraftVersions.title")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.minecraftVersions.description")}</p></div>
+      <div><AdminPanelHeading className="text-2xl font-semibold">{t("admin.minecraftVersions.title")}</AdminPanelHeading><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.minecraftVersions.description")}</p></div>
       {canWrite ? <div className="flex flex-wrap gap-2"><button className="button-secondary focus-ring" disabled={saving || syncing} type="button" onClick={() => void syncVersions()}>{syncing ? t("admin.minecraftVersions.syncing") : t("admin.minecraftVersions.sync")}</button><button className="button-primary focus-ring" disabled={saving || syncing} type="button" onClick={() => void save()}>{saving ? t("admin.minecraftVersions.saving") : t("common.save")}</button></div> : null}
     </header>
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-[var(--muted)]">
@@ -172,11 +174,11 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
       }}>{t("admin.flow.restore")}</button>
     </details>}
     <fieldset className="grid min-w-0 gap-5" disabled={!canWrite || saving || syncing}>
-    <section className="surface p-5"><h3 className="text-lg font-black">{t("admin.minecraftVersions.versionList")}</h3><div className="mt-3 flex flex-wrap gap-2"><input className="field max-w-xs" value={versionCode} placeholder="1.21.1" onChange={(event) => setVersionCode(event.target.value)} /><select className="field w-auto" value={versionType} onChange={(event) => setVersionType(event.target.value as typeof versionType)}>{(["release", "snapshot", "april_fools", "legacy"] as const).map((type) => <option key={type} value={type}>{t(`admin.minecraftVersions.types.${type}`)}</option>)}</select><button className="button-secondary focus-ring" type="button" onClick={addVersion}>+ {t("common.create")}</button></div><div className="mt-4 flex max-h-80 flex-wrap gap-2 overflow-auto">{config.versions.map((version) => <span key={version.code} className="inline-flex items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm font-bold">{version.code}<small className="text-[var(--muted)]">{t(`admin.minecraftVersions.types.${version.type}`)}</small><button className="text-[var(--red)]" type="button" onClick={() => removeVersion(version.code)}>×</button></span>)}</div></section>
+    <section className="surface p-5"><h3 className="text-lg font-black">{t("admin.minecraftVersions.versionList")}</h3><div className="mt-3 flex flex-wrap gap-2"><label>{t("admin.code")}<input name="versionCode" autoComplete="off" spellCheck={false} className="field max-w-xs" value={versionCode} placeholder="1.21.1…" onChange={(event) => setVersionCode(event.target.value)} /></label><label>{t("adminUI.type")}<select name="versionType" className="field w-auto" value={versionType} onChange={(event) => setVersionType(event.target.value as typeof versionType)}>{(["release", "snapshot", "april_fools", "legacy"] as const).map((type) => <option key={type} value={type}>{t(`admin.minecraftVersions.types.${type}`)}</option>)}</select></label><button className="button-secondary focus-ring" type="button" onClick={addVersion}>+ {t("common.create")}</button></div><div className="focus-scroll mt-4 flex max-h-80 flex-wrap gap-2 overflow-auto">{config.versions.map((version) => <span key={version.code} className="inline-flex items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm font-bold">{version.code}<small className="text-[var(--muted)]">{t(`admin.minecraftVersions.types.${version.type}`)}</small><IconButton icon="trash" tone="danger" label={t("common.delete") + " · " + version.code} onClick={() => removeVersion(version.code)} /></span>)}</div></section>
     <section className="surface p-5">
       <h3 className="text-lg font-black">{t("admin.minecraftVersions.loaderList")}</h3>
       <div className="mt-3 flex gap-2">
-        <input className="field max-w-sm" value={loaderCode} placeholder="Forge" onChange={(event) => setLoaderCode(event.target.value)} />
+        <label>{t("admin.code")}<input name="loaderCode" autoComplete="off" spellCheck={false} className="field max-w-sm" value={loaderCode} placeholder="Forge…" onChange={(event) => setLoaderCode(event.target.value)} /></label>
         <button className="button-secondary focus-ring" type="button" onClick={addLoader}>+ {t("common.create")}</button>
       </div>
       <div className="mt-5 grid gap-4">
@@ -185,12 +187,12 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
           const syncSourceURLs = syncStatus ? loaderSyncSourceURLs(syncStatus) : [];
           return <article key={loader.code} className="rounded-lg border border-[var(--line)] p-4">
             <div className="flex flex-wrap items-center gap-2">
-              <input className="field max-w-xs font-bold" value={loader.name} onChange={(event) => updateLoader(loader.code, (item) => ({ ...item, name: event.target.value }))} />
+              <label>{t("admin.displayName")}<input name="loaderName" autoComplete="off" className="field max-w-xs font-bold" value={loader.name} onChange={(event) => updateLoader(loader.code, (item) => ({ ...item, name: event.target.value }))} /></label>
               <code className="text-xs text-[var(--muted)]">{loader.code}</code>
               {syncStatus ? <span className={`rounded-full border px-2 py-1 text-xs font-bold ${syncStatus.status === "synced" ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--red)] text-[var(--red)]"}`}>{t(`admin.minecraftVersions.syncStatus.${syncStatus.status}`)}</span> : <span className="rounded-full border border-[var(--line)] px-2 py-1 text-xs font-bold text-[var(--muted)]">{t("admin.minecraftVersions.syncStatus.manual")}</span>}
               <button className="button-secondary focus-ring ml-auto" type="button" onClick={() => updateLoader(loader.code, (item) => ({ ...item, versions: config.versions.map((version) => version.code) }))}>{t("admin.minecraftVersions.selectAll")}</button>
               <button className="button-secondary focus-ring" type="button" onClick={() => updateLoader(loader.code, (item) => ({ ...item, versions: [] }))}>{t("admin.minecraftVersions.clear")}</button>
-              <button className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={() => setConfig((current) => current ? { ...current, loaders: current.loaders.filter((item) => item.code !== loader.code) } : current)}>{t("common.delete")}</button>
+              <IconButton icon="trash" label={t("common.delete")} tone="danger" onClick={() => window.confirm(t("editorFlow.confirmDelete")) && setConfig((current) => current ? { ...current, loaders: current.loaders.filter((item) => item.code !== loader.code) } : current)} />
             </div>
             {syncStatus ? <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-[var(--panel-subtle)] px-3 py-2 text-xs text-[var(--muted)]">
               {syncSourceURLs.map((sourceUrl, sourceIndex) => <a key={sourceUrl} className="text-[var(--accent)] hover:underline" href={sourceUrl} rel="noopener noreferrer" target="_blank">{t("admin.minecraftVersions.loaderSource")}{syncSourceURLs.length > 1 ? ` ${sourceIndex + 1}` : ""}: {versionSourceName(sourceUrl)}</a>)}
@@ -352,25 +354,25 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
 
 return <fieldset className="min-w-0" disabled={reading || reviewing}>
   <p className="text-sm text-[var(--muted)]">{t(`admin.reviews.${kind}Description`)}</p>
-  {kind === "content" ? <form className="surface mt-4 grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_repeat(3,minmax(150px,210px))_auto]" onSubmit={(event) => { event.preventDefault(); filter({ q: searchInput.trim() }); }}>
-    <input className="field" type="search" maxLength={100} value={searchInput} placeholder={t("admin.reviews.searchPlaceholder")} onChange={(event) => setSearchInput(event.target.value)} />
-    <select className="field" value={category} onChange={(event) => { filter({ category: event.target.value }); }}>
+  {kind === "content" ? <form data-admin-filter="" className="surface mt-4 grid grid-cols-1 items-end gap-3 p-4 md:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_repeat(3,minmax(135px,1fr))_auto]" onSubmit={(event) => { event.preventDefault(); filter({ q: searchInput.trim() }); }}>
+    <label>{t("common.search")}<input name="q" autoComplete="off" className="field" type="search" maxLength={100} value={searchInput} placeholder={t("admin.reviews.searchPlaceholder") + "…"} onChange={(event) => setSearchInput(event.target.value)} /></label>
+    <label>{t("adminUI.reviewType")}<select name="category" className="field" value={category} onChange={(event) => { filter({ category: event.target.value }); }}>
       <option value="">{t("admin.reviews.allCategories")}</option>
       {facets.categories.map((facet) => <option key={facet.value} value={facet.value}>{reviewFacetLabel(t, "categories", facet.value)} ({facet.count})</option>)}
-    </select>
-    <select className="field" value={operation} onChange={(event) => { filter({ operation: event.target.value }); }}>
+    </select></label>
+    <label>{t("admin.operation")}<select name="operation" className="field" value={operation} onChange={(event) => { filter({ operation: event.target.value }); }}>
       <option value="">{t("admin.reviews.allOperations")}</option>
       {facets.operations.map((facet) => <option key={facet.value} value={facet.value}>{reviewFacetLabel(t, "operations", facet.value)} ({facet.count})</option>)}
-    </select>
-    <select className="field" value={projectType} onChange={(event) => { filter({ projectType: event.target.value }); }}>
+    </select></label>
+    <label>{t("adminUI.projectType")}<select name="projectType" className="field" value={projectType} onChange={(event) => { filter({ projectType: event.target.value }); }}>
       <option value="">{t("admin.reviews.allProjectTypes")}</option>
       {facets.projectTypes.map((facet) => <option key={facet.value} value={facet.value}>{reviewFacetLabel(t, "categories", facet.value)} ({facet.count})</option>)}
-    </select>
-    <div className="flex gap-2"><button className="button-primary focus-ring" type="submit">{t("common.search")}</button><button className="button-secondary focus-ring" type="button" onClick={() => { setSearchInput(""); navigateAdmin("reviews-content"); }}>{t("common.clear")}</button></div>
+    </select></label>
+    <div className="flex gap-2"><button className="button-primary focus-ring" type="submit">{t("common.search")}</button><IconButton icon="reset" label={t("common.clear")} onClick={() => { setSearchInput(""); navigateAdmin("reviews-content"); }} /></div>
   </form> : null}
   {message ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm font-bold">{message}</p> : null}
   {receipt && <p role="status" className="my-3 font-bold">{receipt}</p>}
-  {failed && <button type="button" className="button-secondary focus-ring" onClick={() => void load(failedCursor)}>{t("common.retry")}</button>}
+  {failed && <IconButton icon="refresh" label={t("common.retry")} onClick={() => void load(failedCursor)} />}
   {reading && <p role="status">{t("common.loading")}</p>}
   <div className="mt-5 grid min-w-0 gap-4">
     {(!stale || (editorLoadingMore && !failed && loaded === requestKey)) && items.map(item => <ReviewCard key={reviewKey(item)} item={item} token={token}
@@ -418,10 +420,10 @@ function ReviewCard({ item, token, open, toggle, note, setNote, decide, attachme
   const ref = useRef<HTMLElement>(null);
   useEffect(() => { if (open) ref.current?.focus(); }, [open]);
   const actions = <>
-      <textarea className="field min-h-20 resize-y" value={note} placeholder={t("admin.reviews.notePlaceholder")} onChange={event => setNote(event.target.value)} />
+      <label>{t("adminUI.notes")}<textarea name="note" className="field min-h-20 resize-y" value={note} placeholder={t("admin.reviews.notePlaceholder") + "…"} onChange={event => setNote(event.target.value)} /></label>
       <div className="flex flex-wrap justify-end gap-2">
-        <button className="button-secondary focus-ring" type="button" onClick={() => decide("rejected")}>{t("admin.reviews.reject")}</button>
-        <button className="button-primary focus-ring" type="button" onClick={() => decide("approved")}>{t("admin.reviews.approve")}</button>
+        <IconButton icon="close" tone="danger" label={t("admin.reviews.reject")} onClick={() => decide("rejected")} />
+        <IconButton icon="check" tone="accent" label={t("admin.reviews.approve")} onClick={() => decide("approved")} />
       </div>
   </>;
   return <article className="surface focus-ring min-w-0 space-y-3 p-4 [overflow-wrap:anywhere]" ref={ref} tabIndex={-1} id={"review-" + item.id}

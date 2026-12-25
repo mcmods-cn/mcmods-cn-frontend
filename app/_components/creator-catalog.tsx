@@ -83,8 +83,8 @@ function CreatorCatalogSession({ ready, token }: { ready: boolean; token: string
         kicker={t("creators.kicker")}
         title={t("creators.title")}
       >
-        <div className="grid gap-2 lg:grid-cols-[auto_minmax(260px,1fr)_minmax(280px,auto)]">
-          <div className="flex h-12 overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--background)] p-1">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[var(--panel-subtle)] p-1">
             <FilterButton active={kind === ""} onClick={() => setKind("")}>
               {t("creators.allKinds")}
             </FilterButton>
@@ -98,13 +98,12 @@ function CreatorCatalogSession({ ready, token }: { ready: boolean; token: string
           <input
             aria-label={t("creators.searchPlaceholder")}
             type="search"
-            className="field h-12"
+            className="field flex-[1_1_16rem] self-center" name="q" autoComplete="off" spellCheck={false}
             value={query}
-            placeholder={t("creators.searchPlaceholder")}
+            placeholder={t("browse.searchHint")}
             onChange={(event) => change({ q: event.target.value })}
           />
           <CatalogSortControl
-            className="min-h-12 lg:flex-nowrap"
             direction={sortDirection}
             field={sort}
             fields={creatorSortFields}
@@ -135,7 +134,7 @@ function CreatorCatalogSession({ ready, token }: { ready: boolean; token: string
         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {items.map((creator) => (
             <Link
-              className="focus-ring group flex min-w-0 gap-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4 transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-lg"
+              className="focus-ring group flex min-w-0 gap-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4 interactive-card hover:border-[var(--accent)]"
               id={"card-" + creator.publicId}
               onClick={() => markLibraryCard("/authors", creator.publicId, user?.id)}
               href={creatorHref(creator)}
@@ -144,7 +143,7 @@ function CreatorCatalogSession({ ready, token }: { ready: boolean; token: string
               <CreatorIdentityAvatar creator={creator} size="catalog" />
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className="truncate text-lg font-black group-hover:text-[var(--accent)]">{creator.name}</span>
+                  <span className="truncate text-[length:var(--type-card)] font-bold group-hover:text-[var(--accent)]">{creator.name}</span>
                   {creator.claimed ? (
                     <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-bold text-[var(--accent)]">
                       {t("creators.claimed")}
@@ -190,8 +189,9 @@ function FilterButton({
 }) {
   return (
     <button
-      className={`focus-ring whitespace-nowrap rounded-md px-4 py-2 text-sm font-black ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)] hover:bg-[var(--panel-subtle)]"}`}
+      className={`focus-ring min-h-[var(--target)] rounded-lg px-3 text-sm font-semibold tabular-nums ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)] hover:bg-[var(--panel-subtle)]"}`}
       type="button"
+      aria-pressed={active}
       onClick={onClick}
     >
       {children}

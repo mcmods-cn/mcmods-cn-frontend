@@ -59,5 +59,8 @@ test("the changelog panel keeps the editing record and switches through the loca
   assert.match(panel, /setEditingItem\(item\)/);
   assert.match(panel, /function changeChangelogLocale/);
   assert.match(panel, /switchChangelogLocaleDraft/);
-  assert.match(panel, /onChange=\{\(event\) => changeChangelogLocale\(event\.target\.value\)\}/);
+  assert.match(panel, /<CompactLocaleTabs[^>]+onChange=\{navigate\}/);
+  assert.match(panel, /const \[address, navigate\] = useAdminLanguage\(currentLocale\)/);
+  assert.match(panel, /if \(address !== locale && !saving\) changeChangelogLocale\(address\)/);
+  assert.match(panel, /changelogDraftForLocale\(editingItem\?\.translations \?\? \{\}, item\.code, pendingDrafts\)/);
 });

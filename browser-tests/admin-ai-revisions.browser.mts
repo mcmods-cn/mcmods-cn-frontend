@@ -31,7 +31,7 @@ async function openProviders(page: Page) {
   if (await menu.isVisible()) await menu.click();
   await aiGroup.click();
   await page.locator('[data-admin-panel="ai-providers"]').click();
-  await page.getByPlaceholder("Name", { exact: true }).waitFor();
+  await page.getByLabel("Name", { exact: true }).waitFor();
 }
 const save = (page: Page) => page.getByRole("button", { name: "Save AI config", exact: true });
 const password = (page: Page) => page.locator('input[type="password"]');
@@ -129,10 +129,10 @@ test("Concurrent AI editors compare the active revision and reapply only edited 
   const a=await fixture.page(handler("first0001")), b=await fixture.page(handler("second001"));
   try {
     await Promise.all([openProviders(a.page),openProviders(b.page)]);
-    await a.page.getByPlaceholder("Name",{exact:true}).fill("Updated locally");
+    await a.page.getByLabel("Name",{exact:true}).fill("Updated locally");
     await password(a.page).fill("synthetic-draft-value");
-    await b.page.getByPlaceholder("Name",{exact:true}).fill("Remote title");
-    await b.page.getByPlaceholder("Description",{exact:true}).fill("Other administrator's notes");
+    await b.page.getByLabel("Name",{exact:true}).fill("Remote title");
+    await b.page.getByLabel("Description",{exact:true}).fill("Other administrator's notes");
     await save(b.page).click();await closeNotice(b.page,"AI config saved");
     assert(!Object.hasOwn(writes[0].providers[0],"apiKey"));
     await save(a.page).click();
@@ -149,7 +149,7 @@ test("Concurrent AI editors compare the active revision and reapply only edited 
     assert(!((await latest.innerText()).includes("synthetic-draft-value")));
     assert.equal(writes.length,2);
     await a.page.getByRole("button",{name:"Apply my edits"}).click();
-    assert.equal(await a.page.getByPlaceholder("Description",{exact:true}).inputValue(),"Other administrator's notes");
+    assert.equal(await a.page.getByLabel("Description",{exact:true}).inputValue(),"Other administrator's notes");
     assert.equal(await password(a.page).inputValue(),"synthetic-draft-value");
     await save(a.page).click();await closeNotice(a.page,"AI config saved");
     assert.deepEqual(writes.map(w=>w.revision),[rev(1),rev(1),rev(2)]);
@@ -173,12 +173,13 @@ test("Server requires an explicit credential decision on origin change and clear
   });
   try{
     await openProviders(owned.page);
-    const url=owned.page.getByPlaceholder("Base URL");
+    const url=owned.page.getByLabel("Base URL");
     await url.fill("https://new.example.invalid/v1");await save(owned.page).click();
     await closeNotice(owned.page,"The destination for archive changed.");
     assert.equal(await url.inputValue(),"https://new.example.invalid/v1");
     assert(!Object.hasOwn(writes[0].providers[0],"apiKey"));assert(!Object.hasOwn(writes[0],"clearApiKeys"));
     await password(owned.page).fill("discarded-synthetic-replacement");
+    owned.page.once("dialog", dialog => void dialog.accept());
     await owned.page.getByRole("checkbox",{name:"Clear saved API key"}).check();
     assert(await password(owned.page).isDisabled());assert.equal(await password(owned.page).inputValue(),"");
     await save(owned.page).click();await closeNotice(owned.page,"AI config saved");
@@ -206,7 +207,7 @@ test("A permission downgrade, account switch and late save response cannot resto
     assert.equal(await password(owned.page).inputValue(),"");assert(await save(owned.page).isDisabled());
     user=actor("second001",["ai.read","ai.write"]);
     await owned.page.evaluate(()=>window.dispatchEvent(new StorageEvent("storage",{key:"mcmods-auth-sync",newValue:"login:second001"})));
-    await owned.page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[placeholder="Name"]')?.value==="second001");
+    await owned.page.waitForFunction(()=>document.querySelector<HTMLInputElement>('input[name="name"]')?.value==="second001");
     release.resolve();
     assert.equal(await password(owned.page).inputValue(),"");assert.equal(await owned.page.getByRole("alertdialog").count(),0);
     assert.equal(reads,3);assert.equal(writes,1);
@@ -236,7 +237,7 @@ test("Conflict review never carries a local replacement key to a destination cha
     assert.equal(await owned.page.getByRole("group",{name:"Your unsaved changes"}).locator('input[type="password"]').inputValue(),"for-the-original-host-only");
     await comparison.getByRole("button",{name:"Discard draft"}).click();
     assert.equal(await password(owned.page).inputValue(),"");
-    assert.equal(await owned.page.getByPlaceholder("Base URL").inputValue(),current.providers[0].baseUrl);
+    assert.equal(await owned.page.getByLabel("Base URL").inputValue(),current.providers[0].baseUrl);
     assert.equal(writes,1);
   } finally {await owned.close();}
 });
@@ -258,7 +259,7 @@ test("A denied save removes the current user's pending credential before another
     await closeNotice(page, "Permission required");
     await page.getByRole("status").filter({ hasText: "Your account does not have permission" }).waitFor();
     assert.equal(await password(page).count(), 0);
-    assert.equal(await page.getByPlaceholder("Name", { exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("Name", { exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Retry", exact: true }).count(), 0);
     assert(await save(page).isDisabled());
     await save(page).dispatchEvent("click");

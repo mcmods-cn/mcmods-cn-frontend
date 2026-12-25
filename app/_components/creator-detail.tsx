@@ -338,13 +338,13 @@ function CreatorDetailContent({ kind, publicId }: { kind: CreatorKind; publicId:
               <div className="grid gap-3 sm:grid-cols-2">
                 {record.works.map((work) => (
                   <Link
-                    className="focus-ring flex min-w-0 gap-4 rounded-lg border border-[var(--line)] p-4 transition hover:-translate-y-0.5 hover:border-[var(--accent)]"
+                    className="focus-ring flex min-w-0 gap-4 rounded-lg border border-[var(--line)] p-4 interactive-card hover:border-[var(--accent)]"
                     href={work.url}
                     key={work.type + ":" + work.uniqueId}
                   >
                     <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--panel-subtle)] font-black text-[var(--muted)]">
                       {work.iconUrl ? (
-                        <img alt="" className="h-full w-full object-cover" src={work.iconUrl} />
+                        <img width={64} height={64} alt="" className="h-full w-full object-cover" src={work.iconUrl} />
                       ) : (
                         work.type.toUpperCase()
                       )}

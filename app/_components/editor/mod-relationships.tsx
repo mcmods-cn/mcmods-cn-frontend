@@ -1,3 +1,4 @@
+import { IconButton } from "../ui/icon-button";
 import { useState } from "react";
 import type {
   BackendModCompatibility,
@@ -29,11 +30,13 @@ export function ModIdentifierEditor({
   values,
   config,
   optionCodes,
+  issue,
   onChange,
 }: {
   values: BackendModIdentifier[];
   config: MinecraftVersionConfig;
   optionCodes: string[];
+  issue?: { field: string; text: string };
   onChange: (values: BackendModIdentifier[]) => void;
 }) {
   const { t } = useI18n();
@@ -43,10 +46,10 @@ export function ModIdentifierEditor({
   const update = (index: number, value: BackendModIdentifier) =>
     onChange(rows.map((item, itemIndex) => (itemIndex === index ? value : item)));
   return (
-    <div className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
+    <div data-field="modIds" className="mt-2 border-t border-[var(--line)] pt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-black">{t("mods.submission.modIds.title")}</h3>
+          <h3 className="font-bold">{t("editorFlow.identifiers")}</h3>
           <p className="mt-1 text-xs text-[var(--muted)]">{t("mods.submission.modIds.hint")}</p>
         </div>
         <button
@@ -68,17 +71,20 @@ export function ModIdentifierEditor({
           {t("mods.submission.modIds.add")}
         </button>
       </div>
+      {issue?.field === "modIds" && <p tabIndex={-1} id="mod-ids-error" className="editor-error">{issue.text}</p>}
       <div className="mt-3 grid gap-3">
         {rows.map((item, index) => (
           <div
             className="grid gap-2 rounded-md border border-[var(--line)] bg-[var(--panel)] p-3 md:grid-cols-[minmax(180px,1fr)_minmax(240px,1.4fr)_auto_auto] md:items-end"
             key={index}
           >
-            <Field label={t("mods.submission.modIds.identifier")}>
+            <Field label={t("mods.submission.modIds.identifier")} error={issue?.field === `modIds[${index}]` ? issue.text : undefined}>
               <input
                 className="field font-mono"
                 maxLength={128}
                 data-field={"modIds[" + index + "]"}
+                name={`modIds[${index}]`} spellCheck={false} autoComplete="off"
+                aria-describedby={issue?.field === "modIds" ? "mod-ids-error" : undefined}
                 pattern={identifierPattern}
                 required={item.primary}
                 value={item.identifier}
@@ -103,18 +109,13 @@ export function ModIdentifierEditor({
               />
               {t("mods.submission.modIds.primary")}
             </label>
-            <button
-              className="button-secondary focus-ring text-[var(--red)]"
-              disabled={rows.length === 1}
-              type="button"
+            <IconButton icon="trash" tone="danger" label={t("common.delete")} disabled={rows.length === 1}
               onClick={() => {
+                if (!window.confirm(t("editorFlow.confirmDelete"))) return;
                 const next = rows.filter((_, rowIndex) => rowIndex !== index);
                 if (item.primary && next[0]) next[0] = { ...next[0], primary: true };
                 onChange(next);
-              }}
-            >
-              {t("common.delete")}
-            </button>
+              }} />
           </div>
         ))}
       </div>
@@ -185,23 +186,17 @@ export function RelationshipGroupEditor({
             className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4"
           >
             <div className="flex items-center justify-between gap-3">
-              <h4 className="font-black">{t("mods.submission.relationshipCondition", { number: groupIndex + 1 })}</h4>
-              <button
-                className="button-secondary focus-ring"
-                type="button"
-                onClick={() => onChange(groups.filter((_, index) => index !== groupIndex))}
-              >
-                {t("common.delete")}
-              </button>
+              <h4 className="font-bold">{t("mods.submission.relationshipCondition", { number: groupIndex + 1 })}</h4>
+              <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={() => window.confirm(t("editorFlow.confirmDelete")) && onChange(groups.filter((_, index) => index !== groupIndex))} />
             </div>
             <div className="mt-3 grid gap-2 md:grid-cols-2 lg:grid-cols-4">
-              <input
+              <input aria-label={t("mods.submission.placeholders.conditionLabel")}
                 className="field"
                 value={group.label}
                 placeholder={t("mods.submission.placeholders.conditionLabel")}
                 onChange={(event) => onChange(replaceAt(groups, groupIndex, { ...group, label: event.target.value }))}
               />
-              <select
+              <select aria-label={t("mods.card.loaders")}
                 className="field"
                 value={group.loader}
                 onChange={(event) => {
@@ -233,7 +228,7 @@ export function RelationshipGroupEditor({
                   onChange(replaceAt(groups, groupIndex, { ...group, minecraftVersions }))
                 }
               />
-              <input
+              <input aria-label={t("mods.submission.placeholders.modVersion")}
                 className="field"
                 value={group.modVersion}
                 placeholder={t("mods.submission.placeholders.modVersion")}
@@ -246,7 +241,7 @@ export function RelationshipGroupEditor({
               {group.relationships.map((relationship, relationshipIndex) => (
                 <div key={relationshipIndex} className="flex items-start gap-2">
                   <div className="grid min-w-0 flex-1 gap-2 md:grid-cols-[180px_1fr]">
-                    <select
+                    <select aria-label={t("mods.submission.sections.relationships") + " " + (relationshipIndex + 1)}
                       className="field"
                       value={relationship.type}
                       onChange={(event) =>
@@ -270,7 +265,7 @@ export function RelationshipGroupEditor({
                       type="button"
                       onClick={() => setPickerTarget({ groupIndex, relationshipIndex })}
                     >
-                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded bg-[var(--panel-subtle)] font-black">
+                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded bg-[var(--panel-subtle)] font-bold">
                         {relationship.relatedModIdentifier ? "?" : "M"}
                       </span>
                       <span className="truncate">
@@ -280,20 +275,14 @@ export function RelationshipGroupEditor({
                       </span>
                     </button>
                   </div>
-                  <button
-                    className="button-secondary focus-ring shrink-0"
-                    type="button"
-                    onClick={() =>
+                  <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={() => window.confirm(t("editorFlow.confirmDelete")) &&
                       onChange(
                         replaceAt(groups, groupIndex, {
                           ...group,
                           relationships: group.relationships.filter((_, index) => index !== relationshipIndex),
                         }),
                       )
-                    }
-                  >
-                    {t("common.delete")}
-                  </button>
+                    } />
                 </div>
               ))}
               <button
@@ -345,7 +334,7 @@ export function ReadOnlyIncomingRelationshipGroups({ groups }: { groups: Backend
           className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4"
           key={`incoming-${groupIndex}`}
         >
-          <h4 className="font-black">
+          <h4 className="font-bold">
             {group.label ||
               [group.loader, group.minecraftVersions.join(", "), group.modVersion].filter(Boolean).join(" / ") ||
               t("mods.submission.relationshipCondition", { number: groupIndex + 1 })}

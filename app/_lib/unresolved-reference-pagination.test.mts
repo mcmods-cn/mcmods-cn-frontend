@@ -38,6 +38,6 @@ test("list and authoritative-type failures remain visible without replacing the 
 	assert.match(panel, /setReferenceTypesError\(reason instanceof Error \? reason\.message : String\(reason\)\)/);
 	assert.match(panel, /\{error \? <p[^>]+role="alert">\{error\}<\/p> : null\}/);
 	assert.match(panel, /\{referenceTypesError \? <div[^>]*><p[^>]+role="alert">\{referenceTypesError\}<\/p>/);
-	assert.match(panel, /disabled=\{referenceTypesLoading\}[\s\S]*?setReferenceTypesAttempt\(\(current\) => current \+ 1\)[\s\S]*?common\.retry/);
+	assert.match(panel, /<IconButton icon="refresh" label=\{t\("common\.retry"\)\} disabled=\{referenceTypesLoading\} onClick=\{\(\) => setReferenceTypesAttempt\(\(current\) => current \+ 1\)/);
 	assert.doesNotMatch(panel, /\.catch\([^)]*\)\s*=>\s*setResult\(/);
 });

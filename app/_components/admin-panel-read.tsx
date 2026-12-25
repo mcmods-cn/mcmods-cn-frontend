@@ -1,3 +1,4 @@
+import { IconButton } from "./ui/icon-button";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
@@ -49,6 +50,6 @@ export function ReadStatus({ error, retry }: { error?: unknown; retry: () => voi
   if (!error) return <p role="status" className="p-3 text-sm text-[var(--muted)]">{t("common.loading")}</p>;
   return <div role="alert" className="surface flex flex-wrap items-center gap-3 p-3 text-sm">
     <span>{apiErrorMessage(error, t, t("common.loadFailed"))}</span>
-    <button className="button-secondary focus-ring" type="button" onClick={retry}>{t("common.retry")}</button>
+    <IconButton icon="refresh" label={t("common.retry")} onClick={retry} />
   </div>;
 }

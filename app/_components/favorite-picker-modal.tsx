@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { PickerDialog, dialogBody, dialogFooter } from "./picker-dialog";
 import { FavoritePages } from "./favorite-pages";
 import { useHistoryPage } from "./use-history-page";
@@ -103,13 +104,13 @@ function FavoritePickerContent({ entityType, entityPublicId, title, token, onClo
       <div className={dialogBody}>
       <header className="flex items-center justify-between gap-3 border-b border-[var(--line)] p-4">
         <div className="min-w-0 [overflow-wrap:anywhere]"><h2 className="text-xl font-black">{t("favorites.chooseFolders")}</h2><p className="mt-1 max-h-[22dvh] overflow-y-auto text-sm text-[var(--muted)]">{title}</p></div>
-        <button className="button-secondary focus-ring shrink-0" type="button" disabled={busy} onClick={onClose}>{t("common.close")}</button>
+        <IconButton icon="close" label={t("common.close")} disabled={busy} onClick={onClose} />
       </header>
       <div className="pt-4">
-        {error ? <p role="alert" className="mb-3 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm font-bold text-red-700 dark:text-red-300">{error}</p> : null}
+        {error ? <p role="alert" className="mb-3 rounded-lg border border-[var(--danger)] bg-[var(--danger-soft)] p-3 text-sm font-semibold text-[var(--danger)]">{error}</p> : null}
         {!loading && <div className="grid gap-2">{collections.map((collection) => <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--line)] p-3" key={collection.id}><span className="min-w-0 font-bold [overflow-wrap:anywhere]">{collection.isDefault ? t("favorites.defaultFolder") : collection.name}</span><input disabled={busy || !loadSucceeded} checked={favoriteSelectionChecked(serverSelected, selectionChanges, collection.id)} type="checkbox" onChange={(event) => setSelectionChanges((current) => changeFavoriteSelection(current, collection.id, event.target.checked))} /></label>)}</div>}
         <FavoritePages pages={pages} busy={busy} />
-        <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2"><input aria-label={t("favorites.newFolderName")} disabled={busy} className="field" placeholder={t("favorites.newFolderName")} value={newName} onChange={(event) => setNewName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createCollection(); } }} /><button className="button-secondary focus-ring" disabled={loading || busy || !loadSucceeded || !newName.trim()} type="button" onClick={() => void createCollection()}>{t("favorites.createFolder")}</button></div>
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2"><input name="collection" autoComplete="off" aria-label={t("favorites.newFolderName")} disabled={busy} className="field" placeholder={t("favorites.newFolderName")} value={newName} onChange={(event) => setNewName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createCollection(); } }} /><button className="button-secondary focus-ring" disabled={loading || busy || !loadSucceeded || !newName.trim()} type="button" onClick={() => void createCollection()}>{t("favorites.createFolder")}</button></div>
       </div>
       </div>
       <footer className={dialogFooter}><button className="button-primary focus-ring" disabled={loading || busy || !loadSucceeded || !selectionChanges.size} type="button" onClick={() => void save()}>{saving ? t("common.loading") : t("common.save")}</button></footer>

@@ -39,7 +39,7 @@ test("ambiguous comment writes preserve the draft, confirm identity and capabili
   try {
     const { page } = browser;
     const draft = "Same private draft";
-    const editor = page.getByPlaceholder("Write a comment. Markdown is supported.");
+    const editor = page.getByRole("textbox", { name: "Comments", exact: true });
     const submit = page.getByRole("button", { name: "Comment", exact: true });
     await page.goto(fixture.origin + "/tutorials/recover01");
     const publish = async () => {
@@ -133,7 +133,7 @@ test("permission withdrawal cancels a queued comment before another tab releases
   try {
     const { page } = browser;
     await page.goto(fixture.origin + "/tutorials/recover01");
-    const editor = page.getByPlaceholder("Write a comment. Markdown is supported.");
+    const editor = page.getByRole("textbox", { name: "Comments", exact: true });
     await editor.fill("queued before revocation");
     await page.evaluate(() => new Promise<void>(acquired => {
       void navigator.locks.request("mcmods-authentication-write-v1", () => new Promise<void>(release => {

@@ -133,7 +133,7 @@ test("OCT02 private messages preserve new input during a send and clear bodies o
     await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:actor-b" })));
     await newActorStarted.promise;
     await page.getByRole("button", { name: "actor-b", exact: true }).click();
-    await page.getByRole("dialog").locator('a[href="/user/actor-b"]').waitFor();
+    await page.getByRole("region", { name: "actor-b", exact: true }).locator('a[href="/user/actor-b"]').waitFor();
     await page.keyboard.press("Escape");
     assert.equal(await page.getByText("Actor A private body", { exact: true }).count(), 0);
     assert.equal(await page.getByText("First submitted input", { exact: true }).count(), 0);
@@ -267,8 +267,10 @@ test("read-all reloads notification versions and leaves a newer delivery unread"
     await submitted.promise;
     receipt.resolve();
     await page.getByRole("heading", { name: "Later delivery" }).waitFor();
-    assert.match(await page.locator("article").filter({ hasText: "Original delivery" }).getAttribute("class") ?? "", /opacity-75/);
-    assert.doesNotMatch(await page.locator("article").filter({ hasText: "Later delivery" }).getAttribute("class") ?? "", /opacity-75/);
+    const unreadAction = (title: string) => page.locator("article").filter({ hasText: title })
+      .getByRole("button", { name: "Mark as read", exact: true });
+    assert.equal(await unreadAction("Original delivery").count(), 0);
+    assert.equal(await unreadAction("Later delivery").count(), 1);
     assert.equal(await action.isEnabled(), true);
   } finally { receipt.resolve(); await browser.close(); }
 });

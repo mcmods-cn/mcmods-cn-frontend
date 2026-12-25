@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
@@ -189,7 +190,7 @@ export function ActivityMonitorPanel({ token }: { token: string }) {
         {loading ? <PanelState>{t("common.loading")}</PanelState> : null}
         {failure ? <div role="alert" className="flex items-center justify-center gap-3 py-6">
           <span>{apiErrorMessage(failure, t, t("admin.community.loadFailed"))}</span>
-          <button className="button-secondary focus-ring" type="button" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button>
+          <IconButton icon="refresh" label={t("common.retry")} onClick={() => setAttempt(value => value + 1)} />
         </div> : null}
         {!loading && !failure && items.length === 0 ? <PanelState>{t("admin.community.noActivity")}</PanelState> : null}
       </div>

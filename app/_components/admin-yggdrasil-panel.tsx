@@ -1,6 +1,6 @@
 "use client";
 
-import { useAdminDirty } from "./admin-navigation";
+import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 
 import { useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
@@ -129,7 +129,7 @@ export function AdminYggdrasilPanel({ initialConfig, token }: { initialConfig: A
     <section className="surface overflow-hidden">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] p-5">
         <div>
-          <h2 className="text-xl font-bold">{t("admin.yggdrasil.title")}</h2>
+          <AdminPanelHeading className="text-xl font-bold">{t("admin.yggdrasil.title")}</AdminPanelHeading>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("admin.yggdrasil.description")}</p>
         </div>
         <button className="button-primary focus-ring" disabled={saving || !writable} type="button" onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button>
@@ -180,9 +180,9 @@ export function AdminYggdrasilPanel({ initialConfig, token }: { initialConfig: A
         </label>
 
         <section className="rounded-lg border border-[var(--line)] p-4">
-          <h3 className="font-bold">{t("admin.yggdrasil.signingKey")}</h3>
+          <h3 className="font-bold"><label htmlFor="signing-key">{t("admin.yggdrasil.signingKey")}</label></h3>
           <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t("admin.yggdrasil.signingKeyDescription")}</p>
-          <textarea autoComplete="off" className="field mt-3 min-h-24 resize-y font-mono" disabled={rotatePrivateKey} placeholder={draft.hasPrivateKey ? t("admin.yggdrasil.keepExistingKey") : t("admin.yggdrasil.privateKeyPlaceholder")} value={privateKeyBase64} onChange={(event) => { setPrivateKeyBase64(event.target.value); setRotatePrivateKey(false); }} />
+          <textarea id="signing-key" name="signingKey" spellCheck={false} autoComplete="off" className="field mt-3 min-h-24 resize-y font-mono" disabled={rotatePrivateKey} placeholder={draft.hasPrivateKey ? t("admin.yggdrasil.keepExistingKey") : t("admin.yggdrasil.privateKeyPlaceholder")} value={privateKeyBase64} onChange={(event) => { setPrivateKeyBase64(event.target.value); setRotatePrivateKey(false); }} />
           <label className="mt-3 flex items-start gap-3 rounded-lg bg-[var(--panel-subtle)] p-3 text-sm">
             <input checked={rotatePrivateKey} className="mt-0.5 h-4 w-4" type="checkbox" onChange={(event) => { setRotatePrivateKey(event.target.checked); if (event.target.checked) setPrivateKeyBase64(""); }} />
             <span><strong className="block">{t("admin.yggdrasil.rotateKey")}</strong><span className="mt-1 block text-[var(--muted)]">{t("admin.yggdrasil.rotateKeyWarning")}</span></span>

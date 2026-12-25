@@ -113,7 +113,7 @@ function OpenTimezonePickerDialog({
           event.stopPropagation();
           results.current?.querySelector<HTMLButtonElement>("button")?.focus();
         }}>
-          <input autoFocus className="field" placeholder={t("timezonePicker.search")} type="search" value={search} onChange={(event) => { setSearch(event.target.value); setLimit(36); }} />
+          <input aria-label={t("timezonePicker.search")} autoFocus className="field" placeholder={t("timezonePicker.search")} type="search" value={search} onChange={(event) => { setSearch(event.target.value); setLimit(36); }} />
           <button className="button-primary focus-ring" type="submit">{t("common.search")}</button>
           <button className="button-secondary focus-ring" type="button" onClick={detectTimezone}>{t("timezonePicker.detect")}</button>
         </form>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { contrast } from "./contrast.mts";
 import type { Page } from "playwright";
+import sharp from "sharp";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
@@ -170,6 +171,37 @@ const common: APIHandler = ({ path }) => {
   if (path.includes("/review-locks/")) return { data: { locked: false } };
 };
 
+test("W05 catalog waits for identity and saved sort without losing early input or repeating the first query", async () => {
+  const identity = Promise.withResolvers<void>();
+  const requests: URL[] = [];
+  const { page, close } = await fixture.page(async (req) => {
+    if (req.path === "/api/v1/auth/me") await identity.promise;
+    if (req.path === "/api/v1/mods") return { data: { items: [], total: 0 } };
+    return common(req);
+  });
+  try {
+    await page.addInitScript(() => {
+      localStorage.setItem("mcmods-mod-catalog-preferences", JSON.stringify({ sort: "views", pageSize: 40 }));
+    });
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/v1/mods" && request.method() === "GET") requests.push(url);
+    });
+    await page.goto(fixture.origin + "/mods", { waitUntil: "domcontentloaded" });
+    const search = page.locator("main .catalog-search input");
+    await page.locator('main select option[value="views"]:checked').first().waitFor({ state: "attached" });
+    await search.fill("mekanism");
+    assert.equal(requests.length, 0);
+    identity.resolve();
+    await page.getByRole("heading", { name: "No mods match the current filters" }).waitFor();
+    assert.equal(await search.inputValue(), "mekanism");
+    assert.deepEqual(requests.map(url => [url.searchParams.get("sort"), url.searchParams.get("limit")]), [["views", "40"]]);
+  } finally {
+    identity.resolve();
+    await close();
+  }
+});
+
 test("M-361 M-1384 project editors without creation grants get recovery routes before any form or import", async () => {
   let started = false;
   const { page, close } = await fixture.page((req) => {
@@ -209,7 +241,7 @@ test("M-211 M-360 M-735 M-361 mobile Chrome validates patterns and keeps focus, 
       writes.push(req.headers["idempotency-key"]);
       if (writes.length === 1) return { status: 503, error: "Temporarily unavailable" };
       if (writes.length === 2) return { status: 409, error: "siteId already exists", details: { field: "siteId" } };
-      return { status: 403, error: "permission changed" };
+      return { status: 403, code: "PROJECT_CREATE_FORBIDDEN", error: "permission changed" };
     }
     return common(req);
   }, mobile);
@@ -281,7 +313,7 @@ test("M-204 M-1405 failed import and config reads retry independently with typed
   try {
     await page.goto(fixture.origin + "/mods/new?method=github&url=https://github.com/org/name");
     await page.getByText(/Import incomplete/).waitFor();
-    assert.equal(await page.getByText(/Imported from github/).count(), 0);
+    assert.equal(await page.getByText(/Imported from GitHub/).count(), 0);
     const name = page.getByRole("textbox", { name: /^Primary name/ });
     await name.fill("Keep this");
     await page.getByText(/Version options are unavailable/).waitFor();
@@ -293,7 +325,7 @@ test("M-204 M-1405 failed import and config reads retry independently with typed
       .click();
     await page.getByText(/Version options are unavailable/).waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await page.getByText(/Imported from github/).waitFor();
+    await page.getByText(/Imported from GitHub/).waitFor();
     assert.equal(posts, 2);
     assert.equal(await name.inputValue(), "Keep this");
     assert.equal(await page.getByRole("textbox", { name: /^Mod site ID/ }).inputValue(), "demo");
@@ -476,7 +508,7 @@ test("M-201 M-1471 M-1472 resource creation restores a child category through th
     await page.evaluate(() => window.scrollTo(0, 480));
     await page.waitForFunction(() => {
       const aside = document.querySelector("main form aside")!;
-      const top = document.querySelector("header.sticky")!.getBoundingClientRect().bottom;
+      const top = document.querySelector("header.site-header")!.getBoundingClientRect().bottom;
       return (
         getComputedStyle(aside).position === "sticky" &&
         aside.getBoundingClientRect().top >= top &&
@@ -1246,4 +1278,246 @@ test("M-724 M-1399 M-1398 switching restores typed ranges, reports either bad bo
   } finally {
     await close();
   }
+});
+
+test("W05 imported icon, rejected form token and policy denial preserve the business intent", async () => {
+  const writes: { key: string; token: string; body: string }[] = [];
+  let issued = 0;
+  const { page, close } = await fixture.page(req => {
+    if (req.path.endsWith("/anti-abuse/form-token")) {
+      assert.equal(req.url.searchParams.get("object"), "/api/v1/mods");
+      assert.equal(req.url.searchParams.get("action"), "review.submit");
+      return { data: { token: "one-time-" + (++issued), fieldName: "contact" + issued, expiresAt: "2099-01-01T00:00:00Z" } };
+    }
+    if (req.path.endsWith("/mod-imports")) return { data: { id: "done", status: "completed", result: {
+      ...mod, iconUrl: "https://api.example.test/fixture-icon", submissionMethod: "modrinth", modrinthProjectId: "m3kaN1sm",
+    } } };
+    if (req.path === "/fixture-icon") return { bytes: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+Xwfi3gAAAABJRU5ErkJggg==", "base64"), contentType: "image/png" };
+    if (req.path === "/api/v1/mods" && req.method === "POST") {
+      writes.push({ key: req.headers["idempotency-key"], token: req.headers["x-anti-abuse-form"], body: req.body });
+      if (writes.length === 1) return { status: 502, error: "iconURL", code: "PROJECT_IMAGE_FETCH_FAILED",
+        details: { retryable: true, canRemoveIcon: true, requestId: "request01" } };
+      if (writes.length === 2) return { status: 409, error: "expired", code: "FORM_TOKEN_INVALID",
+        details: { refreshFormToken: true, accepted: false } };
+      if (writes.length === 3) return { status: 422, error: "iconURL", code: "PROJECT_IMAGE_STORAGE_DISABLED",
+        details: { retryable: false, canRemoveIcon: true } };
+      return { status: 403, error: "denied", code: "duplicate_content", details: { requestId: "request04" } };
+    }
+    return common(req);
+  });
+  try {
+    await page.goto(fixture.origin + "/mods/new?method=modrinth&url=https://modrinth.com/mod/mekanism");
+    await page.getByText(/Imported from Modrinth/).waitFor();
+    const icon = page.locator(".editor-icon");
+    const site = page.locator('input[data-field="siteId"]');
+    await site.fill("working-site");
+    await page.locator('main form button[type="submit"]').last().click();
+    await icon.getByText(/request01/).waitFor();
+    await icon.locator("button:focus").waitFor();
+    assert.doesNotMatch(await page.locator("#mod-errors").innerText(), /iconUrl/i);
+    await icon.getByRole("button", { name: "Retry" }).click();
+    await icon.getByText(/Image storage is off/).waitFor();
+    assert.equal(await icon.locator("input[type=file]").isDisabled(), true);
+    assert.equal(await icon.locator("button:visible").count(), 1);
+    assert.equal(await icon.locator("button:focus").innerText(), "Remove icon and submit");
+    assert.equal(writes.length, 3);
+    assert(writes[0].key);
+    assert.equal(new Set(writes.map(row => row.key)).size, 1);
+    assert.equal(new Set(writes.map(row => row.body)).size, 1);
+    page.once("dialog", dialog => dialog.dismiss());
+    const remove = icon.getByRole("button", { name: "Remove icon and submit" });
+    await remove.click();
+    assert.equal(writes.length, 3);
+    page.once("dialog", dialog => dialog.accept());
+    await remove.click();
+    const problem = page.locator("#mod-errors");
+    await problem.getByText(/matching submission/).waitFor();
+    assert.doesNotMatch(await problem.innerText(), /permission/);
+    assert.equal(await site.inputValue(), "working-site");
+    assert.equal(writes.length, 4);
+    assert.deepEqual(writes.map(row => row.token), ["one-time-1", "one-time-2", "one-time-3", "one-time-4"]);
+    assert.notEqual(writes[0].key, writes[3].key);
+    const previous = JSON.parse(writes[0].body);
+    assert(previous.iconUrl);
+    assert.equal(previous.modrinthProjectId, "m3kaN1sm");
+    assert.deepEqual(JSON.parse(writes[3].body), { ...previous, iconUrl: "" });
+  } finally { await close(); }
+});
+
+test("W05 one introduction and one outer halo, selection and draft survive locale history", async () => {
+  const { page, close } = await fixture.page(common, { ...mobile, locale: "zh-CN", reducedMotion: "reduce" });
+  try {
+    await page.goto(fixture.origin + "/mods/new");
+    const field = page.locator('input[data-field="secondaryName"]');
+    await field.fill("简体名称");
+    assert.equal(await page.locator("main").count(), 1);
+    assert.equal(await page.locator("h1").count(), 1);
+    assert.equal((await page.locator("body").innerText()).split("正文介绍").length, 2);
+    assert.deepEqual(await field.evaluate(node => {
+      const style = getComputedStyle(node);
+      return [style.fontSize, style.outlineWidth, style.outlineOffset, style.boxShadow];
+    }), ["16px", "2px", "2px", "none"]);
+    const body = page.locator(".markdown-editor textarea").first();
+    await body.fill("Draft");
+    await body.press("Control+a");
+    await body.press("Control+b");
+    assert.equal(await body.inputValue(), "**Draft**");
+    await page.locator('[role=toolbar] button[aria-pressed=true]').click();
+    assert.equal(await body.inputValue(), "Draft");
+    await page.locator('.locale-tabs [aria-selected=true]').press("ArrowRight");
+    await page.waitForURL(/editLocale=zh-TW/);
+    await body.fill("另一份草稿");
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".markdown-editor textarea")?.value === "Draft");
+    assert.equal(await field.inputValue(), "简体名称");
+    await page.goForward();
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".markdown-editor textarea")?.value === "另一份草稿");
+    await fits(page);
+  } finally { await close(); }
+});
+
+for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${dpr}`, async () => {
+  const origin = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api.example.test";
+  let written: Buffer | undefined;
+  let receipts = 0;
+  let reused = false;
+  const { page, close } = await fixture.page(req => {
+    const receipt = { accessUrl: origin + "/fixture-preview", storageUrl: "/api/v1/oss/files/id/content" };
+    if (req.path.endsWith("/oss/uploads/presign")) {
+      const ticket = JSON.parse(req.body);
+      assert.equal(ticket.contentType, "image/png");
+      assert.equal(ticket.originalName, "crop-128x128.png");
+      return { data: reused ? { ...receipt, file: { id: "reused" }, uploadRequired: false }
+        : { ...ticket, url: origin + "/fixture-put", objectKey: "staging", uploadRequired: true } };
+    }
+    if (req.path === "/fixture-put") return { data: {} };
+    if (req.path.endsWith("/oss/uploads/complete")) {
+      const payload = JSON.parse(req.body);
+      assert.equal(payload.sizeBytes, written?.length);
+      receipts++;
+      return { status: 201, data: { id: String(receipts), ...receipt } };
+    }
+    if (req.path === "/fixture-preview") return { contentType: "image/png", bytes: written };
+    return common(req);
+  }, { ...(dpr === 3 ? mobile : { viewport: { width: dpr === 1 ? 1440 : 1280, height: 900 } }), deviceScaleFactor: dpr });
+  page.on("request", request => {
+    if (request.method() === "PUT" && request.url().endsWith("/fixture-put")) written = request.postDataBuffer() ?? undefined;
+  });
+  try {
+    await page.goto(fixture.origin + "/mods/new");
+    const field = page.locator(".editor-icon");
+    const input = field.locator("input[type=file]");
+    const dialog = page.locator("dialog.crop-dialog");
+    const canvas = dialog.locator("canvas[tabindex]");
+    const pixels = Buffer.alloc(640 * 320 * 4);
+    for (let y = 0; y < 320; y++) for (let x = 0; x < 640; x++) {
+      const k = (y * 640 + x) * 4;
+      pixels[k] = Math.round(255 * x / 640);
+      pixels[k + 1] = Math.round(255 * y / 320);
+      pixels[k + 3] = Math.abs(x - 320) < 40 ? 0 : Math.abs(x - 320) < 70 ? 128 : 255;
+    }
+    const raw = { width: 640, height: 320, channels: 4 as const };
+    const source = sharp(pixels, { raw });
+    const animation = sharp(Buffer.concat([pixels, Buffer.alloc(pixels.length, 255)]), {
+      raw: { ...raw, height: 640, pageHeight: 320 },
+    });
+    const png = await source.clone().png().toBuffer();
+    for (const [name, buffer] of [
+      ["alpha.webp", await source.clone().webp().toBuffer()],
+      ["first.webp", await animation.webp({ delay: [60, 60], lossless: true }).toBuffer()],
+      ["alpha.png", png],
+      ["opaque.jpeg", await source.clone().jpeg().toBuffer()],
+    ] as const) {
+      const chooser = page.waitForEvent("filechooser");
+      await field.locator("button").first().click();
+      await (await chooser).setFiles({ name, mimeType: "image/" + name.split(".")[1], buffer });
+      await canvas.waitFor();
+      await dialog.locator("input[type=range]").press("PageDown");
+      await canvas.scrollIntoViewIfNeeded();
+      const rect = (await canvas.boundingBox())!;
+      const x = rect.x + rect.width / 2;
+      const y = rect.y + rect.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 6, y + 3, { steps: 4 });
+      await page.mouse.up();
+      await canvas.press("Shift+ArrowRight");
+      const [left, top, percent] = (await dialog.locator("output").innerText()).match(/\d+/g)!.map(Number);
+      const side = 320 * percent / 100;
+      assert(left > (640 - side) / 2 && top > 0 && percent < 100);
+      const check = await canvas.evaluate(element => {
+        const c = element as HTMLCanvasElement;
+        return [c.width, Math.round(c.clientWidth * devicePixelRatio), getComputedStyle(c.parentElement!).outlineWidth,
+          c.getContext("2d")!.getImageData(c.width / 2, c.height / 2, 1, 1).data[3]];
+      });
+      assert.equal(check[0], check[1]);
+      assert.equal(check[2], "2px");
+      if (!name.endsWith("jpeg")) assert.equal(check[3], 0);
+      const complete = page.waitForResponse(response => response.url().endsWith("/oss/uploads/complete"));
+      await dialog.locator("footer .button-primary").click();
+      await complete;
+      await field.getByText("Uploaded to this site").waitFor();
+      assert(written);
+      const { data, info } = await sharp(written).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      assert.deepEqual([info.width, info.height], [128, 128]);
+      if (!name.endsWith("jpeg")) {
+        assert.equal(data[4 * (64 * 128 + 64) + 3], 0);
+        assert(data.some((alpha, k) => k % 4 === 3 && alpha > 120 && alpha < 136));
+      }
+      const sample = (16 * 128 + 16) * 4;
+      assert(Math.abs(data[sample] - 255 * (left + 16.5 / 128 * side) / 640) < 5);
+      assert(Math.abs(data[sample + 1] - 255 * (top + 16.5 / 128 * side) / 320) < 5);
+    }
+    for (const buffer of [Buffer.from("broken"), await source.clone().resize(64, 64).png().toBuffer()]) {
+      await input.setInputFiles({ name: "same.png", mimeType: "image/png", buffer });
+      await dialog.getByRole("alert").waitFor();
+      assert.equal(await canvas.count(), 0);
+      assert(await dialog.locator("footer .button-primary").isDisabled());
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+    }
+    reused = true;
+    await input.setInputFiles({ name: "same.png", mimeType: "image/png", buffer: png });
+    await dialog.locator("footer .button-primary").click();
+    await field.getByText("Uploaded to this site").waitFor();
+    assert.equal(receipts, 4);
+    assert.equal(await field.getByRole("alert").count(), 0);
+  } finally { await close(); }
+});
+
+test("W05 failed token preparation can be retried, replaces the trap and respects a write cooldown", async () => {
+  let issues = 0;
+  let writes = 0;
+  const { page, close } = await fixture.page(req => {
+    if (req.path.endsWith("/anti-abuse/form-token")) {
+      if (++issues === 1) return { status: 503, error: "unavailable", code: "FORM_TOKEN_UNAVAILABLE", retryAfter: 1 };
+      return { data: { token: "credential" + issues, fieldName: "trap" + issues, expiresAt: "2099-01-01T00:00:00Z" } };
+    }
+    if (req.method === "POST" && req.path === "/api/v1/mods") {
+      writes++;
+      return { status: 429, error: "limited", code: "rate_limited", retryAfter: 2 };
+    }
+    return common(req);
+  });
+  try {
+    await page.goto(fixture.origin + "/mods/new");
+    const verify = page.locator(".editor-actions");
+    await verify.getByText(/Submission verification is unavailable/).waitFor();
+    const site = page.locator('input[data-field="siteId"]');
+    await site.fill("keep-site");
+    await page.locator('input[data-field="primaryName"]').fill("Keep name");
+    await page.getByRole("textbox", { name: "Mod ID", exact: true }).fill("kept");
+    await verify.getByRole("button", { name: "Retry" }).click();
+    await verify.locator('[name="trap2"]').waitFor({ state: "attached" });
+    await verify.locator('[type="submit"]').click();
+    await page.locator("#mod-errors").waitFor();
+    assert(await verify.locator('[type="submit"]').isDisabled());
+    await page.waitForTimeout(700);
+    assert.equal(issues, 2);
+    await verify.locator('[name="trap3"]').waitFor({ state: "attached" });
+    assert.equal(writes, 1);
+    assert.equal(await site.inputValue(), "keep-site");
+    assert.equal(await verify.locator('[name="trap2"]').count(), 0);
+    assert.doesNotMatch(await page.locator("#mod-errors").innerText(), /permission/);
+  } finally { await close(); }
 });

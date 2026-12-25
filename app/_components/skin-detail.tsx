@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton, IconLink } from "./ui/icon-button";
 import { skinPreviewAppearance } from "../_lib/skin-preview.mts";
 import dynamic from "next/dynamic";
 import { useLibraryReturn } from "./use-library-location";
@@ -52,7 +53,14 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
   const [selectedProfile, setSelectedProfile] = useState("");
   const [view3D, setView3D] = useState(true);
   const [outerLayer, setOuterLayer] = useState(true);
-  const [autoRotate, setAutoRotate] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(false);
+  useEffect(() => {
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setAutoRotate(!motion.matches);
+    sync();
+    motion.addEventListener("change", sync);
+    return () => motion.removeEventListener("change", sync);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -192,8 +200,8 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line)] p-3">
-                <button className={`focus-ring rounded-md px-3 py-2 text-sm font-bold ${!view3D ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--panel-subtle)]"}`} type="button" onClick={() => setView3D(false)}>{t("skins.preview2D")}</button>
-                <button className={`focus-ring rounded-md px-3 py-2 text-sm font-bold ${view3D ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--panel-subtle)]"}`} type="button" onClick={() => setView3D(true)}>{t("skins.preview3D")}</button>
+                <button className={`focus-ring rounded-md px-3 py-2 text-sm font-bold ${!view3D ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--panel-subtle)]"}`} type="button" aria-pressed={!view3D} onClick={() => setView3D(false)}>{t("skins.preview2D")}</button>
+                <button className={`focus-ring rounded-md px-3 py-2 text-sm font-bold ${view3D ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--panel-subtle)]"}`} type="button" aria-pressed={view3D} onClick={() => setView3D(true)}>{t("skins.preview3D")}</button>
                 {view3D ? <label className="ml-auto flex items-center gap-2 text-sm font-bold"><input checked={outerLayer} type="checkbox" onChange={(event) => setOuterLayer(event.target.checked)} />{t("skins.outerLayer")}</label> : null}
                 {view3D ? <label className="flex items-center gap-2 text-sm font-bold"><input checked={autoRotate} type="checkbox" onChange={(event) => setAutoRotate(event.target.checked)} />{t("skins.autoRotate")}</label> : null}
               </div>
@@ -236,7 +244,7 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
                 {!canWriteProfile ? <p>{t("interaction.noProfileWrite")}</p> : loadedAttempt !== profileAttempt ? <p role="status">{t("common.loading")}</p> : <>
                   <p>{t("interaction.noProfiles")}</p>
                   {hasPermission(user, "skin.profile.create") && <Link className="button-primary focus-ring" href="/user?section=players" target="_blank" rel="noopener">{t("skins.manageProfiles")} ↗</Link>}
-                  <button className="button-secondary focus-ring" type="button" onClick={() => setProfileAttempt(value => value + 1)}>{t("interaction.reloadProfiles")}</button>
+                  <IconButton icon="refresh" label={t("interaction.reloadProfiles")} onClick={() => setProfileAttempt(value => value + 1)} />
                 </>}
               </section>
             ) : token && !profileError && profiles.length ? (
@@ -253,7 +261,7 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
 
             {texture.canEdit ? (
               <section className="surface rounded-lg p-5">
-                <div className="flex items-center justify-between gap-3"><h2 className="font-black">{t("skins.manageTexture")}</h2><Link className="text-sm font-bold text-[var(--accent)]" href={`/skins/${texture.publicId}/edit`} target="_blank" rel="noopener noreferrer">{t("common.edit")} ↗</Link></div>
+                <div className="flex items-center justify-between gap-3"><h2 className="font-black">{t("skins.manageTexture")}</h2><IconLink icon="edit" label={t("common.edit")} href={`/skins/${texture.publicId}/edit`} target="_blank" rel="noopener noreferrer" /></div>
                 <button className="mt-4 text-sm font-bold text-[var(--red)] hover:underline" disabled={Boolean(busy)} type="button" onClick={() => void removeTexture()}>{t("skins.deleteTexture")}</button>
               </section>
             ) : null}

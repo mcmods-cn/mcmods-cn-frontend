@@ -34,6 +34,13 @@ export function readBrowserStorage(key: string, tabFallback = false): string | n
   }
 }
 
+export function removeBrowserStorage(key: string) {
+  removeTabBackup(key);
+  transientValues.delete(key);
+  pendingWrites.delete(key);
+  try { window.localStorage.removeItem(key); } catch { /* In-memory copy was cleared. */ }
+}
+
 export function writeBrowserStorage(key: string, value: string, tabFallback = false): boolean {
   if (typeof window === "undefined") return false;
   transientValues.set(key, value);

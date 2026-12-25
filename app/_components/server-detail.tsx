@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
 import { PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -114,7 +115,7 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
             {published && <><ProjectFollowButton publicId={record.id} />
             <UnifiedReportButton className="button-secondary focus-ring mb-3 w-full" targetId={record.id} targetSummary={record.name} targetType="server" />
             <ProjectEditorApplicationButton canEdit={canEdit} projectId={record.id} projectName={record.name} projectType="minecraft_server" returnPath={`/servers/${serverId}`} /></>}
-            {canEdit ? <button className="button-secondary focus-ring mb-3 w-full" type="button" onClick={() => setEditOpen(true)}>{t("common.edit")}</button> : null}
+            {canEdit ? <IconButton icon="edit" label={t("common.edit")} onClick={() => setEditOpen(true)} /> : null}
             <div className="grid grid-cols-2 gap-5 text-center sm:grid-cols-1 sm:text-right">
             <span><strong className="block text-2xl">{record.online && typeof record.playersOnline === "number" ? `${record.playersOnline}/${record.playersMax ?? "?"}` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.players")}</small></span>
             <span><strong className="block text-2xl">{typeof record.latencyMs === "number" ? `${record.latencyMs} ms` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.latency")}</small></span>
@@ -124,7 +125,7 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
 
         <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_330px]">
           <div className="min-w-0 space-y-8">
-            {published && <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-sm sm:p-6">
+            {published && <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-black">{t("servers.detail.playerHistory")}</h2>
@@ -203,10 +204,10 @@ function ServerAddress({ address }: { address: string }) {
   const [result, setResult] = useState("");
   return <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
     <code className="select-all">{address}</code>
-    <button className="button-secondary focus-ring" type="button" onClick={async () => {
+    <IconButton icon="copy" label={t("interaction.copyAddress")} onClick={async () => {
       try { await navigator.clipboard.writeText(address); setResult(t("interaction.copied")); }
       catch { setResult(t("common.copyFailed")); }
-    }}>{t("interaction.copyAddress")}</button>
+    }} />
     <span role="status">{result}</span>
   </div>;
 }

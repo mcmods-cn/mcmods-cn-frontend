@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
@@ -154,7 +155,9 @@ export function BlueprintViewer({
         onSelectBlock={setSelectedBlock}
       />
       <div className="absolute left-3 top-3 z-20 flex max-w-[calc(100%-1.5rem)] sm:max-w-[calc(100%-12rem)] flex-wrap items-center gap-2 sm:left-4 sm:top-4">
-        <ViewerButton active={expanded || fullscreen} onClick={() => void toggleFullscreen()}>{expanded || fullscreen ? t("blueprints.exitFullscreen") : t("blueprints.fullscreen")}</ViewerButton>
+        <IconButton className="bg-[var(--panel)]" icon={expanded || fullscreen ? "collapse" : "expand"}
+          label={t(expanded || fullscreen ? "blueprints.exitFullscreen" : "blueprints.fullscreen")}
+          pressed={expanded || fullscreen} onClick={() => void toggleFullscreen()} />
         {fullscreen ? <ViewerButton active={firstPerson} onClick={() => setFirstPerson((value) => !value)}>{t("blueprints.firstPerson")}</ViewerButton> : null}
         <ViewerButton active={cullFaces} onClick={() => setCullFaces((value) => !value)}>{t("blueprints.faceCulling")}</ViewerButton>
         {detailHref ? <Link className="focus-ring rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-black text-[var(--on-accent)]" href={detailHref}>{t("markdown.references.openBlueprint")}</Link> : null}
@@ -172,11 +175,11 @@ export function BlueprintViewer({
 
 function BlockPopover({ block, material, detailsURL, onClose }: { block: BlueprintBlock; material?: BlueprintMaterial; detailsURL: string; onClose: () => void }) {
   const { t } = useI18n();
-  return <aside className="max-h-[28dvh] overflow-y-auto sm:absolute sm:bottom-4 sm:left-4 sm:max-h-[65%] z-20 sm:max-w-sm rounded-lg border border-white/20 bg-[#101914]/95 p-4 shadow-xl backdrop-blur-sm sm:right-auto sm:w-96"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3">{material?.iconPath && material.sourceRevisionId ? <Image unoptimized alt="" className="h-12 w-12 shrink-0 object-contain [image-rendering:pixelated]" height={48} width={48} src={modExportAssetURL(material.sourceRevisionId, material.iconPath)} /> : null}<div className="min-w-0"><p className="text-xs font-bold text-emerald-300">{t("blueprints.selectedBlock")}</p><h2 className="mt-1 truncate text-lg font-black text-white">{material?.name || block.state.id}</h2></div></div><button className="focus-ring grid h-8 w-8 shrink-0 place-items-center rounded-md border border-white/20 text-xl text-white hover:bg-white/10" type="button" aria-label={t("common.close")} onClick={onClose}>×</button></div><code className="mt-3 block break-all text-xs leading-5 text-slate-300">{stateLabel(block.state.id, block.state.properties || {})}</code><p className="mt-2 text-xs text-slate-400">X {block.position[0]} · Y {block.position[1]} · Z {block.position[2]}</p>{detailsURL ? <Link className="button-primary focus-ring mt-4 inline-flex" href={detailsURL} target="_blank" rel="noopener noreferrer">{t("mods.card.details")}</Link> : null}</aside>;
+  return <aside className="max-h-[28dvh] overflow-y-auto sm:absolute sm:bottom-4 sm:left-4 sm:max-h-[65%] z-20 sm:max-w-sm rounded-xl border border-[var(--line)] bg-[var(--floating)] p-4 text-[var(--foreground)] shadow-[var(--shadow-floating)] sm:right-auto sm:w-96"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3">{material?.iconPath && material.sourceRevisionId ? <Image unoptimized alt="" className="h-12 w-12 shrink-0 object-contain [image-rendering:pixelated]" height={48} width={48} src={modExportAssetURL(material.sourceRevisionId, material.iconPath)} /> : null}<div className="min-w-0"><p className="text-xs font-bold text-[var(--accent)]">{t("blueprints.selectedBlock")}</p><h2 className="mt-1 truncate text-lg font-bold">{material?.name || block.state.id}</h2></div></div><IconButton icon="close" label={t("common.close")} onClick={onClose} /></div><code className="mt-3 block break-all text-xs leading-5 text-[var(--muted)]">{stateLabel(block.state.id, block.state.properties || {})}</code><p className="mt-2 text-xs text-[var(--muted)]">X {block.position[0]} · Y {block.position[1]} · Z {block.position[2]}</p>{detailsURL ? <Link className="button-primary focus-ring mt-4 inline-flex" href={detailsURL} target="_blank" rel="noopener noreferrer">{t("mods.card.details")}</Link> : null}</aside>;
 }
 
 function ViewerButton({ active, children, onClick }: { active: boolean; children: React.ReactNode; onClick: () => void }) {
-  return <button className={`focus-ring rounded-md px-3 py-2 text-sm font-black backdrop-blur ${active ? "bg-emerald-500 text-black" : "bg-black/65 text-white"}`} type="button" onClick={onClick}>{children}</button>;
+  return <button aria-pressed={active} className="button-secondary" type="button" onClick={onClick}>{children}</button>;
 }
 
 function LayerControl({ activeLayer, topLayer, showAbove, showBelow, onLayerChange, onShowAbove, onShowBelow }: {
@@ -189,7 +192,22 @@ function LayerControl({ activeLayer, topLayer, showAbove, showBelow, onLayerChan
   onShowBelow: (visible: boolean) => void;
 }) {
   const { t } = useI18n();
-  return <div className="sm:absolute z-20 rounded-lg border border-white/15 bg-black/75 p-2 backdrop-blur sm:bottom-auto sm:left-auto sm:right-4 sm:top-4 sm:w-44 sm:p-3"><p className="hidden text-center text-xs font-bold text-emerald-300 sm:block">{t("blueprints.layer")}</p><div className="grid grid-cols-[44px_minmax(0,1fr)_44px_auto] items-center gap-2 sm:block"><button className="focus-ring rounded-md bg-white/10 py-2 text-xl disabled:opacity-30 sm:mt-2 sm:w-full" disabled={activeLayer === topLayer} type="button" onClick={() => onLayerChange(Math.min(topLayer, (activeLayer ?? -1) + 1))}>↑</button><div className="text-center text-lg font-black tabular-nums sm:my-2 sm:text-2xl">{activeLayer === null ? t("blueprints.allLayers") : activeLayer}</div><button className="focus-ring rounded-md bg-white/10 py-2 text-xl disabled:opacity-30 sm:w-full" disabled={activeLayer === 0} type="button" onClick={() => onLayerChange(Math.max(0, (activeLayer ?? topLayer + 1) - 1))}>↓</button><button className={`focus-ring rounded-md px-3 py-2 text-sm font-black sm:mt-2 sm:w-full ${activeLayer === null ? "bg-emerald-500 text-black" : "bg-white/10"}`} type="button" onClick={() => onLayerChange(null)}>{t("blueprints.allLayers")}</button></div>{activeLayer !== null ? <div className="mt-2 flex flex-wrap justify-center gap-3 text-xs sm:mt-3 sm:grid sm:justify-stretch sm:gap-2"><label className="flex items-center gap-2"><input type="checkbox" checked={showAbove} onChange={(event) => onShowAbove(event.target.checked)} />{t("blueprints.showUpperContext")}</label><label className="flex items-center gap-2"><input type="checkbox" checked={showBelow} onChange={(event) => onShowBelow(event.target.checked)} />{t("blueprints.showLowerContext")}</label></div> : null}</div>;
+  return <div className="surface z-20 p-2 text-[var(--foreground)] sm:absolute sm:right-4 sm:top-4 sm:w-44">
+    <div className="flex flex-wrap items-center justify-center gap-1">
+      <IconButton icon="up" label={t("browse.layerUp")} disabled={activeLayer === topLayer}
+        onClick={() => onLayerChange(Math.min(topLayer, (activeLayer ?? -1) + 1))} />
+      <output className="px-1 text-center text-sm font-semibold tabular-nums">
+        {activeLayer === null ? t("blueprints.allLayers") : `${t("blueprints.layer")} ${activeLayer}`}
+      </output>
+      <IconButton icon="down" label={t("browse.layerDown")} disabled={activeLayer === 0}
+        onClick={() => onLayerChange(Math.max(0, (activeLayer ?? topLayer + 1) - 1))} />
+      <IconButton icon="reset" label={t("blueprints.allLayers")} disabled={activeLayer === null} onClick={() => onLayerChange(null)} />
+    </div>
+    {activeLayer !== null && <div className="mt-1 flex flex-wrap justify-center gap-x-3 text-xs sm:grid">
+      <label className="flex min-h-[var(--target)] items-center gap-2"><input type="checkbox" checked={showAbove} onChange={event => onShowAbove(event.target.checked)} />{t("blueprints.showUpperContext")}</label>
+      <label className="flex min-h-[var(--target)] items-center gap-2"><input type="checkbox" checked={showBelow} onChange={event => onShowBelow(event.target.checked)} />{t("blueprints.showLowerContext")}</label>
+    </div>}
+  </div>;
 }
 
 export function blueprintMaterialDetailsURL(material?: BlueprintMaterial) {

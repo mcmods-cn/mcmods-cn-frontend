@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { resolveReport } from "../_lib/verified-intent";
 
 import { FormEvent, useEffectEvent, useEffect, useRef, useState } from "react";
@@ -279,8 +280,8 @@ export function UnifiedReportAdminPanel({ token, canBan, canDeleteTarget, canVie
         row.reviewer_name, row.reviewer_id, row.actor_name, row.actor_id, row.target_public_id, row.reason, row.note].filter(Boolean).join(" · ");
       return <li key={index} className="border-l-2 border-[var(--line)] pl-2 text-sm">
         {row.created_at ? new Date(String(row.created_at)).toLocaleString(locale) + " · " : ""}{line}
-        {row.reporter_name && row.public_id ? <button className="button-secondary focus-ring" type="button"
-          onClick={() => show(String(row.public_id), String(row.status))}>{t("admin.reviews.viewDetails")}</button> : null}
+        {row.reporter_name && row.public_id ? <IconButton icon="eye" label={t("admin.reviews.viewDetails")}
+          onClick={() => show(String(row.public_id), String(row.status))} /> : null}
       </li>;
     })}</ol>;
   }
@@ -293,7 +294,7 @@ export function UnifiedReportAdminPanel({ token, canBan, canDeleteTarget, canVie
     <label className="flex min-h-10 items-center gap-2"><input className="size-5" type="checkbox" checked={mine}
       onChange={event => show("", event.target.checked ? "in_review" : "pending", event.target.checked)} />{t("admin.flow.mine")}</label>
     {loading ? <p role="status">{t("common.loading")}</p> : listError ? <div role="alert">{listError}
-      <button className="button-secondary focus-ring" type="button" onClick={() => void load()}>{t("common.retry")}</button>
+      <IconButton icon="refresh" label={t("common.retry")} onClick={() => void load()} />
     </div> : !page.items.length ? <Empty text={t("admin.flow.empty")} /> : <>
       {canViewSnapshot && <button className="button-secondary focus-ring" type="button" disabled={readingTitles}
         onClick={() => void readTitles()}>{readingTitles ? t("common.loading") : t("admin.flow.titles")}</button>}
@@ -314,7 +315,7 @@ export function UnifiedReportAdminPanel({ token, canBan, canDeleteTarget, canVie
       }}>{t("common.next")}</button>
     </div>
   </div>} right={!report ? <Empty text={t("admin.governance.selectReport")} /> : detailError ? <div role="alert">{detailError}
-    <button type="button" className="button-secondary focus-ring" onClick={() => void select(report)}>{t("common.retry")}</button>
+    <IconButton icon="refresh" label={t("common.retry")} onClick={() => void select(report)} />
   </div> : !detail || detail.id !== report ? <p role="status">{t("common.loading")}</p> :
   <fieldset disabled={busy} className="grid min-w-0 gap-3 [overflow-wrap:anywhere]">
     <h3 tabIndex={-1} ref={heading} className="focus-ring text-xl font-bold">{titleOf(detail)} · {label("reports.targets", detail.targetType)} · {detail.targetId}</h3>
@@ -369,9 +370,10 @@ export function UnifiedReportAdminPanel({ token, canBan, canDeleteTarget, canVie
           <BanReasonSelect name="banReasonCode" label={t("admin.flow.reason")} required items={banReasons.items} loading={banReasons.loading}
             error={banReasons.error} errorText={t("admin.governance.banReasonsLoadFailed")} loadingText={t("admin.governance.banReasonsLoading")}
             retryText={t("common.retry")} onRetry={banReasons.reload} value={draft.banReasonCode} onChange={banReasonCode => update({ banReasonCode, banCustomReason: "" })} />
-          {draft.banReasonCode === "other" && <input className="field" name="banCustomReason" required placeholder={t("admin.governance.customReason")}
+          {draft.banReasonCode === "other" && <input className="field" name="banCustomReason" required
+            aria-label={t("admin.governance.customReason")} placeholder={t("admin.governance.customReason")}
             value={draft.banCustomReason} onChange={event => update({ banCustomReason: event.target.value })} />}
-          <textarea className="field" name="publicRecordMarkdown" placeholder={t("admin.governance.publicRecord")}
+          <textarea aria-label={t("admin.governance.publicRecord")} className="field" name="publicRecordMarkdown" placeholder={t("admin.governance.publicRecord")}
             value={draft.publicRecordMarkdown} onChange={event => update({ publicRecordMarkdown: event.target.value })} />
         </>}
       </>}

@@ -162,11 +162,11 @@ function UserProfileSession({ userId }: { userId: string }) {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Link className="surface focus-ring p-5 transition hover:-translate-y-0.5 hover:border-[var(--accent)]" href={`/user/${encodeURIComponent(profile.id)}/followers`}>
+          <Link className="surface focus-ring p-5 interactive-card hover:border-[var(--accent)]" href={`/user/${encodeURIComponent(profile.id)}/followers`}>
             <div className="text-sm font-semibold text-[var(--muted)]">{t("user.followers")}</div>
             <div className="mt-1 text-3xl font-black">{relationshipNeedsRefresh ? "—" : profile.followers}</div>
           </Link>
-          <Link className="surface focus-ring p-5 transition hover:-translate-y-0.5 hover:border-[var(--accent)]" href={`/user/${encodeURIComponent(profile.id)}/following`}>
+          <Link className="surface focus-ring p-5 interactive-card hover:border-[var(--accent)]" href={`/user/${encodeURIComponent(profile.id)}/following`}>
             <div className="text-sm font-semibold text-[var(--muted)]">{t("user.following")}</div>
             <div className="mt-1 text-3xl font-black">{relationshipNeedsRefresh ? "—" : profile.following}</div>
           </Link>

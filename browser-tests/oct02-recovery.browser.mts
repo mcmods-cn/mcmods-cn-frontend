@@ -34,7 +34,8 @@ test("OCT02 header submenu is keyboard reachable and notices contain and restore
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("href")), "/recipe-types");
     await page.keyboard.press("Escape");
     assert.equal(await mods.evaluate(node => node === document.activeElement), true);
-    assert.equal(await page.getByRole("menu").count(), 0);
+    assert.equal(await mods.getAttribute("aria-expanded"), "false");
+    await page.getByRole("menu").waitFor({ state: "detached" });
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("mcmods-site-notice", { detail: { title: "Controlled notice", message: "Controlled notice body" } })));
     const dialog = page.getByRole("alertdialog", { name: "Controlled notice", exact: true });
     await dialog.waitFor();
@@ -82,7 +83,7 @@ for (const moderated of [false, true]) test(`OCT02 custom page retry reuses its 
     await page.getByRole("button", { name: /^Add data page(?:\s|$)/ }).click();
     const dialog = page.getByRole("dialog", { name: "Add content type", exact: true });
     await dialog.getByRole("button", { name: "Custom content type", exact: true }).click();
-    await dialog.getByPlaceholder("Localized name", { exact: true }).fill("Retry page");
+    await dialog.getByRole("textbox", { name: "Localized name", exact: true }).fill("Retry page");
     await dialog.getByRole("button", { name: "Add to this version", exact: true }).click();
     if (moderated) {
       await dialog.waitFor({ state: "hidden" });
@@ -95,7 +96,7 @@ for (const moderated of [false, true]) test(`OCT02 custom page retry reuses its 
     }
     await dialog.getByRole("alert").filter({ hasText: "Controlled second-step failure" }).waitFor();
     assert.equal(templates, 1);
-    if (!moderated) assert.equal(await dialog.getByPlaceholder("Localized name", { exact: true }).inputValue(), "Retry page");
+    if (!moderated) assert.equal(await dialog.getByRole("textbox", { name: "Localized name", exact: true }).inputValue(), "Retry page");
     await dialog.getByRole("button", { name: "Add to this version", exact: true }).click();
     await started.promise;
     assert.equal(templates, 1, "Retry must use the saved template ID");
@@ -195,7 +196,7 @@ test("OCT02 an embedded upload cannot replace another content-language draft or 
     await page.locator('input[accept=".nbt,.schem,.schematic,.litematic"]').setInputFiles(file);
     await firstStarted.promise;
     const aborted = page.waitForEvent("requestfailed", request => new URL(request.url()).pathname === "/api/v1/users/me/oss/uploads/presign");
-    await page.getByLabel("Editing language", { exact: false }).selectOption("zh-CN");
+    await page.getByRole("tab", { name: /^简体中文/ }).click();
     first.resolve(reply("bluep0001"));
     assert.match((await aborted).failure()?.errorText || "", /ABORTED/);
     const editor = page.locator('textarea[spellcheck="false"]');

@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminPanelHeading } from "./admin-navigation";
 import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 
@@ -21,7 +22,7 @@ export function AdminPanel({
     <section className="surface rounded-lg">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] p-5">
         <div>
-          <h2 className="text-xl font-black">{title}</h2>
+          <AdminPanelHeading className="text-xl font-semibold">{title}</AdminPanelHeading>
           <p className="mt-1 max-w-4xl text-sm text-[var(--muted)]">{description}</p>
           {readOnly ? <p className="mt-1 text-sm">{t("admin.ai.readOnly")}</p> : null}
         </div>
@@ -34,7 +35,7 @@ export function AdminPanel({
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="grid content-start gap-2">
+    <label className="grid min-w-0 grid-cols-1 content-start gap-2">
       <span className="text-sm font-bold">{label}</span>
       {children}
     </label>

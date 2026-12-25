@@ -50,7 +50,7 @@ export function UserAvatar({
     >
       {avatarUrl && failedUrl !== avatarUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img alt="" className="h-full w-full rounded-[inherit] object-cover" src={avatarUrl} onError={() => setFailedUrl(avatarUrl)} />
+        <img width={64} height={64} alt="" className="h-full w-full rounded-[inherit] object-cover" src={avatarUrl} onError={() => setFailedUrl(avatarUrl)} />
       ) : Array.from(username)[0]?.toUpperCase()}
       <OnlineStatusDot
         className="absolute bottom-0 right-0"

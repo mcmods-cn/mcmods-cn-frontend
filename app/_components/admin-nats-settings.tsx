@@ -1,5 +1,7 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
+
 import { useAdminDirty } from "./admin-navigation";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
@@ -225,15 +227,15 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
           </label>
           <label className="text-sm font-semibold xl:col-span-2">
             {t("admin.nats.url")}
-            <input className="field mt-2" value={draft.url} placeholder="nats://127.0.0.1:4222" onChange={(event) => setDraft({ ...draft, url: event.target.value })} />
+            <input className="field mt-2" name="url" spellCheck={false} value={draft.url} placeholder="nats://127.0.0.1:4222" onChange={(event) => setDraft({ ...draft, url: event.target.value })} />
           </label>
           <label className="text-sm font-semibold">
             {t("admin.nats.subjectPrefix")}
-            <input className="field mt-2" value={draft.subjectPrefix} placeholder="mcmods" onChange={(event) => setDraft({ ...draft, subjectPrefix: event.target.value })} />
+            <input className="field mt-2" name="subjectPrefix" spellCheck={false} value={draft.subjectPrefix} placeholder="mcmods" onChange={(event) => setDraft({ ...draft, subjectPrefix: event.target.value })} />
           </label>
           <label className="text-sm font-semibold">
             {t("admin.nats.username")}
-            <input className="field mt-2" value={draft.username} autoComplete="off" onChange={(event) => setDraft({ ...draft, username: event.target.value })} />
+            <input className="field mt-2" name="username" spellCheck={false} value={draft.username} autoComplete="off" onChange={(event) => setDraft({ ...draft, username: event.target.value })} />
           </label>
           <div className="text-sm font-semibold">
             {t("admin.nats.password")}
@@ -290,11 +292,11 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
           </label>
           <label className="text-sm font-semibold">
             {t("admin.nats.jetStreamName")}
-            <input className="field mt-2" value={draft.jetStream.stream} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, stream: event.target.value } })} />
+            <input className="field mt-2" name="jetStream.stream" spellCheck={false} value={draft.jetStream.stream} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, stream: event.target.value } })} />
           </label>
           {extended && <>
             <label className="text-sm font-semibold">{t("admin.nats.replicas")}
-              <select className="field mt-2" value={draft.jetStream.replicas} onChange={event => setDraft({ ...draft, jetStream: { ...draft.jetStream, replicas: Number(event.target.value) as 1 | 3 } })}>
+              <select className="field mt-2" name="jetStream.replicas" spellCheck={false} value={draft.jetStream.replicas} onChange={event => setDraft({ ...draft, jetStream: { ...draft.jetStream, replicas: Number(event.target.value) as 1 | 3 } })}>
                 <option value={1}>1</option><option value={3}>3</option>
               </select>
             </label>
@@ -313,15 +315,15 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
           </label> : null}
           <label className="text-sm font-semibold">
             {t("admin.nats.maxDeliver")}
-            <input className="field mt-2" min={2} max={100} type="number" value={draft.jetStream.maxDeliver} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, maxDeliver: Number(event.target.value) } })} />
+            <input className="field mt-2" min={2} max={100} type="number" name="jetStream.maxDeliver" spellCheck={false} value={draft.jetStream.maxDeliver} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, maxDeliver: Number(event.target.value) } })} />
           </label>
           <label className="text-sm font-semibold">
             {t("admin.nats.ackWait")}
-            <input className="field mt-2" min={1} max={86400} type="number" value={draft.jetStream.ackWaitSeconds} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, ackWaitSeconds: Number(event.target.value) } })} />
+            <input className="field mt-2" min={1} max={86400} type="number" name="jetStream.ackWaitSeconds" spellCheck={false} value={draft.jetStream.ackWaitSeconds} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, ackWaitSeconds: Number(event.target.value) } })} />
           </label>
           <label className="text-sm font-semibold">
             {t("admin.nats.publishTimeout")}
-            <input className="field mt-2" min={1} max={300} type="number" value={draft.jetStream.publishTimeoutSeconds} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, publishTimeoutSeconds: Number(event.target.value) } })} />
+            <input className="field mt-2" min={1} max={300} type="number" name="jetStream.publishTimeoutSeconds" spellCheck={false} value={draft.jetStream.publishTimeoutSeconds} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, publishTimeoutSeconds: Number(event.target.value) } })} />
           </label>
         </div>
       </section>
@@ -332,27 +334,28 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
             <h3 className="font-bold">{t("admin.nats.tasks")}</h3>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.nats.tasksDescription")}</p>
           </div>
-          <button
-            className="button-secondary focus-ring"
-            type="button"
-            onClick={() => setDraft({ ...draft, tasks: [...draft.tasks, { code: "", enabled: true, subject: "", queueGroup: "", maxConcurrent: 1, timeoutSeconds: 300 }] })}
-          >
-            {t("admin.nats.addTask")}
-          </button>
+          <IconButton icon="plus" label={t("admin.nats.addTask")} onClick={() => {
+            setDraft({ ...draft, tasks: [...draft.tasks, { code: "", enabled: true, subject: "", queueGroup: "", maxConcurrent: 1, timeoutSeconds: 300 }] });
+            requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[name="taskCode-' + draft.tasks.length + '"]')?.focus());
+          }} />
         </div>
         {merge.invalid && <p role="alert">{t("admin.nats.taskCode")} · {t("admin.nats.tasksDescription")}</p>}
         <div className="grid min-w-0 grid-cols-1 gap-3">
           {draft.tasks.map((task, index) => (
-            <fieldset key={index} className="grid min-w-0 grid-cols-1 items-end gap-3 rounded-lg border border-[var(--line)] p-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
-              <legend className="font-bold wrap-anywhere">{task.code || t("admin.nats.addTask")}</legend>
+            <details key={index} open={index === 0 || index >= initialConfig.tasks.length} className="min-w-0 rounded-lg border border-[var(--line)] p-3 text-sm">
+              <summary className="font-semibold wrap-anywhere">{task.code || t("admin.nats.addTask")} · {task.enabled ? t("common.enabled") : t("common.disabled")}</summary>
+              <fieldset className="mt-3 grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label={task.code || t("admin.nats.addTask")}>
               <label><input checked={task.enabled} type="checkbox" onChange={e => updateTask(index, { enabled: e.target.checked })} /> {t("common.enabled")}</label>
-              <label>{t("admin.nats.taskCode")}<input required className="field" value={task.code} placeholder="ai" onChange={e => updateTask(index, { code: e.target.value })} /></label>
-              <label>Subject<input className="field" value={task.subject} placeholder="ai.tasks" onChange={e => updateTask(index, { subject: e.target.value })} /></label>
-              <label>{t("admin.nats.queueGroup")}<input className="field" value={task.queueGroup} placeholder="mcmods-ai-workers" onChange={e => updateTask(index, { queueGroup: e.target.value })} /></label>
-              <label>{t("admin.nats.maxConcurrent")}<input className="field" min={1} max={1000} type="number" value={task.maxConcurrent} onChange={e => updateTask(index, { maxConcurrent: Number(e.target.value) })} /></label>
-              <label>{t("admin.nats.timeout")}<input className="field" min={1} max={86400} type="number" value={task.timeoutSeconds} onChange={e => updateTask(index, { timeoutSeconds: Number(e.target.value) })} /></label>
-              <button className="button-secondary focus-ring" type="button" onClick={() => setDraft({ ...draft, tasks: draft.tasks.filter((_, taskIndex) => taskIndex !== index) })}>{t("common.delete")}</button>
-            </fieldset>
+              <label>{t("admin.nats.taskCode")}<input required className="field" name={"taskCode-" + index} spellCheck={false} value={task.code} placeholder="ai" onChange={e => updateTask(index, { code: e.target.value })} /></label>
+              <label>Subject<input className="field" name={"taskSubject-" + index} spellCheck={false} value={task.subject} placeholder="ai.tasks" onChange={e => updateTask(index, { subject: e.target.value })} /></label>
+              <label>{t("admin.nats.queueGroup")}<input className="field" name={"taskQueueGroup-" + index} spellCheck={false} value={task.queueGroup} placeholder="mcmods-ai-workers" onChange={e => updateTask(index, { queueGroup: e.target.value })} /></label>
+              <label>{t("admin.nats.maxConcurrent")}<input className="field" min={1} max={1000} type="number" name={"taskMaxConcurrent-" + index} spellCheck={false} value={task.maxConcurrent} onChange={e => updateTask(index, { maxConcurrent: Number(e.target.value) })} /></label>
+              <label>{t("admin.nats.timeout")}<input className="field" min={1} max={86400} type="number" name={"taskTimeoutSeconds-" + index} spellCheck={false} value={task.timeoutSeconds} onChange={e => updateTask(index, { timeoutSeconds: Number(e.target.value) })} /></label>
+              <IconButton icon="trash" label={t("common.delete") + " · " + task.code} onClick={() => {
+                if (window.confirm(t("editorFlow.confirmDelete") + " " + task.code)) setDraft({ ...draft, tasks: draft.tasks.filter((_, taskIndex) => taskIndex !== index) });
+              }} />
+              </fieldset>
+            </details>
           ))}
           {!draft.tasks.length && <EmptyState text={t("admin.nats.noTasks")} />}
         </div>

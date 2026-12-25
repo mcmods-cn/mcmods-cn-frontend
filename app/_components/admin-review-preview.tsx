@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { useEffect, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
@@ -97,7 +98,7 @@ export function AdminReviewPreview({ revisionId, token, target, open, toggle }: 
       {!current && <p role="status">{t("common.loading")}</p>}
       {current && !current.preview?.baseline && <div role="alert">
         <p>{current.error ? apiErrorMessage(current.error, t, t("admin.reviews.proposalFailed")) : t("admin.flow.missingBase")}</p>
-        <button className="button-secondary focus-ring" type="button" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button>
+        <IconButton icon="refresh" label={t("common.retry")} onClick={() => setAttempt(value => value + 1)} />
       </div>}
       {current?.preview && <ProposalDiff key={identity} {...current.preview} />}
     </div>}
@@ -124,8 +125,8 @@ export function CatalogReviewPreview({ id, aggregate, token, open, toggle, child
     <button type="button" className="button-secondary focus-ring" aria-expanded={open}
       onClick={() => { setResult(undefined); toggle(); }}>{t(open ? "admin.reviews.hideProposal" : "admin.reviews.viewProposal")}</button>
     {open && (result === undefined ? <p role="status">{t("common.loading")}</p> : result === null ?
-      <div role="alert">{t("admin.reviews.proposalFailed")} <button type="button" className="button-secondary focus-ring"
-        onClick={() => { setResult(undefined); retry(n => n + 1); }}>{t("common.retry")}</button></div> : <>
+      <div role="alert">{t("admin.reviews.proposalFailed")} <IconButton icon="refresh" label={t("common.retry")}
+        onClick={() => { setResult(undefined); retry(n => n + 1); }} /></div> : <>
         <ProposalDiff proposal={{ id, projectId: result.target, entityType: aggregate, snapshot: result.after }}
           baseline={result.before ?? {}} first={result.before === null} />
         {children}

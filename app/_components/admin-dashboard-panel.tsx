@@ -1,5 +1,8 @@
 "use client";
 
+import { Icon, type IconName } from "./ui/icon";
+import { Badge } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
 import { navigateAdmin, useAdminQuery } from "./admin-navigation";
 import Link from "next/link";
 import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -112,7 +115,8 @@ export function AdminDashboardPanel({ initialData, token, featureStatus }: {
 }) {
   const { locale, t } = useI18n();
   const [refreshedDashboard, setRefreshedDashboard] = useState<AdminDashboardData | null>(null);
-  const [siteMetric, setSiteMetric] = useState<SiteMetric>("activeUsers");
+  const requestedMetric = useAdminQuery("overview").get("metric");
+  const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [clock, setClock] = useState(0);
@@ -130,10 +134,12 @@ export function AdminDashboardPanel({ initialData, token, featureStatus }: {
       active?.abort();
       const controller = new AbortController();
       active = controller;
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") { setRefreshing(false); return; }
+      setRefreshing(true);
       void apiRequest<AdminDashboardData>("/api/v1/admin/dashboard", { cache: "no-store", signal: controller.signal }, token)
         .then((value) => { if (!controller.signal.aborted) { setRefreshedDashboard(value); setFailed(false); setClock(Date.now()); } })
-        .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+        .catch(() => { if (!controller.signal.aborted) setFailed(true); })
+        .finally(() => { if (!controller.signal.aborted) setRefreshing(false); });
     };
     if (attempt) refresh();
     const timer = window.setInterval(refresh, 60_000);
@@ -153,35 +159,43 @@ export function AdminDashboardPanel({ initialData, token, featureStatus }: {
     { key: "actions", label: t("admin.dashboard.actions") },
     { key: "newUsers", label: t("admin.dashboard.newUsers") },
   ];
+  const siteMetric = siteMetrics.find(item => item.key === requestedMetric)?.key ?? "activeUsers";
   const updatedAt = overview.updatedAt ? new Date(overview.updatedAt) : null;
   const stale = failed || !updatedAt || (clock > 0 && clock - updatedAt.getTime() > 120_000);
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 [overflow-wrap:anywhere] [&>section]:min-w-0">
       <section className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <DashboardCard icon="●" label={t("admin.dashboard.onlineUsers")} value={overview.onlineUsers} hint={t("admin.dashboard.onlineHint")} tone="green" locale={locale} />
-        <DashboardCard icon="↗" label={t("admin.dashboard.monthlyActiveUsers")} value={overview.monthlyActiveUsers} hint={t("admin.dashboard.monthlyActiveHint")} tone="blue" locale={locale} />
-        <DashboardCard icon="◆" label={t("admin.dashboard.totalProjects")} value={overview.totalProjects} hint={t("admin.dashboard.approvedProjects", { count: overview.approvedProjects })} tone="violet" locale={locale} />
-        <DashboardCard icon="!" label={t("admin.dashboard.pendingReviews")} value={overview.pendingReviews} hint={t("admin.dashboard.reviewHint")} tone="red" locale={locale} />
-        <DashboardCard icon="◎" label={t("admin.dashboard.totalUsers")} value={overview.totalUsers} hint={t("admin.dashboard.siteTotal")} tone="blue" locale={locale} />
-        <DashboardCard icon="◉" label={t("admin.dashboard.viewsToday")} value={overview.viewsToday} hint={t("admin.dashboard.today")} tone="green" locale={locale} />
-        <DashboardCard icon="⌁" label={t("admin.dashboard.actionsToday")} value={overview.actionsToday} hint={t("admin.dashboard.today")} tone="violet" locale={locale} />
+        <DashboardCard icon="user" label={t("admin.dashboard.onlineUsers")} value={overview.onlineUsers} hint={t("admin.dashboard.onlineHint")} locale={locale} />
+        <DashboardCard icon="history" label={t("admin.dashboard.monthlyActiveUsers")} value={overview.monthlyActiveUsers} hint={t("admin.dashboard.monthlyActiveHint")} locale={locale} />
+        <DashboardCard icon="cube" label={t("admin.dashboard.totalProjects")} value={overview.totalProjects} hint={t("admin.dashboard.approvedProjects", { count: overview.approvedProjects })} locale={locale} />
+        <DashboardCard icon="review" label={t("admin.dashboard.pendingReviews")} value={overview.pendingReviews} hint={t("admin.dashboard.reviewHint")} locale={locale} />
+        <DashboardCard icon="shield" label={t("admin.dashboard.totalUsers")} value={overview.totalUsers} hint={t("admin.dashboard.siteTotal")} locale={locale} />
+        <DashboardCard icon="eye" label={t("admin.dashboard.viewsToday")} value={overview.viewsToday} hint={t("admin.dashboard.today")} locale={locale} />
+        <DashboardCard icon="list" label={t("admin.dashboard.actionsToday")} value={overview.actionsToday} hint={t("admin.dashboard.today")} locale={locale} />
         {featureStatus}
       </section>
 
       <section className="surface rounded-xl p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><h2 className="text-xl font-black">{t("admin.dashboard.siteTrend")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.dashboard.lastThirtyDays")}</p></div>
-          <span className={`rounded-full px-3 py-1 text-xs font-bold ${stale ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>{stale ? t("admin.dashboard.dataStale") : t("admin.dashboard.liveData")}{updatedAt ? ` · ${updatedAt.toLocaleTimeString(locale)}` : ""}</span>
+          <div><h2 className="text-xl font-bold">{t("admin.dashboard.siteTrend")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.dashboard.lastThirtyDays")}</p></div>
+          <div className="flex items-center gap-2">
+            <Badge tone={stale ? "warning" : "accent"} role="status">
+              {stale ? t("admin.dashboard.dataStale") : t("admin.dashboard.liveData")}
+              {updatedAt && " · " + updatedAt.toLocaleTimeString(locale)}
+            </Badge>
+            <IconButton label={t(failed ? "common.retry" : "common.refresh")} icon="refresh"
+              busy={refreshing} onClick={() => setAttempt(value => value + 1)} />
+          </div>
         </div>
-        {failed && <p role="alert">{t("common.loadFailed")} <button type="button" className="button-secondary focus-ring" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button></p>}
-        <MetricTabs items={siteMetrics} value={siteMetric} onChange={(value) => setSiteMetric(value as SiteMetric)} />
+        {failed && <p role="alert" className="editor-error">{t("common.loadFailed")}</p>}
+        <MetricTabs items={siteMetrics} value={siteMetric} onChange={metric => navigateAdmin("overview", { metric })} />
         <LineChart interactionHint={t("admin.dashboard.chartInteractionHint")} points={overview.trend.map((point) => ({ date: point.date, value: point[siteMetric] }))} label={siteMetrics.find((item) => item.key === siteMetric)?.label ?? ""} locale={locale} />
       </section>
 
       <section className="surface rounded-xl p-4 sm:p-5">
         <div>
-          <h2 className="text-xl font-black">{t("admin.dashboard.ossOverview")}</h2>
+          <h2 className="text-xl font-bold">{t("admin.dashboard.ossOverview")}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.dashboard.ossOverviewDescription")} {overview.oss.sampledAt && new Date(overview.oss.sampledAt).toLocaleString(locale)}</p>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -288,16 +302,16 @@ export function AdminProjectWorkbenchPanel({ token }: { token: string }) {
   return (
       <section data-admin-filter className="grid min-h-[560px] min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
         <div className="surface min-w-0 rounded-xl p-4">
-          <div className="flex items-start justify-between gap-3"><div><h2 className="text-xl font-black">{t("admin.dashboard.projects")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.dashboard.projectPage", { count: projectCursorHistory.length + 1 })}</p></div></div>
-          {projectsError ? <p className="mt-3 rounded-lg bg-red-100 px-3 py-2 text-sm font-bold text-red-800">{projectsError} <button type="button" className="button-secondary focus-ring" onClick={() => { setLoadingProjects(true); setListAttempt(value => value + 1); }}>{t("common.retry")}</button></p> : null}
-          <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_180px] xl:grid-cols-1 2xl:grid-cols-[1fr_180px]">
-            <input className="field" type="search" maxLength={100} value={query} onChange={(event) => { setProjectCursor(""); setProjectCursorHistory([]); resetProject({ q: event.target.value }); }} placeholder={t("admin.dashboard.searchProjects")} />
-            <select className="field" value={projectType} onChange={(event) => { setProjectCursor(""); setProjectCursorHistory([]); resetProject({ type: event.target.value }); }}>{projectTypes.map((type) => <option value={type} key={type || "all"}>{type ? t(`admin.dashboard.projectTypes.${type}`) : t("admin.dashboard.allTypes")}</option>)}</select>
+          <div className="flex items-start justify-between gap-3"><div><h2 className="text-xl font-bold">{t("admin.dashboard.projects")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.dashboard.projectPage", { count: projectCursorHistory.length + 1 })}</p></div></div>
+          {projectsError ? <p className="mt-3 rounded-lg bg-red-100 px-3 py-2 text-sm font-bold text-red-800">{projectsError} <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setLoadingProjects(true); setListAttempt(value => value + 1); }} /></p> : null}
+          <div data-admin-filter="" className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_180px] xl:grid-cols-1 2xl:grid-cols-[1fr_180px]">
+            <label>{t("common.search")}<input name="q" autoComplete="off" className="field" type="search" maxLength={100} value={query} onChange={(event) => { setProjectCursor(""); setProjectCursorHistory([]); resetProject({ q: event.target.value }); }} placeholder={t("admin.dashboard.searchProjects") + "…"} /></label>
+            <label>{t("adminUI.projectType")}<select name="type" className="field" value={projectType} onChange={(event) => { setProjectCursor(""); setProjectCursorHistory([]); resetProject({ type: event.target.value }); }}>{projectTypes.map((type) => <option value={type} key={type || "all"}>{type ? t(`admin.dashboard.projectTypes.${type}`) : t("admin.dashboard.allTypes")}</option>)}</select></label>
           </div>
-          <div className="mt-3 max-h-[470px] space-y-2 overflow-y-auto pr-1">
+          <div className="focus-scroll mt-3 max-h-[470px] space-y-2 overflow-y-auto pr-1">
             {loadingProjects ? <p className="py-12 text-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
             {!loadingProjects && !projectsError && projects.items.length === 0 ? <p className="py-12 text-center text-sm font-bold text-[var(--muted)]">{t("admin.dashboard.noProjects")}</p> : null}
-            {!loadingProjects && !projectsError && projects.items.map((project) => <button className={`focus-ring w-full rounded-lg border p-3 text-left transition ${selectedID === project.id ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] hover:bg-[var(--panel-subtle)]"}`} key={project.id} type="button" onClick={() => selectProject(project.id)}><div className="flex items-start justify-between gap-3"><span className="min-w-0"><strong className="block truncate">{project.name}</strong><span className="mt-1 block truncate font-mono text-xs text-[var(--muted)]">{t(`admin.dashboard.projectTypes.${project.type}`)} · {project.id}</span></span><span className="shrink-0 text-right"><strong className="block text-[var(--accent)]">{formatNumber(project.heat, locale)}</strong><span className="text-[10px] text-[var(--muted)]">{t("admin.dashboard.heat")}</span></span></div></button>)}
+            {!loadingProjects && !projectsError && projects.items.map((project) => <button className={`focus-ring w-full rounded-lg border p-3 text-left ${selectedID === project.id ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)] hover:bg-[var(--panel-subtle)]"}`} key={project.id} type="button" onClick={() => selectProject(project.id)}><div className="flex items-start justify-between gap-3"><span className="min-w-0"><strong className="block truncate">{project.name}</strong><span className="mt-1 block truncate font-mono text-xs text-[var(--muted)]">{t(`admin.dashboard.projectTypes.${project.type}`)} · {project.id}</span></span><span className="shrink-0 text-right"><strong className="block text-[var(--accent)]">{formatNumber(project.heat, locale)}</strong><span className="text-xs text-[var(--muted)]">{t("admin.dashboard.heat")}</span></span></div></button>)}
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
             <button className="button-secondary focus-ring" disabled={projectCursorHistory.length === 0 || loadingProjects} type="button" onClick={() => { const previousCursor = projectCursorHistory.at(-1) ?? ""; resetProject(); setProjectCursorHistory((current) => current.slice(0, -1)); setProjectCursor(previousCursor); }}>{t("common.previous")}</button>
@@ -315,7 +329,7 @@ export function AdminProjectWorkbenchPanel({ token }: { token: string }) {
             <div className="grid min-h-80 place-items-center text-center">
               <div>
                 <p className="text-sm font-bold text-red-700">{t("admin.dashboard.projectLoadFailed")}</p>
-                <button className="button-secondary focus-ring mt-3" type="button" onClick={() => { setProjectDetailState(beginAdminProjectDetailLoad(selectedID, days)); setProjectDetailAttempt((current) => current + 1); }}>{t("common.retry")}</button>
+                <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setProjectDetailState(beginAdminProjectDetailLoad(selectedID, days)); setProjectDetailAttempt((current) => current + 1); }} />
               </div>
             </div>
           ) : (
@@ -338,25 +352,45 @@ function ProjectAnalytics({ detail, days, metric, metrics, locale, onDaysChange,
 }) {
   const project = detail.project;
   return <div>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs font-black uppercase tracking-wide text-[var(--accent)]">{t(`admin.dashboard.projectTypes.${project.type}`)}</p><h2 className="mt-1 truncate text-2xl font-black">{project.name}</h2><p className="mt-1 font-mono text-xs text-[var(--muted)]">{project.id} · {project.reviewStatus}</p></div><Link className="button-secondary focus-ring" href={project.url}>{t("admin.dashboard.openProject")}</Link></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs font-bold uppercase tracking-wide text-[var(--accent)]">{t(`admin.dashboard.projectTypes.${project.type}`)}</p><h2 className="mt-1 truncate text-2xl font-bold">{project.name}</h2><p className="mt-1 font-mono text-xs text-[var(--muted)]">{project.id} · {project.reviewStatus}</p></div><Link className="button-secondary focus-ring" href={project.url}>{t("admin.dashboard.openProject")}</Link></div>
     <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4"><MiniMetric label={t("admin.dashboard.totalViews")} value={formatNumber(project.views, locale)} /><MiniMetric label={t("admin.dashboard.heat")} value={formatNumber(project.heat, locale)} /><MiniMetric label={t("admin.dashboard.editCount")} value={formatNumber(project.editCount, locale)} /><MiniMetric label={t("admin.dashboard.rating")} value={project.rating ? project.rating.toFixed(2) : "—"} /></div>
-    <div className="mt-5 flex flex-wrap items-center justify-between gap-3"><MetricTabs items={metrics} value={metric} onChange={onMetricChange} compact /><select className="field w-auto min-w-32" value={days} onChange={(event) => onDaysChange(Number(event.target.value))}>{[7, 30, 90, 365].map((value) => <option value={value} key={value}>{t("admin.dashboard.days", { count: value })}</option>)}</select></div>
+    <div className="mt-5 flex flex-wrap items-center justify-between gap-3"><MetricTabs items={metrics} value={metric} onChange={onMetricChange} compact /><select className="field w-auto min-w-32" name="days" aria-label={t("admin.dashboard.days", { count: days })} value={days} onChange={(event) => onDaysChange(Number(event.target.value))}>{[7, 30, 90, 365].map((value) => <option value={value} key={value}>{t("admin.dashboard.days", { count: value })}</option>)}</select></div>
     <LineChart interactionHint={t("admin.dashboard.chartInteractionHint")} points={detail.trend.map((point) => ({ date: point.date, value: point[metric] }))} label={metrics.find((item) => item.key === metric)?.label ?? ""} locale={locale} />
     <p className="mt-3 text-xs text-[var(--muted)]">{t("admin.dashboard.projectUpdated", { time: new Date(project.updatedAt).toLocaleString(locale) })}</p>
   </div>;
 }
 
-function DashboardCard({ icon, label, value, hint, tone, locale }: { icon: string; label: string; value: number; hint: string; tone: string; locale: string }) {
-  const tones: Record<string, string> = { green: "bg-emerald-100 text-emerald-800", blue: "bg-sky-100 text-sky-800", violet: "bg-violet-100 text-violet-800", red: "bg-red-100 text-red-800" };
-  return <div className="surface rounded-xl p-4"><div className="flex items-center gap-3"><span aria-hidden="true" className={`grid h-10 w-10 place-items-center rounded-xl text-lg font-black ${tones[tone] ?? tones.green}`}>{icon}</span><span className="text-sm font-bold text-[var(--muted)]">{label}</span></div><strong className="mt-4 block text-3xl font-black tabular-nums">{formatNumber(value, locale)}</strong><span className="mt-1 block text-xs text-[var(--muted)]">{hint}</span></div>;
+function DashboardCard({ icon, label, value, hint, locale }: {
+  icon: IconName; label: string; value: number; hint: string; locale: string;
+}) {
+  return <div className="surface grid min-w-0 content-start gap-1 p-4">
+    <div className="mb-2 flex items-center justify-between gap-3 text-sm font-medium text-[var(--muted)]">
+      {label}<Icon name={icon} className="shrink-0" />
+    </div>
+    <strong className="text-3xl leading-tight tabular-nums">{formatNumber(value, locale)}</strong>
+    <span className="text-xs text-[var(--muted)]">{hint}</span>
+  </div>;
 }
 
 function MiniMetric({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-lg bg-[var(--panel-subtle)] p-3"><span className="block text-xs font-bold text-[var(--muted)]">{label}</span><strong className="mt-1 block text-xl font-black tabular-nums">{value}</strong></div>;
+  return <div className="rounded-lg bg-[var(--panel-subtle)] p-3"><span className="block text-xs font-bold text-[var(--muted)]">{label}</span><strong className="mt-1 block text-xl font-bold tabular-nums">{value}</strong></div>;
 }
 
 function MetricTabs({ items, value, onChange, compact = false }: { items: Array<{ key: string; label: string }>; value: string; onChange: (value: string) => void; compact?: boolean }) {
-  return <div className={`${compact ? "" : "mt-4"} flex max-w-full flex-wrap gap-1 rounded-lg bg-[var(--panel-subtle)] p-1`} role="tablist">{items.map((item) => <button aria-selected={value === item.key} className={`focus-ring min-h-10 min-w-0 rounded-md px-3 py-2 text-sm font-bold ${value === item.key ? "bg-[var(--panel)] text-[var(--accent)] shadow-sm" : "text-[var(--muted)]"}`} key={item.key} role="tab" type="button" onClick={() => onChange(item.key)}>{item.label}</button>)}</div>;
+  const { t } = useI18n();
+  return <div className={`${compact ? "" : "mt-4"} flex max-w-full flex-wrap gap-2`}
+    role="tablist" aria-label={t("admin.dashboard.siteTrend")}>
+    {items.map((item, index) => <button key={item.key} role="tab" type="button"
+      aria-selected={value === item.key} tabIndex={value === item.key ? 0 : -1}
+      className="admin-metric" onClick={() => onChange(item.key)} onKeyDown={event => {
+        const next = { Home: 0, End: items.length - 1, ArrowRight: (index + 1) % items.length,
+          ArrowLeft: (index + items.length - 1) % items.length }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus();
+        onChange(items[next].key);
+      }}>{item.label}</button>)}
+  </div>;
 }
 
 function LineChart({ points, label, locale, interactionHint }: {

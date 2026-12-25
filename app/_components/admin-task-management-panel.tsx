@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { useCallback, useMemo, useState } from "react";
 import { parseTaskJSON, serializeTask } from "../_lib/task-integers.mts";
 import { useEntityDrafts } from "./admin-entity-drafts";
@@ -119,7 +120,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
       }
     >
       {edits.size > 0 && <p role="status" className="mb-3 text-sm">● {t("admin.ai.localDraft")} · {edits.size}</p>}
-      <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-[16rem_minmax(0,1fr)]">
         <SelectionList
           emptyText={t("admin.community.noTasks")}
           items={items.map((item) => ({
@@ -134,7 +135,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
           }}
         />
         <fieldset key={draft.publicId} disabled={frozen} className="grid min-w-0 gap-5">
-          <fieldset disabled={!canWrite} className="grid min-w-0 gap-4 md:grid-cols-2">
+          <fieldset disabled={!canWrite} className="grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2">
             <Field label={t("admin.community.code")}>
               <input
                 className="field font-mono"
@@ -283,7 +284,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
             <div className="mt-4 grid gap-3">
               {currencyRewards.map(([code, amount]) => (
                 <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]" key={code}>
-                  <select
+                  <select aria-label={t("admin.currency") + " · " + code}
                     className="field"
                     value={code}
                     onChange={(event) => {
@@ -302,7 +303,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
                       </option>
                     ))}
                   </select>
-                  <input
+                  <input aria-label={t("admin.value") + " · " + code}
                     className="field"
                     min={1}
                     type="number"
@@ -320,17 +321,13 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
                       })
                     }
                   />
-                  <button
-                    className="button-secondary focus-ring"
-                    type="button"
+                  <IconButton icon="trash" label={t("common.delete")} tone="danger"
                     onClick={() => {
+                      if (!window.confirm(t("editorFlow.confirmDelete") + " " + code)) return;
                       const next = { ...(draft.rewards.currencies ?? {}) };
                       delete next[code];
                       setDraft({ ...draft, rewards: { ...draft.rewards, currencies: next } });
-                    }}
-                  >
-                    {t("common.delete")}
-                  </button>
+                    }} />
                 </div>
               ))}
               <button
@@ -355,9 +352,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
 
           <div className="flex justify-end gap-2">
             {draft.publicId ? (
-              <button className="button-secondary focus-ring" disabled={!canWrite || saving} type="button" onClick={() => void remove()}>
-                {t("common.delete")}
-              </button>
+              <IconButton icon="trash" label={t("common.delete")} tone="danger" disabled={!canWrite || saving} onClick={() => void remove()} />
             ) : null}
             <button
               className="button-primary focus-ring"

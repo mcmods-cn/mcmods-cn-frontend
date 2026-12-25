@@ -294,8 +294,8 @@ test("M-208 M-1418 phone editor focuses a hidden incomplete translation and omit
     const name = page.locator('[data-field="name"]'),
       summary = page.locator('[data-field="summary"]');
     await name.waitFor();
-    const english = page.locator("main button[aria-pressed]").filter({ hasText: "English" }).first();
-    const chinese = page.locator("main button[aria-pressed]").filter({ hasText: /简体/ }).first();
+    const english = page.getByRole("tab", { name: /^English/ });
+    const chinese = page.getByRole("tab", { name: /^简体中文/ });
     await chinese.click();
     assert.equal(await name.inputValue(), "");
     await summary.fill("Only a summary");
@@ -390,7 +390,7 @@ test("M-1089 M-1410 M-1411 M-740 M-741 M-1412 M-1528 a tag draft keeps both lang
     await create.click();
     assert.equal(await page.locator("#log-newCategory").inputValue(), "English tag");
     await page.locator("#log-defaultLocale").selectOption("zh-CN");
-    const submit = page.locator("main header").getByRole("button", { name: "Submit", exact: true });
+    const submit = page.locator("main").getByRole("button", { name: "Submit", exact: true });
     await submit.click();
     await page.locator("#log-newCategory:focus").waitFor();
     assert.equal(writes, 0);
@@ -706,16 +706,14 @@ test("M-1093 M-1566 M-1689 catalog displays parent names, separate tag counts an
     await page.goto(fixture.origin + "/addons?parent=mod%3Aparent001&version=1.21,1.20&versionMode=all");
     const card = page.locator('article[data-catalog-item="sample"]');
     await card.waitFor();
-    await page.getByRole("button", { name: "Selected parent", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Remove filter Selected parent", exact: true }).waitFor();
     const more = card.getByRole("button", { name: "+1", exact: true });
     await more.click();
     assert.equal(await card.locator("button[aria-expanded=true]").count(), 1);
     await card.locator("summary").filter({ hasText: "+1" }).click();
     assert.match(await card.innerText(), /1\.16/);
     await fits(page);
-    const chips = page
-      .locator("main button")
-      .filter({ has: page.locator("span[aria-hidden=true]").filter({ hasText: "×" }) });
+    const chips = page.getByRole("button", { name: /^Remove filter / });
     await chips.filter({ hasText: /^All/ }).click();
     await page.waitForURL((url) => !url.searchParams.has("versionMode"));
     await chips.filter({ hasText: /^Any/ }).waitFor();

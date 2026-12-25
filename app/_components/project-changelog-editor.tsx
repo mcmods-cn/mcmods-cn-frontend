@@ -1,5 +1,8 @@
 "use client";
 
+import { Button } from "./ui/controls";
+import { ContentLanguageSwitcher } from "./editor/content-language-switcher";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApiError } from "../_lib/api";
@@ -424,7 +427,7 @@ function ProjectChangelogEditorForm({
             >
               ← {target.name}
             </Link>
-            <h1 className="mt-2 text-3xl font-black">{id ? t("changelog.edit") : t("changelog.create")}</h1>
+            <h1 className="mt-2 text-3xl font-semibold">{id ? t("changelog.edit") : t("changelog.create")}</h1>
           </div>
           <div className="grid justify-items-end gap-2">
             <DraftAutosaveStatus
@@ -445,14 +448,6 @@ function ProjectChangelogEditorForm({
               >
                 {t("common.cancel")}
               </Link>
-              <button
-                className="button-primary focus-ring"
-                disabled={busy || sent || markdownUploading || missingCategory}
-                type="button"
-                onClick={() => void submit()}
-              >
-                {busy ? t("common.loading") : t("common.submit")}
-              </button>
             </div>
           </div>
         </header>
@@ -492,7 +487,7 @@ function ProjectChangelogEditorForm({
         )}
         <fieldset disabled={busy || sent} className="mt-6 grid min-w-0 gap-6">
           <section className="grid gap-4 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5 sm:grid-cols-2">
-            <label className="font-black">
+            <label className="font-semibold">
               {t("changelog.fields.eventAt")}
               <input
                 className="field mt-2"
@@ -503,7 +498,7 @@ function ProjectChangelogEditorForm({
                 onChange={(event) => setDraft({ ...draft, originalEventAt: undefined, eventAt: event.target.value })}
               />
             </label>
-            <label className="font-black">
+            <label className="font-semibold">
               {t("changelog.fields.projectVersion")}
               <input
                 className="field mt-2"
@@ -514,7 +509,7 @@ function ProjectChangelogEditorForm({
               />
             </label>
             <fieldset className="sm:col-span-2" id="log-minecraftVersions" tabIndex={-1}>
-              <legend className="mb-2 font-black">{t("changelog.fields.minecraftVersions")}</legend>
+              <legend className="mb-2 font-semibold">{t("changelog.fields.minecraftVersions")}</legend>
               <MinecraftVersionPicker
                 values={draft.minecraftVersions}
                 onChange={(minecraftVersions) => setDraft({ ...draft, minecraftVersions })}
@@ -522,7 +517,7 @@ function ProjectChangelogEditorForm({
             </fieldset>
           </section>
           <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
-            <h2 className="text-xl font-black">{t("changelog.fields.category")}</h2>
+            <h2 className="text-xl font-semibold">{t("changelog.fields.category")}</h2>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("changelog.fields.categoryHint")}</p>
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               <button
@@ -578,7 +573,7 @@ function ProjectChangelogEditorForm({
               </select>
             ) : null}
             {draft.categoryMode === "new" ? (
-              <label className="mt-4 block font-black">
+              <label className="mt-4 block font-semibold">
                 {t("changelog.fields.categoryName")} (
                 {supportedLocales.find((item) => item.code === editingLocale)?.label})
                 <input
@@ -615,21 +610,11 @@ function ProjectChangelogEditorForm({
           </section>
           <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="font-black">
-                {t("changelog.fields.editingLanguage")}
-                <select
-                  className="field mt-2"
-                  value={editingLocale}
-                  onChange={(event) => setEditingLocale(event.target.value as Locale)}
-                >
-                  {supportedLocales.map((item) => (
-                    <option key={item.code} value={item.code}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="font-black">
+              <ContentLanguageSwitcher defaultLocale={draft.defaultLocale} value={editingLocale} onChange={setEditingLocale}
+                disabled={busy} labels={{ title: t("changelog.fields.editingLanguage") }}
+                versions={draft.localizations.map(item => ({ locale: item.locale, fields: item,
+                  provenance: "human", reviewStatus: "approved", editable: true }))} />
+              <label className="font-semibold">
                 {t("changelog.fields.defaultLanguage")}
                 <select
                   className="field mt-2"
@@ -648,7 +633,7 @@ function ProjectChangelogEditorForm({
           </section>
           <section id="log-localizations" tabIndex={-1}>
             <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-xl font-black">{t("changelog.fields.body")}</h2>
+              <h2 id="project-changelog-editor-heading" className="text-xl font-semibold">{t("changelog.fields.body")}</h2>
               <span className="text-sm text-[var(--muted)]">
                 Markdown · {supportedLocales.find((item) => item.code === editingLocale)?.label}
               </span>
@@ -657,13 +642,13 @@ function ProjectChangelogEditorForm({
               embedded
               onBusyChange={setMarkdownUploading}
               documentId={`changelog:${identity}:${editingLocale}:body`}
-              editorTitle={t("changelog.fields.body")}
+              labelledBy="project-changelog-editor-heading"
               uploadSource="changelog_text:draft"
               value={body}
               onChange={updateBody}
             />
           </section>
-          <label className="block font-black">
+          <label className="block font-semibold">
             {t("changelog.fields.reason")}
             <textarea
               className="field mt-2 min-h-24"
@@ -674,6 +659,10 @@ function ProjectChangelogEditorForm({
             />
           </label>
         </fieldset>
+        <div className="editor-actions">
+          <Button variant="primary" busy={busy} disabled={sent || markdownUploading || missingCategory}
+            onClick={() => void submit()}>{t("common.submit")}</Button>
+        </div>
       </article>
     </main>
   );
@@ -753,7 +742,7 @@ function updateCategoryLocalization(values: Array<{ locale: string; name: string
   return values.map((item) => (item.locale === locale ? { ...item, name } : item));
 }
 function modeClass(active: boolean) {
-  return `focus-ring rounded-lg border px-4 py-3 text-left font-black ${active ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] disabled:opacity-50"}`;
+  return `focus-ring rounded-lg border px-4 py-3 text-left font-semibold ${active ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] disabled:opacity-50"}`;
 }
 function toLocalDateTime(value: string) {
   const date = new Date(value);

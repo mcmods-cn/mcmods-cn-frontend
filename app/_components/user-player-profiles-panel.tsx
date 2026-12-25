@@ -456,7 +456,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
             </label>
             <p className="text-xs">{t("social.visibilityHint")}</p>
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-              <input className="field" disabled={!canAdd} maxLength={16} minLength={3} pattern="[A-Za-z0-9_]{3,16}" placeholder={t("skins.profileName")} value={newProfileName} onChange={(event) => setNewProfileName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createProfile(); } }} />
+              <input aria-label={t("common.create") + " · " + t("skins.profileName")} name="newProfileName" autoComplete="off" spellCheck={false} className="field" disabled={!canAdd} maxLength={16} minLength={3} pattern="[A-Za-z0-9_]{3,16}" placeholder={t("skins.profileName")} value={newProfileName} onChange={(event) => setNewProfileName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createProfile(); } }} />
               <button aria-label={t("common.create")} className="button-primary focus-ring" disabled={!canCreate || busy === "create"} type="button" onClick={() => void createProfile()}>+</button>
             </div>
             {readable.profiles && readable.service && service?.profileLimit ? <p className="text-xs text-[var(--muted)]">{t("skins.profileLimit", { used: profiles.length, limit: service.profileLimit })}</p> : null}
@@ -487,7 +487,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
               <section className="rounded-lg border border-[var(--line)] p-4">
                 <h3 className="font-black">{t("skins.profileSettings")}</h3>
                 <div className="mt-3 grid gap-3">
-                  <label className="text-sm font-bold">{t("skins.profileName")}<input className="field mt-1" maxLength={16} minLength={3} pattern="[A-Za-z0-9_]{3,16}" value={draft.name} onChange={(event) => changeField("name", event.target.value)} /></label>
+                  <label className="text-sm font-bold">{t("skins.profileName")}<input name="profileName" autoComplete="off" spellCheck={false} className="field mt-1" maxLength={16} minLength={3} pattern="[A-Za-z0-9_]{3,16}" value={draft.name} onChange={(event) => changeField("name", event.target.value)} /></label>
                   <div className="text-sm font-bold">
                     <label htmlFor={bioId}>{t("skins.profileBio")}</label>
                     <textarea id={bioId} className="field mt-1 min-h-20" aria-invalid={!validBio} aria-describedby={validBio ? undefined : `${bioId}-error`} value={draft.bio} onChange={(event) => changeField("bio", event.target.value)} />

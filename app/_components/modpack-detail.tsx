@@ -1,5 +1,7 @@
 "use client";
 
+import { Icon } from "./ui/icon";
+import { IconLink } from "./ui/icon-button";
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback } from "react";
@@ -57,12 +59,18 @@ function ModpackDetail({ record }: { record: BackendModpackRecord }) {
   const loaders = record.compatibilities.map((item) => item.loader);
 
   return <main className="min-h-screen [overflow-wrap:anywhere] bg-[var(--background)] text-[var(--foreground)]">
-    <header className="border-b border-[var(--line)] bg-[var(--panel)]"><div className="mx-auto max-w-[1440px] px-4 py-7 lg:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-3"><Link className="text-sm font-bold text-[var(--accent)] hover:underline" href="/modpacks">{t("modpacks.detail.back")}</Link><div className="flex flex-wrap gap-2"><Link className="button-secondary focus-ring" href={`/modpacks/${record.siteId}/history`}>{t("mods.detail.history")}</Link>{published && <><UnifiedReportButton targetAuthor={record.authors.map((item) => item.name).filter(Boolean).join("、")} targetId={record.id} targetSummary={displayName} targetType="modpack" /><ProjectEditorApplicationButton canEdit={Boolean(record.canEdit)} projectId={record.id} projectName={displayName} projectType="modpack" returnPath={`/modpacks/${record.siteId}`} /><ReviewAwareEditAction canEdit={Boolean(record.canEdit)} editHref={`/modpacks/${record.siteId}/edit`} entityType="modpack" publicId={record.id} /></>}</div></div>
-      <div className="mt-5 flex flex-col gap-5 sm:flex-row"><ProjectIcon icon={modpackIconURL(record)} name={displayName} /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h1 className="text-2xl font-black sm:text-3xl">{record.abbreviation ? `[${record.abbreviation}] ` : ""}{displayName}</h1>{published && <Link prefetch={false} className="button-primary focus-ring min-h-11" href={`/modpacks/${encodeURIComponent(record.siteId)}?tab=downloads`}>{t("mods.card.viewDownloads")}</Link>}{record.reviewStatus === "pending" ? <Badge>{t("mods.detail.pendingReview")}</Badge> : null}</div>{secondaryName && secondaryName !== displayName ? <p className="mt-1 font-semibold text-[var(--muted)]">{secondaryName}</p> : null}<p className="mt-4 max-w-4xl text-sm leading-7 text-[var(--muted)] sm:text-base">{record.summary}</p></div></div>
+    <header className="border-b border-[var(--line)] bg-[var(--panel)]"><div className="mx-auto max-w-7xl px-4 py-6">
+      <div className="flex flex-wrap items-center justify-between gap-3"><Link className="text-sm font-bold text-[var(--accent)] hover:underline" href="/modpacks">{t("modpacks.detail.back")}</Link><div className="flex flex-wrap gap-2"><IconLink icon="history" label={t("mods.detail.history")} href={`/modpacks/${encodeURIComponent(record.siteId)}/history`} />{published && <><UnifiedReportButton targetAuthor={record.authors.map((item) => item.name).filter(Boolean).join("、")} targetId={record.id} targetSummary={displayName} targetType="modpack" /><ProjectEditorApplicationButton canEdit={Boolean(record.canEdit)} projectId={record.id} projectName={displayName} projectType="modpack" returnPath={`/modpacks/${record.siteId}`} /><ReviewAwareEditAction canEdit={Boolean(record.canEdit)} editHref={`/modpacks/${record.siteId}/edit`} entityType="modpack" publicId={record.id} /></>}</div></div>
+      <div className="mt-5 flex flex-col gap-5 sm:flex-row"><ProjectIcon icon={modpackIconURL(record)} name={displayName} /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h1 className="font-bold">{record.abbreviation ? `[${record.abbreviation}] ` : ""}{displayName}</h1>{record.reviewStatus === "pending" ? <Badge>{t("mods.detail.pendingReview")}</Badge> : null}</div>{secondaryName && secondaryName !== displayName ? <p className="mt-1 font-semibold text-[var(--muted)]">{secondaryName}</p> : null}{published && <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Link prefetch={false} className="button-primary" href={`/modpacks/${encodeURIComponent(record.siteId)}?tab=downloads`}>
+            <Icon name="download" />{t("mods.card.viewDownloads")}
+          </Link>
+          <ProjectFollowButton publicId={record.id} />
+        </div>}
+        <p className="mt-4 max-w-4xl text-sm leading-7 text-[var(--muted)] sm:text-base">{record.summary}</p></div></div>
     </div></header>
-    <div className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6">
-      {published && <div className="mb-4"><ProjectFollowButton publicId={record.id} /></div>}
+    <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
+
       {published && <ProjectSections project="modpacks" current={tab} tabs={MODPACK_DETAIL_TABS} onSelect={selectTab} />}
       <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5"><h2 className="text-xl font-black">{t("mods.detail.compatibility")}</h2><div className="mt-4 grid gap-4 md:grid-cols-3"><Detail label={t("mods.card.loaders")} value={loaders.join("、")} /><Detail label={t("mods.card.versions")} value={versions.join("、")} /><Detail label={t("mods.card.environment")} value={t(`mods.environments.${record.environment}`)} /><Detail label={t("modpacks.editor.packType")} value={t(`modpacks.packTypes.${record.packType || "native"}`)} /><Detail label={t("modpacks.editor.packagingMethod")} value={t(`modpacks.packagingMethods.${record.packagingMethod || "other"}`)} /><Detail label={t("modpacks.editor.categories")} value={record.tags.map((category) => t(`modpacks.categories.${category}`)).join("、")} /></div></section>
       <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]"><div className="min-w-0">

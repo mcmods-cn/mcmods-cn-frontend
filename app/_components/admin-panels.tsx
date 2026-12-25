@@ -421,8 +421,8 @@ export type PanelId = keyof typeof definitions;
 export const adminPanels: Record<PanelId, AdminPanel> = definitions;
 
 const ids = Object.keys(adminPanels) as PanelId[];
-export const adminNavGroups = Object.entries(groupLabels).map(([id, title]) => ({
-  id, title, panels: ids.filter(panel => adminPanels[panel].group === id),
+export const adminNavGroups = (Object.keys(groupLabels) as (keyof typeof groupLabels)[]).map(id => ({
+  id, title: groupLabels[id], panels: ids.filter(panel => adminPanels[panel].group === id),
 }));
 
 export function panelAccess(user: AuthUser | null, panel: PanelId): Access {

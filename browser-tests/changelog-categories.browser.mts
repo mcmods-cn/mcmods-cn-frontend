@@ -89,11 +89,17 @@ for (const leave of ["route", "account"] as const) test(`pending changelog write
     await page.goto(fixture.origin + "/changelogs/catlog001/edit");
     await page.getByRole("button", { name: "Submit", exact: true }).click();
     await started.promise;
+    const news = page.locator('.desktop-nav a[href="/news"]');
+    if (leave === "route") {
+      const next = page.getByRole("button", { name: "Scroll navigation right" });
+      while (!(await news.isVisible()) && await next.isEnabled()) await next.click();
+      await news.waitFor();
+    }
     const aborted = page.waitForEvent("requestfailed", { predicate: request => request.method() === "PUT" && request.url().endsWith("/changelogs/catlog001") });
     if (leave === "account") {
       actor = "editor002";
       await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "mcmods-auth-sync", newValue: "login:editor002" })));
-    } else await page.locator('header a[href="/news"]').first().click();
+    } else await news.click();
     await aborted;
     gate.resolve();
     assert.equal(completions, 0);

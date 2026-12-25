@@ -28,6 +28,30 @@ export function validGrantCodes(codes: string[]) {
   return new Set(codes).size === codes.length && codes.every(code => /^[a-z][a-z0-9]*(\.[a-z0-9_*:-]+)+$/.test(code));
 }
 
+type Grant = { code: string; allow: boolean; expiresAt?: string };
+
+// These rules are seeded by the server. Only the exact, unchanged snapshot
+// of the matching role can round-trip them. Never pass them to the add path.
+export function protectedGrant(role: string, rule: Grant) {
+  if (role === "banned") return rule.code === "*" && !rule.allow;
+  return (role === "project_developer.[ProjectID]" || role === "project_editor.[ProjectID]")
+    && rule.code.startsWith("project.") && rule.code.endsWith(".<projectID>");
+}
+
+export function validGrantDraft(role: string, original: Grant[], entries: Grant[]) {
+  const locked = original.filter(rule => protectedGrant(role, rule));
+  const editable: string[] = [];
+  for (const row of entries) {
+    const index = locked.findIndex(old => old.code === row.code);
+    if (index === -1) editable.push(normalizeGrantCode(row.code));
+    else {
+      const [old] = locked.splice(index, 1);
+      if (old.allow !== row.allow || old.expiresAt !== row.expiresAt) return false;
+    }
+  }
+  return !locked.length && validGrantCodes(editable);
+}
+
 export function permissionTokens(input: string) {
   const tokens = input.split(/[\s,;，；]+/);
   const query = tokens.pop() ?? "";

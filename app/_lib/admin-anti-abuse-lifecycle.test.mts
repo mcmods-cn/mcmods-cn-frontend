@@ -34,6 +34,7 @@ async function harness(canWrite = true) {
   const api = moduleURL(`export const apiRequest=(path,options)=>globalThis[${JSON.stringify(key)}].request(path,options);`);
   const translator = moduleURL("export const useI18n=()=>({locale:'en-US',t:(key)=>'translated:'+key});");
   const source = (await readFile(new URL("../_components/admin-anti-abuse-panel.tsx", import.meta.url), "utf8"))
+    .replace('from "./ui/icon-button"', `from ${JSON.stringify(moduleURL("export const IconButton='button';"))}`)
     .replace('from "react"', `from ${JSON.stringify(hooks)}`)
     .replace('from "../_lib/api"', `from ${JSON.stringify(api)}`)
     .replace('from "../_lib/i18n-provider"', `from ${JSON.stringify(translator)}`)

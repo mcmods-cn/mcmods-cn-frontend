@@ -65,7 +65,8 @@ for (const [type, route, providers] of [
       await dialog.getByRole("button",{name:"Insert",exact:true}).click();
     }
     await save.click();
-    await page.getByText("Synthetic write barrier", { exact: true }).waitFor();
+    await page.getByText(/The outcome is uncertain\. Retry without changing the content/).waitFor();
+    assert.equal(await page.getByText("Synthetic write barrier", { exact: true }).count(), 0);
     assert(submitted);
     if (selector) assert.equal(submitted[selector[0]], provider === "curseforge" ? selector[2] : "");
     assert.deepEqual(submitted.galleryImages, []);
@@ -181,7 +182,9 @@ test("REM-002 Mod verification closes a rejected one-use challenge and preserves
     await dialog.getByRole("textbox").fill("4");
     await verify.click();
     await dialog.waitFor({ state: "hidden" });
-    await page.getByRole("status").filter({ hasText: "You no longer have permission to submit" }).waitFor();
+    const declined = page.locator("#mod-errors");
+    await declined.getByText(/Account or security policy blocked this action/).waitFor();
+    assert.doesNotMatch(await declined.innerText(), /permission to submit/i);
     assert.equal(writes.length, 2);
     assert.equal(await primaryName.inputValue(), "Challenge Mod");
     await save.click();
@@ -260,7 +263,8 @@ test("REM-003 missing default-language name is located before any write and no t
     await page.locator('main form').first().locator('button[type="submit"]').first().click();
     await page.getByText("Enter a name in the default content language before submitting localized content.", { exact: true }).waitFor();
     assert.equal(writes, 0);
-    const localizedName = page.getByRole("textbox", { name: /name in the default content language/ });
+    const localizedName = page.getByRole("textbox", { name: /^Localized name \([a-z]{2}-[A-Z]{2}\)$/ });
+    assert.equal(await localizedName.getAttribute("aria-invalid"), "true");
     await localizedName.and(page.locator(":focus")).waitFor();
     assert.equal(await localizedName.inputValue(), "");
   } finally { await browser.close(); }
@@ -345,7 +349,7 @@ test("MSG-R01 real cross-tab storage and a transport barrier keep late account-A
     assert.equal(await page.getByText("Notification for actor B", { exact: true }).count(), 1);
     assert.equal(await page.getByText("Notification for actor A", { exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Mark all as read", exact: true }).isDisabled(), true);
-    assert.match(await page.locator('a[title="Message center"]').innerText(), /Messages\s*2/);
+    assert.equal(await page.getByRole("link", { name: "Messages", exact: true }).locator(".unread-count").innerText(), "2");
   } finally { oldUnread.resolve({ data: { total: 73, notifications: 73 } }); await switcher.close(); await browser.close(); }
 });
 
@@ -416,8 +420,8 @@ test("OSS-001 creator preview decodes authorized bytes, recovers expiration, and
       const { pending, owned }: { pending: Set<string>; owned: Set<string> } = Reflect.get(window, "avatarCropURLs");
       return { pending: pending.size, owned: owned.size };
     });
-    assert(cropURLs.owned >= 2, "input and cropped preview URLs are tracked");
-    assert.equal(cropURLs.pending, 0, "both input and unused avatar preview URLs have been released");
+    assert.equal(cropURLs.owned, 1, "file decoding requires no input URL and creates one preview");
+    assert.equal(cropURLs.pending, 0, "the unused avatar preview URL has been released");
     assert.equal(refreshes, 1);
     assert.equal(unsignedReads, 0);
     await page.getByRole("button", { name: "Create", exact: true }).click();

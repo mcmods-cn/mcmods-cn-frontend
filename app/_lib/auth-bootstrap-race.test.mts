@@ -46,11 +46,13 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
     .replace('from "./browser-storage.mts"', `from ${JSON.stringify(new URL('./browser-storage.mts', import.meta.url).href)}`)
     .replace('from "./api-error.mts"', `from ${JSON.stringify(new URL('./api-error.mts', import.meta.url).href)}`)
     .replace('from "./realtime-query-cache.mts"', `from ${JSON.stringify(new URL('./realtime-query-cache.mts', import.meta.url).href)}`)
+    .replace('from "./session-activity.mts"', `from ${JSON.stringify(new URL('./session-activity.mts', import.meta.url).href)}`)
     .replace('from "./authentication-mutation.mts"', `from ${JSON.stringify(new URL('./authentication-mutation.mts', import.meta.url).href)}`)
     .replace('from "./api"', `from ${JSON.stringify(apiURL)}`) + "\nexport { bootstrapAuth };";
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   const auth = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`) as {
     canAccessReviewQueue: (actor: User | null) => boolean;
+    canCreateMod: (actor: User | null) => boolean;
     retryAuthentication: () => Promise<User | null>;
     bootstrapAuth: (force?: boolean) => Promise<User | null>;
     useAuthSnapshot: () => { ready: boolean; token: string; user: User | null };
@@ -651,5 +653,25 @@ test("an empty successful identity envelope clears the old actor and remains ret
     const retry = f.auth.retryAuthentication();
     f.pending.shift()!(response(user("b")));
     assert.equal((await retry)?.id, "b");
+  } finally { f.cleanup(); }
+});
+
+
+test("M-361 project creation uses effective grants, even without a role name, and honors explicit denies", async () => {
+  const f = await fixture();
+  try {
+    const actor = user("editor");
+    actor.roleCodes = ["admin"];
+    assert.equal(f.auth.canCreateMod(null), false);
+    assert.equal(f.auth.canCreateMod(actor), false);
+    actor.roleCodes = [];
+    actor.permissionRules = [{ code: "admin.*", priority: 4, allow: true }];
+    assert.equal(f.auth.canCreateMod(actor), true);
+    actor.permissionRules.push({ code: "project.create", priority: 4, allow: false });
+    assert.equal(f.auth.canCreateMod(actor), false);
+    actor.permissionRules.push({ code: "project.create", priority: 5, allow: true });
+    assert.equal(f.auth.canCreateMod(actor), true);
+    actor.permissionRules.push({ code: "project.create", priority: 5, allow: false });
+    assert.equal(f.auth.canCreateMod(actor), false);
   } finally { f.cleanup(); }
 });

@@ -20,7 +20,7 @@ test("comment edits respect the Unicode budget without dropping the existing dra
   try {
     const { page } = browser;
     await page.goto(fixture.origin + "/discussions/post00001");
-    const editor = page.getByPlaceholder("Write a comment. Markdown is supported.");
+    const editor = page.getByRole("textbox", { name: "Comments", exact: true });
     const form = editor.locator("xpath=ancestor::form[1]");
     const submit = form.getByRole("button", { name: "Comment", exact: true });
     const error = form.getByRole("alert").filter({ hasText: "10000" });
@@ -120,7 +120,7 @@ test("a restored comment editor can submit after its earlier upload was cancelle
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/discussions/post00001`);
-    const input = page.getByPlaceholder("Write a comment. Markdown is supported.");
+    const input = page.getByRole("textbox", { name: "Comments", exact: true });
     const draft = "Keep this draft through the permission refresh";
     await input.fill(draft);
     await page.locator('input[type="file"]').first().setInputFiles({ name: "cancelled.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic") });
@@ -215,7 +215,7 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/discussions/post00001`);
-    const input = page.getByPlaceholder("Write a comment. Markdown is supported.");
+    const input = page.getByRole("textbox", { name: "Comments", exact: true });
     const attachmentInput = page.locator('input[type="file"]').first();
     await attachmentInput.setInputFiles({ name: "submitted.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic") });
     await page.getByText("submitted.txt", { exact: true }).waitFor();
@@ -235,7 +235,7 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
     const parent = page.locator('[data-comment-id="comment01"]');
     await parent.getByRole("button", { name: "Reply", exact: true }).click();
     const replyForm = page.locator('form').filter({ has: page.getByText("Replying to Other commenter", { exact: true }) });
-    const replyInput = replyForm.getByPlaceholder("Write a comment. Markdown is supported.");
+    const replyInput = replyForm.getByRole("textbox", { name: "Comments", exact: true });
     await replyInput.fill("Submitted reply snapshot");
     await replyForm.getByRole("button", { name: "Reply", exact: true }).click();
     await replied.promise;
@@ -252,7 +252,7 @@ test("OCT03 FP055 pending comment and reply preserve newly typed input; reaction
     await within(page, delayedReplyStarted.promise, "delayedReplyStarted");
     const nextParent = page.locator('[data-comment-id="comment02"]');
     await nextParent.getByRole("button", { name: "Reply", exact: true }).click();
-    const nextInput = nextParent.getByPlaceholder("Write a comment. Markdown is supported.");
+    const nextInput = nextParent.getByRole("textbox", { name: "Comments", exact: true });
     await nextInput.fill("Matching text for separate replies");
     delayedReply.resolve({ data: { ...comment("comment07", "Matching text for separate replies"), parentId: "comment01", rootId: "comment01", depth: 1 } });
     await page.locator('[data-comment-id="comment07"]').waitFor();

@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 
@@ -95,17 +96,16 @@ function RecipeCanvas({ width, height, children }: { width: number; height: numb
         <div className="origin-top-left" style={{ width, height, transform: `scale(${scale})` }}>{children}</div>
       </div>
     </div>
-    {available < width && <button className="focus-ring mt-2 min-h-10 rounded bg-white px-3 text-sm font-bold text-black" type="button" aria-pressed={zoom} onClick={() => setZoom(value => !value)}>
-      {t(zoom ? "interaction.fitRecipe" : "interaction.zoomRecipe")}
-    </button>}
+    {available < width && <IconButton className="mt-2 bg-[var(--panel)]" icon={zoom ? "zoomOut" : "zoomIn"}
+      label={t(zoom ? "interaction.fitRecipe" : "interaction.zoomRecipe")} pressed={zoom} onClick={() => setZoom(value => !value)} />}
   </>;
 }
 
 function CopyIdentifier({ value }: { value: string }) {
   const { t } = useI18n();
   const [result, setResult] = useState("");
-  return <button type="button" className="focus-ring min-h-9 px-2 underline" onClick={async () => {
+  return <><IconButton icon="copy" label={t("interaction.copyId")} tooltip={`${t("interaction.copyId")} · ${value}`} onClick={async () => {
     try { await navigator.clipboard.writeText(value); setResult("interaction.copied"); }
     catch { setResult("interaction.copyManually"); }
-  }}>{t(result || "interaction.copyId")}</button>;
+  }} />{result && <span role="status">{t(result)}</span>}</>;
 }

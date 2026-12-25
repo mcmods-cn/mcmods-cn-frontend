@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import type { Page } from "playwright";
 import { loadLocaleDictionary, readMessage } from "../app/_lib/locale-dictionaries.mts";
+import { checkDesktopHeader, checkLocaleEditor } from "./design-system-checks.mts";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
@@ -51,6 +52,33 @@ async function fit(page: Page) {
   assert.equal(widths.visual, 390);
   assert(widths.layout <= widths.client && widths.body <= widths.client, JSON.stringify(widths));
 }
+
+test("whole navigation items, split triggers and anchored account work at both desktop widths", async () => {
+  for (const [width, height] of [[1440, 900], [1280, 800]]) {
+    const { page, close } = await fixture.page(req => {
+      if (req.path === "/api/v1/me/unread-summary") return { data: { total: 14, messages: 11, notifications: 3 } };
+    }, { viewport: { width, height } });
+    try {
+      await page.goto(fixture.origin + "/login");
+      await checkDesktopHeader(page);
+      await page.locator(".account-trigger").click();
+      const links = page.locator(".account-popover[data-open=true]");
+      await links.locator('a[href="/admin"]').waitFor();
+      assert.equal(await links.locator('a[href="/messages"] .unread-count').textContent(), "3");
+      assert.equal(await links.locator('a[href="/messages?tab=chats"] .unread-count').textContent(), "11");
+      await page.mouse.click(4, 100);
+      await links.waitFor({ state: "hidden" });
+    } finally { await close(); }
+  }
+});
+
+test("compact locale tabs preserve a single mobile panel, draft values and focus clearance", async () => {
+  const { page, close } = await fixture.page(guest, mobile);
+  try {
+    await page.goto(fixture.origin + "/login");
+    await checkLocaleEditor(page);
+  } finally { await close(); }
+});
 
 test("touch navigation and account use independent focus-contained, scrollable dialogs", async () => {
   const { page, close } = await fixture.page(() => undefined, mobile);
@@ -284,7 +312,11 @@ test("retryable site affairs and desktop prose measure, focus contrast and first
       assert(ratios[0] >= 3 && ratios[1] >= 4.5 && ratios[2] >= 4.5, JSON.stringify(ratios));
     }
     await page.keyboard.press("Tab");
-    assert(await page.evaluate(() => parseFloat(getComputedStyle(document.activeElement!).outlineWidth) >= 3));
+    assert.deepEqual(await page.evaluate(() => {
+      const target = document.activeElement!;
+      const style = getComputedStyle(target);
+      return [target.matches(":focus-visible"), style.outlineStyle, style.outlineWidth, style.outlineOffset, style.boxShadow];
+    }), [true, "solid", "2px", "2px", "none"]);
     await page.goto(fixture.origin + "/site-affairs/changelogs");
     await page.locator('main [role="status"]').waitFor();
     listing.resolve();
@@ -435,6 +467,50 @@ test("only the originating picker receives new author results and pending author
   } finally { await close(); }
 });
 
+test("three visible tabs share one stream and presence budget across reload and owner handoff", { timeout: 25000 }, async () => {
+  let streams = 0, touches = 0;
+  const reply = Promise.withResolvers<void>();
+  const { page, close } = await fixture.page(async ({ path }) => {
+    if (path === "/api/v1/site/presence") touches++;
+    if (path === "/api/v1/realtime/events") {
+      streams++;
+      // Keep the first response pending until both followers are waiting.
+      await reply.promise;
+      return { status: 429, code: "REALTIME_CONNECTION_LIMIT", error: "Wait", retryAfter: 30, headers: { "Retry-After": "30" } };
+    }
+  });
+  const owners = async (tab: Page, pending: number) => {
+    await tab.waitForFunction(async count => {
+      const { held = [], pending = [] } = await navigator.locks.query();
+      const stream = (lock: LockInfo) => lock.name?.startsWith("mcmods.realtime:");
+      return held.filter(stream).length === 1 && pending.filter(stream).length === count;
+    }, pending, { timeout: 5000 });
+  };
+  try {
+    const url = fixture.origin + "/login";
+    await page.goto(url);
+    await owners(page, 0);
+    const second = await page.context().newPage(), third = await page.context().newPage();
+    await second.goto(url);
+    await third.goto(url);
+    await owners(third, 2);
+    assert.equal(streams, 1);
+    assert.equal(touches, 1);
+    reply.resolve();
+    const warning = "Live updates interrupted";
+    await second.getByText(warning, { exact: false }).waitFor({ timeout: 5000 });
+    await third.reload();
+    await owners(third, 2);
+    await third.getByText(warning, { exact: false }).waitFor({ timeout: 5000 });
+    await page.goto("about:blank");
+    await owners(second, 1);
+    await second.close();
+    await owners(third, 0);
+    assert.equal(streams, 1);
+    assert.equal(touches, 1);
+  } finally { reply.resolve(); await close(); }
+});
+
 test("shell waits for the authenticated identity and does not bypass rate limits on visibility events", async () => {
   const session = Promise.withResolvers<void>(), auth = Promise.withResolvers<void>();
   const presence = Promise.withResolvers<void>();
@@ -473,7 +549,9 @@ test("shell waits for the authenticated identity and does not bypass rate limits
     assert.equal(sends, 1);
     const url = page.url();
     await page.locator('header button[title="Reader"]').click();
-    await page.locator('dialog[open] a[href="/user/reader001"]').waitFor();
+    await page.locator('header [role="region"] a[href="/user/reader001"]').waitFor();
+    assert.equal(await page.locator('header [role="region"] a[href="/admin"]').count(), 0);
+    assert.equal(await page.locator("dialog[open]").count(), 0);
     assert.equal(page.url(), url);
   } finally { session.resolve(); await close(); }
 });

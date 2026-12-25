@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 
-import { hasPermission, useAuthSnapshot } from "../_lib/auth";
+import { canCreateMod, useAuthSnapshot } from "../_lib/auth";
 import { ModCreateAccess } from "./mod-create-access";
-import { PickerDialog } from "./picker-dialog";
+import { Dialog } from "./ui/dialog";
+import { Button } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useRef } from "react";
 import { apiRequest } from "../_lib/api";
@@ -36,7 +38,7 @@ function Submission({
   onClose: () => void;
 }) {
   const { ready, user } = useAuthSnapshot();
-  const gated = projectType === "mod" && (!ready || !hasPermission(user, "project.create"));
+  const gated = projectType === "mod" && (!ready || !canCreateMod(user));
   const router = useRouter();
   const { t } = useI18n();
   const [method, setMethod] = useState<ImportProvider | null>(null);
@@ -47,6 +49,7 @@ function Submission({
 
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [tried, setTried] = useState(false);
   const [checking, setChecking] = useState(false);
   const active = useRef<AbortController | null>(null);
   function available(provider: ImportProvider, value = providers) {
@@ -80,6 +83,7 @@ function Submission({
   }
 
   function choose(next: SubmissionMethod) {
+    setTried(false);
     if (next === "manual") {
       close();
       router.push(`${spec.basePath}/new?method=manual`);
@@ -124,15 +128,12 @@ function Submission({
         : t(`largeProjects.types.${projectType}`);
 
   return (
-    <PickerDialog aria-labelledby="project-submission-title" className="p-4 backdrop:bg-black/45" onDismiss={close}>
-      <section className="surface max-h-[85dvh] w-full max-w-4xl overflow-y-auto rounded-lg border border-[var(--line)] shadow-2xl">
+    <Dialog aria-labelledby="project-submission-title" className="project-import-dialog" onDismiss={close}>
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--line)] bg-[var(--panel)] px-5 py-4">
-          <h2 id="project-submission-title" className="text-xl font-black">
+          <h2 id="project-submission-title" className="text-xl font-bold">
             {t("projectSubmission.title", { project: projectName })}
           </h2>
-          <button className="button-secondary focus-ring" type="button" onClick={close}>
-            {t("common.close")}
-          </button>
+          <IconButton icon="close" label={t("common.close")} onClick={close} />
         </header>
         {gated ? (
           !ready ? (
@@ -204,23 +205,32 @@ function Submission({
             </div>
           </div>
         ) : (
-          <div className="p-5 sm:p-7">
+          <form className="p-4 sm:p-5" onSubmit={event => {
+            event.preventDefault();
+            if (!validURL) {
+              setTried(true);
+              event.currentTarget.querySelector("input")?.focus();
+              return;
+            }
+            void continueImport();
+          }}>
             <label className="block">
-              <span className="mb-2 block text-sm font-black">
+              <span className="mb-2 block text-sm font-bold">
                 {t("mods.submission.importURL", { source: providerName(method) })}
               </span>
               <input
                 autoFocus
-                className="field h-12 w-full"
-                type="url"
+                className="field w-full"
+                type="url" name="projectUrl" inputMode="url" autoComplete="off" spellCheck={false} required
+                aria-invalid={tried && !validURL} aria-describedby={tried && !validURL ? "project-url-error" : undefined}
                 disabled={checking}
                 value={url}
                 placeholder={providerPlaceholder(projectType, method)}
                 onChange={(event) => setURL(event.target.value)}
               />
             </label>
-            {url.trim() && !validURL ? (
-              <p className="mt-2 text-sm font-bold text-[var(--red)]">{t("mods.submission.invalidProviderURL")}</p>
+            {tried && !validURL ? (
+              <p id="project-url-error" role="alert" className="editor-error mt-2">{t("mods.submission.invalidProviderURL")}</p>
             ) : null}
             <p className="mt-3 text-sm text-[var(--muted)]">{t("mods.submission.autoPending")}</p>
             <div className="mt-6 flex justify-end gap-2">
@@ -232,26 +242,20 @@ function Submission({
               >
                 {t("mods.submission.actions.back")}
               </button>
-              <button
-                className="button-primary focus-ring"
-                disabled={checking || !validURL || !available(method)}
-                type="button"
-                onClick={continueImport}
-              >
+              <Button variant="primary" busy={checking} disabled={!available(method)} type="submit">
                 {t("mods.submission.parseAndContinue")}
-              </button>
+              </Button>
             </div>
-          </div>
+          </form>
         )}
-      </section>
-    </PickerDialog>
+    </Dialog>
   );
 }
 
 function providerPlaceholder(projectType: ImportableProjectType, provider: ImportProvider) {
   const spec = importSourceSpecs[projectType];
-  if (provider === "modrinth") return `https://modrinth.com/${spec.modrinthSections?.[0] || "mod"}/...`;
-  if (provider === "curseforge") return `https://www.curseforge.com/minecraft/${spec.curseforgeSections[0]}/...`;
+  if (provider === "modrinth") return `https://modrinth.com/${spec.modrinthSections?.[0] || "mod"}/…`;
+  if (provider === "curseforge") return `https://www.curseforge.com/minecraft/${spec.curseforgeSections[0]}/…`;
   return "https://github.com/owner/repository";
 }
 

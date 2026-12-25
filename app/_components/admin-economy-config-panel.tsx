@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { useAdminDirty } from "./admin-navigation";
 
 import { useCallback, useRef, useState } from "react";
@@ -63,7 +64,7 @@ export function EconomyConfigPanel({ token, canWrite }: { token: string; canWrit
     }
   }
 
-  if (!config && loadError) return <PanelState><p role="alert">{loadError}</p><button type="button" className="button-secondary focus-ring" onClick={() => void load()}>{t("common.retry")}</button></PanelState>;
+  if (!config && loadError) return <PanelState><p role="alert">{loadError}</p><IconButton icon="refresh" label={t("common.retry")} onClick={() => void load()} /></PanelState>;
   if (!config) {
     return <PanelState>{t("common.loading")}</PanelState>;
   }
@@ -144,9 +145,7 @@ export function EconomyConfigPanel({ token, canWrite }: { token: string; canWrit
             <h3 className="text-lg font-black">{t("admin.community.downloadRewards")}</h3>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.community.downloadRewardsDescription")}</p>
           </div>
-          <button
-            className="button-secondary focus-ring"
-            type="button"
+          <IconButton icon="plus" label={t("common.add")}
             disabled={!available}
             onClick={() => available &&
               setConfig({
@@ -161,10 +160,7 @@ export function EconomyConfigPanel({ token, canWrite }: { token: string; canWrit
                   },
                 ],
               })
-            }
-          >
-            {t("common.add")}
-          </button>
+            } />
         </div>
         <div className="mt-4 grid gap-3">
           {config.downloadRewards.map((reward, index) => (
@@ -246,18 +242,12 @@ export function EconomyConfigPanel({ token, canWrite }: { token: string; canWrit
               />
               </label>
               <p>{t("admin.community.objects.blueprint")} × {reward.downloadsPerReward} → {reward.amount} {reward.currency}</p>
-              <button
-                className="button-secondary focus-ring"
-                type="button"
-                onClick={() =>
-                  setConfig({
+              <IconButton icon="trash" label={t("common.delete")} tone="danger"
+                onClick={() => window.confirm(t("editorFlow.confirmDelete")) && setConfig({
                     ...config,
                     downloadRewards: config.downloadRewards.filter((_, itemIndex) => itemIndex !== index),
                   })
-                }
-              >
-                {t("common.delete")}
-              </button>
+                } />
             </div>
           ))}
           {config.downloadRewards.length === 0 ? (

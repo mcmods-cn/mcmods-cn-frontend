@@ -287,7 +287,7 @@ function ModContentSectionSession({ siteId, sectionId }: { siteId: string; secti
         if (direction === "next") setCursorHistory((current) => [...current, graphCursor]);
         else setCursorHistory((current) => current.slice(0, -1));
         setGraphCursor(cursor);
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
       })
       .catch((reason) => {
         if (activeQueryScope.current === requestScope && !requests.current?.signal.aborted)

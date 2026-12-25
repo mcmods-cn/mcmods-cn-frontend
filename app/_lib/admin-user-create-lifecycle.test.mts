@@ -32,7 +32,7 @@ async function harness({ refreshFails = false, canCreateUsers = true, canAssignI
   const program = `import {useState,useRef,useEffect} from ${JSON.stringify(hooks)};
     const f=globalThis[${JSON.stringify(key)}];const apiRequest=(path,init)=>f.request(path,init);
     const useI18n=()=>({t:(key)=>key});const cleanError=(error)=>error.message;
-    const PanelShell='fixture-panel',InlineMessage='fixture-message',EmptyState='fixture-empty';
+    const IconButton='button',PanelShell='fixture-panel',InlineMessage='fixture-message',EmptyState='fixture-empty';
     export ${component.getText(file)}`;
   const compiled = ts.transpileModule(program, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText.replace('from "react/jsx-runtime"', `from ${JSON.stringify(import.meta.resolve("react/jsx-runtime"))}`);
   const original = Reflect.get(globalThis, "FormData");

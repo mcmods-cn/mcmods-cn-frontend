@@ -53,13 +53,13 @@ test("TEST047 OCT03-FP001 unresolved reference types retry without resetting fil
     });
     await panel(page, "unresolved-references", "content");
     await page.getByRole("alert").filter({ hasText: "Controlled reference types failure" }).waitFor();
-    await page.getByRole("searchbox").fill("preserved-filter");
+    await page.locator(".admin-workspace").getByRole("searchbox").fill("preserved-filter");
     const retryTypes = page.getByRole("alert").filter({ hasText: "Controlled reference types failure" }).locator("..").getByRole("button", { name: "Retry" });
     assert.equal(await retryTypes.count(), 1, "failed type discovery needs an explicit retry entry point");
     await retryTypes.click();
     await page.waitForFunction(() => document.querySelectorAll('select option[value="skin"]').length === 1);
     assert.equal(typeReads, 2);
-    assert.equal(await page.getByRole("searchbox").inputValue(), "preserved-filter");
+    assert.equal(await page.locator(".admin-workspace").getByRole("searchbox").inputValue(), "preserved-filter");
     const typeSelect = page.locator('select:has(option[value="recipe_type"])');
     assert.equal(await typeSelect.locator("option").count(), 15);
     listFails = false;
@@ -67,7 +67,7 @@ test("TEST047 OCT03-FP001 unresolved reference types retry without resetting fil
     await page.getByText("Initial identifier", { exact: true }).waitFor();
     assert.equal(await page.getByRole("link", { name: "Synthetic source", exact: true }).getAttribute("href"), "/publicmod01");
     await page.getByText("mod_relationship · publicmod01 · relations[0].identifier", { exact: true }).waitFor();
-    await page.getByRole("searchbox").fill("same-query");
+    await page.locator(".admin-workspace").getByRole("searchbox").fill("same-query");
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await started.promise;
     await page.getByRole("button", { name: "Search", exact: true }).click();
@@ -160,7 +160,7 @@ test("TEST046 About failed reads and CAS conflicts protect the draft across inte
     assert.equal(writes.length, 0);
     failed = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    const title = page.getByPlaceholder("Title", { exact: true });
+    const title = page.getByLabel("Title", { exact: true });
     await title.fill("Unsaved administrator title");
     await page.getByRole("button", { name: "Save draft", exact: true }).click();
     await page.getByRole("status").filter({ hasText: "This content changed in another administrator session. Reload it and review the latest version before saving again." }).waitFor();
@@ -173,7 +173,7 @@ test("TEST046 About failed reads and CAS conflicts protect the draft across inte
       await languagePage.getByRole("combobox", { name: "Language", exact: true }).selectOption("zh-CN");
       await page.waitForFunction(() => document.documentElement.lang === "zh-CN");
     } finally { await languagePage.close(); }
-    assert.equal(await page.getByPlaceholder("标题", { exact: true }).inputValue(), "Unsaved administrator title");
+    assert.equal(await page.getByLabel("标题", { exact: true }).inputValue(), "Unsaved administrator title");
     assert.equal(reads, readsBeforeSwitch, "interface language must not re-read and erase the selected About draft");
   } finally { await browser.close(); }
 });
@@ -210,7 +210,7 @@ test("TEST046 changelog language drafts, publication flags and CAS remain stable
     });
     await panel(page, "site-changelogs", "site-affairs");
     await page.getByRole("button", { name: /First current page/ }).click();
-    const title = page.getByPlaceholder("Title", { exact: true });
+    const title = page.getByLabel("Title", { exact: true });
     const contentLanguage = page.locator('form select:has(option[value="zh-CN"])');
     await title.fill("Unsaved English changelog");
     await contentLanguage.selectOption("zh-CN");

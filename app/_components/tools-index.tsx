@@ -41,7 +41,7 @@ export function ToolsIndex() {
           {tools.map((tool) => (
             <Link
               key={tool.key}
-              className="surface focus-ring group flex min-h-44 flex-col justify-between rounded-lg p-5 transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-lg"
+              className="surface focus-ring group flex min-h-44 flex-col justify-between rounded-lg p-5 interactive-card hover:border-[var(--accent)]"
               href={tool.href}
             >
               <span className={`grid h-12 w-12 place-items-center rounded-lg ${tool.accent} font-bold text-white`}>

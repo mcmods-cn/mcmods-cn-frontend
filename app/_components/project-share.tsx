@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { useState } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 
@@ -28,9 +29,10 @@ export function ProjectShare({ title, href, label }: { title: string; href: stri
       }
     }
   }
-  return <div className="relative col-span-2 w-full min-w-0 text-sm">
-    <button className="button-secondary focus-ring w-full px-2 py-2 text-xs" type="button" onClick={share}>{label}</button>
-    <p role="status">{result}</p>
-    {manual && <input className="field w-full min-w-0" aria-label={result} value={manual} readOnly onFocus={event => event.target.select()} onClick={event => event.currentTarget.select()} />}
-  </div>;
+  return <>
+    <IconButton icon="share" label={label} tooltip={`${label} · ${title}`} onClick={share} />
+    <p className="basis-full text-sm empty:hidden" role="status">{result}</p>
+    {manual && <input className="field" type="url" name="shareUrl" spellCheck={false} aria-label={result}
+      value={manual} readOnly onFocus={event => event.target.select()} onClick={event => event.currentTarget.select()} />}
+  </>;
 }

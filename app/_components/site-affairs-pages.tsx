@@ -101,7 +101,7 @@ function BlackroomDetailContent({ id }: { id: string }) {
   return <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]"><article className="mx-auto max-w-5xl">
     <Link className="font-bold text-[var(--accent)] hover:underline" href="/site-affairs/blackroom">← {t("siteAffairs.blackroom")}</Link>
     <section className="mt-5 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-6"><div className="flex items-center gap-4">
-      {item.avatarUrl ? <img alt="" className="h-16 w-16 rounded-full object-cover" src={item.avatarUrl} /> : <span className="grid h-16 w-16 place-items-center rounded-full bg-[var(--panel-subtle)] text-2xl font-black">{item.username.slice(0, 1)}</span>}
+      {item.avatarUrl ? <img width={64} height={64} alt="" className="h-16 w-16 rounded-full object-cover" src={item.avatarUrl} /> : <span className="grid h-16 w-16 place-items-center rounded-full bg-[var(--panel-subtle)] text-2xl font-black">{item.username.slice(0, 1)}</span>}
       <div><h1 className="text-3xl font-black">{item.username}</h1><Link className="text-sm text-[var(--accent)] hover:underline" href={`/user/${item.userId}`}>{t("siteAffairs.userProfile")}</Link></div>
     </div><dl className="mt-6 grid gap-4 sm:grid-cols-2"><Meta label={t("siteAffairs.reason")} value={item.customReason || item.reasonCode} /><Meta label={t("siteAffairs.status")} value={banStatus(item, t)} /><Meta label={t("siteAffairs.startsAt")} value={new Date(item.startsAt).toLocaleString(locale)} /><Meta label={t("siteAffairs.endsAt")} value={item.endsAt ? new Date(item.endsAt).toLocaleString(locale) : t("siteAffairs.permanent")} /></dl></section>
     <section className="mt-8"><h2 className="text-2xl font-black">{t("siteAffairs.publicRecord")}</h2><div className="markdown-preview mt-4"><MarkdownRenderer emptyText={t("siteAffairs.noPublicRecord")} markdown={item.publicRecordMarkdown || ""} /></div></section>
@@ -112,7 +112,7 @@ function BlackroomDetailContent({ id }: { id: string }) {
 function BlackroomCard({ item }: { item: BlackroomRecord }) {
   const { t } = useI18n();
   return <article className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"><div className="flex gap-4">
-    {item.avatarUrl ? <img alt="" className="h-14 w-14 rounded-full object-cover" src={item.avatarUrl} /> : <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[var(--panel-subtle)] text-xl font-black">{item.username.slice(0, 1)}</span>}
+    {item.avatarUrl ? <img width={56} height={56} alt="" className="h-14 w-14 rounded-full object-cover" src={item.avatarUrl} /> : <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[var(--panel-subtle)] text-xl font-black">{item.username.slice(0, 1)}</span>}
     <div className="min-w-0 flex-1"><h2 className="truncate text-xl font-black">{item.username}</h2><p className="mt-1 text-sm text-[var(--muted)]">{item.customReason || item.reasonCode}</p><p className="mt-2 font-bold text-[var(--accent)]">{banStatus(item, t)}</p></div>
   </div><Link className="button-secondary focus-ring mt-4 block text-center" href={`/site-affairs/blackroom/${item.id}`}>{t("siteAffairs.viewRecord")}</Link></article>;
 }

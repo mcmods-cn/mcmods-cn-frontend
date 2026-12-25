@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { PickerDialog } from "./picker-dialog";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 
@@ -245,7 +246,7 @@ function ProjectEditorApplicationDialog({
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-xl font-black">{t("mods.applications.editorTitle")}</h2>
+            <h2 className="text-xl font-bold">{t("mods.applications.editorTitle")}</h2>
             <p className="mt-1 text-sm text-[var(--muted)]">{projectName}</p>
           </div>
           <button
@@ -318,7 +319,7 @@ function ProjectEditorApplicationDialog({
           <>
             <fieldset disabled={uploading || submitting || submittedSuccessfully} className="min-w-0">
               <label className="mt-5 block">
-                <span className="mb-1.5 block text-sm font-black">{t("mods.applications.proof")}</span>
+                <span className="mb-1.5 block text-sm font-bold">{t("mods.applications.proof")}</span>
                 <textarea
                   className="field min-h-40 resize-y"
                   required
@@ -329,7 +330,7 @@ function ProjectEditorApplicationDialog({
                 />
               </label>
               <div className="mt-4">
-                <span className="block text-sm font-black">{t("mods.applications.attachments")}</span>
+                <span className="block text-sm font-bold">{t("mods.applications.attachments")}</span>
                 <FileDropZone
                   accept=""
                   className="mt-2 min-h-28 p-4"
@@ -354,9 +355,7 @@ function ProjectEditorApplicationDialog({
                       <span className="min-w-0 [overflow-wrap:anywhere]">
                         {item.originalName} · {formatBytes(item.sizeBytes)}
                       </span>
-                      <button className="text-[var(--red)]" type="button" onClick={() => removeAttachment(item.id)}>
-                        {t("common.delete")}
-                      </button>
+                      <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={() => window.confirm(t("editorFlow.confirmDelete")) && removeAttachment(item.id)} />
                     </div>
                   ))}
                 </div>

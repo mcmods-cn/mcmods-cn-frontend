@@ -119,7 +119,7 @@ export function ShopManagementPanel({ token, canWrite, canReadAllCurrencies }: {
       }
     >
       {edits.size > 0 && <p role="status" className="mb-3 text-sm">● {t("admin.ai.localDraft")} · {edits.size}</p>}
-      <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-[16rem_minmax(0,1fr)]">
         <SelectionList
           emptyText={t("admin.community.noShopItems")}
           items={items.map((item) => ({
@@ -130,8 +130,8 @@ export function ShopManagementPanel({ token, canWrite, canReadAllCurrencies }: {
           selectedId={draft.publicId}
           onSelect={selectItem}
         />
-        <fieldset key={draft.publicId} disabled={frozen} className="grid min-w-0 gap-4">
-          <fieldset disabled={!canWrite} className="grid min-w-0 gap-4 md:grid-cols-2">
+        <fieldset key={draft.publicId} disabled={frozen} className="grid min-w-0 grid-cols-1 gap-4">
+          <fieldset disabled={!canWrite} className="grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2">
             <Field label={t("admin.community.code")}>
               <input
                 className="field font-mono"

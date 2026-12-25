@@ -29,7 +29,7 @@ export function CreatorIdentityAvatar({
       className={`grid shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--accent-soft)] font-black text-[var(--accent)] ${avatarSizes[size]}`}
     >
       {creator.avatarUrl ? (
-        <img alt="" className="h-full w-full object-cover" src={creator.avatarUrl} onLoad={onLoad} onError={onError} />
+        <img width={64} height={64} alt="" className="h-full w-full object-cover" src={creator.avatarUrl} onLoad={onLoad} onError={onError} />
       ) : (
         (Array.from(creator.name.trim())[0] || "?").toUpperCase()
       )}

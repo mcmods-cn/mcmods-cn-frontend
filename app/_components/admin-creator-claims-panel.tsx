@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAdminDirty } from "./admin-navigation";
 import { apiRequest } from "../_lib/api";
@@ -119,14 +120,12 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
       title={t("admin.community.creatorClaims")}
       description={t("admin.community.creatorClaimsDescription")}
       action={
-				<button className="button-secondary focus-ring" disabled={loading || reviewing !== null} type="button" onClick={() => void load(cursor, cursorHistory)}>
-          {t("common.refresh")}
-        </button>
+				<IconButton icon="refresh" label={t("common.refresh")} disabled={loading || reviewing !== null} onClick={() => void load(cursor, cursorHistory)} />
       }
     >
       {receipt && <p role="status" className="p-2 font-bold">{receipt}</p>}
       {readError && <div role="alert" className="p-2">{readError}
-        <button type="button" className="button-secondary focus-ring" onClick={() => void load(cursor, cursorHistory)}>{t("common.retry")}</button>
+        <IconButton icon="refresh" label={t("common.retry")} onClick={() => void load(cursor, cursorHistory)} />
       </div>}
       {loading ? <PanelState>{t("common.loading")}</PanelState> : null}
       {!loading && !readError && items.length === 0 ? <PanelState>{t("admin.community.noCreatorClaims")}</PanelState> : null}
@@ -166,22 +165,12 @@ export function CreatorClaimsPanel({ token }: { token: string }) {
               />
             </label>
             <div className="mt-4 flex justify-end gap-2">
-              <button
-                className="button-secondary focus-ring"
+              <IconButton icon="close" label={t("admin.reviews.reject")} tone="danger"
                 disabled={loading || reviewing !== null}
-                type="button"
-                onClick={() => void review(item, "rejected")}
-              >
-                {t("admin.reviews.reject")}
-              </button>
-              <button
-                className="button-primary focus-ring"
+                onClick={() => void review(item, "rejected")} />
+              <IconButton icon="check" label={t("admin.reviews.approve")} tone="accent"
                 disabled={loading || reviewing !== null}
-                type="button"
-                onClick={() => void review(item, "approved")}
-              >
-                {t("admin.reviews.approve")}
-              </button>
+                onClick={() => void review(item, "approved")} />
             </div>
           </article>
         ))}

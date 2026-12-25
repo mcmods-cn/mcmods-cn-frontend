@@ -1,6 +1,9 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { CatalogResultCount, CatalogSearch } from "./catalog-list-ui";
+import { Select } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
 import { useCatalogSearchDraft } from "../_lib/catalog-state";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -131,7 +134,7 @@ export function ServerCatalog() {
     next.delete("pages");
     restored.current = "";
     const query = next.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    router.push(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }
 
   async function loadMore() {
@@ -203,53 +206,32 @@ export function ServerCatalog() {
         kicker={t("servers.kicker")}
         title={t("servers.title")}
       >
-          <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={submitSearch}>
-            <label className="sr-only" htmlFor="server-search">{t("servers.search")}</label>
-            <input
-              className="field h-12"
-              id="server-search"
-              placeholder={t("servers.searchPlaceholder")}
-              value={queryDraft}
-              onChange={(event) => setQueryDraft(event.target.value)}
-            />
-            <button className="button-primary focus-ring h-12 px-6" type="submit">{t("common.search")}</button>
-          </form>
+        <CatalogSearch help={t("servers.searchPlaceholder")} id="server-search"
+          value={queryDraft} onChange={setQueryDraft} onSubmit={submitSearch} />
       </CatalogHero>
 
       <div className="mx-auto max-w-7xl px-4 py-6">
-        <div className="mb-4 flex items-center justify-between gap-3 lg:hidden">
-          <button className="button-secondary focus-ring" type="button" onClick={() => setMobileFiltersOpen(true)}>
-            {t("servers.filters.button", { count: activeFilterCount })}
-          </button>
-          <span className="text-sm font-semibold text-[var(--muted)]">
-            {loading ? t("common.loading") : t("servers.loadedResults", { count: activeResult?.items.length ?? 0 })}
-          </span>
-        </div>
-
         <div className="grid gap-6 lg:grid-cols-[272px_minmax(0,1fr)]">
           <CatalogFilterSidebar>{filters()}</CatalogFilterSidebar>
           <section className="min-w-0">
             <div className="border-b border-[var(--line)] pb-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-xl font-black">
-                  {searchParams.get("q")
-                    ? t("servers.queryLoadedResults", { query: searchParams.get("q") ?? "", count: activeResult?.items.length ?? 0 })
-                    : t("servers.loadedResults", { count: activeResult?.items.length ?? 0 })}
-                </h2>
-                <div className="flex flex-wrap items-center gap-2">
-                  <CatalogSortControl direction={sortDirection} field={sort} fields={serverSortFields} onDirectionChange={(order) => replaceParams({ order })} onFieldChange={(nextSort) => replaceParams({ sort: nextSort })} />
-                  <label className="flex items-center gap-2 text-sm font-bold text-[var(--muted)]">
+              <div className="catalog-controls">
+                <button className="button-secondary lg:hidden" type="button" aria-haspopup="dialog" onClick={() => setMobileFiltersOpen(true)}>
+                  {t("servers.filters.button", { count: activeFilterCount })}
+                </button>
+                <CatalogResultCount namespace="servers" query={searchParams.get("q") ?? ""} count={activeResult?.items.length ?? 0} />
+                <CatalogSortControl direction={sortDirection} field={sort} fields={serverSortFields} onDirectionChange={(order) => replaceParams({ order })} onFieldChange={(nextSort) => replaceParams({ sort: nextSort })} />
+                <label className="flex items-center gap-2 whitespace-nowrap text-sm text-[var(--muted)]">
                     {t("servers.pageSize")}
-                    <select className="field py-2" value={pageSize} onChange={(event) => replaceParams({ size: Number(event.target.value) })}>
+                    <Select name="size" className="catalog-page-size-select tabular-nums" value={pageSize} onChange={(event) => replaceParams({ size: Number(event.target.value) })}>
                       {serverPageSizes.map((size) => <option key={size} value={size}>{size}</option>)}
-                    </select>
-                  </label>
-                  {!canCreate && ready ? <p className="text-xs text-[var(--muted)]">{user ? t("servers.permissionRequired") : <Link className="focus-ring font-bold text-[var(--accent)] underline" href="/login?next=%2Fservers%2Fnew">{t("servers.loginToSubmit")}</Link>}</p> : null}
-                </div>
+                    </Select>
+                </label>
               </div>
-              {activeFilterCount || searchParams.has("q") ? <div className="mt-3 flex flex-wrap gap-3 text-sm">
+              {!canCreate && ready ? <p className="mt-3 text-sm text-[var(--muted)]">{user ? t("servers.permissionRequired") : <Link className="focus-ring inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--accent)] underline" href="/login?next=%2Fservers%2Fnew">{t("servers.loginToSubmit")}</Link>}</p> : null}
+              {activeFilterCount || searchParams.has("q") ? <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
                 {activeFilterCount > 0 && t("servers.activeFilters", { count: activeFilterCount })}
-                <button className="focus-ring underline" type="button" onClick={clearFilters}>{t("interaction.resetSearch")}</button>
+                <IconButton icon="reset" label={t("interaction.resetSearch")} onClick={clearFilters} />
               </div> : null}
             </div>
 
@@ -370,9 +352,9 @@ function ServerFilters({
 function TriStateFilter({ label, param, params, onChange }: { label: string; param: string; params: URLSearchParams; onChange: (updates: Record<string, string | null>) => void }) {
   const { t } = useI18n();
   return (
-    <label className="grid grid-cols-[1fr_100px] items-center gap-3 text-sm font-bold">
+    <label className="grid grid-cols-[minmax(0,1fr)_max-content] items-center gap-3 text-sm font-semibold">
       {label}
-      <select className="field py-2" value={params.get(param) ?? ""} onChange={(event) => onChange({ [param]: event.target.value || null })}>
+      <select name={param} className="field sort-select" value={params.get(param) ?? ""} onChange={(event) => onChange({ [param]: event.target.value || null })}>
         <option value="">{t("common.all")}</option>
         <option value="true">{t("common.yes")}</option>
         <option value="false">{t("common.no")}</option>
@@ -384,13 +366,13 @@ function TriStateFilter({ label, param, params, onChange }: { label: string; par
 function ServerCard({ server, versions, from }: { server: ServerCatalogItem; versions: string[]; from: string }) {
   const { t } = useI18n();
   return (
-    <article id={"server-" + server.id} className="group relative isolate grid grid-cols-1 gap-4 [overflow-wrap:anywhere] rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center">
+    <article id={"server-" + server.id} className="group relative isolate grid grid-cols-1 gap-4 [overflow-wrap:anywhere] rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 interactive-card hover:border-[var(--accent)] sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center">
       {server.iconUrl
-        ? <img alt="" className="h-[72px] w-[72px] rounded-lg border border-[var(--line)] object-cover [image-rendering:pixelated]" height={72} loading="lazy" src={serverIconURL(server.iconUrl)} width={72} />
-        : <span className="grid h-[72px] w-[72px] place-items-center rounded-lg bg-[var(--panel-subtle)] text-3xl font-black text-[var(--muted)]">?</span>}
+        ? <img alt="" className="card-media h-[72px] w-[72px] rounded-xl object-cover [image-rendering:pixelated]" height={72} loading="lazy" src={serverIconURL(server.iconUrl)} width={72} />
+        : <span className="grid h-[72px] w-[72px] place-items-center rounded-lg bg-[var(--panel-subtle)] text-2xl font-bold text-[var(--accent)]" aria-hidden="true">{[...server.name][0]}</span>}
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="min-w-0 text-lg font-black group-hover:text-[var(--accent)]"><Link prefetch={false} className="focus-ring after:absolute after:inset-0" href={`/servers/${encodeURIComponent(server.id)}${from ? "?from=" + encodeURIComponent(from) : ""}`}>{server.name}</Link></h2>
+          <h3 className="min-w-0 font-bold group-hover:text-[var(--accent)]"><Link prefetch={false} className="focus-ring after:absolute after:inset-0" href={`/servers/${encodeURIComponent(server.id)}${from ? "?from=" + encodeURIComponent(from) : ""}`}>{server.name}</Link></h3>
           <span className={`rounded-full px-2 py-0.5 text-xs font-black ${server.online ? "bg-[var(--success-soft)] text-[var(--success)]" : "bg-[var(--panel-subtle)] text-[var(--muted)]"}`}>
             {t(server.online ? "servers.online" : "servers.offline")}
           </span>
@@ -403,7 +385,7 @@ function ServerCard({ server, versions, from }: { server: ServerCatalogItem; ver
           <ServerVersions versions={server.minecraftVersions} selected={versions} />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4 text-center sm:grid-cols-1 sm:text-right">
+      <div className="grid grid-cols-2 gap-4 text-center tabular-nums sm:grid-cols-1 sm:text-right">
         <span><strong className="block text-lg">{server.online ? `${server.playersOnline}/${server.playersMax}` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.players")}</small></span>
         <span><strong className={`block text-lg ${latencyClass(server.latencyMs)}`}>{typeof server.latencyMs === "number" ? `${server.latencyMs} ms` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.latency")}</small></span>
       </div>
@@ -432,7 +414,7 @@ function latencyClass(latency?: number) {
 }
 
 function ServerListSkeleton() {
-  return <div className="grid gap-3">{[0, 1, 2, 3].map((item) => <div key={item} className="h-32 animate-pulse rounded-xl bg-[var(--panel-subtle)]" />)}</div>;
+  return <div className="grid gap-3">{[0, 1, 2, 3].map((item) => <div key={item} className="ui-skeleton h-32" />)}</div>;
 }
 
 function parseModIdentifiers(value: string | null) {

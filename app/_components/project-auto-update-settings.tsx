@@ -390,7 +390,7 @@ function ProjectAutoUpdateSettingsSession({
             className="field min-w-64 flex-1"
             name="url"
             required
-            type="url"
+            type="url" inputMode="url" spellCheck={false} autoComplete="off"
             placeholder={t("projectAutomation.sourceUrl")}
           />
           {binding === "github" && (

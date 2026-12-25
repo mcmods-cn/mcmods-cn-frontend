@@ -57,7 +57,7 @@ async function harness(canEnqueue: boolean, failRefresh = false) {
     const useI18n=()=>({t:key=>'translated:'+key});
     const apiRequest=(...args)=>f.request(...args),resolveAIDeliveryFailure=f.resolveAIDeliveryFailure,ApiError=f.ApiError;
     const aiTaskStatuses=['queued','running','retrying','completed','failed'],aiTaskStatusLabel=status=>status;
-    const apiErrorMessage=(_e,_t,fallback)=>fallback,aiTranslationTaskTypes={i18n:'i18n'},displayCell=String,EmptyState=()=>null;
+    const apiErrorMessage=(_e,_t,fallback)=>fallback,aiTranslationTaskTypes={i18n:'i18n'},displayCell=String,EmptyState=()=>null,AdminPanelHeading="h2";
   `;
   const compiled = ts.transpileModule(runtime + component.getText(parsed), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
     .replace('from "react/jsx-runtime"', `from ${JSON.stringify(import.meta.resolve("react/jsx-runtime"))}`);

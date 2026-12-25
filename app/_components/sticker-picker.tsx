@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { IconButton } from "./ui/icon-button";
 import type { RefObject } from "react";
 import { PickerDialog } from "./picker-dialog";
 import { SectionStatus } from "./section-status";
@@ -48,27 +49,19 @@ export function StickerPicker({ inputRef, value, onInsert, disabled = false }: S
     )) ?? [];
   return (
     <div className="relative">
-      <button
-        aria-haspopup="dialog"
-        aria-expanded={open && !disabled}
-        className="button-secondary focus-ring px-3 py-2 text-sm"
-        type="button"
-        disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
-      >
-        {t("stickers.insert")}
-      </button>
+      <IconButton icon="smile" label={t("stickers.insert")} aria-haspopup="dialog"
+        expanded={open && !disabled} disabled={disabled} onClick={() => setOpen(current => !current)} />
       {open && !disabled ? (
         <PickerDialog aria-label={t("stickers.pickerTitle")} className="backdrop:bg-black/50" onDismiss={() => setOpen(false)}>
           <section className="max-h-[90dvh] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3 shadow-xl">
           <header className="mb-3 flex items-center justify-between gap-2">
             <strong>{t("stickers.pickerTitle")}</strong>
-            <button className="button-secondary focus-ring" type="button" onClick={() => setOpen(false)}>{t("common.close")}</button>
+            <IconButton icon="close" label={t("common.close")} onClick={() => setOpen(false)} />
           </header>
           <SectionStatus {...catalog} retry={catalog.refresh} />
           {!catalog.loading && !catalog.error && catalog.data && <>
-          <input className="field" aria-label={t("stickers.search")} value={query} placeholder={t("stickers.search")} onChange={(event) => setQuery(event.target.value)} />
-          <div className="mt-3 grid max-h-64 min-h-24 grid-cols-5 gap-2 overflow-y-auto sm:grid-cols-7">
+          <input name="sticker" autoComplete="off" type="search" className="field" aria-label={t("stickers.search")} value={query} placeholder={t("stickers.search")} onChange={(event) => setQuery(event.target.value)} />
+          <div className="focus-scroll mt-3 grid max-h-64 min-h-24 grid-cols-5 gap-2 overflow-y-auto sm:grid-cols-7">
             {visible.map((sticker) => (
               <button
                 className="focus-ring grid aspect-square place-items-center rounded-md border border-[var(--line)] p-1 hover:border-[var(--accent)]"
@@ -77,7 +70,7 @@ export function StickerPicker({ inputRef, value, onInsert, disabled = false }: S
                 type="button"
                 onClick={() => insert(selectedPack, sticker.code)}
               >
-                <img alt={sticker.name} className="max-h-12 max-w-full object-contain" loading="lazy" src={sticker.imageURL} />
+                <img width={48} height={48} alt={sticker.name} className="max-h-12 max-w-full object-contain" loading="lazy" src={sticker.imageURL} />
               </button>
             ))}
           </div>

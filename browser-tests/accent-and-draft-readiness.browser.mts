@@ -55,6 +55,7 @@ test("OCT02 filled accent text reaches WCAG 4.5 in both themes and hover states"
       samples.push({ theme, control: "toolbar default", ...(await contrast(bold)) });
       await bold.hover();
       samples.push({ theme, control: "toolbar hover", ...(await contrast(bold)) });
+      await page.getByRole("button", { name: "More tools" }).click();
       for (const control of [page.getByRole("combobox", { name: "Heading", exact: true }), page.getByRole("combobox", { name: "Insert media", exact: true }), page.locator('summary[title="Insert icon"]')]) {
         samples.push({ theme, control: "toolbar nested control", ...(await contrast(control)) });
       }

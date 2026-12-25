@@ -43,14 +43,14 @@ test("M-1069 M-1479 asset editor reads concurrently, identifies an invalid trans
     await page.getByRole("textbox", { name: "Name (en-US)", exact: true }).waitFor();
     assert.equal(await page.getByRole("textbox", { name: "Name (en-US)", exact: true }).inputValue(), "Original English");
     assert.equal(writes, 0, "retry must only re-read the existing content");
-    const english = page.getByRole("button", { name: "English (US)" });
-    await page.getByRole("button", { name: "简体中文" }).click();
+    const english = page.getByRole("tab", { name: "English (US)" });
+    await page.getByRole("tab", { name: "简体中文" }).click();
     const translated = page.getByRole("textbox", { name: "Name (zh-CN)", exact: true });
     await translated.fill("汉".repeat(171));
     await english.click();
     const submit = page.getByRole("button", { name: "Submit changes", exact: true });
     assert(await submit.isDisabled());
-    const tab = page.getByRole("button", { name: "简体中文" });
+    const tab = page.getByRole("tab", { name: "简体中文" });
     assert.equal(await tab.getAttribute("aria-describedby"), "asset-name-error-zh-CN");
     assert.match(await page.locator("#asset-name-error-zh-CN").innerText(), /512 bytes/);
     await page.getByRole("button", { name: /zh-CN.*512 bytes/ }).click();

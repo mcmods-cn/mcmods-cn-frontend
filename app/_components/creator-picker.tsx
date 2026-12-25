@@ -143,7 +143,7 @@ export function CreatorPicker({
                   ))}
                 </select>
                 {allowTitle ? (
-                  <input
+                  <input aria-label={t("creators.memberTitle")}
                     className="field min-w-0"
                     placeholder={t("creators.memberTitle")}
                     value={author.title ?? ""}
@@ -356,7 +356,7 @@ function CreatorPickerDialog({
         <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4">
           <div className={`grid gap-2 ${allowedKinds.length > 1 ? "sm:grid-cols-[180px_1fr]" : ""}`}>
             {allowedKinds.length > 1 ? (
-              <select
+              <select aria-label={t("creators.allKinds")}
                 className="field"
                 value={kind}
                 onChange={(event) => setKind(event.target.value as "" | CreatorKind)}
@@ -369,7 +369,7 @@ function CreatorPickerDialog({
                 ))}
               </select>
             ) : null}
-            <input
+            <input aria-label={t("creators.searchPlaceholder")}
               className="field"
               value={query}
               placeholder={t("creators.searchPlaceholder")}

@@ -1,9 +1,12 @@
 "use client";
 
+import { ActionDisclosure } from "./ui/action-disclosure";
+import { IconButton } from "./ui/icon-button";
 import Image from "next/image";
 import Link from "next/link";
+import { Badge } from "./ui/controls";
 import { ProjectShare } from "./project-share";
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { writeBrowserStorage } from "../_lib/browser-storage.mts";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -27,15 +30,20 @@ import {
   ModCatalogEntry,
   ModFeature,
   primaryCategoryOptions,
+  projectDisplayNames,
   sourceOptions,
   tagOptions,
   updatedOptions,
 } from "../_lib/mod-catalog-data";
 import { useI18n } from "../_lib/i18n-provider";
-import { loadFavoriteMembershipSummary } from "../_lib/favorite-api";
+import { FavoriteAction, useFavoriteStatus } from "./favorite-status";
 import { FavoritePickerModal } from "./favorite-picker-modal";
 import { ProjectSubmissionModal } from "./project-submission-modal";
 import {
+  CatalogChips,
+  CatalogResultCount,
+  CatalogSearch,
+  CatalogViews,
   CatalogEmptyState,
   CatalogHero,
   CatalogFilterGroup,
@@ -59,15 +67,58 @@ const expandedStorageKey = "mcmods-mod-filter-groups";
 const catalogReferenceTime = Date.now();
 const modSortFields: CatalogSortField[] = ["published", "updated", "heat", "views", "relevance", "downloads", "favorites", "rating", "comments", "name"];
 
-export function ModCatalog({ projectType = "mod" }: { projectType?: "mod" | "modpack" }) {
-  const { token, user } = useAuthSnapshot();
-  return <ModCatalogSession key={`${user?.id || "guest"}:${token || "guest"}:${projectType}`} projectType={projectType} />;
+type CatalogProjectType = "mod" | "modpack";
+
+export function ModCatalog({ projectType = "mod" }: { projectType?: CatalogProjectType }) {
+  const { token, user, loginRevision, ready, error } = useAuthSnapshot();
+  const { t } = useI18n();
+  const resultsTopRef = useRef<HTMLElement | null>(null);
+  const [submissionOpen, setSubmissionOpen] = useState(false);
+  const isModpack = projectType === "modpack";
+  const preferenceStorageKey = `mcmods-${projectType}-catalog-preferences`;
+  const controls = useCatalogControls<CatalogSortField>({
+    preferenceStorageKey,
+    expandedStorageKey,
+    filterParams,
+    defaultExpandedGroups,
+    sortOptions: modSortFields,
+    defaultSort: "relevance",
+    onPageChange: () => resultsTopRef.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" }),
+  });
+
+  // A resolved identity replaces session data without discarding a search or an open importer.
+  return (
+    <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
+      <CatalogHero
+        actions={<>{!isModpack ? <><Link className="button-secondary focus-ring" href="/mods-tag">{t("globalCatalog.tags.short")}</Link><Link className="button-secondary focus-ring" href="/recipe-types">{t("globalCatalog.recipeTypes.short")}</Link></> : null}<button className="button-primary focus-ring" type="button" onClick={() => setSubmissionOpen(true)}>{t(isModpack ? "modpacks.submit" : "mods.submit")}</button></>}
+        description={t(isModpack ? "modpacks.description" : "mods.description")}
+        title={t(isModpack ? "modpacks.title" : "mods.title")}
+      >
+        <CatalogSearch example={isModpack ? "SkyFactory" : "Mekanism"} help={t(isModpack ? "modpacks.searchPlaceholder" : "mods.searchPlaceholder")}
+          value={controls.queryDraft} onChange={controls.setQueryDraft} onSubmit={controls.submitSearch} />
+      </CatalogHero>
+
+      <ModCatalogSession
+        key={`${user ? user.id + ":" + loginRevision : "guest"}:${projectType}`}
+        projectType={projectType}
+        controls={controls}
+        resultsTopRef={resultsTopRef}
+        sessionReady={ready || Boolean(error)}
+        token={token}
+      />
+      <ProjectSubmissionModal open={submissionOpen} projectType={projectType} onClose={() => setSubmissionOpen(false)} />
+    </main>
+  );
 }
 
-function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) {
+function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady, token }: {
+  projectType: CatalogProjectType;
+  controls: ReturnType<typeof useCatalogControls<CatalogSortField>>;
+  resultsTopRef: RefObject<HTMLElement | null>;
+  sessionReady: boolean;
+  token: string;
+}) {
   const { locale, t } = useI18n();
-  const { token } = useAuthSnapshot();
-  const resultsTopRef = useRef<HTMLDivElement | null>(null);
   const [favoriteSlugs, setFavoriteSlugs] = useState(() => new Set<string>());
   const [expandedCards, setExpandedCards] = useState(() => new Set<string>());
   const [backendMods, setBackendMods] = useState<ModCatalogEntry[]>([]);
@@ -75,63 +126,36 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [reload, setReload] = useState(0);
-  const [submissionOpen, setSubmissionOpen] = useState(false);
   const [favoriteTarget, setFavoriteTarget] = useState<ModCatalogEntry | null>(null);
   const { config: minecraftVersionConfig } = useMinecraftVersionConfig();
   const isModpack = projectType === "modpack";
   const basePath = isModpack ? "/modpacks" : "/mods";
-  const preferenceStorageKey = `mcmods-${projectType}-catalog-preferences`;
   const favoriteStorageKey = `mcmods-favorite-${projectType}s`;
   const {
-    paramsKey, preferences, expandedGroups, mobileFiltersOpen, setMobileFiltersOpen,
-    queryDraft, setQueryDraft, notice, setNotice, replaceParams, toggleListParam, clearFilters,
-    submitSearch, changePreference, toggleGroup, changePage,
-  } = useCatalogControls<CatalogSortField>({
-    preferenceStorageKey,
-    expandedStorageKey,
-    filterParams,
-    defaultExpandedGroups,
-    sortOptions: modSortFields,
-    defaultSort: "relevance",
-    onPageChange: () => resultsTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
-  });
+    paramsKey, preferences, preferencesReady, expandedGroups, mobileFiltersOpen, setMobileFiltersOpen,
+    notice, setNotice, replaceParams, toggleListParam, clearFilters, changePreference, toggleGroup, changePage,
+  } = controls;
 
   const filters = useMemo(() => parseFilters(new URLSearchParams(paramsKey), preferences, isModpack), [isModpack, paramsKey, preferences]);
   const totalPages = Math.max(1, Math.ceil(backendTotal / filters.pageSize));
   const currentPage = Math.min(filters.page, totalPages);
   const pageStart = (currentPage - 1) * filters.pageSize;
   const visibleMods = backendMods;
+  const favorites = useFavoriteStatus(projectType, backendMods.map(item => item.uniqueId));
   const selectedFilterCount = countSelectedFilters(filters);
 
   useEffect(() => {
+    if (token) return;
     let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) setFavoriteSlugs(readStringSet(favoriteStorageKey));
     });
     return () => { cancelled = true; };
-  }, [favoriteStorageKey]);
-
-  useEffect(() => {
-    if (!token) return;
-    const entityPublicIds = backendMods.map((item) => item.uniqueId);
-    if (!entityPublicIds.length) {
-      queueMicrotask(() => setFavoriteSlugs(new Set()));
-      return;
-    }
-    let cancelled = false;
-    loadFavoriteMembershipSummary(token, projectType, entityPublicIds)
-      .then((summary) => {
-        if (cancelled) return;
-        setFavoriteSlugs(new Set(summary.entityPublicIds));
-      })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [backendMods, projectType, token]);
+  }, [favoriteStorageKey, token]);
 
   const requestQuery = new URLSearchParams(paramsKey);
   requestQuery.delete("view");
   const dataKey = requestQuery.toString();
-  const correctPage = useEffectEvent((page: number) => replaceParams({ page }, false));
   const anchor = useRef<{ item: HTMLElement; top: number } | null>(null);
   function changeView(view: CatalogView) {
     if (view === filters.view) return;
@@ -149,6 +173,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
   }, [filters.view]);
 
   useEffect(() => {
+    if (!sessionReady || !preferencesReady) return;
     const controller = new AbortController();
     let cancelled = false;
     let correctedPage = false;
@@ -166,7 +191,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
           const lastPage = Math.max(1, Math.ceil(result.total / filters.pageSize));
           if (filters.page > lastPage) {
             correctedPage = true;
-            correctPage(lastPage);
+            replaceParams({ page: lastPage }, false, true);
             return;
           }
           setBackendMods(isModpack
@@ -188,22 +213,17 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
       cancelled = true;
       controller.abort();
     };
-  }, [filters.page, filters.pageSize, filters.sort, filters.sortDirection, isModpack, dataKey, reload, t, token]);
+  }, [sessionReady, preferencesReady, filters.page, filters.pageSize, filters.sort, filters.sortDirection, isModpack, dataKey, reload, replaceParams, t, token]);
 
   function toggleFavorite(mod: ModCatalogEntry) {
     if (token) {
-      const target = mod;
-      if (target) setFavoriteTarget(target);
+      setFavoriteTarget(mod);
       return;
     }
-    setFavoriteSlugs((current) => {
-      const next = new Set(current);
-      if (next.has(mod.uniqueId)) next.delete(mod.uniqueId);
-      else next.add(mod.uniqueId);
-      writeBrowserStorage(favoriteStorageKey, JSON.stringify([...next]));
-      setNotice(t(next.has(mod.uniqueId) ? "mods.notices.favorited" : "mods.notices.unfavorited"));
-      return next;
-    });
+    const next = toggleSet(favoriteSlugs, mod.uniqueId);
+    setFavoriteSlugs(next);
+    writeBrowserStorage(favoriteStorageKey, JSON.stringify([...next]));
+    setNotice(t(next.has(mod.uniqueId) ? "mods.notices.favorited" : "mods.notices.unfavorited"));
   }
 
 
@@ -227,26 +247,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
   }
 
   return (
-    <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <CatalogHero
-        actions={<>{!isModpack ? <><Link className="button-secondary focus-ring" href="/mods-tag">{t("globalCatalog.tags.short")}</Link><Link className="button-secondary focus-ring" href="/recipe-types">{t("globalCatalog.recipeTypes.short")}</Link></> : null}<button className="button-primary focus-ring" type="button" onClick={() => setSubmissionOpen(true)}>{t(isModpack ? "modpacks.submit" : "mods.submit")}</button></>}
-        description={t(isModpack ? "modpacks.description" : "mods.description")}
-        kicker={t(isModpack ? "modpacks.kicker" : "mods.kicker")}
-        title={t(isModpack ? "modpacks.title" : "mods.title")}
-      >
-          <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={submitSearch}>
-            <input
-              aria-label={t("common.search")}
-              className="field h-12"
-              type="search"
-              value={queryDraft}
-              placeholder={t(isModpack ? "modpacks.searchPlaceholder" : "mods.searchPlaceholder")}
-              onChange={(event) => setQueryDraft(event.target.value)}
-            />
-            <button className="button-primary focus-ring h-12 px-6" type="submit">{t("mods.search")}</button>
-          </form>
-      </CatalogHero>
-
+    <>
       <div className="mx-auto max-w-7xl px-4 py-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[272px_minmax(0,1fr)]">
           <CatalogFilterSidebar>
@@ -255,61 +256,37 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
 
           <section className="min-w-0" ref={resultsTopRef}>
             <div className="border-b border-[var(--line)] pb-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button className="button-secondary focus-ring lg:hidden" type="button" onClick={() => setMobileFiltersOpen(true)}>
+              <div className="catalog-controls">
+                <button type="button" className="button-secondary lg:hidden" aria-haspopup="dialog" onClick={() => setMobileFiltersOpen(true)}>
                   {t("mods.filterButton", { count: selectedFilterCount })}
                 </button>
-                <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <h2 className="text-xl font-black">
-                    {filters.query
-                      ? t("mods.queryResults", { query: filters.query, count: backendTotal })
-                      : t("mods.results", { count: backendTotal })}
-                  </h2>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <CatalogSortControl
-                    direction={filters.sortDirection}
-                    fixedDirection={!!filters.query && filters.sort === "relevance"}
-                    field={filters.sort}
-                    fields={modSortFields}
-                    onDirectionChange={(sortDirection) => changePreference({ sortDirection })}
-                    onFieldChange={(sort) => changePreference({ sort })}
-                  />
-                  <div className="grid grid-cols-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1" aria-label={t("mods.viewLabel")}>
-                    {(["list", "grid"] as const).map((view) => (
-                      <button
-                        key={view}
-                        className={`focus-ring min-w-16 rounded-md px-3 py-1.5 text-sm font-bold ${filters.view === view ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`}
-                        type="button"
-                        aria-pressed={view === filters.view}
-                        onClick={() => changeView(view)}
-                      >
-                        {t(`mods.view.${view}`)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <CatalogResultCount namespace={isModpack ? "modpacks" : "mods"} query={filters.query} count={backendTotal} />
+                <CatalogSortControl
+                  disabled={!preferencesReady}
+                  direction={filters.sortDirection}
+                  fixedDirection={!!filters.query && filters.sort === "relevance"}
+                  field={filters.sort}
+                  fields={modSortFields}
+                  onDirectionChange={(sortDirection) => changePreference({ sortDirection })}
+                  onFieldChange={(sort) => changePreference({ sort })}
+                />
+                <CatalogViews namespace="mods" value={filters.view} onChange={changeView} />
               </div>
-
-              {(chips.length > 0 || filters.query) && <div className="mt-3 flex flex-wrap items-center gap-2">
-                {chips.map((chip) => (
-                  <button key={chip.id} className="focus-ring rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-xs font-bold hover:border-[var(--accent)]" type="button" onClick={chip.remove}>
-                    {chip.label} <span aria-hidden="true">×</span>
-                  </button>
-                ))}
-                <button className="focus-ring min-h-10 px-2 text-sm font-bold text-[var(--accent)] hover:underline" type="button" onClick={clearFilters}>{t("interaction.resetSearch")}</button>
-              </div>}
+              {(chips.length > 0 || filters.query) && <CatalogChips chips={chips} reset={clearFilters} />}
             </div>
 
-            {loading ? <div className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-8 text-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</div> : null}
-            {message ? <div className="mt-4 rounded-lg border border-[var(--red)] bg-[var(--panel)] p-4"><p className="font-bold text-[var(--red)]">{message}</p><button className="button-secondary focus-ring mt-3" type="button" onClick={() => setReload((value) => value + 1)}>{t("common.refresh")}</button></div> : null}
+            {loading ? <div role="status" className="surface mt-4 p-8 text-center text-sm text-[var(--muted)]">{t("common.loading")}</div> : null}
+            {message && <div className="surface mt-4 flex items-center justify-between gap-3 p-4 text-[var(--danger)]" role="alert">
+              <p>{message}</p><IconButton icon="refresh" label={t("common.refresh")} onClick={() => setReload(value => value + 1)} />
+            </div>}
+            {favorites.notice}
             {!loading && !message && visibleMods.length > 0 ? (
               <div className={filters.view === "grid" ? "mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2" : "mt-4 grid min-w-0 grid-cols-1 gap-4"}>
                 {visibleMods.map((mod) => (
                   <ModCard
                     key={mod.siteId}
                     expanded={expandedCards.has(mod.siteId)}
-                    favorite={favoriteSlugs.has(mod.uniqueId)}
+                    favorite={token ? favorites.value(mod.uniqueId) : favoriteSlugs.has(mod.uniqueId)}
                     locale={locale}
                     mod={mod}
                     t={t}
@@ -326,7 +303,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
                 description={filters.versionMode === "all" && filters.versions.length > 1
                   ? t("mods.empty.versionSuggestion", { versions: filters.versions.join("、") })
                   : t("mods.empty.description")}
-                title={t("mods.empty.title")}
+                title={t(isModpack ? "modpacks.emptyTitle" : "mods.empty.title")}
                 onClear={clearFilters}
               />
             ) : null}
@@ -351,18 +328,17 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
         </div>
       </div>
 
-      <CatalogMobileFilterDrawer open={mobileFiltersOpen} title={t("mods.filtersTitle")} onClose={() => setMobileFiltersOpen(false)}>
+      <CatalogMobileFilterDrawer open={mobileFiltersOpen} title={t(isModpack ? "modpacks.filtersTitle" : "mods.filtersTitle")} onClose={() => setMobileFiltersOpen(false)}>
         {renderFilters(() => setMobileFiltersOpen(false))}
       </CatalogMobileFilterDrawer>
       {favoriteTarget && token ? <FavoritePickerModal entityType={projectType} entityPublicId={favoriteTarget.uniqueId} title={favoriteTarget.name} token={token} onClose={() => setFavoriteTarget(null)} onSaved={(selected) => {
-        setFavoriteSlugs((current) => { const next = new Set(current); if (selected) next.add(favoriteTarget.uniqueId); else next.delete(favoriteTarget.uniqueId); return next; });
+        favorites.commit(favoriteTarget.uniqueId, selected);
         setNotice(t(selected ? "mods.notices.favorited" : "mods.notices.unfavorited"));
         setFavoriteTarget(null);
       }} /> : null}
 
       {notice ? <div className="fixed bottom-5 left-1/2 z-[80] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg bg-[var(--foreground)] px-4 py-3 text-center text-sm font-bold text-[var(--background)] shadow-xl" role="status">{notice}</div> : null}
-      <ProjectSubmissionModal open={submissionOpen} projectType={projectType} onClose={() => setSubmissionOpen(false)} />
-    </main>
+    </>
   );
 }
 
@@ -398,7 +374,7 @@ function FilterPanel({
       clearLabel={t("interaction.resetSearch")}
       closeLabel={t("common.close")}
       showResultsLabel={onClose ? t("mods.showResults", { count: resultCount }) : undefined}
-      title={t("mods.filtersTitle")}
+      title={t(isModpack ? "modpacks.filtersTitle" : "mods.filtersTitle")}
       onClear={filters.query || countSelectedFilters(filters) ? onClear : undefined}
       onClose={onClose ?? undefined}
       onShowResults={onClose ?? undefined}
@@ -437,13 +413,13 @@ function FilterPanel({
         <CatalogRadioList<string>
           options={isModpack ? modpackCategoryOptions : primaryCategoryOptions}
           selected={filters.primaryCategories[0] ?? ""}
-          label={(item) => t(isModpack ? `modpacks.categories.${item}` : `mods.categories.${item}`)}
+          label={(item) => catalogLabel(t, isModpack ? "modpacks.categories" : "mods.categories", item)}
           onChange={(item) => onParamChange({ primary: item })}
         />
       </CatalogFilterGroup>
 
       <CatalogFilterGroup group="tags" label={t(isModpack ? "modpacks.editor.categories" : "mods.groups.tags")} expanded={expandedGroups.has("tags")} onToggle={onGroupToggle}>
-        <CatalogOptionList options={isModpack ? modpackCategoryOptions : tagOptions} selected={filters.tags} label={(item) => t(isModpack ? `modpacks.categories.${item}` : `mods.tags.${item}`)} onToggle={(item) => onToggleList("tag", item)} />
+        <CatalogOptionList options={isModpack ? modpackCategoryOptions : tagOptions} selected={filters.tags} label={(item) => catalogLabel(t, isModpack ? "modpacks.categories" : "mods.tags", item)} onToggle={(item) => onToggleList("tag", item)} />
       </CatalogFilterGroup>
 
       <CatalogFilterGroup group="environment" label={t("mods.groups.environment")} expanded={expandedGroups.has("environment")} onToggle={onGroupToggle}>
@@ -477,7 +453,7 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
   view: CatalogView;
   locale: string;
   t: Translation;
-  favorite: boolean;
+  favorite: boolean | undefined;
   expanded: boolean;
   basePath: string;
   onToggleFavorite: () => void;
@@ -485,21 +461,24 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
 }) {
   const href = `${basePath}/${encodeURIComponent(mod.siteId)}`;
   const [versionsOpen, setVersionsOpen] = useState(false);
-  const displayName = locale.startsWith("zh") ? mod.localizedName : mod.name;
-  const secondaryName = locale.startsWith("zh") ? mod.name : mod.localizedName;
+  const { displayName, secondaryName } = projectDisplayNames(mod, locale);
   const categoryNamespace = basePath === "/modpacks" ? "modpacks.categories" : "mods.categories";
   const tagNamespace = basePath === "/modpacks" ? "modpacks.categories" : "mods.tags";
   const visibleTags = mod.tags.slice(0, 4);
   const visibleVersions = mod.versions.slice(0, 4);
   const stale = catalogReferenceTime - Date.parse(mod.updatedAt) > 730 * 86_400_000;
   const cardClass = view === "list"
-    ? "grid min-w-0 grid-cols-1 gap-4 p-4 lg:grid-cols-[96px_minmax(0,1fr)_190px]"
+    ? "grid min-w-0 grid-cols-1 gap-4 p-4 lg:grid-cols-[80px_minmax(0,1fr)_208px]"
     : "flex h-full min-w-0 flex-col p-4";
 
   return (
-    <article data-catalog-item={mod.siteId} className={`surface relative isolate group [overflow-wrap:anywhere] [&_button]:relative rounded-lg transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md ${cardClass}`}>
+    <article data-catalog-item={mod.siteId} className={`surface relative isolate group [overflow-wrap:anywhere] interactive-card hover:border-[var(--accent)] ${cardClass}`}>
       <div className={view === "grid" ? "flex min-w-0 items-start gap-3" : "flex min-w-0 items-start gap-3 lg:block"}>
-        {mod.icon ? <Image unoptimized className="aspect-square h-20 w-20 shrink-0 rounded-lg object-cover [image-rendering:auto] lg:h-24 lg:w-24" src={mod.icon} alt={t("mods.card.iconAlt", { name: displayName })} width={96} height={96} /> : <div className="grid h-20 w-20 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] text-2xl font-black text-[var(--accent)] lg:h-24 lg:w-24" aria-label={t("mods.card.iconAlt", { name: displayName })}>{displayName.trim().slice(0, 1).toUpperCase() || "M"}</div>}
+        <div className="catalog-icon h-16 w-16 sm:h-20 sm:w-20">
+          {mod.icon ? <Image unoptimized className="card-media h-full w-full object-cover" src={mod.icon}
+            alt={t("mods.card.iconAlt", { name: displayName })} width={80} height={80} /> :
+            <span aria-hidden="true" className="text-2xl font-bold text-[var(--accent)]">{[...displayName.trim()][0]?.toUpperCase() || "M"}</span>}
+        </div>
         {view === "grid" ? <CardTitle href={href} mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /> : null}
         {view === "list" ? <div className="min-w-0 lg:hidden"><CardTitle href={href} mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /></div> : null}
       </div>
@@ -508,20 +487,21 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
         {view === "list" ? <div className="hidden lg:block"><CardTitle href={href} mod={mod} displayName={displayName} secondaryName={secondaryName} t={t} /></div> : null}
         <p className="mt-3 line-clamp-2 text-sm leading-6 text-[var(--muted)]">{modDescription(mod, t)}</p>
         <div className="mt-3 flex flex-wrap gap-1.5">
-          <Tag>{t(`${categoryNamespace}.${mod.primaryCategory}`)}</Tag>
-          {visibleTags.map((tag) => <Tag key={tag}>{t(`${tagNamespace}.${tag}`)}</Tag>)}
+          <Tag>{catalogLabel(t, categoryNamespace, mod.primaryCategory)}</Tag>
+          {visibleTags.map((tag) => <Tag key={tag}>{catalogLabel(t, tagNamespace, tag)}</Tag>)}
           {mod.tags.length > visibleTags.length ? <Tag>+{mod.tags.length - visibleTags.length}</Tag> : null}
         </div>
-        {mod.links?.length ? <div className="mt-2 flex flex-wrap gap-1.5">{mod.links.slice(0, 5).map((link, index) => <a className="relative focus-ring rounded-md border border-[var(--line)] px-2 py-1 text-xs font-bold text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]" href={link.url} key={`${link.type}-${index}`} rel="noreferrer" target="_blank" title={link.note || t(`mods.submission.linkTypes.${link.type}`)}>{t(`mods.submission.linkTypes.${link.type}`)}</a>)}</div> : null}
 
         <div className="mt-4 grid gap-2 text-xs sm:grid-cols-2">
           {visibleVersions.length > 0 ? <div>
             <span className="font-bold text-[var(--muted)]">{t("mods.card.versions")}: </span>
             {versionsOpen ? mod.versions.join("、") : visibleVersions.join("、")}
-            {mod.versions.length > visibleVersions.length ? <button className="focus-ring ml-1 min-h-10 font-bold text-[var(--accent)] hover:underline" type="button" aria-expanded={versionsOpen} onClick={() => setVersionsOpen(open => !open)}>{t(versionsOpen ? "mods.card.hideVersions" : "mods.card.allVersions", { count: mod.versions.length - visibleVersions.length })}</button> : null}
+            {mod.versions.length > visibleVersions.length && <IconButton className="ml-1" icon={versionsOpen ? "up" : "down"}
+              expanded={versionsOpen} onClick={() => setVersionsOpen(open => !open)}
+              label={t(versionsOpen ? "mods.card.hideVersions" : "mods.card.allVersions", { count: mod.versions.length - visibleVersions.length })} />}
           </div> : null}
           {mod.loaders.length > 0 ? <div className="flex flex-wrap items-center gap-1"><span className="font-bold text-[var(--muted)]">{t("mods.card.loaders")}:</span>{mod.loaders.map((loader) => <Tag key={loader}>{loader}</Tag>)}</div> : null}
-          <div><span className="font-bold text-[var(--muted)]">{t("mods.card.environment")}: </span>{t(`mods.environments.${mod.environment}`)}</div>
+          <div><span className="font-bold text-[var(--muted)]">{t("mods.card.environment")}: </span>{catalogLabel(t, "mods.environments", mod.environment)}</div>
           <div><span className="font-bold text-[var(--muted)]">{t("mods.card.updated")}: </span>{formatDate(mod.updatedAt, locale)}</div>
         </div>
         {stale ? <p className="mt-2 text-xs font-bold text-[var(--warning)]">{t("mods.card.staleWarning")}</p> : null}
@@ -533,11 +513,11 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
             <span className="font-semibold text-[var(--muted)]">{mod.license}</span>
           </div>
         </div>
-        <button className="focus-ring mt-3 min-h-11 w-full rounded-md border border-[var(--line)] text-sm font-bold text-[var(--accent)] sm:hidden" type="button" aria-expanded={expanded} onClick={onToggleExpanded}>{t(expanded ? "mods.card.lessDetails" : "mods.card.moreDetails")}</button>
+
       </div>
 
       <div className={`${view === "grid" ? "mt-4 border-t border-[var(--line)] pt-4" : "border-t border-[var(--line)] pt-4 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0"}`}>
-        {mod.stats ? <dl className="mb-4 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+        {mod.stats ? <dl className="mb-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
           <Stat label={t("mods.card.siteDownloads")} value={formatCompact(mod.stats.downloads, locale)} />
           <Stat label={t("mods.card.favorites")} value={formatCompact(mod.stats.favorites, locale)} />
           <div className={expanded ? "contents" : "hidden sm:contents"}>
@@ -545,11 +525,20 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
             <Stat label={t("mods.card.comments")} value={formatCompact(mod.stats.comments, locale)} />
           </div>
         </dl> : null}
-        <div className="flex flex-wrap gap-2">
-          <Link className="relative button-primary focus-ring w-full px-3 py-2 text-sm" href={href}>{t("mods.card.details")}</Link>
-          <button className="button-secondary focus-ring grow text-center px-2 py-2 text-xs" type="button" aria-pressed={favorite} onClick={onToggleFavorite}>{t(favorite ? "mods.card.favorited" : "mods.card.favorite")}</button>
-          <Link className="relative button-secondary focus-ring grow text-center px-2 py-2 text-xs" href={`${basePath}/${encodeURIComponent(mod.siteId)}?tab=downloads`}>{t("mods.card.viewDownloads")}</Link>
+        <div className="relative flex flex-wrap items-center gap-2">
+          <Link className="button-primary grow" href={href}>{t("mods.card.details")}</Link>
+          <IconButton className="sm:hidden" icon={expanded ? "up" : "down"} expanded={expanded}
+            label={t(expanded ? "mods.card.lessDetails" : "mods.card.moreDetails")} onClick={onToggleExpanded} />
+          <Link className="button-secondary grow" href={href + "?tab=downloads"}>{t("mods.card.viewDownloads")}</Link>
+          <FavoriteAction value={favorite} title={displayName} onClick={onToggleFavorite} />
           <ProjectShare title={displayName} href={href} label={t("mods.card.share")} />
+          {mod.links?.length ? <ActionDisclosure label={t("interaction.more")}>
+            {mod.links.map((link, index) => <a key={index} className="button-secondary text-sm"
+              href={link.url} rel="noreferrer" target="_blank">
+              {catalogLabel(t, "mods.submission.linkTypes", link.type)}
+              {link.note ? <span className="text-[var(--muted)]">{link.note}</span> : null}
+            </a>)}
+          </ActionDisclosure> : null}
         </div>
       </div>
     </article>
@@ -557,15 +546,15 @@ function ModCard({ mod, view, locale, t, favorite, expanded, basePath, onToggleF
 }
 
 function CardTitle({ href, mod, displayName, secondaryName, t }: { href: string; mod: ModCatalogEntry; displayName: string; secondaryName: string; t: Translation }) {
-  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 text-lg font-black [overflow-wrap:anywhere] group-hover:text-[var(--accent)]"><Link className="focus-ring after:absolute after:inset-0" href={href}>{mod.abbreviation && ![displayName, secondaryName].some(name => name?.trim().toLowerCase() === mod.abbreviation.toLowerCase()) ? `[${mod.abbreviation}] ` : ""}{displayName}</Link></h3>{mod.certified ? <Tag accent>{t("mods.card.verified")}</Tag> : null}<Tag>{t(`mods.statuses.${mod.status}`)}</Tag>{mod.claimed ? <Tag>{t("mods.card.claimed")}</Tag> : null}</div>{secondaryName !== displayName ? <p title={secondaryName} className="mt-1 line-clamp-2 [overflow-wrap:anywhere] text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}</div>;
+  return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 font-bold [overflow-wrap:anywhere] group-hover:text-[var(--accent)]"><Link className="focus-ring target-link" href={href}>{mod.abbreviation && ![displayName, secondaryName].some(name => name?.trim().toLowerCase() === mod.abbreviation.toLowerCase()) ? `[${mod.abbreviation}] ` : ""}{displayName}</Link></h3>{mod.certified ? <Tag accent>{t("mods.card.verified")}</Tag> : null}<Tag>{catalogLabel(t, "mods.statuses", mod.status)}</Tag>{mod.claimed ? <Tag>{t("mods.card.claimed")}</Tag> : null}</div>{secondaryName !== displayName ? <p title={secondaryName} className="mt-1 line-clamp-2 [overflow-wrap:anywhere] text-sm font-semibold text-[var(--muted)]">{secondaryName}</p> : null}</div>;
 }
 
 function Tag({ children, accent = false }: { children: React.ReactNode; accent?: boolean }) {
-  return <span className={`rounded-md border px-2 py-0.5 text-xs font-bold ${accent ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-subtle)] text-[var(--muted)]"}`}>{children}</span>;
+  return <Badge tone={accent ? "accent" : undefined}>{children}</Badge>;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
-  return <div><dt className="text-xs font-bold text-[var(--muted)]">{label}</dt><dd className="font-black tabular-nums">{value}</dd></div>;
+  return <div><dt className="text-xs font-bold text-[var(--muted)]">{label}</dt><dd className="text-sm font-semibold tabular-nums">{value}</dd></div>;
 }
 
 
@@ -599,21 +588,28 @@ function parseFilters(params: URLSearchParams, preferences: CatalogPreferences<C
   };
 }
 
+// Tags and deep-linked filter values may arrive before a local translation.
+function catalogLabel(t: Translation, namespace: string, value: string) {
+  const key = `${namespace}.${value}`;
+  const label = t(key);
+  return label === key ? value : label;
+}
+
 function buildFilterChips(filters: CatalogFilters, t: Translation, isModpack: boolean, update: (key: string, values: string[]) => void): FilterChip[] {
   const groups: Array<[string, string[], (value: string) => string]> = [
     ["version", filters.versions, (value) => value],
     ["loader", filters.loaders, (value) => value],
-    ["primary", filters.primaryCategories, (value) => t(isModpack ? `modpacks.categories.${value}` : `mods.categories.${value}`)],
-    ["tag", filters.tags, (value) => t(isModpack ? `modpacks.categories.${value}` : `mods.tags.${value}`)],
+    ["primary", filters.primaryCategories, (value) => catalogLabel(t, isModpack ? "modpacks.categories" : "mods.categories", value)],
+    ["tag", filters.tags, (value) => catalogLabel(t, isModpack ? "modpacks.categories" : "mods.tags", value)],
     ...(isModpack ? [["mods", filters.mods, (value: string) => t("modpacks.filters.containedModChip", { mod: value })] as [string, string[], (value: string) => string]] : []),
-    ["environment", filters.environments, (value) => t(`mods.environments.${value}`)],
-    ["status", filters.statuses, (value) => t(`mods.statuses.${value}`)],
-    ["source", filters.sources, (value) => t(`mods.sources.${value}`)],
+    ["environment", filters.environments, (value) => catalogLabel(t, "mods.environments", value)],
+    ["status", filters.statuses, (value) => catalogLabel(t, "mods.statuses", value)],
+    ["source", filters.sources, (value) => catalogLabel(t, "mods.sources", value)],
     ["license", filters.licenses, (value) => value],
-    ["feature", filters.features, (value) => t(`mods.features.${value}`)],
+    ["feature", filters.features, (value) => catalogLabel(t, "mods.features", value)],
   ];
   const chips = groups.flatMap(([key, values, label]) => values.map((value) => ({ id: `${key}-${value}`, label: label(value), remove: () => update(key, values.filter((item) => item !== value)) })));
-  if (filters.updated) chips.push({ id: `updated-${filters.updated}`, label: t(`mods.updated.${filters.updated}`), remove: () => update("updated", []) });
+  if (filters.updated) chips.push({ id: `updated-${filters.updated}`, label: catalogLabel(t, "mods.updated", filters.updated), remove: () => update("updated", []) });
   return chips;
 }
 
