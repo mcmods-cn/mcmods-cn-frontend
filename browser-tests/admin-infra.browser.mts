@@ -339,12 +339,12 @@ test("M-192 M-1383 About retains each locale and rebases only edited fields", as
   });
   try {
     await open(page, "site-affairs", "site-about");
-    const title = page.getByPlaceholder("Title", { exact: true }), locale = page.locator("main select").last();
+    const title = page.getByRole("textbox", { name: "Title", exact: true });
     await title.fill("My English");
-    await locale.selectOption("zh-CN");
+    await page.getByRole("tab", { name: /^简体中文/ }).click();
     await page.locator('input[value="Server zh-CN"]').waitFor();
     await title.fill("我的草稿");
-    await locale.selectOption("en-US");
+    await page.getByRole("tab", { name: /^English/ }).click();
     await page.locator('input[value="My English"]').waitFor();
     const save = page.getByRole("button", { name: "Save draft", exact: true });
     await save.click();
@@ -353,7 +353,7 @@ test("M-192 M-1383 About retains each locale and rebases only edited fields", as
     assert.equal(await title.inputValue(), "My English");
     assert.equal(await page.locator("main textarea").inputValue(), "Colleague");
     await save.click();
-    await locale.selectOption("zh-CN");
+    await page.getByRole("tab", { name: /^简体中文/ }).click();
     await page.locator('input[value="我的草稿"]').waitFor();
     assert.deepEqual(writes.map(item => [item.title, item.baseRevision, item.bodyMarkdown]),
       [["My English", 1, "Original"], ["My English", 2, "Colleague"]]);
@@ -369,21 +369,21 @@ test("M-193 changelog isolates an unsaved new entry, date, languages and two exi
     ? { data: { items: entries, hasMore: false, nextCursor: "", limit: 30 } } : data(req));
   try {
     await open(page, "site-affairs", "site-changelogs");
-    const title = page.getByPlaceholder("Title", { exact: true });
+    const title = page.getByRole("textbox", { name: "Title", exact: true });
     const row = (name: string) => page.getByRole("button", { name: new RegExp(name) });
     await title.fill("New draft");
     await row("Item A").click();
     await title.fill("First draft");
     const date = page.locator('form input[type="date"]');
     await date.fill("2026-11-09");
-    await page.locator("form select").selectOption("zh-CN");
+    await page.getByRole("tab", { name: /^简体中文/ }).click();
     await title.fill("第一条");
     await row("Item B").click();
     await title.fill("Second draft");
     await row("Item A").click();
     assert.equal(await title.inputValue(), "第一条");
     assert.equal(await date.inputValue(), "2026-11-09");
-    await page.locator("form select").selectOption("en-US");
+    await page.getByRole("tab", { name: /^English/ }).click();
     assert.equal(await title.inputValue(), "First draft");
     await page.getByRole("button", { name: /^Create/ }).first().click();
     assert.equal(await title.inputValue(), "New draft");

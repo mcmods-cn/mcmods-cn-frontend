@@ -15,9 +15,18 @@ async function fits(page: Page) {
   const dimensions = await page.evaluate(() => ({
     viewport: visualViewport!.width, client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth,
     overflow: Array.from(document.querySelectorAll("main button, main input, main select, main output")).filter(node =>
-      node.getBoundingClientRect().right > 391).map(node => node.outerHTML.slice(0, 110)).slice(0, 3),
+      node.getBoundingClientRect().right > 391 && !node.closest(".locale-tabs")).map(node => node.outerHTML.slice(0, 110)).slice(0, 3),
   }));
   assert.deepEqual(dimensions, { viewport: 390, client: 390, scroll: 390, overflow: [] });
+  // The language strip scrolls independently. Every focused pill and its ring must fit.
+  for (const tab of await page.locator("main .locale-tabs [role=tab]:enabled:visible").all()) {
+    await tab.focus();
+    assert(await tab.evaluate(node => {
+      const strip = node.parentElement!.getBoundingClientRect();
+      const rect = node.getBoundingClientRect();
+      return strip.left >= 0 && strip.right <= innerWidth && rect.left >= strip.left + 3 && rect.right <= strip.right - 3;
+    }), await tab.getAttribute("aria-label") ?? "language tab");
+  }
 }
 
 test("M-168 M-1423 soft navigation, cancel, back, reload and denied panels", async () => {
@@ -34,7 +43,9 @@ test("M-168 M-1423 soft navigation, cancel, back, reload and denied panels", asy
     assert.equal(new URL(page.url()).search, "?panel=general-settings");
     const name = page.getByRole("textbox").first();
     await name.fill("Unsaved local name");
-    const overview = page.locator('[data-admin-panel="overview"]');
+    const group = page.locator('[data-admin-group="workbench"]');
+    if (await group.getAttribute("aria-expanded") !== "true") await group.click();
+    const overview = page.locator('a[data-admin-panel="overview"]');
     page.once("dialog", d => void d.dismiss());
     await overview.click();
     assert.equal(await name.inputValue(), "Unsaved local name");
@@ -653,7 +664,7 @@ test("M-705 M-706 M-970 M-971 sticker pages merge codes, defer editors, validate
     const form = page.locator("form").filter({ has: page.getByPlaceholder("happy") });
     await form.locator("select").selectOption("dogs");
     await page.getByPlaceholder("happy").fill("happy");
-    await form.getByLabel("en-US").fill("Happy");
+    await form.getByRole("textbox", { name: /English \(US\)/ }).fill("Happy");
     const input = form.locator('[type="file"]');
     const oversized = Buffer.from(png);
     oversized.writeUInt32BE(1025, 16);
@@ -694,7 +705,7 @@ test("M-1081 M-1378 local translation writes are debounced and candidate scope i
       };
     });
     await go(page, "i18n");
-    await page.getByRole("combobox", { name: /^Target language/ }).selectOption("de-DE");
+    await page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Deutsch/ }).click();
     const scope = page.getByLabel("Translation scope");
     assert.equal(await scope.inputValue(), "page");
     await page.getByRole("checkbox", { name: "Only missing translations" }).check();
@@ -704,7 +715,7 @@ test("M-1081 M-1378 local translation writes are debounced and candidate scope i
     await page.getByText(/Submitting 1 entries/).waitFor();
     await scope.selectOption("filtered");
     await page.getByText(/Submitting 100 entries/).waitFor();
-    await page.locator('input[placeholder*="key / text"]').fill("apiErrors.invalidLanguageTag");
+    await page.locator('input[name="translationSearch"]').fill("apiErrors.invalidLanguageTag");
     const field = page.locator("tbody textarea");
     await field.pressSequentially("Text in progress");
     await field.fill("Übersetzter Text");

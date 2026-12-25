@@ -107,6 +107,7 @@ export function CatalogSortControl({
   onFieldChange,
   onDirectionChange,
   fixedDirection = false,
+  disabled = false,
   className = "",
 }: {
   field: CatalogSortField;
@@ -116,6 +117,7 @@ export function CatalogSortControl({
   onFieldChange: (field: CatalogSortField) => void;
   onDirectionChange: (direction: CatalogSortDirection) => void;
   fixedDirection?: boolean;
+  disabled?: boolean;
   className?: string;
 }) {
   const { t } = useI18n();
@@ -125,6 +127,7 @@ export function CatalogSortControl({
         <Select
           name="sort" aria-label={t("catalogSort.fieldLabel")}
           className="sort-select"
+          disabled={disabled}
           value={field}
           onChange={(event) => onFieldChange(event.target.value as CatalogSortField)}
         >
@@ -134,7 +137,7 @@ export function CatalogSortControl({
       <label className="sort-option">
         <Select
           name="order" aria-label={t("catalogSort.directionLabel")}
-          disabled={fixedDirection}
+          disabled={disabled || fixedDirection}
           className="sort-select"
           value={direction}
           onChange={(event) => onDirectionChange(event.target.value as CatalogSortDirection)}

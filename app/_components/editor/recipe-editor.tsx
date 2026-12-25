@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "../ui/icon-button";
 import { findLocalizationVersion } from "../../_lib/content-language";
 import { recipeMutationLocalizations, useRecipeLocalizations } from "./use-recipe-localizations";
 import { useEditorWrite } from "./use-editor-write";
@@ -504,14 +505,14 @@ export function RecipeEditor({
 
   return (
     <fieldset disabled={saving || deleting} className="grid min-w-0 gap-5">
-      <ContentLanguageSwitcher
+      <ContentLanguageSwitcher defaultLocale={contentDefaultLocale} dirtyLocales={dirtyLocales}
         labels={{ title: labels.localization }}
         value={activeLocale}
         versions={versions}
         onChange={selectLocale}
       />
       <section className="surface grid gap-4 rounded-lg border border-[var(--line)] p-4">
-        <h2 className="text-lg font-black">{labels.localization}</h2>
+        <h2 className="text-lg font-bold">{labels.localization}</h2>
         <label className="grid gap-2 text-sm font-bold">
           {labels.localizedName}
           <input
@@ -531,7 +532,7 @@ export function RecipeEditor({
       </section>
 
       <section className="surface grid gap-4 rounded-lg border border-[var(--line)] p-4">
-        <h2 className="text-lg font-black">{labels.invariantSettings}</h2>
+        <h2 className="text-lg font-bold">{labels.invariantSettings}</h2>
         <div className="grid gap-3 md:grid-cols-2">
           {!providedRecipeTypes && !draft.publicId && (
             <div className="grid gap-2">
@@ -750,7 +751,7 @@ export function RecipeEditor({
 
       <section className="surface rounded-lg border border-[var(--line)] p-4">
         <div>
-          <h2 className="text-lg font-black">{labels.canvas}</h2>
+          <h2 className="text-lg font-bold">{labels.canvas}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{labels.selectSlotHint}</p>
         </div>
         {detailError ? (
@@ -806,7 +807,7 @@ export function RecipeEditor({
       </section>
 
       <section className="surface rounded-lg border border-[var(--line)] p-4">
-        <h2 className="text-lg font-black">{labels.selectedSlot}</h2>
+        <h2 className="text-lg font-bold">{labels.selectedSlot}</h2>
         {!selectedSlot ? (
           <p className="mt-4 rounded-lg border border-dashed border-[var(--line)] p-6 text-center text-sm text-[var(--muted)]">
             {labels.noSelectedSlot}
@@ -816,7 +817,7 @@ export function RecipeEditor({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <strong className="font-mono">{selectedSlot.slotKey}</strong>
-                <span className="ml-2 rounded bg-[var(--panel-subtle)] px-2 py-1 text-xs font-black">
+                <span className="ml-2 rounded bg-[var(--panel-subtle)] px-2 py-1 text-xs font-bold">
                   {slotRoleLabel(selectedSlot.role, labels)}
                 </span>
               </div>
@@ -987,10 +988,10 @@ function RecipeCanvasSlot({
       onClick={onSelect}
     >
       {first?.unresolved ? (
-        <span className="grid h-full w-full place-items-center text-lg font-black text-black/60">?</span>
+        <span className="grid h-full w-full place-items-center text-lg font-bold text-black/60">?</span>
       ) : null}
       {count > 1 ? (
-        <span className="absolute -right-2 -top-2 z-20 rounded-full bg-black px-1.5 py-0.5 text-[9px] font-black leading-none text-white">
+        <span className="absolute -right-2 -top-2 z-20 rounded-full bg-black px-1.5 py-0.5 text-[9px] font-bold leading-none text-white">
           +{count - 1}
         </span>
       ) : null}
@@ -1059,15 +1060,8 @@ function CandidateEditor({
       ) : (
         <span />
       )}
-      <button
-        aria-label={labels.removeCandidate}
-        className="button-secondary focus-ring text-[var(--red)]"
-        title={labels.removeCandidate}
-        type="button"
-        onClick={onRemove}
-      >
-        {labels.removeCandidate}
-      </button>
+      <IconButton icon="trash" tone="danger" label={labels.removeCandidate}
+        onClick={onRemove} />
     </article>
   );
 }

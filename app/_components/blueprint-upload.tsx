@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "./ui/controls";
 import { useDefaultLocaleName } from "./default-locale-name";
 import Link from "next/link";
 import Image from "next/image";
@@ -121,26 +122,26 @@ function BlueprintUploadContent() {
   if (!user || !token) return <LoginRequiredState nextPath="/blueprints/upload" />;
 
   return <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-    <header className="border-b border-[var(--line)] bg-[var(--panel)]"><div className="mx-auto max-w-6xl px-4 py-7"><Link className="text-sm font-bold text-[var(--accent)]" href="/blueprints">{t("blueprints.title")}</Link><h1 className="mt-2 text-3xl font-black">{t("blueprints.uploadPage.title")}</h1><p className="mt-2 text-[var(--muted)]">{t("blueprints.uploadPage.subtitle")}</p></div></header>
+    <header className="border-b border-[var(--line)] bg-[var(--panel)]"><div className="mx-auto max-w-6xl px-4 py-7"><Link className="text-sm font-bold text-[var(--accent)]" href="/blueprints">{t("blueprints.title")}</Link><h1 className="mt-2 text-3xl font-semibold">{t("blueprints.uploadPage.title")}</h1><p className="mt-2 text-[var(--muted)]">{t("blueprints.uploadPage.subtitle")}</p></div></header>
     <div className="mx-auto max-w-6xl px-4 py-8">
       <fieldset disabled={uploading} className="space-y-6">
-        <ContentLanguageSwitcher value={selectedLocale} versions={localizations} onChange={setSelectedLocale} />
-        <label className="block font-black">{t("mods.submission.defaultLocale")}<select className="field mt-2" value={defaultLocale} onChange={(event) => { const next = event.target.value as Locale; setDefaultLocale(next); nameField.focus(next); setLocalizations((items) => ensureLocalizedContent(items, next)); }}>
+        <ContentLanguageSwitcher defaultLocale={defaultLocale} value={selectedLocale} versions={localizations} onChange={setSelectedLocale} />
+        <label className="block font-semibold">{t("mods.submission.defaultLocale")}<select className="field mt-2" value={defaultLocale} onChange={(event) => { const next = event.target.value as Locale; setDefaultLocale(next); nameField.focus(next); setLocalizations((items) => ensureLocalizedContent(items, next)); }}>
           {supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
         </select></label>
-        <div><span className="mb-2 block font-black">{t("blueprints.uploadPage.file")}</span><FileDropZone accept={blueprintAccept} className="min-h-44 p-6" disabled={uploading} hint={t("blueprints.dropFileHint")} title={blueprint?.name || t("blueprints.dropFile")} onFiles={(files) => selectBlueprint(files[0])} /></div>
-        <label className="block"><span className="mb-2 block font-black">{t("blueprints.uploadPage.name")} ({selectedLocale})</span><input id={nameField.inputId} className="field" maxLength={120} value={selected.fields.name} onChange={(event) => setLocalizations((items) => updateLocalizedContent(items, selectedLocale, { name: event.target.value }))} /></label>
+        <div><span className="mb-2 block font-semibold">{t("blueprints.uploadPage.file")}</span><FileDropZone accept={blueprintAccept} className="min-h-44 p-6" disabled={uploading} hint={t("blueprints.dropFileHint")} title={blueprint?.name || t("blueprints.dropFile")} onFiles={(files) => selectBlueprint(files[0])} /></div>
+        <label className="block"><span className="mb-2 block font-semibold">{t("blueprints.uploadPage.name")} ({selectedLocale})</span><input id={nameField.inputId} className="field" maxLength={120} value={selected.fields.name} onChange={(event) => setLocalizations((items) => updateLocalizedContent(items, selectedLocale, { name: event.target.value }))} /></label>
         <section className="surface rounded-lg border border-[var(--line)] p-5">
-          <h2 className="font-black">{t("blueprints.uploadPage.cover")}</h2>
+          <h2 id="blueprint-cover-title" className="font-semibold">{t("blueprints.uploadPage.cover")}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("blueprints.uploadPage.coverHint")}</p>
           <div className="mt-4 grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(260px,360px)] md:items-start">
             <div>
-              <input className="field" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setCoverCropFile(event.target.files?.[0])} />
+              <input className="field" name="cover" aria-labelledby="blueprint-cover-title" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { setCoverCropFile(event.target.files?.[0]); event.target.value = ""; }} />
             </div>
             <div className="relative aspect-[121/75] overflow-hidden rounded-md bg-[var(--panel-subtle)]">{coverPreview ? <Image unoptimized fill alt="" className="object-cover" src={coverPreview} /> : <div className="grid h-full place-items-center text-sm text-[var(--muted)]">121 : 75</div>}</div>
           </div>
         </section>
-        <section><div className="mb-2 flex items-center justify-between gap-3"><h2 className="font-black">{t("blueprints.introduction")} ({selectedLocale})</h2><span className="text-sm text-[var(--muted)]">Markdown</span></div><ToolsPlayground embedded documentId={`blueprint-upload:${selectedLocale}:content`} editorTitle={t("blueprints.introduction")} value={selected.fields.contentMarkdown} onChange={(contentMarkdown) => setLocalizations((items) => updateLocalizedContent(items, selectedLocale, { contentMarkdown }))} /></section>
+        <section><div className="mb-2 flex items-center justify-between gap-3"><h2 id="blueprint-upload-heading" className="font-semibold">{t("blueprints.introduction")} ({selectedLocale})</h2><span className="text-sm text-[var(--muted)]">Markdown</span></div><ToolsPlayground embedded documentId={`blueprint-upload:${selectedLocale}:content`} labelledBy="blueprint-upload-heading" value={selected.fields.contentMarkdown} onChange={(contentMarkdown) => setLocalizations((items) => updateLocalizedContent(items, selectedLocale, { contentMarkdown }))} /></section>
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_280px] sm:items-center">
           {uploadedBlueprint && !uploading ? <Link className="button-secondary focus-ring" href={`/blueprints/${encodeURIComponent(uploadedBlueprint.publicId)}`}>{t("blueprints.open")}</Link> : null}
         {uploading ? <div className="surface grid gap-2 rounded-lg p-5" role="status">
@@ -152,7 +153,8 @@ function BlueprintUploadContent() {
           </> : <progress className="w-full" />}
         </div> : null}
           {nameField.hint}
-          <button className="button-primary focus-ring w-full sm:col-start-2" disabled={!blueprint || !defaultVersion.fields.name.trim() || uploading} type="button" onClick={() => void submit()}>{uploading ? t("tools.playground.uploading") : t("blueprints.upload")}</button>
+          <Button variant="primary" className="w-full sm:col-start-2" busy={uploading}
+            disabled={!blueprint || !defaultVersion.fields.name.trim()} onClick={() => void submit()}>{t("blueprints.upload")}</Button>
         </div>
       </fieldset>
     </div>

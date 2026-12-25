@@ -48,6 +48,28 @@ const errorTranslationKeys: Readonly<Record<string, string>> = {
   PROJECT_REVIEW_PREVIEW_UNAVAILABLE: "apiErrors.HTTP_503",
   PROJECT_REVIEW_PREVIEW_INVALID_SNAPSHOT: "apiErrors.HTTP_500",
   COMMENT_IDEMPOTENCY_SCOPE_CONFLICT: "apiErrors.idempotencyScopeConflict",
+  PROJECT_IMAGE_STORAGE_DISABLED: "editorFlow.imageDisabled",
+  PROJECT_IMAGE_STORAGE_UNAVAILABLE: "editorFlow.imageUnavailable",
+  PROJECT_IMAGE_FETCH_FAILED: "editorFlow.imageFetch",
+  PROJECT_IMAGE_INVALID: "editorFlow.imageInvalid",
+  OSS_STORAGE_DISABLED: "editorFlow.imageDisabled",
+  OSS_STORAGE_UNAVAILABLE: "editorFlow.imageUnavailable",
+  OSS_RASTER_INVALID: "editorFlow.uploadInvalid",
+  OSS_UPLOAD_OBJECT_MISSING: "editorFlow.uploadMissing",
+  OSS_UPLOAD_READ_DENIED: "editorFlow.uploadDenied",
+  OSS_READ_RETRY: "editorFlow.uploadRead",
+  PROJECT_CREATE_FORBIDDEN: "editorFlow.permissionChanged",
+  FORM_TOKEN_INVALID: "editorFlow.tokenInvalid",
+  FORM_TOKEN_UNAVAILABLE: "editorFlow.tokenUnavailable",
+  MOD_SITE_ID_CONFLICT: "editorFlow.siteTaken",
+  MOD_ID_CONFLICT: "editorFlow.modIdTaken",
+  IDEMPOTENCY_KEY_CONFLICT: "editorFlow.keyConflict",
+  PROJECT_ALREADY_CREATED: "editorFlow.checkReceipt",
+  duplicate_content: "editorFlow.duplicateProject",
+  pending_review_limit: "editorFlow.pendingLimit",
+  action_restricted: "editorFlow.restricted",
+  request_denied: "editorFlow.restricted",
+  temporarily_blocked: "editorFlow.restricted",
   challenge_required: "antiAbuse.challengeRequired",
   account_banned: "apiErrors.accountBanned",
   anti_abuse_state_unavailable: "apiErrors.HTTP_503",
@@ -84,4 +106,41 @@ export function backendUnavailableDetails(value: unknown): Record<string, unknow
   if (data && typeof data === "object" && "ready" in data && data.ready === false && "status" in data && data.status === "error") {
     return { ...data };
   }
+}
+
+
+export function ossSaveDiagnostic(error: unknown, t: ErrorTranslator) {
+  if (!(error instanceof ApiError)) return { text: t("editorFlow.ossUnknown"), uncertain: true };
+  const details = error.details as { stage?: string; reason?: string; unchanged?: boolean | null; requestId?: string } | null;
+  const stage = details?.stage;
+  const reason = details?.reason;
+  const uncertain = details?.unchanged === null || (!stage && error.status >= 500);
+  let action: string;
+  switch (error.code) {
+    case "lifecycle_policy_error":
+      switch (reason) {
+        case "missing": case "disabled": action = "ossRule"; break;
+        case "days": action = "ossDays"; break;
+        case "filtered": action = "ossFilter"; break;
+        case "prefix": action = "ossPrefix"; break;
+        case "access_denied": action = "ossAccess"; break;
+        case "endpoint": action = "ossEndpoint"; break;
+        case "timeout": case "connection": case "provider_unavailable": action = "ossNetwork"; break;
+        default: action = "ossCheck";
+      }
+      break;
+    case "OSS_CONFIG_INVALID": action = reason === "endpoint" ? "ossEndpoint" : "ossInvalid"; break;
+    case "oss_namespace_unavailable": action = "ossNamespace"; break;
+    case "OSS_CONFIG_UNAVAILABLE": case "OSS_CONFIG_SAVE_FAILED":
+      action = reason === "decrypt_error" || stage === "seal" ? "ossKey" : "ossDatabase";
+      break;
+    default:
+      return { text: apiErrorMessage(error, t, t(uncertain ? "editorFlow.ossUnknown" : "editorFlow.ossCheck")), uncertain };
+  }
+  const text = [
+    uncertain ? t("editorFlow.ossUnknown") : details?.unchanged === true && t("editorFlow.ossUnchanged"),
+    t("editorFlow." + action),
+    typeof details?.requestId === "string" && t("editorFlow.requestId", { id: details.requestId }),
+  ].filter(Boolean).join(" ");
+  return { text, uncertain };
 }

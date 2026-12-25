@@ -134,7 +134,7 @@ test("OCT03 FS023 pack and sticker failures retain state, freeze duplicate write
     const { page } = browser;
     await panel(page, "stickers", "content");
     const article = page.locator("article").filter({ has: page.getByRole("heading", { name: "Synthetic pack", exact: true }) });
-    const packToggle = article.getByRole("button", { name: "Disable", exact: true }).first();
+    const packToggle = article.getByRole("button", { name: "Disable · fixture", exact: true }).first();
     await packToggle.evaluate(button => { if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a button"); button.click(); button.click(); });
     await pending.promise;
     assert.equal(writes, 1);
@@ -144,22 +144,22 @@ test("OCT03 FS023 pack and sticker failures retain state, freeze duplicate write
     await closeNotice(page);
     assert.equal(reads, 1, "failed mutations must not replace the original catalog");
     await packToggle.click();
-    await article.getByRole("button", { name: "Enable", exact: true }).waitFor();
+    await article.getByRole("button", { name: "Enable · fixture", exact: true }).waitFor();
     assert.equal(reads, 2);
     await article.getByRole("button", { name: /Show stickers/ }).click();
     const sticker = article.locator('div.rounded-lg').filter({ has: page.getByText("Synthetic wave", { exact: true }) }).first();
-    await sticker.getByRole("button", { name: "Disable", exact: true }).click();
+    await sticker.getByRole("button", { name: "Disable · wave", exact: true }).click();
     await page.getByText("Synthetic sticker write rejected", { exact: true }).first().waitFor();
     await closeNotice(page);
-    assert.equal(await sticker.getByRole("button", { name: "Disable", exact: true }).count(), 1);
-    await sticker.getByRole("button", { name: "Disable", exact: true }).click();
-    await sticker.getByRole("button", { name: "Enable", exact: true }).waitFor();
+    assert.equal(await sticker.getByRole("button", { name: "Disable · wave", exact: true }).count(), 1);
+    await sticker.getByRole("button", { name: "Disable · wave", exact: true }).click();
+    await sticker.getByRole("button", { name: "Enable · wave", exact: true }).waitFor();
     const beforeDelete = writes;
     page.once("dialog", dialog => void dialog.dismiss());
-    await sticker.getByRole("button", { name: "Delete", exact: true }).click();
+    await sticker.getByRole("button", { name: "Delete · wave", exact: true }).click();
     assert.equal(writes, beforeDelete);
     page.once("dialog", dialog => void dialog.accept());
-    await sticker.getByRole("button", { name: "Delete", exact: true }).click();
+    await sticker.getByRole("button", { name: "Delete · wave", exact: true }).click();
     await page.getByText("Synthetic sticker delete rejected", { exact: true }).first().waitFor();
     await closeNotice(page);
     assert.equal(await sticker.getByText("Synthetic wave", { exact: true }).count(), 1);
@@ -517,11 +517,12 @@ test("OCT03 FS029 target switches discard late permissions and failed targets ca
     secondRelease.resolve();
     await page.getByText("Synthetic target permission read failed", { exact: true }).first().waitFor();
     assert.equal(await page.getByText("only.first.target", { exact: true }).count(), 0);
+    assert.equal(await page.locator('input[value="only.first.target"]').count(), 0);
     assert.equal(await save.isDisabled(), true);
     assert.equal(writes.length, 0);
     await closeNotice(page);
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await page.getByText("only.second.target", { exact: true }).waitFor();
+    await page.locator('input[name="permission"][value="only.second.target"]').waitFor();
     assert.equal(await save.isEnabled(), true);
     await save.evaluate(button => { if (!(button instanceof HTMLButtonElement)) throw new Error("Expected button"); button.click(); button.click(); });
     await page.getByText("User permissions saved.", { exact: true }).waitFor();
@@ -814,8 +815,8 @@ test("community read-only panels keep records and translations browsable", { tim
       await page.getByText("You have read-only access.", { exact: true }).waitFor();
       if (selected) {
         await page.getByRole("button", { name: new RegExp(selected) }).click();
-        const locale = page.locator("select").filter({ has: page.locator("option", { hasText: "Target language" }) });
-        await locale.selectOption("en-US");
+        const locale = page.getByRole("tablist", { name: "Target language" });
+        await locale.getByRole("tab", { name: /^English/ }).click();
         assert.equal(await page.getByRole("textbox", { name: "en-US Name", exact: true }).isEditable(), false);
       }
       assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
@@ -1093,5 +1094,45 @@ test("a cookie-selected dictionary hydrates the same login heading and resource 
     await page.goto(`${fixture.origin}/admin/global-resources`);
     await page.getByText("Verknüpfungen: 3", { exact: true }).waitFor();
     assert.ok(await page.getByText("Ressourcenverknüpfungen", { exact: true }).isVisible());
+  } finally { await browser.close(); }
+});
+
+test("W05 pack name validation selects the first missing translation and saves all eight names", async () => {
+  const locales = ["zh-CN", "zh-TW", "en-US", "ja-JP", "fr-FR", "de-DE", "es-ES", "ru-RU"];
+  const names = Object.fromEntries(locales.map(code => [code, "Name " + code]));
+  let writes = 0;
+  const browser = await fixture.page(({ path, method, body }) => {
+    if (path === "/api/v1/admin/stickers") return { data: { locales, packs: [] } };
+    if (path.endsWith("/admin/sticker-packs") && method === "POST") {
+      assert.deepEqual(JSON.parse(body).translations, names);
+      writes++;
+      return { status: 201, data: {} };
+    }
+  }, { viewport: { width: 390, height: 844 }, locale: "zh-CN", isMobile: true, hasTouch: true });
+  try {
+    const { page } = browser;
+    await page.goto(fixture.origin + "/admin?panel=stickers");
+    const form = page.locator("form:has([name=packCode])");
+    await form.locator("[name=packCode]").fill("wave");
+    const input = form.locator('input[name^="name:"]:visible');
+    const tabs = form.getByRole("tab");
+    assert.equal(await page.locator("h1").count(), 1);
+    assert.equal(await input.count(), 1);
+    assert.equal(await tabs.count(), 8);
+    await input.fill(names["zh-CN"]);
+    await form.locator("[type=submit]").click();
+    await form.locator('input[name="name:zh-TW"]:focus').waitFor();
+    assert.equal(writes, 0);
+    for (const [i, code] of locales.entries()) {
+      await tabs.nth(i).click();
+      if (i) await input.fill(names[code]);
+      else assert.equal(await input.inputValue(), names[code]);
+    }
+    assert.equal(await form.locator("[data-complete=true]").count(), 8);
+    const post = page.waitForResponse(q => q.request().method() === "POST" && q.url().endsWith("/admin/sticker-packs"));
+    await form.locator("[type=submit]").click();
+    assert.equal((await post).status(), 201);
+    assert.equal(writes, 1);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   } finally { await browser.close(); }
 });

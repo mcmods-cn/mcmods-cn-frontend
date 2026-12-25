@@ -1,6 +1,6 @@
 "use client";
 
-import { useAdminDirty } from "./admin-navigation";
+import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -115,7 +115,7 @@ export function AdminProjectAuthorshipPanel({ token }: { token: string }) {
 
   return <section>
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="text-2xl font-black">{t("admin.projectAuthorship.title")}</h2><p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("admin.projectAuthorship.description")}</p></div>
+      <div><AdminPanelHeading className="text-2xl font-semibold">{t("admin.projectAuthorship.title")}</AdminPanelHeading><p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("admin.projectAuthorship.description")}</p></div>
       <button className="button-secondary focus-ring" type="button" onClick={() => void load()}>{t("common.refresh")}</button>
     </div>
     <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label={t("admin.projectAuthorship.statusFilter")}>

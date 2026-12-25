@@ -6,7 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Badge } from "./ui/controls";
 import { ProjectShare } from "./project-share";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { writeBrowserStorage } from "../_lib/browser-storage.mts";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -66,34 +66,16 @@ const expandedStorageKey = "mcmods-mod-filter-groups";
 const catalogReferenceTime = Date.now();
 const modSortFields: CatalogSortField[] = ["published", "updated", "heat", "views", "relevance", "downloads", "favorites", "rating", "comments", "name"];
 
-export function ModCatalog({ projectType = "mod" }: { projectType?: "mod" | "modpack" }) {
-  const { token, user } = useAuthSnapshot();
-  return <ModCatalogSession key={`${user?.id || "guest"}:${token || "guest"}:${projectType}`} projectType={projectType} />;
-}
+type CatalogProjectType = "mod" | "modpack";
 
-function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) {
-  const { locale, t } = useI18n();
-  const { token } = useAuthSnapshot();
-  const resultsTopRef = useRef<HTMLDivElement | null>(null);
-  const [favoriteSlugs, setFavoriteSlugs] = useState(() => new Set<string>());
-  const [expandedCards, setExpandedCards] = useState(() => new Set<string>());
-  const [backendMods, setBackendMods] = useState<ModCatalogEntry[]>([]);
-  const [backendTotal, setBackendTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
-  const [reload, setReload] = useState(0);
+export function ModCatalog({ projectType = "mod" }: { projectType?: CatalogProjectType }) {
+  const { token, user, loginRevision, ready, error } = useAuthSnapshot();
+  const { t } = useI18n();
+  const resultsTopRef = useRef<HTMLElement | null>(null);
   const [submissionOpen, setSubmissionOpen] = useState(false);
-  const [favoriteTarget, setFavoriteTarget] = useState<ModCatalogEntry | null>(null);
-  const { config: minecraftVersionConfig } = useMinecraftVersionConfig();
   const isModpack = projectType === "modpack";
-  const basePath = isModpack ? "/modpacks" : "/mods";
   const preferenceStorageKey = `mcmods-${projectType}-catalog-preferences`;
-  const favoriteStorageKey = `mcmods-favorite-${projectType}s`;
-  const {
-    paramsKey, preferences, expandedGroups, mobileFiltersOpen, setMobileFiltersOpen,
-    queryDraft, setQueryDraft, notice, setNotice, replaceParams, toggleListParam, clearFilters,
-    submitSearch, changePreference, toggleGroup, changePage,
-  } = useCatalogControls<CatalogSortField>({
+  const controls = useCatalogControls<CatalogSortField>({
     preferenceStorageKey,
     expandedStorageKey,
     filterParams,
@@ -102,6 +84,57 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
     defaultSort: "relevance",
     onPageChange: () => resultsTopRef.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" }),
   });
+
+  // A resolved identity replaces session data without discarding a search or an open importer.
+  return (
+    <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
+      <CatalogHero
+        actions={<>{!isModpack ? <><Link className="button-secondary focus-ring" href="/mods-tag">{t("globalCatalog.tags.short")}</Link><Link className="button-secondary focus-ring" href="/recipe-types">{t("globalCatalog.recipeTypes.short")}</Link></> : null}<button className="button-primary focus-ring" type="button" onClick={() => setSubmissionOpen(true)}>{t(isModpack ? "modpacks.submit" : "mods.submit")}</button></>}
+        description={t(isModpack ? "modpacks.description" : "mods.description")}
+        kicker={t(isModpack ? "modpacks.kicker" : "mods.kicker")}
+        title={t(isModpack ? "modpacks.title" : "mods.title")}
+      >
+        <CatalogSearch help={t(isModpack ? "modpacks.searchPlaceholder" : "mods.searchPlaceholder")}
+          value={controls.queryDraft} onChange={controls.setQueryDraft} onSubmit={controls.submitSearch} />
+      </CatalogHero>
+
+      <ModCatalogSession
+        key={`${user ? user.id + ":" + loginRevision : "guest"}:${projectType}`}
+        projectType={projectType}
+        controls={controls}
+        resultsTopRef={resultsTopRef}
+        sessionReady={ready || Boolean(error)}
+        token={token}
+      />
+      <ProjectSubmissionModal open={submissionOpen} projectType={projectType} onClose={() => setSubmissionOpen(false)} />
+    </main>
+  );
+}
+
+function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady, token }: {
+  projectType: CatalogProjectType;
+  controls: ReturnType<typeof useCatalogControls<CatalogSortField>>;
+  resultsTopRef: RefObject<HTMLElement | null>;
+  sessionReady: boolean;
+  token: string;
+}) {
+  const { locale, t } = useI18n();
+  const [favoriteSlugs, setFavoriteSlugs] = useState(() => new Set<string>());
+  const [expandedCards, setExpandedCards] = useState(() => new Set<string>());
+  const [backendMods, setBackendMods] = useState<ModCatalogEntry[]>([]);
+  const [backendTotal, setBackendTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState("");
+  const [reload, setReload] = useState(0);
+  const [favoriteTarget, setFavoriteTarget] = useState<ModCatalogEntry | null>(null);
+  const { config: minecraftVersionConfig } = useMinecraftVersionConfig();
+  const isModpack = projectType === "modpack";
+  const basePath = isModpack ? "/modpacks" : "/mods";
+  const favoriteStorageKey = `mcmods-favorite-${projectType}s`;
+  const {
+    paramsKey, preferences, preferencesReady, expandedGroups, mobileFiltersOpen, setMobileFiltersOpen,
+    notice, setNotice, replaceParams, toggleListParam, clearFilters, changePreference, toggleGroup, changePage,
+  } = controls;
 
   const filters = useMemo(() => parseFilters(new URLSearchParams(paramsKey), preferences, isModpack), [isModpack, paramsKey, preferences]);
   const totalPages = Math.max(1, Math.ceil(backendTotal / filters.pageSize));
@@ -140,6 +173,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
   }, [filters.view]);
 
   useEffect(() => {
+    if (!sessionReady || !preferencesReady) return;
     const controller = new AbortController();
     let cancelled = false;
     let correctedPage = false;
@@ -179,7 +213,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
       cancelled = true;
       controller.abort();
     };
-  }, [filters.page, filters.pageSize, filters.sort, filters.sortDirection, isModpack, dataKey, reload, replaceParams, t, token]);
+  }, [sessionReady, preferencesReady, filters.page, filters.pageSize, filters.sort, filters.sortDirection, isModpack, dataKey, reload, replaceParams, t, token]);
 
   function toggleFavorite(mod: ModCatalogEntry) {
     if (token) {
@@ -213,17 +247,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
   }
 
   return (
-    <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <CatalogHero
-        actions={<>{!isModpack ? <><Link className="button-secondary focus-ring" href="/mods-tag">{t("globalCatalog.tags.short")}</Link><Link className="button-secondary focus-ring" href="/recipe-types">{t("globalCatalog.recipeTypes.short")}</Link></> : null}<button className="button-primary focus-ring" type="button" onClick={() => setSubmissionOpen(true)}>{t(isModpack ? "modpacks.submit" : "mods.submit")}</button></>}
-        description={t(isModpack ? "modpacks.description" : "mods.description")}
-        kicker={t(isModpack ? "modpacks.kicker" : "mods.kicker")}
-        title={t(isModpack ? "modpacks.title" : "mods.title")}
-      >
-        <CatalogSearch help={t(isModpack ? "modpacks.searchPlaceholder" : "mods.searchPlaceholder")}
-          value={queryDraft} onChange={setQueryDraft} onSubmit={submitSearch} />
-      </CatalogHero>
-
+    <>
       <div className="mx-auto max-w-7xl px-4 py-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[272px_minmax(0,1fr)]">
           <CatalogFilterSidebar>
@@ -238,6 +262,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
                 </button>
                 <CatalogResultCount namespace={isModpack ? "modpacks" : "mods"} query={filters.query} count={backendTotal} />
                 <CatalogSortControl
+                  disabled={!preferencesReady}
                   direction={filters.sortDirection}
                   fixedDirection={!!filters.query && filters.sort === "relevance"}
                   field={filters.sort}
@@ -313,8 +338,7 @@ function ModCatalogSession({ projectType }: { projectType: "mod" | "modpack" }) 
       }} /> : null}
 
       {notice ? <div className="fixed bottom-5 left-1/2 z-[80] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg bg-[var(--foreground)] px-4 py-3 text-center text-sm font-bold text-[var(--background)] shadow-xl" role="status">{notice}</div> : null}
-      <ProjectSubmissionModal open={submissionOpen} projectType={projectType} onClose={() => setSubmissionOpen(false)} />
-    </main>
+    </>
   );
 }
 

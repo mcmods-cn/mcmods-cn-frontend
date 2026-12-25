@@ -66,6 +66,7 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
     sort: options.defaultSort,
     sortDirection: options.defaultSortDirection ?? "desc",
   });
+  const [loadedPreferenceKey, setLoadedPreferenceKey] = useState<string>();
   const [expandedGroups, setExpandedGroups] = useState(() => new Set(options.defaultExpandedGroups));
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [queryDraft, setQueryDraft] = useCatalogSearchDraft(searchParams.get("q") ?? "");
@@ -85,6 +86,7 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
         options.defaultSort,
         options.defaultSortDirection ?? "desc",
       ));
+      setLoadedPreferenceKey(options.preferenceStorageKey);
       setExpandedGroups(readStoredStringSet(
         options.expandedStorageKey,
         JSON.parse(defaultExpandedGroupsKey) as string[],
@@ -157,6 +159,7 @@ export function useCatalogControls<TSort extends string>(options: CatalogControl
     searchParams,
     paramsKey,
     preferences,
+    preferencesReady: loadedPreferenceKey === options.preferenceStorageKey,
     expandedGroups,
     mobileFiltersOpen,
     setMobileFiltersOpen,

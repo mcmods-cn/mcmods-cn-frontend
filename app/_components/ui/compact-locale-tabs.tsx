@@ -12,6 +12,7 @@ export type LocaleTab = {
   error?: string;
   disabled?: boolean;
   hint?: string;
+  descriptionId?: string;
 };
 
 type Props = {
@@ -23,7 +24,7 @@ type Props = {
   label?: string;
   disabled?: boolean;
   onCopyDefault?: (destination: Locale) => void;
-  children: ReactNode;
+  children?: ReactNode;
 };
 
 // The host owns the entire draft, including unmounted languages. This control
@@ -57,13 +58,13 @@ export function CompactLocaleTabs({ locales, value, onChange, defaultLocale, pan
   };
 
   return <>
-    <div className="locale-switcher">
+    <div className="locale-switcher" data-admin-filter="">
       <div className="locale-tabs" role="tablist" aria-label={label || t("common.language")}>
         {locales.map(item => {
           const selected = value === item.code;
           return <button key={item.code} id={tabId(item.code)} type="button" role="tab"
             ref={node => { if (node) refs.current.set(item.code, node); else refs.current.delete(item.code); }}
-            aria-selected={selected} aria-controls={panelId} aria-label={status(item)}
+            aria-selected={selected} aria-controls={panelId} aria-describedby={item.descriptionId} aria-label={status(item)}
             disabled={disabled || item.disabled} tabIndex={(active?.disabled ? available[0] === item : selected) ? 0 : -1}
             onKeyDown={event => move(event, item.code)} onClick={() => select(item.code)}
             onFocus={event => {
@@ -88,8 +89,8 @@ export function CompactLocaleTabs({ locales, value, onChange, defaultLocale, pan
         disabled={disabled || active?.disabled || !primary.complete || !!primary.error}
         onClick={() => onCopyDefault(value)} />}
     </div>
-    <div id={panelId} role="tabpanel" aria-labelledby={tabId(value)} tabIndex={0} className="locale-panel">
+    {children !== undefined && <div id={panelId} role="tabpanel" aria-labelledby={tabId(value)} tabIndex={0} className="locale-panel">
       {children}
-    </div>
+    </div>}
   </>;
 }

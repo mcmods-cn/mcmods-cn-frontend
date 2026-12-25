@@ -427,6 +427,11 @@ export function canAccessReviewQueue(user: AuthUser | null) {
   }) === true;
 }
 
+// The create gate uses the same rule resolver as the POST endpoint, including explicit denies.
+export function canCreateMod(user: AuthUser | null | undefined) {
+  return hasPermission(user, "project.create");
+}
+
 export function hasPermission(user: AuthUser | null | undefined, required: string) {
   return !!user && selectedPermissionRule(user, required)?.allow === true;
 }

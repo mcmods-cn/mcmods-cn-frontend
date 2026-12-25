@@ -1,14 +1,16 @@
 "use client";
 
+import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
 import { aiTranslationTaskTypes, runAITranslationTask } from "../_lib/admin-ai-tasks";
-import { FormEvent, use, useEffect, useRef, useState } from "react";
+import { FormEvent, use, useEffect, useId, useRef, useState } from "react";
 import { CatalogPagination } from "./catalog-list-ui";
-import { useAdminDirty } from "./admin-navigation";
+import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 import { usePickerDialog, keepFocusInDialog } from "./picker-dialog-focus";
 import { usePanelRead, ReadStatus } from "./admin-panel-read";
 import { submitAdminIntent } from "../_lib/verified-intent";
 import { ApiError, apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
+import { translationProgress } from "../_lib/translation-progress.mts";
 import { loadTranslationKeys } from "../_lib/admin-translation-resources.mts";
 import { loadLocaleDictionary, readMessage } from "../_lib/locale-dictionaries.mts";
 import { hasSameI18nPlaceholders, readI18nOverride, validI18nOverride } from "../_lib/i18n-message.mts";
@@ -547,7 +549,7 @@ function SystemNotificationPanel({ token }: { token: string }) {
   return (
     <section className="surface rounded-lg p-5">
       <div className="mb-5">
-        <h2 className="text-xl font-bold">{t("admin.notifications.title")}</h2>
+        <AdminPanelHeading className="text-xl font-bold">{t("admin.notifications.title")}</AdminPanelHeading>
         <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.notifications.description")}</p>
       </div>
       <form onSubmit={publish}>
@@ -599,6 +601,7 @@ function NotificationTemplatePanel({ token }: { token: string }) {
   const [remote, setRemote] = useState<NotificationTemplateDefinition>();
   const [templates, setTemplates] = useState<NotificationTemplateDefinition[]>([]);
   const [sourceLocale, setSourceLocale] = useState<Locale>("zh-CN");
+  const panelId = useId();
   const [targetLocale, setTargetLocale] = useState<Locale>(locale === "zh-CN" ? "en-US" : locale);
   const changes = templates.flatMap(({ code, version, translations }) => {
     const prior = original.find(row => row.code === code)?.translations;
@@ -661,13 +664,20 @@ function NotificationTemplatePanel({ token }: { token: string }) {
 
   return <fieldset disabled={saving} className="space-y-4">
     <header className="flex flex-wrap items-end justify-between gap-4">
-      <div><h2 className="text-2xl font-black">{t("admin.notificationTemplates.title")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.notificationTemplates.description")}</p></div>
+      <div><AdminPanelHeading className="text-2xl font-semibold">{t("admin.notificationTemplates.title")}</AdminPanelHeading><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.notificationTemplates.description")}</p></div>
       <button className="button-primary focus-ring" disabled={saving} type="button" onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button>
     </header>
     <div className="surface grid gap-4 rounded-lg p-4 sm:grid-cols-2">
       <label className="text-sm font-bold">{t("admin.notificationTemplates.sourceLanguage")}<select className="field mt-2" value={sourceLocale} onChange={(event) => setSourceLocale(event.target.value as Locale)}>{supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label>
-      <label className="text-sm font-bold">{t("admin.notificationTemplates.targetLanguage")}<select className="field mt-2" value={targetLocale} onChange={(event) => setTargetLocale(event.target.value as Locale)}>{supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label>
     </div>
+    <CompactLocaleTabs panelId={panelId} label={t("admin.notificationTemplates.targetLanguage")} value={targetLocale}
+      defaultLocale={sourceLocale} onChange={setTargetLocale} locales={supportedLocales.map(item => ({
+        ...item, complete: !!templates.length && templates.every(template => {
+          const text = template.translations?.[item.code];
+          return text?.title.trim() && text.body.trim();
+        }),
+      }))}>
+    <div className="grid min-w-0 gap-4">
     {remote && <div role="alert" className="p-3">
       {t("admin.flow.templateConflict")}
       <pre className="max-h-64 overflow-auto whitespace-pre-wrap">{JSON.stringify(remote, null, 2)}</pre>
@@ -685,11 +695,13 @@ function NotificationTemplatePanel({ token }: { token: string }) {
       return <section className="surface overflow-hidden rounded-lg" key={template.code}>
         <header className="border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-3"><code className="font-bold">{template.code}</code></header>
         <div className="grid gap-4 p-4 lg:grid-cols-2">
-          <TemplateTranslationEditor label={t("admin.notificationTemplates.sourceColumn")} value={source} onChange={(field, value) => updateTemplate(index, sourceLocale, field, value)} />
+          {sourceLocale !== targetLocale && <TemplateTranslationEditor label={t("admin.notificationTemplates.sourceColumn")} value={source} onChange={(field, value) => updateTemplate(index, sourceLocale, field, value)} />}
           <TemplateTranslationEditor label={t("admin.notificationTemplates.targetColumn")} value={target} onChange={(field, value) => updateTemplate(index, targetLocale, field, value)} />
         </div>
       </section>;
     })}
+    </div>
+    </CompactLocaleTabs>
   </fieldset>;
 }
 
@@ -798,7 +810,7 @@ function ReviewSettingsPanel({ token, canWrite }: { token: string; canWrite: boo
   const groups = Object.groupBy(options, option => option.key.replace(/(Create|Edit)$/, ""));
   return <section className="min-w-0 space-y-3">
     <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-[var(--panel)] p-3">
-      <h2 className="text-xl font-bold">{t("admin.reviewSettings.title")}</h2>
+      <AdminPanelHeading className="text-xl font-bold">{t("admin.reviewSettings.title")}</AdminPanelHeading>
       <span role="status">{t("admin.flow.changed", { count: changed.length })}</span>
       <button className="button-primary focus-ring" disabled={!canWrite || saving || !changed.length} type="button"
         onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button>
@@ -831,6 +843,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
     resetTranslation,
   } = useI18n();
   const [sourceLocale, setSourceLocale] = useState<Locale>("zh-CN");
+  const panelId = useId();
   const [targetLocale, setTargetLocale] = useState<Locale>(locale);
   const translationKeys = use(loadTranslationKeys());
   const sourceDictionary = use(loadLocaleDictionary(sourceLocale));
@@ -961,7 +974,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
 
   return (
     <section className="surface rounded-lg">
-      <div className="grid gap-3 border-b border-[var(--line)] p-4 lg:grid-cols-[1fr_220px_220px]">
+      <div className="grid gap-3 border-b border-[var(--line)] p-4 lg:grid-cols-[1fr_220px]">
         <div>
           <h2 className="text-lg font-bold">{t("admin.translationManager")}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.i18nDesc")}</p>
@@ -980,30 +993,21 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
             ))}
           </select>
         </label>
-        <label className="text-sm font-semibold">
-          {t("admin.targetLanguage")}
-            <select
-              className="field mt-2"
-              value={targetLocale}
-              disabled={!!batch || aiCompleting}
-            onChange={(event) => { setPage(1); setSelected([]); setTargetLocale(event.target.value as Locale); }}
-            >
-            {supportedLocales.map((item) => (
-              <option key={item.code} value={item.code}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
-
+      <div className="min-w-0 p-4">
+      <CompactLocaleTabs panelId={panelId} label={t("admin.targetLanguage")} defaultLocale={sourceLocale} value={targetLocale}
+        disabled={!!batch || aiCompleting} onChange={code => { setPage(1); setSelected([]); setEditingKey(""); setTargetLocale(code); }}
+        locales={supportedLocales.map(item => ({
+          ...item, complete: translationProgress[item.code] === 100,
+          hint: t("site.progress", { percent: translationProgress[item.code] }),
+        }))}>
       <div className="border-b border-[var(--line)] p-4">
         <div className="flex flex-wrap items-center gap-3">
           <input
             className="field min-w-0 flex-1"
             value={query}
             onChange={(event) => { setPage(1); setQuery(event.target.value); }}
-            placeholder={`${t("common.search")} key / text`}
+            type="search" name="translationSearch" aria-label={t("common.search")} placeholder="key…"
           />
           <label className="flex items-center gap-2 rounded-lg border border-[var(--line)] px-3 py-2 text-sm font-semibold">
             <input checked={missingOnly} type="checkbox" onChange={(event) => { setPage(1); setMissingOnly(event.target.checked); }} />
@@ -1099,6 +1103,8 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
           onPageChange={setPage}
         />
       </div>}
+      </CompactLocaleTabs>
+      </div>
     </section>
   );
 }

@@ -97,7 +97,8 @@
   h2 { font-size: var(--type-section); line-height: 1.36; }
   h3 { font-size: var(--type-card); line-height: 1.41; }
   :where(table, output, time, meter, progress) { font-variant-numeric: tabular-nums; }
-  :where(button, input, select, textarea) { font-family: inherit; min-inline-size: 0; }
+  /* A fieldset's intrinsic minimum must not expand its form to the width of a scrollable tab list. */
+  :where(fieldset, button, input, select, textarea) { font-family: inherit; min-inline-size: 0; }
   :where(button, a, summary, select, label, input, textarea) {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
@@ -401,6 +402,113 @@
   }
   @keyframes ui-fade { from { opacity: 0; } }
   @keyframes ui-dialog-in { from { opacity: 0; transform: translateY(8px); } }
+
+  .editor-form :is(input, select, textarea, button, [tabindex]) {
+    scroll-margin-block: calc(var(--site-header-height, 4rem) + 1rem) 6rem;
+  }
+  .editor-form :is(label, legend) { font-size: var(--type-ui); }
+  .editor-form .field { align-self: start; }
+  .editor-section > h2 { font-size: var(--type-card); line-height: 1.5rem; }
+  .editor-section :where(h3, h4) { font-size: 1rem; font-weight: 600; }
+  .editor-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem;
+    background: var(--background);
+    border-top: 1px solid var(--line);
+    padding: .75rem .25rem max(.75rem, env(safe-area-inset-bottom));
+  }
+  .editor-error { color: var(--danger); font-size: var(--type-ui); line-height: 1.45; overflow-wrap: anywhere; }
+  .editor-icon {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+    padding-block: 1rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .editor-icon > :last-child { flex: 1 1 14rem; }
+  .editor-icon-preview {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 6rem;
+    aspect-ratio: 1;
+    background: var(--panel-subtle);
+    color: var(--muted);
+    border-radius: var(--radius-card);
+    overflow-wrap: anywhere;
+    font-size: var(--type-meta);
+  }
+  .editor-icon-preview > img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
+  .editor-icon progress { width: min(100%, 22rem); accent-color: var(--accent); }
+  .project-import-dialog { width: min(48rem, 100vw - 2rem); padding: 0; }
+  .crop-dialog {
+    width: min(50rem, 100vw - 2rem, 112dvh);
+    padding: clamp(.75rem, 2vw, 1.25rem);
+    scroll-padding: 1rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .crop-dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .crop-dialog h2 { font-size: var(--type-card); }
+  .crop-dialog input[type=range] { min-height: var(--target); }
+  .crop-checker {
+    border-radius: var(--radius-control);
+    background-color: var(--panel);
+    background-image: conic-gradient(var(--line) 25%, transparent 0 50%, var(--line) 0 75%, transparent 0);
+    background-size: 16px 16px;
+  }
+  .locale-status {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    font-size: var(--type-meta);
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .locale-status:empty { display: none; }
+  .markdown-editor { height: clamp(37rem, 70dvh, 52rem); }
+  .markdown-fullscreen {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    max-width: none;
+    padding: 0;
+    border-radius: 0;
+    background: var(--background);
+  }
+  .markdown-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    align-items: center;
+    padding: .5rem;
+    border-block-end: 1px solid var(--line);
+    color: var(--foreground);
+  }
+  .markdown-toolbar .markdown-heading-select { width: auto; max-width: 100%; }
+  .markdown-extras:not([hidden]) {
+    display: flex;
+    align-items: center;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: .5rem;
+  }
+  @media (max-height: 36rem) {
+    .editor-actions { position: static; }
+    .crop-dialog { width: min(42rem, 100vw - 2rem); }
+  }
+  @media (width < 48rem) {
+    .markdown-editor { height: auto; }
+    .markdown-editor textarea { min-height: 16rem; }
+  }
 
   .locale-switcher { display: flex; gap: .5rem; min-width: 0; align-items: center; }
   .locale-tabs {

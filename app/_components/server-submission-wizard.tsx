@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { PickerDialog } from "./picker-dialog";
 
 /* eslint-disable @next/next/no-img-element */
@@ -385,29 +386,28 @@ export function ServerSubmissionWizard({
     }
   }
 
+  const Heading = presentation === "page" ? "h1" : "h2";
   const form = (
     <section
       ref={formRef}
       onInput={() => { autoDraft.markEdited(); setIssue(undefined); }}
       aria-labelledby="server-submission-title"
-      className={`surface flex w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-[var(--line)] shadow-2xl ${presentation === "dialog" ? "max-h-[96dvh]" : ""}`}
+      className={`surface flex w-full max-w-5xl flex-col rounded-xl ${presentation === "dialog" ? "max-h-[96dvh]" : ""}`}
       role="region"
       onMouseDown={(event) => event.stopPropagation()}
     >
         <header className="border-b border-[var(--line)] px-4 py-4 sm:px-6">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-xl font-black" id="server-submission-title">{t(editing ? "servers.wizard.editTitle" : "servers.wizard.title")}</h2>
+              <Heading className="text-xl font-semibold" id="server-submission-title">{t(editing ? "servers.wizard.editTitle" : "servers.wizard.title")}</Heading>
               {settings ? <p className="mt-1 text-sm text-[var(--muted)]">{t(editing ? "servers.wizard.editHint" : `servers.wizard.step${step}Hint`)}</p> : null}
               <DraftAutosaveStatus retry={autoDraft.retry} error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
             </div>
-            <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={close}>
-              {t(presentation === "page" ? "common.cancel" : "common.close")}
-            </button>
+            <IconButton icon="close" disabled={busy} onClick={close} label={t(presentation === "page" ? "common.cancel" : "common.close")} />
           </div>
           {settings && !editing ? <ol className={`mt-4 grid gap-2 ${reviewRequired ? "grid-cols-3" : "grid-cols-2"}`} aria-label={t("servers.wizard.progress")}>
             {(reviewRequired ? [1, 2, 3] : [1, 2]).map((value) => (
-              <li key={value} className={`rounded-md px-3 py-2 text-center text-xs font-black sm:text-sm ${step === value ? "bg-[var(--accent)] text-[var(--on-accent)]" : step > value ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "bg-[var(--panel-subtle)] text-[var(--muted)]"}`}>
+              <li key={value} className={`rounded-md px-3 py-2 text-center text-xs font-semibold sm:text-sm ${step === value ? "bg-[var(--accent)] text-[var(--on-accent)]" : step > value ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "bg-[var(--panel-subtle)] text-[var(--muted)]"}`}>
                 {t(`servers.wizard.step${value}`)}
               </li>
             ))}
@@ -422,7 +422,7 @@ export function ServerSubmissionWizard({
         {settings ? <fieldset className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6" disabled={busy}>
           {step === 1 ? (
             <div className="mx-auto max-w-2xl">
-              <label className="text-sm font-black" htmlFor="server-address">{t("servers.wizard.address")}</label>
+              <label className="text-sm font-semibold" htmlFor="server-address">{t("servers.wizard.address")}</label>
               <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t("servers.wizard.addressHint")}</p>
               <div className="mt-4 flex flex-col gap-3 sm:flex-row">
                 <input
@@ -476,7 +476,7 @@ export function ServerSubmissionWizard({
               </div>
 
               <fieldset>
-                <legend className="text-sm font-black">{t("servers.wizard.accessRules")}</legend>
+                <legend className="text-sm font-semibold">{t("servers.wizard.accessRules")}</legend>
                 <div className="mt-2 grid gap-3 sm:grid-cols-3">
                   <BooleanCard checked={draft.dedicatedClient} label={t("servers.wizard.dedicatedClient")} onChange={(dedicatedClient) => setDraft({ ...draft, dedicatedClient })} />
                   <BooleanCard checked={draft.hasWhitelist} label={t("servers.wizard.whitelist")} onChange={(hasWhitelist) => setDraft({ ...draft, hasWhitelist })} />
@@ -487,7 +487,7 @@ export function ServerSubmissionWizard({
               <section>
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-black">{t("servers.wizard.links")}</h3>
+                    <h3 className="text-sm font-semibold">{t("servers.wizard.links")}</h3>
                     <p className="mt-1 text-xs text-[var(--muted)]">{t("servers.wizard.linksHint")}</p>
                   </div>
                   <button className="button-secondary focus-ring" type="button" disabled={draft.links.length >= 12} onClick={addLink}>+ {t("common.add")}</button>
@@ -498,8 +498,8 @@ export function ServerSubmissionWizard({
                       <select className="field" value={link.kind} onChange={(event) => updateLink(index, { ...link, kind: event.target.value as ServerLink["kind"] })}>
                         {["website", "forum", "discord", "qq", "bilibili", "other"].map((kind) => <option key={kind} value={kind}>{t(`servers.linkKinds.${kind}`)}</option>)}
                       </select>
-                      <input data-server-field={"label-" + index} aria-label={t("servers.wizard.linkLabel")} className="field" placeholder={t("servers.wizard.linkLabel")} value={link.label} onChange={(event) => updateLink(index, { ...link, label: event.target.value })} />
-                      <input data-server-field={"url-" + index} aria-label={"URL " + (index + 1)} className="field" placeholder="https://…" value={link.url} onChange={(event) => updateLink(index, { ...link, url: event.target.value })} />
+                      <input data-server-field={"label-" + index} aria-label={t("servers.wizard.linkLabel") + " " + (index + 1)} className="field" placeholder={t("servers.wizard.linkLabel") + "…"} value={link.label} onChange={(event) => updateLink(index, { ...link, label: event.target.value })} />
+                      <input data-server-field={"url-" + index} type="url" name="linkUrl" autoComplete="off" spellCheck={false} aria-label={"URL " + (index + 1)} className="field" placeholder="https://…" value={link.url} onChange={(event) => updateLink(index, { ...link, url: event.target.value })} />
                       <button className="button-secondary focus-ring text-[var(--danger)]" type="button" onClick={() => removeLink(index)}>{t("common.delete")}</button>
                       {inlineError("label-" + index)}{inlineError("url-" + index)}
                     </div>
@@ -508,7 +508,7 @@ export function ServerSubmissionWizard({
               </section>
 
               <section>
-                <h3 className="text-sm font-black">{t("servers.wizard.mods")}</h3>
+                <h3 className="text-sm font-semibold">{t("servers.wizard.mods")}</h3>
                 <p className="mt-1 text-xs leading-5 text-[var(--muted)]">{probe?.detectionDiagnostic || t("servers.wizard.modsHint")}</p>
                 {changes && <p role="status" className="mt-2 break-all text-sm">{t("interaction.probeDiff", {
                   added: changes.added.map(item => item.id).join(", ") || "—",
@@ -532,17 +532,18 @@ export function ServerSubmissionWizard({
                 </div>
               </section>
 
-              <Field label={t("servers.wizard.body")}>
+              <section>
+                <h3 id="server-submission-wizard-heading" className="mb-2">{t("servers.wizard.body")}</h3>
                 <div data-server-field="body">{inlineError("body")}<ToolsPlayground
                   embedded
                   documentId={`server:${initialServer?.id || "draft"}:body`}
-                  editorTitle={t("servers.wizard.body")}
+                  labelledBy="server-submission-wizard-heading"
                   uploadSource="server-content"
                   value={draft.bodyMarkdown}
                   onBusyChange={(value) => { editorInFlight.current = value; setEditorBusy(value); }}
                   onChange={(bodyMarkdown) => setDraft((current) => ({ ...current, bodyMarkdown }))}
                 /></div>
-              </Field>
+              </section>
             </div>
           ) : null}
 
@@ -558,7 +559,7 @@ export function ServerSubmissionWizard({
               <section>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-black">{t("servers.wizard.proofFiles")}</h3>
+                    <h3 className="text-sm font-semibold">{t("servers.wizard.proofFiles")}</h3>
                     <p className="mt-1 text-xs text-[var(--muted)]">{proofFiles.length}/{settings.maxProofFiles} · {formatBytes(proofTotal)}/{formatBytes(settings.maxProofTotalBytes)}</p>
                   </div>
                   <input ref={proofFileRef} className="hidden" multiple type="file" onChange={(event) => void uploadProofFiles(event)} />
@@ -630,7 +631,7 @@ function ProbeSummary({ probe }: { probe: ServerProbeResult }) {
     <section className="flex flex-wrap items-center gap-4 rounded-lg border border-[var(--success)] bg-[var(--success-soft)] p-4">
       <ServerIcon icon={probe.iconDataUri} name={probe.motd || probe.address} />
       <div className="min-w-0 flex-1">
-        <h3 className="font-black">{t("servers.wizard.connected")}</h3>
+        <h3 className="font-semibold">{t("servers.wizard.connected")}</h3>
         <p className="mt-1 truncate text-sm text-[var(--muted)]">{probe.motd || probe.address}</p>
       </div>
       <div className="grid grid-cols-3 gap-4 text-center text-sm">
@@ -645,11 +646,11 @@ function ProbeSummary({ probe }: { probe: ServerProbeResult }) {
 function ServerIcon({ icon, name }: { icon?: string; name: string }) {
   return icon
     ? <img alt="" className="h-14 w-14 rounded-md border border-[var(--line)] object-cover [image-rendering:pixelated]" height={56} src={icon} width={56} />
-    : <span aria-label={name} className="grid h-14 w-14 place-items-center rounded-md bg-[var(--panel-subtle)] text-2xl font-black text-[var(--muted)]">?</span>;
+    : <span aria-label={name} className="grid h-14 w-14 place-items-center rounded-md bg-[var(--panel-subtle)] text-2xl font-semibold text-[var(--muted)]">?</span>;
 }
 
 function Field({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
-  return <label className={className}><span className="mb-2 block text-sm font-black">{label}</span>{children}</label>;
+  return <label className={className}><span className="mb-2 block text-sm font-semibold">{label}</span>{children}</label>;
 }
 
 function BooleanCard({ checked, label, onChange }: { checked: boolean; label: string; onChange: (value: boolean) => void }) {

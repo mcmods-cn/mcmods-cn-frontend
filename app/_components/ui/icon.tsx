@@ -1,5 +1,10 @@
 // One adapter for the owned 24-unit stroke set. Use the control's accessible name.
 const paths = {
+  quote: "M4 11h6v5a5 5 0 0 1-5 5m-1-10V5h6v6M15 11h6v5a5 5 0 0 1-5 5m-1-10V5h6v6",
+  orderedList: "M10 6h11M10 12h11M10 18h11M3 4h1v5m-1 0h2m-2 6a1.5 1.5 0 1 1 3 0l-3 4h3",
+  codeBlock: "M8 3H6a2 2 0 0 0-2 2v5l-2 2 2 2v5a2 2 0 0 0 2 2h2m8-18h2a2 2 0 0 1 2 2v5l2 2-2 2v5a2 2 0 0 1-2 2h-2",
+  divider: "M3 12h18M12 3v4m-2-2 2 2 2-2m-2 16v-4m-2 2 2-2 2 2",
+  diagram: "M8 3h8v5H8ZM3 16h6v5H3ZM15 16h6v5h-6ZM12 8v4M6 16v-4h12v4",
   bold: "M6 4h8a4 4 0 0 1 0 8H6ZM6 12h9a4 4 0 0 1 0 8H6Z",
   italic: "M10 4h10M4 20h10M15 4 9 20",
   strike: "M18 6q-2-2-6-2-6 0-6 4 0 2 3 3M3 12h18m-5 2q2 1 2 3 0 3-6 3-4 0-7-3",
@@ -52,6 +57,7 @@ const paths = {
   settings: "M3 6h4m4 0h10M3 12h10m4 0h4M3 18h3m4 0h11M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM17 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM10 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
   logout: "M10 3H5q-2 0-2 2v14q0 2 2 2h5M9 12h12m-5-5 5 5-5 5",
   copy: "M9 9h12v12H9ZM5 15H3V3h12v2",
+  power: "M12 2v10M6 5a9 9 0 1 0 12 0",
   check: "m4 12 5 5L20 6",
   edit: "m4 16 13-13 4 4-13 13-5 1Zm10-10 4 4",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",

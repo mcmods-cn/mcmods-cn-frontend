@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
+import { useId, useState } from "react";
 import { type Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
 import { apiRecord, apiText } from "../_lib/api-normalizers";
 import { detectTextLocale } from "./admin-console-shared";
@@ -22,17 +23,18 @@ export function LocalizedFieldsEditor({
   const { locale, t } = useI18n();
   const [sourceLocale, setSourceLocale] = useState<Locale>("zh-CN");
   const [targetLocale, setTargetLocale] = useState<Locale>(() => (locale === "zh-CN" ? "en-US" : locale));
+  const panel = useId();
   const source = translationFields(translations, sourceLocale);
   const target = translationFields(translations, targetLocale);
 
   return (
     <section className="rounded-lg border border-[var(--line)] p-4">
-      <h3 className="font-black">{t("admin.community.localizedContent")}</h3>
+      <h3 className="font-semibold">{t("admin.community.localizedContent")}</h3>
       <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.community.localizedContentDescription")}</p>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <select
           className="field w-auto"
-          value={sourceLocale}
+          aria-label={t("admin.sourceLanguage")} value={sourceLocale}
           onChange={(event) => setSourceLocale(event.target.value as Locale)}
         >
           {supportedLocales.map((item) => (
@@ -41,19 +43,13 @@ export function LocalizedFieldsEditor({
             </option>
           ))}
         </select>
-        <select
-          className="field w-auto"
-          value={targetLocale}
-          onChange={(event) => setTargetLocale(event.target.value as Locale)}
-        >
-          {supportedLocales.map((item) => (
-            <option key={item.code} value={item.code}>
-              {t("admin.targetLanguage")}: {item.label}
-            </option>
-          ))}
-        </select>
       </div>
-      <div className="mt-4 grid gap-5 lg:grid-cols-2">
+      <CompactLocaleTabs panelId={panel} label={t("admin.targetLanguage")} value={targetLocale}
+        defaultLocale={sourceLocale} onChange={setTargetLocale} locales={supportedLocales.map(item => {
+          const text = translationFields(translations, item.code);
+          return { ...item, complete: !!text.name.trim() && !!text.description.trim() };
+        })}>
+      <div className="grid gap-4 lg:grid-cols-2">
         <div className="grid content-start gap-3 rounded-md bg-[var(--panel-subtle)] p-4">
           <strong>{sourceLocale} {t("admin.reference")}</strong>
           <div className="font-bold">{source.name || t("admin.emptyTranslation")}</div>
@@ -62,7 +58,6 @@ export function LocalizedFieldsEditor({
           </div>
         </div>
         <div className="grid gap-3">
-          <strong>{targetLocale}</strong>
           <input
             readOnly={readOnly}
             key={`${targetLocale}:name`}
@@ -87,6 +82,7 @@ export function LocalizedFieldsEditor({
           />
         </div>
       </div>
+      </CompactLocaleTabs>
     </section>
   );
 }

@@ -1,6 +1,8 @@
 "use client";
 
-import { useAdminDirty } from "./admin-navigation";
+import { Button, Badge } from "./ui/controls";
+import { ossSaveDiagnostic } from "../_lib/api-error.mts";
+import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { captureAuthenticatedSession } from "../_lib/auth";
@@ -72,7 +74,31 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
   const savePending = useRef(false);
   const [base, setBase] = useState<OSSConfig>();
   const [latest, setLatest] = useState<OSSConfig>();
-  useAdminDirty(!!base && JSON.stringify(draft) !== JSON.stringify(ossConfigDraft(base)));
+  const dirty = !!base && JSON.stringify(draft) !== JSON.stringify(ossConfigDraft(base));
+  const [uncertain, setUncertain] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  useAdminDirty(dirty);
+
+  async function compareStored() {
+    if (savePending.current) return;
+    savePending.current = true;
+    setSaving(true);
+    try {
+      const session = captureAuthenticatedSession(token);
+      const current = await apiRequest<OSSConfig>("/api/v1/admin/config/oss", { cache: "no-store", signal: session.signal }, token);
+      if (session.isCurrent()) {
+        setUncertain(false);
+        setSaveError("");
+        if (current.revision !== base?.revision) conflict(current);
+        else setMessage(t("editorFlow.ossUnchanged"));
+      }
+    } catch {
+      setSaveError(t("editorFlow.ossUnknown"));
+    } finally {
+      savePending.current = false;
+      setSaving(false);
+    }
+  }
   function accept(value: OSSConfig, keep = false) {
     const next = ossConfigDraft(value);
     if (keep && base) {
@@ -112,9 +138,10 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
   }, [loadAttempt, token]);
 
   async function save() {
-    if (!canWrite || !base || latest || loadedToken !== token || savePending.current) return;
+    if (uncertain || !canWrite || !base || latest || loadedToken !== token || savePending.current) return;
     savePending.current = true;
     setSaving(true);
+    setSaveError("");
     setMessage("");
     try {
       // Hold the shared session lock from the baseline read through the PUT.
@@ -163,7 +190,11 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
         setDraft(current => ({ ...current, accessKeySecret: "", securityToken: "", clearSecurityToken: false }));
         try { conflict(await apiRequest<OSSConfig>("/api/v1/admin/config/oss", {}, token)); }
         catch (readError) { setMessage(cleanError(readError)); }
-      } else setMessage(cleanError(error));
+      } else {
+        const diagnostic = ossSaveDiagnostic(error, t);
+        setUncertain(diagnostic.uncertain);
+        setSaveError(diagnostic.text);
+      }
     } finally {
       savePending.current = false;
       setSaving(false);
@@ -182,27 +213,26 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <h2 className="text-xl font-bold">{t("admin.oss.configTitle")}</h2>
-              <span
-                className={`rounded-md px-2 py-1 text-xs font-bold ${
-                  draft.enabled ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "bg-[var(--panel-subtle)] text-[var(--muted)]"
-                }`}
-              >
-                {draft.enabled ? t("admin.oss.enabled") : t("admin.oss.disabled")}
-              </span>
-              <span className="rounded-md bg-[var(--panel-subtle)] px-2 py-1 text-xs font-bold text-[var(--muted)]">{draft.bucketAccess?.state === "private" ? t("admin.oss.connectedByPrivateBucket") : draft.bucketAccess?.state ?? "unknown"} {draft.bucketAccess?.reason}</span>
-              {draft.publicEndpoint ? (
-                <span className="rounded-md bg-[var(--panel-subtle)] px-2 py-1 text-xs font-bold text-[var(--muted)]">{t("admin.oss.cnameMode")}</span>
-              ) : null}
+              {base && <>
+                <Badge tone={base.enabled ? "accent" : undefined}>
+                  {t("editorFlow.ossCurrent")} · {t(base.enabled ? "admin.oss.enabled" : "admin.oss.disabled")}
+                </Badge>
+                {dirty && <Badge tone="warning">{t("editorFlow.ossDirty")}</Badge>}
+                {base.bucketAccess?.state === "private" && <Badge>{t("admin.oss.connectedByPrivateBucket")}</Badge>}
+                {base.useCName && <Badge>{t("admin.oss.cnameMode")}</Badge>}
+              </>}
             </div>
             <p className="max-w-3xl text-sm text-[var(--muted)]">
               {t("admin.oss.configIntro")} <a className="text-link focus-ring" href="#oss-signing">{t("admin.oss.settingsLink")}</a>
             </p>
           </div>
-          {canWrite && <button className="button-primary focus-ring" disabled={loadedToken !== token || saving || !!latest} type="button" onClick={save}>
-            {t("admin.oss.saveConfig")}
-          </button>}
+          {canWrite && <Button variant="primary" busy={saving} disabled={loadedToken !== token || !!latest}
+            onClick={uncertain ? compareStored : save}>
+            {t(uncertain ? "editorFlow.ossReload" : "admin.oss.saveConfig")}
+          </Button>}
         </div>
+        {saveError && <p className="editor-error mt-3" role="alert">{saveError}</p>}
+        {loadedToken === token && message && <InlineMessage text={message} />}
 
         <div className="mt-5 grid gap-3 md:grid-cols-4">
           <div className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3">
@@ -249,7 +279,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               <input
                 className="field"
                 placeholder="cn-beijing"
-                value={draft.region}
+                value={draft.region} name="region" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, region: event.target.value }))}
               />
             </label>
@@ -258,7 +288,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               <input
                 className="field"
                 placeholder="mcmods-cn"
-                value={draft.bucket}
+                value={draft.bucket} name="bucket" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, bucket: event.target.value }))}
               />
             </label>
@@ -267,7 +297,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               <input
                 className="field font-mono"
                 placeholder="https://oss-cn-beijing.aliyuncs.com"
-                value={draft.endpoint}
+                value={draft.endpoint} name="endpoint" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, endpoint: event.target.value }))}
               />
             </label>
@@ -276,7 +306,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               <input
                 className="field font-mono"
                 placeholder="https://oss.mcmods.cn"
-                value={draft.publicEndpoint}
+                value={draft.publicEndpoint} name="publicEndpoint" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, publicEndpoint: event.target.value }))}
               />
             </label>
@@ -304,7 +334,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               AccessKey ID
               <input
                 className="field font-mono"
-                value={draft.accessKeyId}
+                value={draft.accessKeyId} name="accessKeyId" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, accessKeyId: event.target.value }))}
               />
             </label>
@@ -314,7 +344,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
                 className="field font-mono"
                 placeholder={draft.hasAccessKeySecret ? t("admin.oss.secretPlaceholderSaved") : t("admin.oss.secretPlaceholderEmpty")}
                 type="password"
-                value={draft.accessKeySecret}
+                value={draft.accessKeySecret} name="accessKeySecret" spellCheck={false} autoComplete="new-password"
                 onChange={(event) => setDraft((current) => ({ ...current, accessKeySecret: event.target.value }))}
               />
             </label>
@@ -324,7 +354,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
                 className="field font-mono"
                 placeholder={draft.hasSecurityToken ? t("admin.oss.tokenPlaceholderSaved") : t("admin.oss.tokenPlaceholderEmpty")}
                 type="password"
-                disabled={draft.clearSecurityToken} value={draft.securityToken}
+                disabled={draft.clearSecurityToken} value={draft.securityToken} name="securityToken" spellCheck={false} autoComplete="new-password"
                 onChange={(event) => setDraft((current) => ({ ...current, securityToken: event.target.value }))}
               />
             </label>
@@ -399,7 +429,6 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
       </div>
 
       </fieldset>
-      {message ? <InlineMessage text={message} /> : null}
     </section>
   );
 }
@@ -670,7 +699,7 @@ function LogsPanel({ token, title, category, canInspect }: { canInspect: boolean
     <section className="surface rounded-lg p-4">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{displayTitle}</h2>
+          <AdminPanelHeading className="text-lg font-bold">{displayTitle}</AdminPanelHeading>
           <p className="text-sm text-[var(--muted)]">{t("admin.logs.titleDesc")}</p>
         </div>
         <button className="button-primary focus-ring" type="submit" form="admin-log-query">
@@ -835,7 +864,7 @@ function RuntimeLogsPanel({ token, title }: { token: string; title: string }) {
     <section data-admin-filter className="surface rounded-lg p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{title}</h2>
+          <AdminPanelHeading className="text-lg font-bold">{title}</AdminPanelHeading>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.runtimeLogs.description")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -1050,7 +1079,7 @@ function RowsPanel({ title, rows, message, inspect }: { inspect?: LogInspection;
   return (
     <section className="surface rounded-lg p-4">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold">{title}</h2>
+        <AdminPanelHeading className="text-lg font-bold">{title}</AdminPanelHeading>
           <span className="text-sm text-[var(--muted)]">{t("admin.logs.records", { count: rows.length })}</span>
       </div>
       {message ? <InlineMessage text={message} /> : null}

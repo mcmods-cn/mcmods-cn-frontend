@@ -1,7 +1,8 @@
 "use client";
 
+import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
 import { ApiError } from "../_lib/api";
-import { useAdminDirty } from "./admin-navigation";
+import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 import { use, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import {
   loadAdminContentAttributeTemplates,
@@ -161,6 +162,7 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
   const selectedItem = items.find((item) => item.templatePublicId === selectedTemplateId);
   const entryTypes = (draft?.entryTypes || []).filter((entryType) => entryType.code !== "default");
   const selectedType = entryTypes.find((entryType) => entryType.code === selectedTypeCode);
+  const localizationPanel = useId();
   const selectedEditingLanguage = supportedLocales.find((language) => language.code === selectedEditingLocale) || supportedLocales[0];
   const selectedPageLocalization = pageLocalizations[selectedEditingLanguage.code] || { name: "", description: "" };
 
@@ -290,7 +292,7 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
   const conflict = conflicts[selectedTemplateId];
   return <section className="grid gap-5">
     <header>
-      <h2 className="text-2xl font-black">{t("admin.resourceAttributes.title")}</h2>
+      <AdminPanelHeading className="text-2xl font-semibold">{t("admin.resourceAttributes.title")}</AdminPanelHeading>
       <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--muted)]">{t("admin.resourceAttributes.description")}</p>
     </header>
 
@@ -359,18 +361,15 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
               <h3 className="font-black">{t("admin.resourceAttributes.pageLocalization")}</h3>
               <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t("admin.resourceAttributes.pageLocalizationHint")}</p>
             </div>
-            <label className="grid w-full gap-1 text-xs font-bold text-[var(--muted)] sm:w-72">
-              {t("admin.resourceAttributes.editingLanguage")}
-              <select className="field text-[var(--foreground)]" value={selectedEditingLanguage.code} onChange={(event) => setSelectedEditingLocale(event.target.value)}>
-                {supportedLocales.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
-              </select>
-            </label>
           </div>
+          <CompactLocaleTabs panelId={localizationPanel} label={t("admin.resourceAttributes.editingLanguage")}
+            value={selectedEditingLanguage.code} onChange={setSelectedEditingLocale} defaultLocale="zh-CN"
+            locales={supportedLocales.map(item => ({ ...item, complete: !!pageLocalizations[item.code]?.name.trim(),
+              hint: editedLocales[selectedTemplateId]?.includes(item.code) ? t("interaction.unsaved") : undefined }))}>
           <fieldset disabled={readOnly} className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4" onChange={() => {
             setChanged(current => ({ ...current, [selectedTemplateId]: true }));
             setEditedLocales(current => ({ ...current, [selectedTemplateId]: Array.from(new Set([...(current[selectedTemplateId] ?? []), selectedEditingLanguage.code])) }));
           }}>
-            <legend className="px-1 text-sm font-black">{selectedEditingLanguage.label}</legend>
             <label className="grid gap-1 text-xs font-bold text-[var(--muted)]">
               {t("admin.resourceAttributes.pageName")}
               <input className="field text-[var(--foreground)]" maxLength={512} value={selectedPageLocalization.name} onChange={(event) => setPageLocalizations((current) => ({ ...current, [selectedEditingLanguage.code]: { ...selectedPageLocalization, name: event.target.value } }))} />
@@ -380,6 +379,7 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
               <textarea className="field min-h-28 resize-y text-[var(--foreground)]" maxLength={4096} value={selectedPageLocalization.description} onChange={(event) => setPageLocalizations((current) => ({ ...current, [selectedEditingLanguage.code]: { ...selectedPageLocalization, description: event.target.value } }))} />
             </label>
           </fieldset>
+          </CompactLocaleTabs>
         </section>
 
         <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">

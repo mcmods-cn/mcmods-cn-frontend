@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminPanelHeading } from "./admin-navigation";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -153,7 +154,7 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
 
   return <section className="space-y-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
-      <div><h2 className="text-2xl font-black">{t("admin.minecraftVersions.title")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.minecraftVersions.description")}</p></div>
+      <div><AdminPanelHeading className="text-2xl font-semibold">{t("admin.minecraftVersions.title")}</AdminPanelHeading><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.minecraftVersions.description")}</p></div>
       {canWrite ? <div className="flex flex-wrap gap-2"><button className="button-secondary focus-ring" disabled={saving || syncing} type="button" onClick={() => void syncVersions()}>{syncing ? t("admin.minecraftVersions.syncing") : t("admin.minecraftVersions.sync")}</button><button className="button-primary focus-ring" disabled={saving || syncing} type="button" onClick={() => void save()}>{saving ? t("admin.minecraftVersions.saving") : t("common.save")}</button></div> : null}
     </header>
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-[var(--muted)]">

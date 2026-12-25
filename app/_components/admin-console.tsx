@@ -2,12 +2,13 @@
 
 /* eslint-disable @next/next/no-img-element */
 
+import { Icon } from "./ui/icon";
 import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AdminDraftContext, adminURL, navigateAdmin, useAdminQuery, DraftState } from "./admin-navigation";
+import { AdminPageTitle, AdminDraftContext, adminURL, navigateAdmin, useAdminQuery, DraftState } from "./admin-navigation";
 import { Activity, useEffect, useRef, useState } from "react";
-import { canAccessAdmin, clearAuth, useAuthSnapshot } from "../_lib/auth";
+import { canAccessAdmin, clearAuth, hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import { useTheme } from "./theme-provider";
 import { useSiteBrand } from "./site-brand-provider";
@@ -28,13 +29,16 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
   const [drafts, setDrafts] = useState(() => ({ scope, panels: {} as Partial<Record<PanelId, DraftState>> }));
   if (scope !== drafts.scope) setDrafts({ scope, panels: {} });
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
-  const [expanded, setExpanded] = useState(["workbench"]);
+  const [navigation, setNavigation] = useState<{ panel: PanelId; groups: string[] }>();
   const [noticeDialog, setNoticeDialog] = useState<AdminNotice | null>(null);
   const authReady = auth.ready;
   const allowed = canAccessAdmin(auth.user);
   const visiblePanel = panelAccess(auth.user, activePanel).read ? activePanel : "overview";
 
   const selected = adminPanels[visiblePanel];
+  const expanded = navigation?.panel === visiblePanel ? navigation.groups
+    : Array.from(new Set([...(navigation?.groups ?? []), selected.group]));
+  if (navigation && navigation.panel !== visiblePanel) setNavigation({ panel: visiblePanel, groups: expanded });
   const panels = drafts.scope === scope ? drafts.panels : {};
   const draft = panels[visiblePanel];
   if (!draft && drafts.scope === scope) {
@@ -117,9 +121,8 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
   }, [requestedAddress, allowed, auth.token, auth.logoutStatus, authReady, router]);
 
   function toggleGroup(groupId: string) {
-    setExpanded((current) =>
-      current.includes(groupId) ? current.filter((id) => id !== groupId) : [...current, groupId],
-    );
+    setNavigation({ panel: visiblePanel, groups: expanded.includes(groupId)
+      ? expanded.filter(id => id !== groupId) : [...expanded, groupId] });
   }
 
   function confirmExit() {
@@ -157,7 +160,7 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <div className="flex min-h-screen flex-col lg:grid lg:grid-cols-[292px_minmax(0,1fr)]">
+      <div className="flex min-h-screen flex-col lg:grid lg:grid-cols-[256px_minmax(0,1fr)]">
         <aside className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--panel)] lg:static lg:z-auto lg:border-b-0 lg:border-r">
           <div className="flex max-h-[80vh] flex-col lg:sticky lg:top-0 lg:h-screen lg:max-h-none">
             <div className="flex items-center gap-3 border-b border-[var(--line)] p-3 lg:block lg:p-4">
@@ -181,31 +184,33 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
                     <button
                       aria-expanded={open}
                       data-admin-group={group.id}
-                      className="focus-ring flex w-full items-center justify-between rounded-lg px-3 py-3 text-left font-bold hover:bg-[var(--panel-subtle)]"
+                      className="focus-ring flex w-full items-center justify-between rounded-lg min-h-11 px-3 py-2 text-left text-sm font-semibold hover:bg-[var(--panel-subtle)]"
                       type="button"
                       onClick={() => toggleGroup(group.id)}
                     >
                       {t(group.title)}
-                      <span className="text-lg text-[var(--muted)]">{open ? "-" : "+"}</span>
+                      <Icon name={open ? "down" : "right"} />
                     </button>
                     {open ? (
                       <div className="mt-1 grid gap-1 pl-2">
                         {visibleItems.map((panel) => (
-                          <button
+                          <Link href={adminURL(panel)} prefetch={false}
                             key={panel}
                             aria-current={visiblePanel === panel ? "page" : undefined}
                             data-admin-panel={panel}
-                            className={`focus-ring rounded-lg px-3 py-2 text-left ${
+                            className={`focus-ring flex min-h-11 items-center rounded-lg sm:min-h-9 px-3 py-2 text-left ${
                               visiblePanel === panel
-                                ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                                ? "bg-[var(--panel-subtle)] text-[var(--accent)]"
                                 : "text-[var(--muted)] hover:bg-[var(--panel-subtle)] hover:text-[var(--foreground)]"
                             }`}
-                            type="button"
-                            onClick={() => { if (panel !== visiblePanel && leave()) navigateAdmin(panel); setMobileNavigationOpen(false); }}
+                            onNavigate={event => {
+                              event.preventDefault();
+                              if (panel !== visiblePanel && leave()) navigateAdmin(panel);
+                              setMobileNavigationOpen(false);
+                            }}
                           >
-                            <span className="block text-sm font-semibold">{t(adminPanels[panel].title)}</span>
-                            <span className="mt-0.5 block text-xs opacity-80">{t(adminPanels[panel].description)}</span>
-                          </button>
+                            <span className="text-sm font-medium">{t(adminPanels[panel].title)}</span>
+                          </Link>
                         ))}
                       </div>
                     ) : null}
@@ -238,7 +243,8 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
             </div>
             {auth.user ? (
               <div className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-2 text-sm">
-                {auth.user.username} / {(auth.user.roleCodes ?? []).join(", ") || t("admin.ungrouped")}
+                {auth.user.username} · {(auth.user.roleCodes ?? []).join(", ") ||
+                  t(hasPermission(auth.user, "admin.*") ? "editorFlow.adminGrant" : "editorFlow.directGrant")}
               </div>
             ) : null}
           </div>
@@ -257,7 +263,9 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
                   state.change(input.type === "password" || input.type === "file" ||
                   ["mail", "nats", "auth", "users", "oss-config", "ai-providers", "reports"].includes(panel));
                 }}>
-                  {entry.render({ stickerLimits, user: auth.user, token: auth.token, access, title: t(entry.title) })}
+                  <AdminPageTitle value={t(entry.title)}>
+                    {entry.render({ stickerLimits, user: auth.user, token: auth.token, access, title: t(entry.title) })}
+                  </AdminPageTitle>
                 </div>
               </AdminDraftContext.Provider>
             </Activity>;

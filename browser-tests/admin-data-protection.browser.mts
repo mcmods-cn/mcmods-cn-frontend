@@ -96,7 +96,7 @@ test("OCT02 user permission reads must succeed before an empty draft can be save
     const notice = browser.page.getByRole("alertdialog");
     if (await notice.count()) await notice.getByRole("button", { name: "Close", exact: true }).click();
     await browser.page.getByRole("button", { name: "Retry", exact: true }).click();
-    await browser.page.getByText("fixture.keep", { exact: true }).waitFor();
+    await browser.page.locator('input[name="permission"][value="fixture.keep"]').waitFor();
     assert.equal(await save.isEnabled(), true);
     assert.equal(writes, 0);
   } finally { await browser.close(); }
@@ -120,10 +120,10 @@ test("the translation editor pages the entire dictionary and preserves local edi
     await page.getByRole("button", { name: "Previous", exact: true }).click();
     assert.equal(await rows.first().locator("textarea").inputValue(), savedWording);
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    await page.locator('input[placeholder*="key / text"]').fill(key);
+    await page.locator('input[name="translationSearch"]').fill(key);
     const row = rows.filter({ has: page.getByRole("cell", { name: key, exact: true }) });
     assert.equal(await row.locator("textarea").inputValue(), savedWording);
-    await page.locator('input[placeholder*="key / text"]').fill("");
+    await page.locator('input[name="translationSearch"]').fill("");
     assert.equal(await rows.first().locator("td").first().innerText(), key);
   } finally { await browser.close(); }
 });
@@ -133,8 +133,8 @@ test("missing translations retain the focused row and explicitly translated iden
   try {
     const { page } = browser;
     await panel(page, "i18n", "system");
-    const query = page.locator('input[placeholder*="key / text"]');
-    await page.getByRole("combobox", { name: /^Target language/ }).selectOption("de-DE");
+    const query = page.locator('input[name="translationSearch"]');
+    await page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Deutsch/ }).click();
     await query.fill("mods.detail.downloads.loader");
     const loader = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "mods.detail.downloads.loader", exact: true }) });
     await loader.waitFor();
@@ -172,9 +172,9 @@ test("saving one changelog language keeps the other language on the same record 
     const { page } = browser;
     await panel(page, "site-changelogs", "site-affairs");
     const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Create", exact: true }) });
-    const title = page.getByPlaceholder("Title", { exact: true }), body = page.locator("form textarea");
+    const title = page.getByRole("textbox", { name: "Title", exact: true }), body = page.locator("form textarea");
     await title.fill("English"); await body.fill("Body");
-    await form.locator("select").selectOption("zh-CN");
+    await form.getByRole("tab", { name: /^简体中文/ }).click();
     await title.fill("中文"); await body.fill("正文");
     await form.evaluate(form => {
       form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
@@ -372,8 +372,8 @@ test("OCT02 a late local AI completion cannot overwrite manual translations", { 
   });
   try {
     await panel(browser.page, "i18n", "system");
-    await browser.page.getByRole("combobox", { name: /^Target language/ }).selectOption("fr-FR");
-    await browser.page.locator('input[placeholder*="key / text"]').fill("apiErrors.invalidLanguageTag");
+    await browser.page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Français/ }).click();
+    await browser.page.locator('input[name="translationSearch"]').fill("apiErrors.invalidLanguageTag");
     await browser.page.getByRole("button", { name: "Complete with AI", exact: true }).click();
     await started.promise;
     const target = browser.page.locator("tbody textarea");
@@ -659,8 +659,8 @@ test("an uncertain AI creation reuses its key without reading the task list", { 
   try {
     const { page } = browser;
     await panel(page, "i18n", "system");
-    await page.getByRole("combobox", { name: /^Target language/ }).selectOption("fr-FR");
-    await page.locator('input[placeholder*="key / text"]').fill("apiErrors.invalidLanguageTag");
+    await page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Français/ }).click();
+    await page.locator('input[name="translationSearch"]').fill("apiErrors.invalidLanguageTag");
     const create = page.getByRole("button", { name: "Complete with AI", exact: true });
     await create.click();
     await page.getByText("Unknown AI receipt", { exact: true }).waitFor();

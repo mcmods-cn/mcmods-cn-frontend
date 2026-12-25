@@ -1,21 +1,23 @@
 import { cloneElement, isValidElement, useId, type ReactNode } from "react";
 
 export function FormSection({
+  headingId,
   field,
   title,
   description,
   children,
 }: {
+  headingId?: string;
   field?: string;
   title: string;
   description?: string;
   children: ReactNode;
 }) {
   return (
-    <section data-field={field} className="mb-6 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
-      <h2 className="text-xl font-black">{title}</h2>
-      {description ? <p className="mt-1 max-w-4xl text-sm leading-6 text-[var(--muted)]">{description}</p> : null}
-      <div className="mt-4 grid gap-4">{children}</div>
+    <section data-field={field} className="editor-section surface mb-5 min-w-0 p-4 sm:p-5">
+      <h2 id={headingId} className="text-xl font-bold">{title}</h2>
+      {description ? <p id={headingId && headingId + "-hint"} className="mt-1 max-w-4xl text-sm leading-6 text-[var(--muted)]">{description}</p> : null}
+      <div className="mt-4 grid grid-cols-1 gap-4">{children}</div>
     </section>
   );
 }
@@ -23,42 +25,45 @@ export function FormSection({
 export function Field({
   label,
   hint,
+  error,
   required = false,
   children,
 }: {
   label: string;
   hint?: string;
+  error?: string;
   required?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
-  const description = hint ? (
-    <span id={id} className="mt-1.5 block text-xs leading-5 text-[var(--muted)]">
-      {hint}
+  const description = hint || error ? (
+    <span id={id} className={error ? "editor-error" : "block text-xs leading-5 text-[var(--muted)]"}>
+      {error || hint}
     </span>
   ) : null;
   const heading = (
-    <span className="mb-1.5 block text-sm font-black">
+    <span id={id + "-label"} className="block text-sm font-semibold">
       {label}
-      {required ? <span className="ml-1 text-[var(--red)]">*</span> : null}
+      {required ? <span aria-hidden="true" className="ml-1 text-[var(--red)]">*</span> : null}
     </span>
   );
   if (
-    isValidElement<{ "aria-describedby"?: string }>(children) &&
+    isValidElement<{ "aria-describedby"?: string; "aria-invalid"?: boolean; "aria-labelledby"?: string }>(children) &&
     typeof children.type === "string" &&
     ["input", "textarea", "select"].includes(children.type)
   ) {
-    const ids = [children.props["aria-describedby"], hint && id].filter(Boolean).join(" ");
+    const ids = [children.props["aria-describedby"], description && id].filter(Boolean).join(" ");
     return (
-      <label className="block min-w-0">
+      <label className="grid min-w-0 content-start gap-2">
         {heading}
-        {cloneElement(children, { "aria-describedby": ids || undefined })}
+        {cloneElement(children, { "aria-labelledby": children.props["aria-labelledby"] ?? id + "-label",
+          "aria-describedby": ids || undefined, ...(error ? { "aria-invalid": true } : {}) })}
         {description}
       </label>
     );
   }
   return (
-    <fieldset className="min-w-0" aria-describedby={hint ? id : undefined}>
+    <fieldset className="min-w-0" aria-describedby={description ? id : undefined}>
       <legend>{heading}</legend>
       {children}
       {description}

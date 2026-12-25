@@ -190,7 +190,7 @@ function CatalogDocumentEditor({ mode, publicId = "", kind }: ManualProps & { ki
         title={t("catalogEditor." + kind + (mode === "create" ? "Create" : "Edit"))}
         description={t("catalogEditor." + kind + "Description")}
         languageSwitcher={
-          <ContentLanguageSwitcher
+          <ContentLanguageSwitcher defaultLocale={defaultLocale}
             value={selectedLocale}
             versions={state.versions}
             onChange={state.setSelectedLocale}
@@ -493,7 +493,7 @@ function CatalogResourceCreateSession({ basePath }: { basePath: string }) {
       busy={state.busy}
       canSubmit={valid && !state.markdownUploading}
       languageSwitcher={
-        <ContentLanguageSwitcher
+        <ContentLanguageSwitcher defaultLocale={state.defaultLocale}
           value={state.selectedLocale}
           versions={state.versions}
           onChange={state.setSelectedLocale}
@@ -734,7 +734,7 @@ function InvariantPanel({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   return (
     <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
-      <h2 className="text-xl font-black">{t("catalogEditor.invariantFields")}</h2>
+      <h2 className="text-xl font-bold">{t("catalogEditor.invariantFields")}</h2>
       <div className="mt-4 grid gap-4 md:grid-cols-2">{children}</div>
     </section>
   );
@@ -753,7 +753,7 @@ function LocalizedFieldsPanel({
   return (
     <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-black">{t("catalogEditor.localizedFields")}</h2>
+        <h2 className="text-xl font-bold">{t("catalogEditor.localizedFields")}</h2>
         <code className="rounded bg-[var(--panel-subtle)] px-2 py-1 text-xs font-bold">{locale}</code>
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -790,10 +790,11 @@ function MarkdownContentPanel({
   const { t } = useI18n();
   return (
     <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
-      <ToolsPlayground
+      <h2 id="catalog-manual-editors-heading" className="mb-3 text-xl font-bold">{t("catalogEditor.contentMarkdown")} ({locale})</h2>
+        <ToolsPlayground
         embedded
         documentId={documentId}
-        editorTitle={`${t("catalogEditor.contentMarkdown")} (${locale})`}
+        labelledBy="catalog-manual-editors-heading"
         onBusyChange={onBusyChange}
         value={fields.contentMarkdown}
         onChange={(value) => onChange({ contentMarkdown: value })}
@@ -820,7 +821,7 @@ function ResourceSelectionPanel({
     <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-black">{title}</h2>
+          <h2 className="text-xl font-bold">{title}</h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("catalogEditor.resourceCount", { count })}</p>
         </div>
         <button className="button-secondary focus-ring" type="button" onClick={onChoose}>
@@ -859,7 +860,7 @@ function CatalogEditorAside({
   return (
     <div className="space-y-4">
       <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4">
-        <h2 className="font-black">{t("catalogEditor.publishSettings")}</h2>
+        <h2 className="font-bold">{t("catalogEditor.publishSettings")}</h2>
         <label className="mt-4 grid gap-2 text-sm font-bold">
           <span>{t("catalogEditor.defaultLocale")}</span>
           <select
@@ -887,16 +888,16 @@ function CatalogEditorAside({
       </section>
       {typeof resourceCount === "number" ? (
         <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4">
-          <h2 className="font-black">{t("catalogEditor.currentScope")}</h2>
+          <h2 className="font-bold">{t("catalogEditor.currentScope")}</h2>
           <dl className="mt-3 grid gap-3 text-sm">
             <div>
               <dt className="text-[var(--muted)]">{resourceLabel}</dt>
-              <dd className="mt-1 text-2xl font-black">{resourceCount}</dd>
+              <dd className="mt-1 text-2xl font-bold">{resourceCount}</dd>
             </div>
             {typeof templateCount === "number" ? (
               <div>
                 <dt className="text-[var(--muted)]">{t("catalogEditor.templates")}</dt>
-                <dd className="mt-1 text-2xl font-black">{templateCount}</dd>
+                <dd className="mt-1 text-2xl font-bold">{templateCount}</dd>
               </div>
             ) : null}
           </dl>

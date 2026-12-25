@@ -7,7 +7,6 @@ import {
   processOSSUploadBatch,
   type OSSUploadBatchTask,
 } from "../../_lib/oss-upload-batch.mts";
-import type { SquareCropOutput } from "../square-image-crop-dialog";
 import { useEditorWrite } from "./use-editor-write";
 
 type ProjectImages = { iconUrl: string; galleryImages: BackendModGalleryImage[] };
@@ -52,33 +51,15 @@ export function useProjectImages<T extends ProjectImages>({
   const [iconUploading, setIconUploading] = useState(false);
   const [galleryUploading, setGalleryUploading] = useState(false);
   const [galleryUploadTasks, setGalleryUploadTasks] = useState<UploadTask[]>([]);
-  const icon = useEditorWrite();
   const gallery = useEditorWrite();
-
-  async function uploadIcon(output: SquareCropOutput) {
-    const file = output.files.get(128);
-    const request = file && token ? icon.beginWrite() : null;
-    if (!file || !request) {
-      URL.revokeObjectURL(output.previewUrl);
-      return;
-    }
-    setIconUploading(true);
-    setMessage("");
-    try {
-      const record = await uploadUserFileToOSS(file, token, iconSource, undefined, request.signal);
-      if (request.signal.aborted) return;
-      const storageUrl = record.storageUrl || record.accessUrl;
-      if (!storageUrl) throw new Error(t("mods.submission.iconUploadFailed"));
-      setDraft((current) => ({ ...current, iconUrl: storageUrl }));
-      setPreview({ identity: storageUrl, url: record.accessUrl || storageUrl, id: record.id });
-    } catch (error) {
-      if (!request.signal.aborted)
-        setMessage(error instanceof Error ? error.message : t("mods.submission.iconUploadFailed"));
-    } finally {
-      URL.revokeObjectURL(output.previewUrl);
-      if (icon.finishWrite(request)) setIconUploading(false);
-    }
-  }
+  const iconField = {
+    token, source: iconSource, identity: draft.iconUrl, fileId: iconFileId, url: iconPreviewUrl,
+    busy: iconUploading, setBusy: setIconUploading,
+    commit(identity: string, id = "", url = "") {
+      setDraft(current => ({ ...current, iconUrl: identity }));
+      setPreview({ identity, id, url });
+    },
+  };
 
   async function processGallery(tasks: UploadTask[], retryKey?: string) {
     if (!tasks.length || !token) return;
@@ -127,8 +108,7 @@ export function useProjectImages<T extends ProjectImages>({
     stableDraft,
     iconFileId,
     restoreIcon,
-    uploadIcon,
-    iconPreviewUrl,
+    iconField,
     setIconPreviewUrl,
     iconUploading,
     uploadGallery,

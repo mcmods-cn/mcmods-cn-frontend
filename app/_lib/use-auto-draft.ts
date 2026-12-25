@@ -206,8 +206,14 @@ export function useAutoDraft<T extends object>({
     initialize();
 
     const tick = () => { if (available && initialized && !restoring) void queue.flush(); };
+    const unsaved = () => initialized && !completed && (queue.dirty() || queue.hasPending());
+    const warnOnExit = (event: BeforeUnloadEvent) => {
+      if (!unsaved() || completion) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
     const flushOnExit = () => {
-      if (!initialized || completed || (!queue.dirty() && !queue.hasPending())) return;
+      if (!unsaved()) return;
       rememberDraftRecovery(prefix, backupKey, current.payload);
       if (!session.isCurrent() || completion) return;
       void queue.flush(true);
@@ -215,12 +221,14 @@ export function useAutoDraft<T extends object>({
     const hidden = () => { if (document.visibilityState === "hidden") flushOnExit(); };
     const timer = window.setInterval(tick, autosaveIntervalMilliseconds);
     document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("beforeunload", warnOnExit);
     window.addEventListener("pagehide", flushOnExit);
     return () => {
       scope.abort();
       writer.current = undefined;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("beforeunload", warnOnExit);
       window.removeEventListener("pagehide", flushOnExit);
       flushOnExit();
     };

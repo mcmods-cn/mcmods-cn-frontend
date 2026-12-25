@@ -60,6 +60,12 @@ export class DraftState {
     return () => { this.managed = false; };
   }
 }
+export const AdminPageTitle = createContext("");
+export function AdminPanelHeading({ children, className }: { children: string; className?: string }) {
+  const pageTitle = useContext(AdminPageTitle);
+  return children === pageTitle ? null : <h2 className={className}>{children}</h2>;
+}
+
 export const AdminDraftContext = createContext<DraftState | null>(null);
 
 // Editors with non-input actions or a server receipt report their own baseline.

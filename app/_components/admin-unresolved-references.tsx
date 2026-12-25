@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminPanelHeading } from "./admin-navigation";
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -133,7 +134,7 @@ export function AdminUnresolvedReferences({ token }: { token: string }) {
 
   return <section className="surface overflow-hidden rounded-lg border border-[var(--line)]">
     <header className="border-b border-[var(--line)] p-5">
-      <h2 className="text-xl font-black">{t("admin.unresolved.title")}</h2>
+      <AdminPanelHeading className="text-xl font-semibold">{t("admin.unresolved.title")}</AdminPanelHeading>
       <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("admin.unresolved.description")}</p>
       <form className="mt-4 grid gap-2 lg:grid-cols-[minmax(0,1fr)_190px_170px_auto]" onSubmit={search}>
         <input className="field" maxLength={64} minLength={2} type="search" value={query} placeholder={t("admin.unresolved.search")} onChange={(event) => setQuery(event.target.value)} />

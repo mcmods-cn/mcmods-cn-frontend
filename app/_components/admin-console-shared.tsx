@@ -1,5 +1,8 @@
 "use client";
 
+import { useContext, useId } from "react";
+import { AdminPageTitle } from "./admin-navigation";
+import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
 import { usePickerDialog, keepFocusInDialog } from "./picker-dialog-focus";
 import { ApiError } from "../_lib/api";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
@@ -282,26 +285,26 @@ function LocalizedTextPairEditor({
   const { t } = useI18n();
   const source = editableLocalizedText(value, sourceLocale);
   const target = editableLocalizedText(value, targetLocale);
+  const panel = useId();
+  const languages = supportedLocales.map(item => {
+    const translation = editableLocalizedText(value, item.code);
+    return { ...item, complete: !!translation.name.trim() && !!translation.description.trim() };
+  });
 
   return (
     <div className="mt-2 grid gap-3 rounded-lg border border-[var(--line)] p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <select className="field w-auto" value={sourceLocale} onChange={(event) => onSourceLocaleChange(event.target.value as Locale)}>
+        <select className="field w-auto" aria-label={t("admin.sourceLanguage")} value={sourceLocale} onChange={(event) => onSourceLocaleChange(event.target.value as Locale)}>
           {supportedLocales.map((item) => (
             <option key={item.code} value={item.code}>
               {t("admin.sourceLanguage")}: {item.label}
             </option>
           ))}
         </select>
-        <select className="field w-auto" value={targetLocale} onChange={(event) => onTargetLocaleChange(event.target.value as Locale)}>
-          {supportedLocales.map((item) => (
-            <option key={item.code} value={item.code}>
-              {t("admin.targetLanguage")}: {item.label}
-            </option>
-          ))}
-        </select>
       </div>
       {description ? <p className="text-sm font-normal text-[var(--muted)]">{description}</p> : null}
+      <CompactLocaleTabs panelId={panel} label={t("admin.targetLanguage")} locales={languages}
+        defaultLocale={sourceLocale} value={targetLocale} onChange={onTargetLocaleChange}>
       <div className="grid gap-3 lg:grid-cols-2">
         <div className="grid gap-2 rounded-md bg-[var(--panel-subtle)] p-3">
           <div className="text-xs font-bold uppercase text-[var(--muted)]">{sourceLocale} {t("admin.reference")}</div>
@@ -329,23 +332,26 @@ function LocalizedTextPairEditor({
           </label>
         </div>
       </div>
+      </CompactLocaleTabs>
     </div>
   );
 }
 
 function PanelShell({ title, children }: { title: string; children: React.ReactNode }) {
+  const pageTitle = useContext(AdminPageTitle);
   return (
     <section className="surface min-w-0 rounded-lg p-4">
-      <h2 className="mb-3 text-lg font-bold">{title}</h2>
+      {title !== pageTitle && <h2 className="mb-3 text-lg font-semibold">{title}</h2>}
       {children}
     </section>
   );
 }
 
 function ConfigBlock({ title, children }: { title: string; children: React.ReactNode }) {
+  const pageTitle = useContext(AdminPageTitle);
   return (
     <section className="surface min-w-0 rounded-lg p-4">
-      <h2 className="mb-3 text-lg font-bold">{title}</h2>
+      {title !== pageTitle && <h2 className="mb-3 text-lg font-semibold">{title}</h2>}
       <div className="space-y-2">{children}</div>
     </section>
   );

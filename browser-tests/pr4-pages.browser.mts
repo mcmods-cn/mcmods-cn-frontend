@@ -279,8 +279,8 @@ test("translation manager preserves missing entries on unusable AI output and ac
   try {
     const {page}=browser;
     await panel(page,"i18n","system");
-    await page.getByRole("combobox",{name:/^Target language/}).selectOption("fr-FR");
-    await page.locator('input[placeholder*="key / text"]').fill("apiErrors.invalidLanguageTag");
+    await page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Français/ }).click();
+    await page.locator('input[name="translationSearch"]').fill("apiErrors.invalidLanguageTag");
     const button=page.getByRole("button",{name:"Complete with AI",exact:true});
     await button.click();
     await page.getByText(/No usable translation was returned/).waitFor();

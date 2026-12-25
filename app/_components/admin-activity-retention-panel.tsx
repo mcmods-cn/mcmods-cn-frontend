@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminPanelHeading } from "./admin-navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import { deletableCleanupActions, parseActivityCleanupObjects } from "../_lib/activity-cleanup-filter.mts";
@@ -183,7 +184,7 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
   if (!data || !config) return <section className="surface mt-4 p-5 text-sm text-[var(--muted)]">{message || t("common.loading")}</section>;
   return (
     <section className="surface mt-4 grid min-w-0 grid-cols-1 gap-6 p-5 wrap-anywhere [&_fieldset]:min-w-0">
-      <div><h2 className="text-xl font-black">{t("admin.activityRetention.title")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.activityRetention.description")}</p></div>
+      <div><AdminPanelHeading className="text-xl font-semibold">{t("admin.activityRetention.title")}</AdminPanelHeading><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.activityRetention.description")}</p></div>
       {message ? <p className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm">{message}</p> : null}
 
       {latest && <div role="alert"><pre className="max-h-52 overflow-auto">{JSON.stringify(latest, null, 2)}</pre>

@@ -321,7 +321,7 @@ function baselineAPI(path: string, role: FixtureRole, projectId?: string): unkno
 export async function navigateAdminPanel(page: Page, origin: string, label: string, group = "Reviews") {
   await page.goto(`${origin}/admin`);
   await page.getByRole("button", { name: /^Workbench/ }).waitFor();
-  const panel = page.getByRole("button", { name: new RegExp(`^${label}`) });
+  const panel = page.getByRole("link", { name: new RegExp(`^${label}`) });
   // Groups are collapsible. Open the real containing group if needed.
   if (await panel.count() === 0) await page.getByRole("button", { name: new RegExp(`^${group}`) }).click();
   await panel.click();

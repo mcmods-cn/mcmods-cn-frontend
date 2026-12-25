@@ -1,13 +1,16 @@
 import { useI18n } from "../../_lib/i18n-provider";
 import type { ImportState } from "./use-project-import";
 
-export function ProjectImportState({ state }: { state: ImportState }) {
+export function ProjectImportState({ state, origin }: { state: ImportState; origin?: string }) {
   const { t } = useI18n();
-  if (!state.url || state.phase === "manual") return null;
+  const provider = state.provider || origin;
+  const source = provider === "modrinth" ? "Modrinth" : provider === "curseforge" ? "CurseForge" : provider === "github" ? "GitHub" : provider || "";
+  if (!state.url || state.phase === "manual") return origin && origin !== "manual"
+    ? <p className="my-2 text-sm text-[var(--muted)]">{t("editorFlow.importOrigin", { source })}</p> : null;
   if (state.phase === "completed")
     return (
-      <p className="my-2 break-all" role="status">
-        {t("mods.submission.importPrepared", { source: state.provider, url: state.url })}
+      <p className="my-2 text-sm text-[var(--muted)] [overflow-wrap:anywhere]" role="status">
+        {t("mods.submission.importPrepared", { source, url: state.url })}
       </p>
     );
   return (

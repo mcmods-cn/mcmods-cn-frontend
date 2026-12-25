@@ -1,7 +1,8 @@
 "use client";
 
+import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
 import { aiTranslationTaskTypes, runAITranslationTask } from "../_lib/admin-ai-tasks";
-import { FormEvent, useEffect, useEffectEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import { captureAuthenticatedSession, continueVerifiedLogin } from "../_lib/auth";
 import { withVerifiedSession } from "../_lib/verified-session-write";
@@ -11,7 +12,8 @@ import { hasSameI18nPlaceholders } from "../_lib/i18n-message.mts";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
 import { EmptyState, InlineMessage, LocalizedTextPairEditor, Permission, PermissionCatalog, Role, RolePermissionEntry, User, UserPermissionDetails, UserPermissionEntry, isTemplatePermissionCode, cleanError, cloneRole, editableLocalizedText, localizedText, normalizeLocalizedTexts, normalizePermissionCatalog, notifyAdminNotice, permissionInfoForCode, permissionModule, permissionSuggestions, setLocalizedText, splitCodes, withFallbackLocalizedText } from "./admin-console-shared";
 
-import { useAdminDirty } from "./admin-navigation";
+import { IconButton } from "./ui/icon-button";
+import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 
 function confirmGrants(entries: RolePermissionEntry[], original: RolePermissionEntry[], catalog: PermissionCatalog, t: ReturnType<typeof useI18n>["t"], user = false) {
   const codes = entries.map(row => normalizeGrantCode(row.code));
@@ -350,6 +352,12 @@ function PermissionEntries({ entries, catalog, user = false, onChange, onPending
   const modules = Array.from(new Set([...options.map(item => item.module), ...entries.map(item => moduleOf(item.code))]));
   const visible = entries.filter(entry => !module || moduleOf(entry.code) === module);
   const codes = visible.map(entry => entry.code);
+  // Selections and bulk actions span all matching entries, independent of the mounted page.
+  const [page, setPage] = useState(0);
+  const pageSize = 12;
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const rows = visible.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const checked = selected.filter(code => codes.includes(code));
   const { query, selected: tokens } = permissionTokens(input);
   const suggestions = permissionSuggestions(options.filter(item => !module || module === item.module),
@@ -372,6 +380,7 @@ function PermissionEntries({ entries, catalog, user = false, onChange, onPending
     updateInput("");
     setOpen(false);
     setModule("");
+    setPage(0);
     setSelected([]);
   }
 
@@ -389,6 +398,7 @@ function PermissionEntries({ entries, catalog, user = false, onChange, onPending
     <div className="flex flex-wrap items-center gap-2">
       <select aria-label={t("admin.module")} className="field max-w-full" value={module} onChange={event => {
         setModule(event.target.value);
+        setPage(0);
         setSelected([]);
       }}>
         <option value="">{t("common.all")}</option>
@@ -406,7 +416,12 @@ function PermissionEntries({ entries, catalog, user = false, onChange, onPending
       <button type="button" className="button-secondary focus-ring" disabled={invalid || !checked.length} onClick={() => change(checked)}>{t("admin.bulkDelete")}</button>
     </div>
     {invalid && <p role="alert">{t("admin.flow.invalid")}</p>}
-    {visible.map(row => {
+    {pageCount > 1 && <div className="flex items-center justify-end gap-2 text-sm tabular-nums">
+      <IconButton icon="left" label={t("common.previous")} disabled={!currentPage} onClick={() => setPage(currentPage - 1)} />
+      <span role="status">{currentPage + 1} / {pageCount}</span>
+      <IconButton icon="right" label={t("common.next")} disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)} />
+    </div>}
+    {rows.map(row => {
       const info = metadata.get(row.code) ?? permissionInfoForCode(catalog, row.code);
       const binding = user && isRoleBinding(row.code);
       return <div key={entries.indexOf(row)} className="grid min-w-0 gap-2 rounded-lg border border-[var(--line)] p-2 grid-cols-[auto_minmax(0,1fr)]">
@@ -418,13 +433,12 @@ function PermissionEntries({ entries, catalog, user = false, onChange, onPending
           </span>
         </label>
         <input className="field min-w-0 font-mono" aria-label={t("admin.permission") + " " + row.code}
-          value={row.code} onChange={event => {
+          spellCheck={false} autoComplete="off" name="permission" value={row.code} onChange={event => {
             const code = normalizeGrantCode(event.target.value);
             setSelected(selected.filter(item => item !== row.code));
             setModule("");
             onChange(entries.map(entry => entry === row ? { ...entry, code, allow: (user && isRoleBinding(code)) || entry.allow } : entry));
           }} />
-        <span className="col-span-full font-mono text-sm">{row.code}</span>
         <div className="col-span-full flex flex-wrap items-center gap-2">
           <button className="button-secondary focus-ring" type="button" aria-pressed={row.allow} disabled={binding}
             onClick={() => onChange(entries.map(entry => entry === row ? { ...entry, allow: !entry.allow } : entry))}>{t(row.allow ? "admin.flow.allow" : "admin.flow.deny")}</button>
@@ -432,13 +446,13 @@ function PermissionEntries({ entries, catalog, user = false, onChange, onPending
             <input className="field max-w-full" type="date" title={t("admin.emptyDateMeansNever")} value={row.expiresAt?.slice(0, 10) ?? ""}
               onChange={event => onChange(entries.map(entry => entry === row ? { ...entry, expiresAt: event.target.value } : entry))} />
           </label>
-          <button className="button-secondary focus-ring" aria-label={t("common.delete") + " " + row.code} type="button"
+          <IconButton icon="trash" tone="danger" label={t("common.delete") + " " + row.code}
             onClick={() => {
               if (window.confirm(t("admin.flow.remove", { code: row.code }))) {
                 setSelected(selected.filter(code => code !== row.code));
                 onChange(entries.filter(entry => entry !== row));
               }
-            }}>{t("common.delete")}</button>
+            }} />
         </div>
         {info && <p className="text-sm text-[var(--muted)] col-span-full">{localizedText(info, locale).name} · {localizedText(info, locale).description}</p>}
       </div>;
@@ -569,6 +583,20 @@ function PermissionCatalogEditor({
       .toLowerCase()
       .includes(keyword);
   });
+
+  const panel = useId();
+  const [page, setPage] = useState(0);
+  const pageSize = 16;
+  const pages = Math.max(1, Math.ceil(visible.length / pageSize));
+  const current = Math.min(page, pages - 1);
+  const pageEntries = visible.slice(current * pageSize, (current + 1) * pageSize);
+  const languages = supportedLocales.map(item => ({
+    ...item,
+    complete: !!draft.length && draft.every(row => {
+      const text = editableLocalizedText(row, item.code);
+      return text.name.trim() && text.description.trim();
+    }),
+  }));
 
   function updatePermissionDraft(code: string, patch: Partial<Permission>) {
     editVersion.current += 1;
@@ -708,22 +736,15 @@ function PermissionCatalogEditor({
     <section className="surface flex min-h-[calc(100vh-8rem)] flex-col rounded-lg p-4">
       <div className="mb-3 grid min-w-0 gap-2 bg-[var(--panel)] py-2">
         <div className="min-w-0">
-          <h2 className="text-lg font-bold">{t("admin.permissionList")}</h2>
+          <AdminPanelHeading className="text-lg font-bold">{t("admin.permissionList")}</AdminPanelHeading>
           <p className="text-sm text-[var(--muted)]">{t("admin.permissionListI18nDesc")}</p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2 [&>*]:max-w-full">
-          <input className="field min-w-0 basis-full" type="search" aria-label={t("admin.searchPermission")} value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input className="field min-w-0 basis-full" type="search" aria-label={t("admin.searchPermission")} value={query} onChange={event => { setPage(0); setQuery(event.target.value); }} />
           <select className="field w-auto" aria-label={t("admin.sourceLanguage")} value={sourceLocale} onChange={(event) => setSourceLocale(event.target.value as Locale)}>
             {supportedLocales.map((item) => (
               <option key={item.code} value={item.code}>
                 {t("admin.sourceLanguage")}: {item.label}
-              </option>
-            ))}
-          </select>
-          <select className="field w-auto" aria-label={t("admin.targetLanguage")} value={targetLocale} onChange={(event) => setTargetLocale(event.target.value as Locale)}>
-            {supportedLocales.map((item) => (
-              <option key={item.code} value={item.code}>
-                {t("admin.targetLanguage")}: {item.label}
               </option>
             ))}
           </select>
@@ -736,6 +757,13 @@ function PermissionCatalogEditor({
         </div>
       </div>
       {message ? <InlineMessage text={message} /> : null}
+      <CompactLocaleTabs panelId={panel} value={targetLocale} defaultLocale={sourceLocale} locales={languages}
+        onChange={code => { setTargetLocale(code); setPage(0); }} label={t("admin.targetLanguage")}>
+      {pages > 1 && <div className="flex items-center justify-end gap-2 text-sm tabular-nums">
+        <IconButton icon="left" label={t("common.previous")} disabled={!current} onClick={() => setPage(current - 1)} />
+        <span role="status">{t("mods.pagination.pageSummary", { page: current + 1, pages })}</span>
+        <IconButton icon="right" label={t("common.next")} disabled={current + 1 === pages} onClick={() => setPage(current + 1)} />
+      </div>}
       <div className="focus-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="hidden gap-2 xl:grid border-b border-[var(--line)] bg-[var(--panel)] py-3 text-xs font-bold uppercase text-[var(--muted)] xl:grid-cols-[minmax(0,1fr)_120px_repeat(3,minmax(0,1fr))] [&>*]:min-w-0">
           <div>{t("admin.permissionNodes")}</div>
@@ -744,7 +772,7 @@ function PermissionCatalogEditor({
           <div>{targetLocale} {t("admin.displayName")}</div>
           <div>{targetLocale} {t("admin.description")}</div>
         </div>
-        {visible.map((permission) => (
+        {pageEntries.map((permission) => (
           <div
             key={permission.code}
             className="grid gap-2 border-b border-[var(--line)] py-3 last:border-b-0 xl:grid-cols-[minmax(0,1fr)_120px_repeat(3,minmax(0,1fr))] [&>*]:min-w-0"
@@ -753,7 +781,7 @@ function PermissionCatalogEditor({
             <input
               className="field" data-density="compact"
               readOnly={!canWrite || saving}
-              aria-label={permission.code + " · " + t("admin.module")}
+              name="permissionModule" spellCheck={false} autoComplete="off" aria-label={permission.code + " · " + t("admin.module")}
               value={permission.module}
               onChange={(event) => updatePermissionDraft(permission.code, { module: event.target.value })}
             />
@@ -792,6 +820,7 @@ function PermissionCatalogEditor({
           </div>
         ))}
       </div>
+      </CompactLocaleTabs>
     </section>
   );
 }

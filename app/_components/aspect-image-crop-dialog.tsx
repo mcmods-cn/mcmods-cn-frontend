@@ -1,7 +1,10 @@
 "use client";
 
-import { PickerDialog } from "./picker-dialog";
-import { useEffect, useRef, useState } from "react";
+import { Dialog } from "./ui/dialog";
+import { Button } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
+import { cropImageHeader, inPixelBudget, maxCropBytes, validateCrop } from "../_lib/crop-image.mts";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 
 export type CropOutputSpec = { key: string; width: number; height: number; type?: "image/png" | "image/webp"; quality?: number };
@@ -14,7 +17,7 @@ const canvasWidth = 760;
 const canvasHeight = 480;
 const canvasPadding = 24;
 
-export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimumWidth = 1, minimumHeight = 1, outputs, onCancel, onConfirm }: {
+type CropDialogProps = {
   file?: File;
   aspectWidth: number;
   aspectHeight: number;
@@ -23,82 +26,109 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
   outputs: CropOutputSpec[];
   onCancel: () => void;
   onConfirm: (output: AspectCropOutput) => void;
-}) {
+};
+
+export function AspectImageCropDialog(props: CropDialogProps) {
+  return props.file ? <CropSession {...props} file={props.file} /> : null;
+}
+
+function CropSession({ file, aspectWidth, aspectHeight, minimumWidth = 1, minimumHeight = 1, outputs, onCancel, onConfirm }:
+  CropDialogProps & { file: File }) {
   const { t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const imageRef = useRef<HTMLImageElement | undefined>(undefined);
+  const previewRef = useRef<HTMLCanvasElement>(null);
+  const imageRef = useRef<ImageBitmap | undefined>(undefined);
   const dragRef = useRef<{ pointerId: number; offsetX: number; offsetY: number } | undefined>(undefined);
-  const [imageSize, setImageSize] = useState<ImageSize>();
-  const [crop, setCrop] = useState<Crop>();
-  const [loadedFile, setLoadedFile] = useState<File>();
-  const [error, setError] = useState("");
+  const [decoded, setDecoded] = useState<{ file: File; size?: ImageSize; error?: string }>();
+  const [selection, setCrop] = useState<Crop>();
+  const [exportError, setExportError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const current = decoded?.file === file ? decoded : undefined;
+  const imageSize = current?.size;
+  const crop = imageSize && selection;
+  const error = current?.error ? t(current.error, { size: `${minimumWidth} × ${minimumHeight}` })
+    : exportError && crop ? t("resourceEditor.cropFailed") : "";
 
-  useEffect(() => {
-    if (!file) return;
-    const objectUrl = URL.createObjectURL(file);
+  useLayoutEffect(() => {
+    dragRef.current = undefined;
     let cancelled = false;
-    imageRef.current = undefined;
-    const image = new Image();
-    image.decoding = "async";
-    image.onload = () => {
-      if (cancelled) return;
-      if (image.naturalWidth < minimumWidth || image.naturalHeight < minimumHeight) {
-        setError(t("resourceEditor.cropTooSmall", { size: `${minimumWidth} × ${minimumHeight}` }));
-        return;
+    async function load(source: File) {
+      if (source.size > maxCropBytes) return "editorFlow.cropBudget";
+      const info = cropImageHeader(await source.arrayBuffer());
+      if (!info || cancelled) return "resourceEditor.cropInvalid";
+      if (!inPixelBudget(info.width, info.height)) return "editorFlow.cropBudget";
+      // Decoding the file freezes the default animation frame for preview and export.
+      const bitmap = await createImageBitmap(source, { imageOrientation: "from-image" });
+      const { width, height } = bitmap;
+      if (cancelled || !inPixelBudget(width, height) || width < minimumWidth || height < minimumHeight) {
+        bitmap.close();
+        return inPixelBudget(width, height) ? "resourceEditor.cropTooSmall" : "editorFlow.cropBudget";
       }
-      const next = maximumAspectCrop(image.naturalWidth, image.naturalHeight, aspectWidth, aspectHeight);
-      imageRef.current = image;
-      setImageSize({ width: image.naturalWidth, height: image.naturalHeight });
-      setCrop(next);
-      setLoadedFile(file);
-      setError("");
-    };
-    image.onerror = () => { if (!cancelled) setError(t("resourceEditor.cropInvalid")); };
-    image.src = objectUrl;
+      imageRef.current = bitmap;
+      setDecoded({ file: source, size: { width, height } });
+      setCrop(maximumAspectCrop(width, height, aspectWidth, aspectHeight));
+    }
+    void load(file).catch(() => "resourceEditor.cropInvalid").then(reason => {
+      if (cancelled) return;
+      setBusy(false);
+      setExportError(false);
+      if (reason) {
+        setCrop(undefined);
+        setDecoded({ file, error: reason });
+      }
+    });
     return () => {
       cancelled = true;
+      imageRef.current?.close();
       imageRef.current = undefined;
-      URL.revokeObjectURL(objectUrl);
     };
-  }, [aspectHeight, aspectWidth, file, minimumHeight, minimumWidth, t]);
+  }, [aspectHeight, aspectWidth, file, minimumHeight, minimumWidth]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
+    const preview = previewRef.current;
     const image = imageRef.current;
-    if (!canvas || !image || !imageSize || !crop) return;
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    const transform = imageTransform(imageSize);
-    context.clearRect(0, 0, canvasWidth, canvasHeight);
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
-    context.drawImage(image, transform.x, transform.y, transform.width, transform.height);
-    context.fillStyle = "rgba(9, 14, 12, 0.62)";
-    context.fillRect(transform.x, transform.y, transform.width, transform.height);
-    const visible = cropToCanvas(crop, transform);
-    context.save();
-    context.beginPath();
-    context.rect(visible.x, visible.y, visible.width, visible.height);
-    context.clip();
-    context.drawImage(image, transform.x, transform.y, transform.width, transform.height);
-    context.restore();
-    context.strokeStyle = "#fff";
-    context.lineWidth = 3;
-    context.strokeRect(visible.x, visible.y, visible.width, visible.height);
-    drawThirds(context, visible);
-  }, [crop, imageSize]);
+    if (!canvas || !preview || !image || !imageSize || !crop) return;
+    const draw = () => {
+      const context = prepareCanvas(canvas, canvasWidth, canvasHeight);
+      const detail = prepareCanvas(preview, aspectWidth, aspectHeight);
+      if (!context || !detail) return;
+      const transform = imageTransform(imageSize);
+      context.drawImage(image, transform.x, transform.y, transform.width, transform.height);
+      const visible = cropToCanvas(crop, transform);
+      context.fillStyle = "rgba(9, 14, 12, .62)";
+      context.beginPath();
+      context.rect(transform.x, transform.y, transform.width, transform.height);
+      context.rect(visible.x, visible.y, visible.width, visible.height);
+      context.fill("evenodd");
+      context.strokeStyle = "#fff";
+      context.lineWidth = 2;
+      context.strokeRect(visible.x, visible.y, visible.width, visible.height);
+      drawThirds(context, visible);
+      detail.drawImage(image, crop.x, crop.y, crop.width, crop.height, 0, 0, aspectWidth, aspectHeight);
+    };
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    window.addEventListener("resize", draw);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", draw);
+    };
+  }, [crop, imageSize, aspectWidth, aspectHeight]);
 
-  if (!file) return null;
 
   async function confirm() {
     const image = imageRef.current;
-    if (!image || !crop || loadedFile !== file || busy) return;
+    if (!image || !crop || busy) return;
     setBusy(true);
-    setError("");
+    setExportError(false);
     try {
       const files = new Map<string, File>();
       for (const output of outputs) {
+        if (!inPixelBudget(output.width, output.height) || output.width * aspectHeight !== output.height * aspectWidth) {
+          throw new Error("Invalid output dimensions");
+        }
         const canvas = document.createElement("canvas");
         canvas.width = output.width;
         canvas.height = output.height;
@@ -108,7 +138,7 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
         context.imageSmoothingQuality = "high";
         context.drawImage(image, crop.x, crop.y, crop.width, crop.height, 0, 0, output.width, output.height);
         const type = output.type ?? "image/png";
-        const blob = await canvasBlob(canvas, type, output.quality);
+        const blob = await validateCrop(await canvasBlob(canvas, type, output.quality), type, output.width, output.height);
         if (imageRef.current !== image) return;
         const extension = type === "image/webp" ? "webp" : "png";
         files.set(output.key, new File([blob], `crop-${output.width}x${output.height}.${extension}`, { type }));
@@ -117,15 +147,15 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
       if (!preview) throw new Error("Preview unavailable");
       onConfirm({ files, previewUrl: URL.createObjectURL(preview) });
     } catch {
-      setError(t("resourceEditor.cropFailed"));
+      if (imageRef.current === image) setExportError(true);
     } finally {
-      setBusy(false);
+      if (imageRef.current === image) setBusy(false);
     }
   }
 
   function move(event: React.PointerEvent<HTMLCanvasElement>) {
     const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !imageSize || !crop) return;
+    if (busy || !drag || drag.pointerId !== event.pointerId || !imageSize || !crop) return;
     const point = eventCanvasPoint(event, event.currentTarget);
     const transform = imageTransform(imageSize);
     const imageX = (point.x - transform.x) / transform.scale;
@@ -146,15 +176,21 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
   const minimumScale = maximumCrop ? Math.ceil(minimumCropWidth / maximumCrop.width * 100) : 100;
   const cropScale = crop && maximumCrop ? Math.round(crop.width / maximumCrop.width * 100) : 100;
 
-  return <PickerDialog aria-label={t("resourceEditor.cropTitle")} className="p-3 sm:p-5 backdrop:bg-black/65" onDismiss={() => { if (!busy) onCancel(); }} dismissOnBackdrop={false}>
-    <section className="surface flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[var(--line)] shadow-2xl">
-      <header className="flex items-start justify-between gap-4 border-b border-[var(--line)] p-4 sm:p-5">
-        <div><h2 className="text-xl font-black">{t("resourceEditor.cropTitle")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{aspectWidth} : {aspectHeight} · {t("resourceEditor.cropDescription")}</p></div>
-        <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={onCancel}>{t("common.close")}</button>
-      </header>
-      <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-5">
-        <div className="focus-group overflow-hidden rounded-lg border border-[var(--line)] bg-[linear-gradient(45deg,#d7dbd8_25%,transparent_25%),linear-gradient(-45deg,#d7dbd8_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#d7dbd8_75%),linear-gradient(-45deg,transparent_75%,#d7dbd8_75%)] bg-[length:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0px]">
-          <canvas tabIndex={0} aria-label={t("interaction.pan")} className="focus-ring block h-auto w-full cursor-move touch-none" height={canvasHeight} ref={canvasRef} width={canvasWidth}
+  const dismiss = () => { if (!busy) onCancel(); };
+  return <Dialog aria-label={t("editorFlow.cropTitle")} className="crop-dialog" onDismiss={dismiss} dismissOnBackdrop={false}>
+    <header className="flex items-start justify-between gap-4">
+      <div>
+        <h2>{t("editorFlow.cropTitle")} · {aspectWidth} ∶ {aspectHeight}</h2>
+        <p className="mt-1 text-sm text-[var(--muted)]">{t("resourceEditor.cropDescription")} {t("editorFlow.cropFirst")}</p>
+      </div>
+      <IconButton icon="close" label={t("common.close")} disabled={busy} onClick={dismiss} />
+    </header>
+    {error && <p className="editor-error" role="alert">{error}</p>}
+    {!current && <p role="status">{t("common.loading")}</p>}
+    {crop && <div className="grid min-w-0 gap-3">
+      <div className="focus-group crop-checker">
+        <canvas tabIndex={0} aria-label={t("interaction.pan")} className="block w-full cursor-move touch-none"
+          style={{ aspectRatio: `${canvasWidth}/${canvasHeight}` }} ref={canvasRef}
             onKeyDown={event => {
               if (!crop || !imageSize || busy || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
               event.preventDefault();
@@ -163,9 +199,9 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
               const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
               setCrop({ ...crop, x: clamp(crop.x + dx, 0, imageSize.width - crop.width), y: clamp(crop.y + dy, 0, imageSize.height - crop.height) });
             }}
-            onPointerCancel={() => { dragRef.current = undefined; }} onPointerMove={move}
+            onLostPointerCapture={() => { dragRef.current = undefined; }} onPointerCancel={() => { dragRef.current = undefined; }} onPointerMove={move}
             onPointerDown={(event) => {
-              if (!crop || !imageSize) return;
+              if (busy || dragRef.current || !event.isPrimary || event.button !== 0) return;
               const point = eventCanvasPoint(event, event.currentTarget);
               const transform = imageTransform(imageSize);
               const x = (point.x - transform.x) / transform.scale;
@@ -174,19 +210,55 @@ export function AspectImageCropDialog({ file, aspectWidth, aspectHeight, minimum
               dragRef.current = { pointerId: event.pointerId, offsetX: x - crop.x, offsetY: y - crop.y };
               event.currentTarget.setPointerCapture(event.pointerId);
             }}
-            onPointerUp={(event) => { dragRef.current = undefined; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} />
-        </div>
-        {crop && <output className="text-sm">{t("interaction.pan")} · X {Math.round(crop.x)} / Y {Math.round(crop.y)}</output>}
-        <p className="mt-3 text-xs text-[var(--muted)]">{t("resourceEditor.cropHint", { size: `${minimumWidth} × ${minimumHeight}` })}</p>
-        <label className="mt-4 grid gap-2 text-sm font-bold">
-          <span className="flex items-center justify-between gap-3"><span>{t("resourceEditor.cropScale")}</span><output>{cropScale}%</output></span>
-          <input className="w-full accent-[var(--accent)]" disabled={!crop || Boolean(error)} max={100} min={minimumScale} step={1} type="range" value={cropScale} onChange={(event) => resizeCrop(Number(event.target.value))} />
-        </label>
-        {error ? <p className="mt-3 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]" role="alert">{error}</p> : null}
+            onPointerUp={event => {
+              if (dragRef.current?.pointerId === event.pointerId) dragRef.current = undefined;
+            }} />
       </div>
-      <footer className="flex justify-end gap-3 border-t border-[var(--line)] p-4 sm:p-5"><button className="button-secondary focus-ring" disabled={busy} type="button" onClick={onCancel}>{t("common.cancel")}</button><button className="button-primary focus-ring" disabled={busy || Boolean(error) || !crop || loadedFile !== file} type="button" onClick={() => void confirm()}>{busy ? t("resourceEditor.processing") : t("resourceEditor.cropConfirm")}</button></footer>
-    </section>
-  </PickerDialog>;
+      <div className="flex items-center gap-3">
+        <canvas className="crop-checker w-16 shrink-0 sm:w-24" style={{ aspectRatio: `${aspectWidth}/${aspectHeight}` }}
+          ref={previewRef} aria-label={t("editorFlow.cropPreview")} />
+        <div className="grid min-w-0 flex-1 gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <output className="text-sm tabular-nums">X {Math.round(crop.x)} / Y {Math.round(crop.y)} · {cropScale}%</output>
+            <div className="flex gap-1">
+              <IconButton icon="grid" label={t("editorFlow.cropCenter")} disabled={busy}
+                onClick={() => setCrop({ ...crop, x: (imageSize.width - crop.width) / 2, y: (imageSize.height - crop.height) / 2 })} />
+              <IconButton icon="reset" label={t("editorFlow.cropReset")} disabled={busy} onClick={() => setCrop(maximumCrop)} />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <IconButton icon="zoomOut" label={t("editorFlow.cropZoomOut")} disabled={busy || cropScale >= 100}
+              onClick={() => resizeCrop(cropScale + 5)} />
+            <input className="min-w-0 flex-1" aria-label={t("resourceEditor.cropScale")} disabled={busy}
+              max={100} min={minimumScale} step={1} type="range" value={cropScale}
+              onChange={event => resizeCrop(Number(event.target.value))} />
+            <IconButton icon="zoomIn" label={t("editorFlow.cropZoomIn")} disabled={busy || cropScale <= minimumScale}
+              onClick={() => resizeCrop(cropScale - 5)} />
+          </div>
+        </div>
+      </div>
+      <p className="text-xs text-[var(--muted)]">{t("resourceEditor.cropHint", { output: outputs.map(item => [item.width + " × " + item.height, item.type === "image/webp" ? "WebP" : "PNG"].join(" ")).join(", "), size: `${minimumWidth} × ${minimumHeight}` })}</p>
+    </div>}
+    <footer className="flex flex-wrap justify-end gap-3">
+      <Button disabled={busy} onClick={dismiss}>{t("common.cancel")}</Button>
+      <Button variant="primary" busy={busy} disabled={!crop} onClick={() => void confirm()}>{t("resourceEditor.cropConfirm")}</Button>
+    </footer>
+  </Dialog>;
+}
+
+function prepareCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
+  const bounds = canvas.getBoundingClientRect();
+  const w = Math.max(1, Math.round(bounds.width * window.devicePixelRatio));
+  const h = Math.max(1, Math.round(bounds.height * window.devicePixelRatio));
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  context.setTransform(w / width, 0, 0, h / height, 0, 0);
+  context.clearRect(0, 0, width, height);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  return context;
 }
 
 function maximumAspectCrop(width: number, height: number, aspectWidth: number, aspectHeight: number): Crop {
@@ -234,7 +306,7 @@ function resizeAspectCropAroundCenter(crop: Crop, width: number, image: ImageSiz
 
 function eventCanvasPoint(event: React.PointerEvent<HTMLCanvasElement>, canvas: HTMLCanvasElement) {
   const bounds = canvas.getBoundingClientRect();
-  return { x: (event.clientX - bounds.left) * canvas.width / bounds.width, y: (event.clientY - bounds.top) * canvas.height / bounds.height };
+  return { x: (event.clientX - bounds.left) * canvasWidth / bounds.width, y: (event.clientY - bounds.top) * canvasHeight / bounds.height };
 }
 
 function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number) {

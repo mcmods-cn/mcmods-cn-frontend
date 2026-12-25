@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "./ui/controls";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -220,19 +221,11 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
             <Link className="text-sm font-bold text-[var(--accent)]" href={back}>
               {t("assetEditor.back")}
             </Link>
-            <h1 className="mt-2 text-3xl font-black">
+            <h1 className="mt-2 text-3xl font-semibold">
               {t(kind === "skin" ? "assetEditor.skinTitle" : "assetEditor.blueprintTitle")}
             </h1>
             <code className="mt-2 block text-xs text-[var(--muted)]">{publicId}</code>
           </div>
-          <button
-            className="button-primary focus-ring"
-            disabled={saving || markdownBusy || !namesValid}
-            type="button"
-            onClick={() => void save()}
-          >
-            {saving ? t("common.saving") : t("assetEditor.submit")}
-          </button>
         </header>
         {!namesValid && (
           <div role="alert">
@@ -255,7 +248,7 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
         )}
         <fieldset disabled={saving}>
           <div className="mt-6">
-            <ContentLanguageSwitcher
+            <ContentLanguageSwitcher defaultLocale={defaultLocale}
               errorIds={errorIds}
               value={selectedLocale}
               versions={versions}
@@ -285,10 +278,12 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
                 />
               </label>
             ) : (
-              <ToolsPlayground
+              <div>
+                <h2 id="localized-asset-editor-heading" className="mb-3 text-xl font-bold">{t("assetEditor.introduction")} ({selectedLocale})</h2>
+        <ToolsPlayground
                 embedded
                 documentId={`${kind}:${publicId}:${selectedLocale}:content`}
-                editorTitle={`${t("assetEditor.introduction")} (${selectedLocale})`}
+                labelledBy="localized-asset-editor-heading"
                 value={selected.fields.contentMarkdown}
                 onChange={(contentMarkdown) => updateFields({ contentMarkdown })}
                 onBusyChange={(value) => {
@@ -296,6 +291,7 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
                   setMarkdownBusy(value);
                 }}
               />
+              </div>
             )}
           </section>
           {kind === "skin" && skin ? (
@@ -341,6 +337,10 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
             />
           </label>
         </fieldset>
+        <div className="editor-actions">
+          <Button variant="primary" busy={saving} disabled={markdownBusy || !namesValid}
+            onClick={() => void save()}>{t("assetEditor.submit")}</Button>
+        </div>
         {message ? (
           <p className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold">
             {message}

@@ -1,7 +1,11 @@
 "use client";
 
+import { FullscreenDialog } from "./ui/dialog";
+import { IconButton } from "./ui/icon-button";
+import type { IconName } from "./ui/icon";
+import { Button, Select } from "./ui/controls";
 import { createPortal } from "react-dom";
-import { memo, useMemo, ChangeEvent, ClipboardEvent, DragEvent, FormEvent, RefObject, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useId, memo, useMemo, ChangeEvent, ClipboardEvent, DragEvent, FormEvent, RefObject, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import Image from "next/image";
 import { PickerDialog, dialogBody, dialogFooter } from "./picker-dialog";
 import { useToolPreview } from "./use-tool-preview";
@@ -58,7 +62,8 @@ type MarkdownCommand =
   | "divider";
 
 type ToolsPlaygroundSharedProps = {
-  editorDescription?: string;
+  describedBy?: string;
+  labelledBy?: string;
   editorTitle?: string;
   onBusyChange?: (busy: boolean) => void;
   uploadSource?: string;
@@ -338,7 +343,19 @@ function usePlaygroundDraft(embedded: boolean, uploading: boolean, transfer: Ref
   return { snapshot, unsaved, editedAt, draftLoaded, saving, savedAt, draftConflict, draftLoadFailed, setDraftLoadRetry, saveDraft, keepLocalDraft, selectServerDraft };
 }
 
-function usePreviewPosition(setCursorPosition: (value: number) => void) {
+function selectionMarks(text: string, start: number, end: number) {
+  const before = text.slice(Math.max(0, start - 3), start);
+  const after = text.slice(end, end + 3);
+  const pair = (mark: string) => before.endsWith(mark) && after.startsWith(mark);
+  return {
+    bold: pair("**"),
+    italic: pair("*") && (!pair("**") || pair("***")),
+    strike: pair("~~"),
+    inlineCode: pair("`") && !pair("``"),
+  };
+}
+
+function usePreviewPosition(setCursorPosition: (value: [number, number]) => void) {
   const previewRef = useRef<HTMLElement | null>(null);
   const previewIndex = useRef<ReturnType<typeof indexMarkdownPreview> | null>(null);
   const sourceIndex = useRef<{ text: string; starts: number[] } | null>(null);
@@ -357,7 +374,7 @@ function usePreviewPosition(setCursorPosition: (value: number) => void) {
     if (previewPositionFrameRef.current !== null) window.cancelAnimationFrame(previewPositionFrameRef.current);
   }, []);
   function revealPreviewAtCursor(editor: HTMLTextAreaElement, pointerViewportY?: number) {
-    setCursorPosition(editor.selectionStart);
+    setCursorPosition([editor.selectionStart, editor.selectionEnd]);
     const preview = previewRef.current;
     if (!preview?.getClientRects().length) return;
     if (previewPositionFrameRef.current !== null) window.cancelAnimationFrame(previewPositionFrameRef.current);
@@ -531,7 +548,7 @@ function PlaygroundPreview({ text }: { text: string }) {
   return blocks.map(({ markdown, offset }, index) => <div data-line-offset={offset} key={index}><MemoMarkdown markdown={markdown} emptyText={t("tools.playground.empty")} /></div>);
 }
 
-function ToolsPlaygroundSession({ documentId, embedded = false, editorDescription, editorTitle, onBusyChange, onChange, uploadSource = "playground", value }: ToolsPlaygroundProps = {}) {
+function ToolsPlaygroundSession({ documentId, embedded = false, describedBy, labelledBy, editorTitle, onBusyChange, onChange, uploadSource = "playground", value }: ToolsPlaygroundProps = {}) {
   const { locale, t } = useI18n();
   const { token } = useAuthSnapshot();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -561,7 +578,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
   const [mediaInsertSession, setMediaInsertSession] = useState<MediaInsertSession | null>(null);
   const [uploading, setUploading] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [cursorPosition, setCursorPosition] = useState(0);
+  const [[cursorPosition, selectionEnd], setCursorPosition] = useState<[number, number]>([0, 0]);
   const activeDrawioFence = findDrawioFence(markdown, cursorPosition, cursorPosition);
   const replaceMarkdownState = useCallback((nextMarkdown: string) => {
     markdownRef.current = nextMarkdown;
@@ -584,7 +601,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
   const replaceSelection = useCallback((nextValue: string, selectionStart: number, selectionEnd = selectionStart) => {
     selectAfterChange(nextValue, selectionStart, selectionEnd);
     commitMarkdown(nextValue);
-    setCursorPosition(selectionStart);
+    setCursorPosition([selectionStart, selectionEnd]);
   }, [commitMarkdown, selectAfterChange]);
 
   const diagram = useDiagramEditor(markdown, replaceSelection, setEditorMessage);
@@ -606,24 +623,26 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
     controlledSessionRef.current = nextSession;
     if (markdownRef.current !== nextSession.markdown) replaceMarkdownState(nextSession.markdown);
     if (documentChanged) {
-      setCursorPosition(0);
+      setCursorPosition([0, 0]);
       setDrawioSession(null);
       setMediaInsertSession(null);
     }
   }, [documentId, embedded, replaceMarkdownState, setDrawioSession, value]);
-  useEffect(() => {
-    if (!isFullscreen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    function exitOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented && !(event.target instanceof Element && event.target.closest("dialog[open]"))) setIsFullscreen(false);
-    }
-    window.addEventListener("keydown", exitOnEscape);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", exitOnEscape);
-    };
-  }, [isFullscreen]);
+  const expand = useRef<HTMLButtonElement>(null);
+  const [fullscreenTitle, setFullscreenTitle] = useState("");
+  const selection = useRef<[number, number]>([0, 0]);
+  function toggleFullscreen() {
+    const field = textareaRef.current;
+    if (field) selection.current = [field.selectionStart, field.selectionEnd];
+    if (!isFullscreen) setFullscreenTitle((labelledBy && document.getElementById(labelledBy)?.textContent) ||
+      editorTitle || t("tools.playground.title"));
+    setIsFullscreen(!isFullscreen);
+    requestAnimationFrame(() => {
+      textareaRef.current?.setSelectionRange(...selection.current);
+      expand.current?.focus({ preventScroll: true });
+    });
+  }
+
   function applyCommand(command: MarkdownCommand) {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -663,6 +682,11 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
     }
 
     function wrapSelection(left: string, right: string, fallback: string) {
+      const marks = selectionMarks(markdown, start, end);
+      if (Object.hasOwn(marks, command) && marks[command as keyof typeof marks]) {
+        replaceSelection(before.slice(0, -left.length) + selected + after.slice(right.length), start - left.length, end - left.length);
+        return;
+      }
       const text = selected || fallback;
       const insertion = `${left}${text}${right}`;
       replaceSelection(before + insertion + after, start + left.length, start + left.length + text.length);
@@ -751,7 +775,6 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const files = Array.from(event.clipboardData.files);
     if (files.length === 0) return;
-    event.preventDefault();
     void uploadFiles(files);
   }
 
@@ -779,20 +802,17 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
     </div>
   );
 
-  return (
-    <main
-      className={isFullscreen
-        ? "fixed inset-0 z-[70] h-dvh min-h-0 overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
-        : embedded
-          ? "h-[min(70dvh,52rem)] min-h-[36rem] overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
-          : "min-h-screen bg-[var(--background)] text-[var(--foreground)] md:h-[calc(100dvh-4.5rem)] md:min-h-0 md:overflow-hidden"}
-    >
+  const Root = embedded ? "div" : "main";
+  const Subheading = embedded ? "h3" : "h2";
+  const content = (
+    <Root className={isFullscreen ? "h-full min-h-0"
+        : embedded ? "markdown-editor min-w-0" : "min-h-screen md:h-[calc(100dvh-4.5rem)]"}>
       <section className={`mx-auto flex h-full flex-col ${isFullscreen ? "max-w-none p-3 md:p-4" : embedded ? "max-w-none" : "max-w-7xl px-4 py-6"}`}>
         <div className={`flex shrink-0 flex-wrap justify-between gap-3 ${isFullscreen ? "mb-3 items-center" : "mb-4 items-end"}`}>
           <div className={isFullscreen ? "min-w-0" : undefined}>
             {!isFullscreen && !embedded ? <p className="text-sm font-semibold text-[var(--accent)]">{t("tools.playground.kicker")}</p> : null}
-            {!embedded || isFullscreen || editorTitle ? <h1 className={`${isFullscreen ? "truncate text-lg" : "text-2xl"} font-bold`}>{editorTitle || t("tools.playground.title")}</h1> : null}
-            {!isFullscreen && editorDescription ? <p className="mt-1 max-w-4xl text-sm leading-6 text-[var(--muted)]">{editorDescription}</p> : null}
+            {isFullscreen ? <h2 className="truncate text-lg font-bold">{fullscreenTitle}</h2>
+              : !embedded && <h1>{editorTitle || t("tools.playground.title")}</h1>}
             {!isFullscreen && !embedded ? (
               <>
                 <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("tools.playground.description")}</p>
@@ -802,17 +822,11 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {!embedded ? <button className="button-primary focus-ring" disabled={!draftLoaded || saving || uploading || Boolean(draftConflict)} type="button" onClick={() => void saveDraft()}>
-              {saving ? t("tools.playground.saving") : uploading ? t("tools.playground.uploading") : t("common.save")}
-            </button> : null}
-            <button
-              aria-pressed={isFullscreen}
-              className="button-secondary focus-ring"
-              type="button"
-              onClick={() => setIsFullscreen((current) => !current)}
-            >
-              {t(isFullscreen ? "tools.playground.exitFullscreen" : "tools.playground.enterFullscreen")}
-            </button>
+            {!embedded && <Button variant="primary" disabled={!draftLoaded || saving || uploading || Boolean(draftConflict)}
+              busy={saving} onClick={() => void saveDraft()}>{t("common.save")}</Button>}
+            <IconButton ref={expand} icon={isFullscreen ? "collapse" : "expand"} pressed={isFullscreen}
+              label={t(isFullscreen ? "tools.playground.exitFullscreen" : "tools.playground.enterFullscreen")}
+              onClick={toggleFullscreen} />
           </div>
           <div className="w-full md:hidden">{viewModeSwitch}</div>
         </div>
@@ -843,10 +857,10 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
 
         <div className={`grid min-w-0 grid-cols-1 gap-4 md:min-h-0 md:flex-1 md:grid-cols-2 ${isFullscreen ? "min-h-0 flex-1" : "min-h-[28rem]"}`}>
           <section
-            className={`${viewMode === "preview" ? "hidden md:flex" : "flex"} surface flex-col overflow-hidden rounded-lg [contain:layout_paint] md:min-h-0 ${isFullscreen ? "min-h-0" : "min-h-[28rem]"}`}
+            className={`${viewMode === "preview" ? "hidden md:flex" : "flex"} surface min-w-0 flex-col rounded-lg md:min-h-0 ${isFullscreen ? "min-h-0" : "min-h-[28rem]"}`}
           >
             <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
-              <h2 className="font-bold">{t("tools.playground.editorTitle")}</h2>
+              <Subheading className="text-sm font-semibold">{t("tools.playground.editorTitle")}</Subheading>
               <span className="text-xs font-semibold text-[var(--muted)]">
                 {t("tools.playground.charCount", { count: markdown.length })}
               </span>
@@ -854,6 +868,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
             <fieldset className="flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0" disabled={!draftLoaded}>
             <MarkdownToolbar
               message={editorMessage}
+              marks={selectionMarks(markdown, cursorPosition, selectionEnd)}
               onCommand={applyCommand}
               onHeading={applyHeading}
               onInsertDrawio={openDrawioEditor}
@@ -894,8 +909,16 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
             ) : null}
             <textarea
               ref={textareaRef}
-              aria-label={editorTitle || t("tools.playground.editorTitle")}
-              className="m-1 min-h-0 flex-1 resize-none bg-transparent p-3 font-mono text-sm leading-6"
+              aria-labelledby={labelledBy} aria-describedby={describedBy}
+              aria-label={labelledBy ? undefined : editorTitle || t("tools.playground.editorTitle")}
+              onKeyDown={event => {
+                if (!(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing || event.altKey || event.shiftKey) return;
+                const key = event.key.toLowerCase();
+                if (key !== "b" && key !== "i") return;
+                event.preventDefault();
+                applyCommand(key === "b" ? "bold" : "italic");
+              }}
+              className="m-2 min-h-32 flex-1 resize-none bg-transparent p-3 font-mono text-sm leading-6"
               spellCheck={false}
               value={markdown}
               onChange={(event) => { commitMarkdown(event.target.value); revealPreviewAtCursor(event.currentTarget); }}
@@ -910,10 +933,10 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
           </section>
 
           <section
-            className={`${viewMode === "edit" ? "hidden md:flex" : "flex"} surface flex-col overflow-hidden rounded-lg [contain:layout_paint] md:min-h-0 ${isFullscreen ? "min-h-0" : "min-h-[28rem]"}`}
+            className={`${viewMode === "edit" ? "hidden md:flex" : "flex"} surface min-w-0 flex-col rounded-lg md:min-h-0 ${isFullscreen ? "min-h-0" : "min-h-[28rem]"}`}
           >
             <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
-              <h2 className="font-bold">{t("tools.playground.previewTitle")}</h2>
+              <Subheading className="text-sm font-semibold">{t("tools.playground.previewTitle")}</Subheading>
               <span className="text-xs font-semibold text-[var(--muted)]">{t("tools.playground.safeRender")}</span>
             </div>
             <article ref={previewRef} className="markdown-preview min-h-0 flex-1 overflow-auto p-4">
@@ -938,12 +961,15 @@ function ToolsPlaygroundSession({ documentId, embedded = false, editorDescriptio
           onInsert={insertMediaSyntax}
         />, document.body
       ) : null}
-    </main>
+    </Root>
   );
+  return <FullscreenDialog open={isFullscreen} className="markdown-fullscreen" aria-label={fullscreenTitle}
+    onDismiss={toggleFullscreen}>{content}</FullscreenDialog>;
 }
 
 
 function MarkdownToolbar({
+  marks,
   message,
   onCommand,
   onHeading,
@@ -953,6 +979,7 @@ function MarkdownToolbar({
   onUploadBlueprint,
 }: {
   message: string;
+  marks: Partial<Record<MarkdownCommand, boolean>>;
   onCommand: (command: MarkdownCommand) => void;
   onHeading: (event: ChangeEvent<HTMLSelectElement>) => void;
   onInsertDrawio: () => void;
@@ -961,52 +988,57 @@ function MarkdownToolbar({
   onUploadBlueprint: () => void;
 }) {
   const { t } = useI18n();
-  const buttons: Array<{ command: MarkdownCommand; label: string; title: string }> = [
-    { command: "bold", label: "B", title: t("tools.playground.toolbarBold") },
-    { command: "italic", label: "I", title: t("tools.playground.toolbarItalic") },
-    { command: "strike", label: "S", title: t("tools.playground.toolbarStrike") },
-    { command: "quote", label: ">", title: t("tools.playground.toolbarQuote") },
-    { command: "unorderedList", label: "-", title: t("tools.playground.toolbarList") },
-    { command: "orderedList", label: "1.", title: t("tools.playground.toolbarOrderedList") },
-    { command: "inlineCode", label: "<>", title: t("tools.playground.toolbarInlineCode") },
-    { command: "codeBlock", label: "{ }", title: t("tools.playground.toolbarCodeBlock") },
-    { command: "table", label: t("tools.playground.toolbarTable"), title: t("tools.playground.toolbarTable") },
-    { command: "divider", label: "---", title: t("tools.playground.toolbarDivider") },
+  const [expanded, setExpanded] = useState(false);
+  const [active, setActive] = useState(0);
+  const more = useRef<HTMLButtonElement>(null);
+  const extraId = useId();
+  const actions: [MarkdownCommand, IconName, string, string?][] = [
+    ["bold", "bold", "toolbarBold", "B"], ["italic", "italic", "toolbarItalic", "I"],
+    ["strike", "strike", "toolbarStrike"], ["quote", "quote", "toolbarQuote"],
+    ["unorderedList", "list", "toolbarList"], ["orderedList", "orderedList", "toolbarOrderedList"],
+    ["inlineCode", "code", "toolbarInlineCode"], ["codeBlock", "codeBlock", "toolbarCodeBlock"],
+    ["table", "grid", "toolbarTable"], ["divider", "divider", "toolbarDivider"],
   ];
-
-  return (
-    <div className="border-b border-[var(--line)] bg-[var(--panel-subtle)] text-[var(--foreground)]">
-      <div className="flex flex-wrap items-center gap-1 p-1">
-        {buttons.slice(0, 3).map((button) => (
-          <ToolbarButton key={button.command} label={button.label} title={button.title} onClick={() => onCommand(button.command)} />
-        ))}
-        <select
-          aria-label={t("tools.playground.toolbarHeading")}
-          className="h-11 rounded-lg bg-[var(--panel-subtle)] px-3 text-sm font-semibold"
-          defaultValue=""
-          title={t("tools.playground.toolbarHeading")}
-          onChange={onHeading}
-        >
-          <option className="text-black" value="">
-            H#
-          </option>
-          {[1, 2, 3, 4, 5, 6].map((level) => (
-            <option key={level} className="text-black" value={level}>
-              H{level} {t(`tools.playground.heading${level}`)}
-            </option>
-          ))}
-        </select>
-        {buttons.slice(3).map((button) => (
-          <ToolbarButton key={button.command} label={button.label} title={button.title} onClick={() => onCommand(button.command)} />
-        ))}
-        <IconSyntaxSelect onInsertIcon={onInsertIcon} />
-        <MediaSyntaxSelect onInsertMedia={onInsertMedia} />
-        <ToolbarButton label="IO" title={t("tools.playground.toolbarDrawio")} onClick={onInsertDrawio} />
-        <ToolbarButton label="BL" title={t("tools.playground.toolbarBlueprint")} onClick={onUploadBlueprint} />
-        {message ? <span className="px-3 text-xs font-semibold text-[var(--on-accent)]" role="status">{message}</span> : null}
-      </div>
+  function move(event: React.KeyboardEvent<HTMLDivElement>) {
+    const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+    const current = buttons.indexOf(event.target as HTMLButtonElement);
+    if (current < 0) return;
+    const next = { ArrowLeft: (current + buttons.length - 1) % buttons.length,
+      ArrowRight: (current + 1) % buttons.length, Home: 0, End: buttons.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setActive(next);
+    buttons[next]?.focus();
+  }
+  return <div className="markdown-toolbar" onKeyDown={event => {
+    if (event.key !== "Escape" || !expanded || event.defaultPrevented) return;
+    event.preventDefault();
+    setExpanded(false);
+    more.current?.focus();
+  }}>
+    <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label={t("editorFlow.formatTools")} onKeyDown={move}>
+      {actions.map(([command, icon, name, key], index) => <IconButton key={command} icon={icon}
+        pressed={marks[command]} label={t("tools.playground." + name)} tabIndex={active === index ? 0 : -1}
+        tooltip={key && "Ctrl / ⌘ + " + key} aria-keyshortcuts={key && `Control+${key} Meta+${key}`}
+        onMouseDown={event => event.preventDefault()} onClick={() => { setActive(index); onCommand(command); }} />)}
     </div>
-  );
+    <Select aria-label={t("tools.playground.toolbarHeading")} density="compact" className="markdown-heading-select"
+      defaultValue="" onChange={onHeading}>
+      <option value="">H#</option>
+      {[1, 2, 3, 4, 5, 6].map(level => <option key={level} value={level}>
+        H{level} {t(`tools.playground.heading${level}`)}
+      </option>)}
+    </Select>
+    <IconButton icon="more" ref={more} controls={extraId} expanded={expanded} label={t("editorFlow.moreTools")}
+      onClick={() => setExpanded(value => !value)} />
+    <div hidden={!expanded} id={extraId} className="markdown-extras">
+      <IconSyntaxSelect onInsertIcon={onInsertIcon} />
+      <MediaSyntaxSelect onInsertMedia={onInsertMedia} />
+      <IconButton icon="diagram" label={t("tools.playground.toolbarDrawio")} onClick={onInsertDrawio} />
+      <IconButton icon="cube" label={t("tools.playground.toolbarBlueprint")} onClick={onUploadBlueprint} />
+    </div>
+    {message && <span className="text-xs font-semibold" role="status">{message}</span>}
+  </div>;
 }
 
 function MediaSyntaxSelect({ onInsertMedia }: { onInsertMedia: (preset: MediaPreset) => void }) {
@@ -1014,7 +1046,7 @@ function MediaSyntaxSelect({ onInsertMedia }: { onInsertMedia: (preset: MediaPre
   return (
     <select
       aria-label={t("tools.playground.toolbarMedia")}
-      className="h-11 rounded-lg bg-[var(--panel-subtle)] px-3 text-sm font-semibold"
+      className="field max-w-full flex-1"
       defaultValue=""
       title={t("tools.playground.toolbarMedia")}
       onChange={(event) => {
@@ -1023,11 +1055,11 @@ function MediaSyntaxSelect({ onInsertMedia }: { onInsertMedia: (preset: MediaPre
         if (preset) onInsertMedia(preset);
       }}
     >
-      <option className="text-black" value="">
+      <option value="">
         {t("tools.playground.mediaMenu")}
       </option>
       {mediaPresets.map((preset) => (
-        <option key={preset.id} className="text-black" value={preset.id}>
+        <option key={preset.id} value={preset.id}>
           {t(preset.labelKey)}
         </option>
       ))}
@@ -1053,14 +1085,20 @@ function IconSyntaxSelect({ onInsertIcon }: { onInsertIcon: (template: string) =
   }
 
   return (
-    <details ref={detailsRef} className="relative">
+    <details ref={detailsRef} className="relative" onKeyDown={event => {
+      if (event.key === "Escape" && event.currentTarget.open) {
+        event.preventDefault();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }
+    }}>
       <summary
-        className="flex h-11 cursor-pointer list-none items-center bg-[var(--accent)] px-3 text-sm font-bold text-[var(--on-accent)] hover:bg-[var(--accent-strong)]"
+        className="button-secondary list-none"
         title={t("tools.playground.toolbarIcon")}
       >
         {t("tools.playground.iconMenu")}
       </summary>
-      <div className="absolute left-0 top-full z-40 max-h-[min(32rem,70vh)] w-72 overflow-y-auto rounded-b-lg border border-[var(--line)] bg-[var(--panel)] p-2 text-[var(--foreground)] shadow-xl">
+      <div className="absolute left-0 top-full z-40 max-h-[min(32rem,70vh)] w-64 max-w-[70vw] overflow-y-auto rounded-xl border border-[var(--line)] bg-[var(--floating)] p-2 text-[var(--foreground)] shadow-[var(--shadow-floating)]">
         <IconPresetGroup label={t("tools.playground.adaptiveIcons")} presets={iconPresets.adaptive} onInsert={insert} />
         <IconPresetGroup label={t("tools.playground.singleIcons")} presets={iconPresets.single} onInsert={insert} />
       </div>
@@ -1097,21 +1135,6 @@ function IconPresetGroup({
         </button>
       ))}
     </section>
-  );
-}
-
-function ToolbarButton({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
-  return (
-    <button
-      className="h-11 min-w-11 rounded-lg px-3 text-sm font-semibold hover:bg-[var(--panel)]"
-      aria-label={title}
-      title={title}
-      type="button"
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-    >
-      {label}
-    </button>
   );
 }
 

@@ -171,6 +171,12 @@ test("a draft sends only the selected diagram to the preview provider after a us
     assert.equal(await received.getAttribute("data-diagram"), first);
     assert.equal(providerRequests, 1, "unchanged code retains the same authorized iframe");
 
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Fullscreen editor" }).and(page.locator(":focus")).waitFor();
+    assert.equal(await received.getAttribute("data-diagram"), first);
+    assert.equal(providerRequests, 1, "leaving fullscreen must keep the same authorized iframe");
+
     await editor.fill(fence(second));
     await preview.waitFor();
     assert.equal(await frame.count(), 0, "permission for the old diagram survived an edit");
@@ -192,6 +198,7 @@ test("FP021 FP059 draw.io accepts only the current iframe and maps the actual UI
     await page.goto(`${fixture.origin}/tools/playground`);
     const editor = page.locator('textarea[spellcheck="false"]');
     await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('textarea[spellcheck="false"]')?.value === "Original diagram document");
+    await page.getByRole("button", { name: "More tools" }).click();
     await page.getByRole("button", { name: "Edit / insert draw.io diagram", exact: true }).click();
     const frame = page.locator('iframe[title="draw.io visual editor"]');
     assert.equal(await frame.count(), 0);

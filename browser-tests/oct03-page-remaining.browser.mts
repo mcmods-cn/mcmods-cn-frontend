@@ -183,9 +183,9 @@ test("FP053 catalog editors reject unread snapshots and preserve per-content-lan
       assert.equal(await page.getByRole("button",{name:"Save",exact:true}).first().count(),0);assert.equal(writes.length,0);
       failed=false;await page.getByRole("button",{name:"Retry",exact:true}).click();
       const name=page.getByRole("textbox",{name:"Localized name",exact:true});await name.fill("Unsaved English manual title");
-      const languages=page.getByRole("group",{name:"Content language being edited",exact:true});
-      await languages.getByRole("button",{name:"简体中文",exact:true}).click();assert.equal(await name.inputValue(),"中文原文");await name.fill("未保存中文手工标题");
-      await languages.getByRole("button",{name:"English (US)",exact:true}).click();assert.equal(await name.inputValue(),"Unsaved English manual title");
+      const languages=page.getByRole("tablist",{name:"Content language being edited",exact:true});
+      await languages.getByRole("tab",{name:/^简体中文/}).click();assert.equal(await name.inputValue(),"中文原文");await name.fill("未保存中文手工标题");
+      await languages.getByRole("tab",{name:/^English/}).click();assert.equal(await name.inputValue(),"Unsaved English manual title");
       await page.getByRole("combobox",{name:"Language",exact:true}).selectOption("zh-CN");
       await page.waitForFunction(()=>document.documentElement.lang==="zh-CN");
       const translatedName=page.getByRole("textbox",{name:"本地化名称",exact:true});assert.equal(await translatedName.inputValue(),"Unsaved English manual title");assert.equal(reads,2);
@@ -276,7 +276,7 @@ test("FP013 a failed simple-project icon upload releases every native crop objec
   let tickets=0;
   const browser=await controlled(({path})=>{
     if(path==="/api/v1/creator-roles")return {data:{items:[]}};
-    if(path==="/api/v1/users/me/oss/uploads/presign"){tickets++;return {status:503,error:"Controlled icon ticket failure"};}
+    if(path==="/api/v1/users/me/oss/uploads/presign"){tickets++;return {status:503,code:"OSS_STORAGE_DISABLED",error:"Controlled icon ticket failure"};}
   });
   try{
     const {page}=browser;
@@ -286,10 +286,21 @@ test("FP013 a failed simple-project icon upload releases every native crop objec
     });
     await page.goto(`${fixture.origin}/plugins/new`);
     const png=await page.evaluate(()=>{const canvas=document.createElement("canvas");canvas.width=256;canvas.height=256;canvas.getContext("2d")!.fillRect(0,0,256,256);return canvas.toDataURL("image/png").split(",")[1];});
-    await page.locator('input[type="file"][accept="image/*"]').first().setInputFiles({name:"synthetic-icon.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
+    await page.locator('.editor-icon input[type="file"]').setInputFiles({name:"synthetic-icon.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
     const dialog=page.getByRole("dialog");await dialog.getByRole("button",{name:"Crop and upload",exact:true}).click();
-    await page.getByText("Controlled icon ticket failure",{exact:true}).waitFor();assert.equal(tickets,1);
-    const urls=await page.evaluate(()=>Reflect.get(window,"__cropURLs") as {made:string[];released:string[]});assert.ok(urls.made.length>=2,"source and cropped output both use native object URLs");assert.deepEqual([...new Set(urls.released)].sort(),[...new Set(urls.made)].sort());
+    await page.locator(".editor-icon [role=alert]").filter({hasText:"Image storage is off"}).waitFor();
+    assert.equal(tickets,1);
+    const urls = () => page.evaluate(() => Reflect.get(window,"__cropURLs") as {made:string[];released:string[]});
+    const retained = await urls();
+    assert.equal(retained.made.length - retained.released.length, 1);
+    assert.equal(await page.locator(".editor-icon img").evaluate(node => (node as HTMLImageElement).naturalWidth), 128);
+    await page.getByRole("button", {name:"Discard this upload"}).click();
+    await page.waitForFunction(() => {
+      const state = Reflect.get(window, "__cropURLs");
+      return state.released.length === state.made.length;
+    });
+    const after = await urls();
+    assert.deepEqual(after.released.sort(), after.made.sort());
     assert.equal(await dialog.count(),0);
   }finally{await browser.close();}
 });

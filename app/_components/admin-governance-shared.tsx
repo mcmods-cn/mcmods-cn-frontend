@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminPanelHeading } from "./admin-navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 import { apiRequest } from "../_lib/api";
@@ -53,7 +54,7 @@ export function PanelHeader({
 }) {
   return (
     <header>
-      <h2 className="text-2xl font-black">{title}</h2>
+      <AdminPanelHeading className="text-2xl font-semibold">{title}</AdminPanelHeading>
       {description ? (
         <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--muted)]">
           {description}

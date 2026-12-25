@@ -58,27 +58,21 @@ export function reconcileConditions({ modIds, relationshipGroups, compatibilitie
   };
 }
 
-export function modErrorField(message: string, field?: unknown) {
-  const text = typeof field === "string" ? field : message;
-  const indexed = /(?:modIds|links|relationshipGroups)\[\d+\]/i.exec(text);
-  if (indexed) return indexed[0];
-  const patterns: Array<[RegExp, string]> = [
-    [/site[ _-]?id|站内\s*ID/i, "siteId"],
-    [/github/i, "githubProjectPath"],
-    [/mod[ _-]?id/i, "modIds[0]"],
-    [/primary.?name|主名称/i, "primaryName"],
-    [/summary|简介/i, "summary"],
-    [/localiz|secondary.?name/i, "secondaryName"],
-    [/abbreviation|缩写/i, "abbreviation"],
-    [/link|链接/i, "links"],
-    [/compatib|loader|兼容/i, "compatibilities"],
-    [/author|creator|作者/i, "authors"],
-    [/relationship|关联/i, "relationshipGroups"],
-    [/gallery|图库/i, "galleryImages"],
-    [/changeReason/i, "changeReason"],
-    [/icon|图标/i, "iconUrl"],
-  ];
-  return patterns.find(([pattern]) => pattern.test(text))?.[1] || "";
+const projectFields = new Set([
+  "siteId", "modIds", "primaryName", "secondaryName", "summary", "abbreviation", "iconUrl", "githubProjectPath",
+  "authors", "links", "galleryImages", "compatibilities", "relationshipGroups", "changeReason", "bodyMarkdown",
+]);
+
+// Only the structured field path is authoritative. The message may be arbitrary provider prose.
+export function modErrorField(_message: string, field?: unknown, index?: unknown) {
+  if (typeof field !== "string") return "";
+  if (field === "localizations") return "secondaryName";
+  const indexed = /^(modIds|links|relationshipGroups)(?:\[(\d+)\])?(?:\.[a-zA-Z]+)?$/.exec(field);
+  if (indexed) {
+    const row = indexed[2] === undefined ? index : Number(indexed[2]);
+    return typeof row === "number" && Number.isSafeInteger(row) && row >= 0 ? indexed[1] + "[" + row + "]" : indexed[1];
+  }
+  return projectFields.has(field) ? field : "";
 }
 
 export function submissionKey(previous: { body: string; key: string } | undefined, body: string) {

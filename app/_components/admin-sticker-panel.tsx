@@ -1,10 +1,13 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAdminDirty } from "./admin-navigation";
 import { API_BASE_URL, apiRequest } from "../_lib/api";
-import { useI18n } from "../_lib/i18n-provider";
+import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
+import { IconButton } from "./ui/icon-button";
+import { Button } from "./ui/controls";
+import { supportedLocales, useI18n, type Locale } from "../_lib/i18n-provider";
 import { uploadBoundFile } from "../_lib/oss-upload";
 import { publicAPIURL } from "../_lib/deployment-env.mts";
 import { validStickerImage, type StickerLimits } from "../_lib/sticker-preflight.mts";
@@ -258,17 +261,14 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
 
   return (
     <section className="grid min-w-0 grid-cols-1 gap-5 [overflow-wrap:anywhere]">
-      <header>
-        <h1 className="text-3xl font-black">{t("admin.stickers.title")}</h1>
-        <p className="mt-2 text-[var(--muted)]">{t("admin.stickers.description")}</p>
-      </header>
-      {message ? <p role="status" className="rounded-lg border border-[var(--line)] p-3 font-bold">{message}</p> : null}
+      <p className="text-sm text-[var(--muted)]">{t("admin.stickers.description")}</p>
+      {message ? <p role="status" className="rounded-lg border border-[var(--line)] p-3 font-medium">{message}</p> : null}
       {readError && <div role="alert">{readError} <button className="button-secondary focus-ring" onClick={() => void load()}>{t("admin.flow.retryRead")}</button></div>}
       {loading && <p role="status">{t("common.loading")}</p>}
       <fieldset disabled={busy || loading || !!readError} className="grid min-w-0 grid-cols-1 gap-5">
       <div className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <form className="surface grid min-w-0 grid-cols-1 gap-3 p-5" onSubmit={createPack}>
-          <h2 className="text-xl font-black">{t("admin.stickers.createPack")}</h2>
+          <h2 className="text-lg font-semibold">{t("admin.stickers.createPack")}</h2>
           <input
             className="field font-mono"
             pattern="[a-z0-9][a-z0-9_\-]*"
@@ -279,13 +279,11 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
             onChange={(event) => setPackCode(event.target.value.toLowerCase())}
           />
           <TranslationFields locales={data.locales} names={packNames} onChange={setPackNames} />
-          <button className="button-primary focus-ring" disabled={busy} type="submit">
-            {t("common.create")}
-          </button>
+          <Button variant="primary" type="submit" busy={busy}>{t("common.create")}</Button>
         </form>
 
         {canUploadImages && <form className="surface grid min-w-0 grid-cols-1 gap-3 p-5" onSubmit={createSticker}>
-          <h2 className="text-xl font-black">{t("admin.stickers.createSticker")}</h2>
+          <h2 className="text-lg font-semibold">{t("admin.stickers.createSticker")}</h2>
           <select className="field" aria-label={t("admin.stickers.selectPack")} required value={selectedPack} onChange={(event) => setSelectedPack(event.target.value)}>
             <option value="">{t("admin.stickers.selectPack")}</option>
             {data.packs.map((pack) => (
@@ -309,11 +307,9 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
             type="file"
             onChange={(event) => setImage(event.target.files?.[0] ?? null)}
           />
-          {preview && preview.file === image && <img className="h-16 w-16 object-contain" alt={image.name} src={preview.url} />}
+          {preview && preview.file === image && <img width={64} height={64} className="h-16 w-16 object-contain" alt={image.name} src={preview.url} />}
           <TranslationFields locales={data.locales} names={stickerNames} onChange={setStickerNames} />
-          <button className="button-primary focus-ring" disabled={busy || !selectedPack || !image} type="submit">
-            {t("common.create")}
-          </button>
+          <Button variant="primary" type="submit" busy={busy}>{t("common.create")}</Button>
         </form>}
       </div>
 
@@ -325,18 +321,14 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
           }}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl font-black">{localizedStickerName(pack.translations, locale, pack.code)}</h2>
+                <h2 className="text-lg font-semibold">{localizedStickerName(pack.translations, locale, pack.code)}</h2>
                 <code>{pack.code}</code>
               </div>
               <div className="flex gap-2">
-                <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={() => void togglePack(pack)}>
-                  {pack.status === "active" ? t("admin.stickers.disable") : t("admin.stickers.enable")}
-                </button>
-                {pack.stickers.length === 0 ? (
-                  <button className="button-secondary focus-ring text-[var(--danger)]" disabled={busy} type="button" onClick={() => void deletePack(pack)}>
-                    {t("common.delete")}
-                  </button>
-                ) : null}
+                <IconButton icon="power" label={t(pack.status === "active" ? "admin.stickers.disable" : "admin.stickers.enable") + " · " + pack.code}
+                  disabled={busy} pressed={pack.status === "active"} onClick={() => void togglePack(pack)} />
+                {!pack.stickers.length && <IconButton icon="trash" tone="danger" disabled={busy}
+                  label={t("common.delete") + " · " + pack.code} onClick={() => void deletePack(pack)} />}
               </div>
             </div>
             <PackEditor busy={busy} locales={data.locales} pack={pack} onSave={savePack} />
@@ -347,22 +339,22 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
             {(expanded.includes(pack.code) || edited.some(key => key.startsWith(pack.code + ":"))) &&
               <div className={expanded.includes(pack.code) ? "mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" : "hidden"}>
               {pack.stickers.map((sticker) => (
-                <div className="rounded-lg border border-[var(--line)] p-3 text-center" key={sticker.code}>
+                <div className="min-w-0 rounded-lg border border-[var(--line)] p-3 text-center" key={sticker.code}>
                   <img
                     alt={localizedStickerName(sticker.translations, locale, sticker.code)}
                     className="mx-auto h-16 max-w-full object-contain"
                     width={sticker.width || 64} height={sticker.height || 64} loading="lazy"
                     src={publicAPIURL(`/api/v1/oss/files/${encodeURIComponent(sticker.imageFileId)}/content`, API_BASE_URL)}
                   />
-                  <p className="mt-2 truncate font-bold">{localizedStickerName(sticker.translations, locale, sticker.code)}</p>
+                  <p className="mt-2 truncate font-medium">{localizedStickerName(sticker.translations, locale, sticker.code)}</p>
                   <code className="text-xs">{sticker.code}</code>
                   <StickerEditor canUploadImages={canUploadImages} busy={busy} locales={data.locales} pack={pack} sticker={sticker} onSave={saveSticker} />
-                  <button className="mt-2 block w-full text-sm font-bold text-[var(--accent)]" disabled={busy} type="button" onClick={() => void toggleSticker(pack, sticker)}>
-                    {sticker.status === "active" ? t("admin.stickers.disable") : t("admin.stickers.enable")}
-                  </button>
-                  <button className="mt-1 block w-full text-sm font-bold text-[var(--danger)]" disabled={busy} type="button" onClick={() => void deleteSticker(pack, sticker)}>
-                    {t("common.delete")}
-                  </button>
+                  <div className="mt-2 flex justify-center gap-2">
+                    <IconButton icon="power" label={t(sticker.status === "active" ? "admin.stickers.disable" : "admin.stickers.enable") + " · " + sticker.code}
+                      disabled={busy} pressed={sticker.status === "active"} onClick={() => void toggleSticker(pack, sticker)} />
+                    <IconButton icon="trash" tone="danger" disabled={busy}
+                      label={t("common.delete") + " · " + sticker.code} onClick={() => void deleteSticker(pack, sticker)} />
+                  </div>
                 </div>
               ))}
             </div>}
@@ -387,9 +379,9 @@ function PackEditor({ busy, locales, pack, onSave }: PackEditorProps) {
   const [opened, setOpened] = useState(false);
   return (
     <details onToggle={event => { if (event.currentTarget.open) setOpened(true); }} className="mt-4 rounded-lg border border-[var(--line)] p-3 text-left">
-      <summary className="cursor-pointer font-bold">{t("common.edit")}</summary>
+      <summary className="cursor-pointer font-medium">{t("common.edit")}</summary>
       {opened && <form
-        className="mt-3 grid gap-3"
+        className="mt-3 grid min-w-0 grid-cols-1 gap-3"
         data-sticker-editor={pack.code}
         key={`${pack.code}:${pack.sortOrder}:${JSON.stringify(pack.translations)}`}
         onSubmit={(event) => {
@@ -397,11 +389,11 @@ function PackEditor({ busy, locales, pack, onSave }: PackEditorProps) {
           void onSave(pack, event.currentTarget);
         }}
       >
-        <label className="font-bold">
+        <label className="font-medium">
           {t("admin.stickers.sortOrder")}
           <input className="field mt-1" defaultValue={pack.sortOrder} name="sortOrder" type="number" />
         </label>
-        <UncontrolledTranslationFields locales={locales} names={pack.translations} />
+        <SavedTranslations locales={locales} names={pack.translations} />
         <button className="button-primary focus-ring justify-self-start" disabled={busy} type="submit">
           {t("common.save")}
         </button>
@@ -424,9 +416,9 @@ function StickerEditor({ canUploadImages, busy, locales, pack, sticker, onSave }
   const [opened, setOpened] = useState(false);
   return (
     <details onToggle={event => { if (event.currentTarget.open) setOpened(true); }} className="mt-3 rounded-lg border border-[var(--line)] p-2 text-left">
-      <summary className="cursor-pointer text-sm font-bold">{t("common.edit")}</summary>
+      <summary className="cursor-pointer text-sm font-medium">{t("common.edit")}</summary>
       {opened && <form
-        className="mt-3 grid gap-2"
+        className="mt-3 grid min-w-0 grid-cols-1 gap-2"
         data-sticker-editor={pack.code + ":" + sticker.code}
         key={`${sticker.code}:${sticker.sortOrder}:${sticker.checksum}:${JSON.stringify(sticker.translations)}`}
         onSubmit={(event) => {
@@ -434,15 +426,15 @@ function StickerEditor({ canUploadImages, busy, locales, pack, sticker, onSave }
           void onSave(pack, sticker, event.currentTarget);
         }}
       >
-        <label className="text-sm font-bold">
+        <label className="text-sm font-medium">
           {t("admin.stickers.sortOrder")}
           <input className="field mt-1" defaultValue={sticker.sortOrder} name="sortOrder" type="number" />
         </label>
-        {canUploadImages && <label className="text-sm font-bold">
+        {canUploadImages && <label className="text-sm font-medium">
           {t("admin.stickers.replaceImage")}
           <input accept="image/png,image/gif" className="field mt-1" name="image" type="file" />
         </label>}
-        <UncontrolledTranslationFields locales={locales} names={sticker.translations} />
+        <SavedTranslations locales={locales} names={sticker.translations} />
         <button className="button-primary focus-ring" disabled={busy} type="submit">
           {t("common.save")}
         </button>
@@ -451,17 +443,9 @@ function StickerEditor({ canUploadImages, busy, locales, pack, sticker, onSave }
   );
 }
 
-function UncontrolledTranslationFields({ locales, names }: { locales: string[]; names: Record<string, string> }) {
-  return (
-    <div className="grid gap-2 sm:grid-cols-2">
-      {locales.map((locale) => (
-        <label className="text-sm font-bold" key={locale}>
-          {locale}
-          <input className="field mt-1" defaultValue={names[locale] || ""} maxLength={80} name={`name:${locale}`} required />
-        </label>
-      ))}
-    </div>
-  );
+function SavedTranslations({ locales, names }: { locales: string[]; names: Record<string, string> }) {
+  const [draft, setDraft] = useState(names);
+  return <TranslationFields locales={locales} names={draft} onChange={setDraft} />;
 }
 
 type TranslationFieldsProps = {
@@ -471,22 +455,42 @@ type TranslationFieldsProps = {
 };
 
 function TranslationFields({ locales, names, onChange }: TranslationFieldsProps) {
-  return (
-    <div className="grid gap-2 sm:grid-cols-2">
-      {locales.map((locale) => (
-        <label className="text-sm font-bold" key={locale}>
-          {locale}
-          <input
-            className="field mt-1"
-            maxLength={80}
-            required
-            value={names[locale] || ""}
-            onChange={(event) => onChange({ ...names, [locale]: event.target.value })}
-          />
-        </label>
-      ))}
-    </div>
-  );
+  const { t, locale } = useI18n();
+  const id = useId();
+  const [current, setCurrent] = useState<Locale>(locale);
+  const [attempted, setAttempted] = useState(false);
+  const tabs = supportedLocales.filter(item => locales.includes(item.code)).map(item => {
+    const complete = Boolean(names[item.code]?.trim());
+    return { ...item, complete, error: attempted && !complete ? t("editorFlow.missingName", { language: item.label }) : undefined };
+  });
+  const active = tabs.find(item => item.code === current) ?? tabs[0];
+  if (!active) return null;
+  const missing = tabs.find(item => !item.complete);
+  const invalid = missing ? t("editorFlow.missingName", { language: missing.label }) : "";
+  return <div className="min-w-0">
+    <CompactLocaleTabs locales={tabs} panelId={id} value={active.code} onChange={setCurrent} defaultLocale="zh-CN"
+      label={t("admin.displayName")}>
+      <label className="grid gap-1 text-sm font-medium">
+        {t("admin.displayName")} · {active.label}
+        <input className="field" required maxLength={80} autoComplete="off" lang={active.code}
+          name={`name:${active.code}`} value={names[active.code] ?? ""}
+          ref={node => { node?.setCustomValidity(invalid); }}
+          aria-invalid={!!active.error} aria-describedby={active.error ? id + "-error" : undefined}
+          onChange={event => onChange({ ...names, [active.code]: event.target.value })}
+          onInvalid={event => {
+            if (!missing) return;
+            const input = event.currentTarget;
+            event.preventDefault();
+            setAttempted(true);
+            setCurrent(missing.code);
+            if (input.form?.querySelector(":invalid") === input) requestAnimationFrame(() => input.focus());
+          }} />
+      </label>
+      {active.error && <p className="editor-error" id={id + "-error"} role="alert">{active.error}</p>}
+    </CompactLocaleTabs>
+    {tabs.filter(item => item.code !== active.code).map(item =>
+      <input key={item.code} type="hidden" name={`name:${item.code}`} value={names[item.code] ?? ""} />)}
+  </div>;
 }
 
 function localizedStickerName(translations: Record<string, string>, locale: string, fallback: string) {

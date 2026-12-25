@@ -2,15 +2,14 @@
 
 import { projectTextOverflow } from "../_lib/project-text-limits.mts";
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { API_BASE_URL, apiRequest, ApiError } from "../_lib/api";
-import { apiErrorMessage } from "../_lib/api-error.mts";
+import { projectFieldLabel, projectIssue, type ProjectIssue } from "../_lib/project-submission.mts";
+import { useReviewSubmit } from "./editor/use-review-submit";
 import {
   reconcileConditions,
   githubRepository,
-  modErrorField,
   sitePattern,
-  submissionKey,
   unsupportedConditions,
 } from "../_lib/mod-editor-rules.mts";
 import { useProjectImport } from "./editor/use-project-import";
@@ -21,7 +20,7 @@ import {
   RelationshipGroupEditor,
 } from "./editor/mod-relationships";
 import { CompatibilityEditor, fallbackMinecraftConfig, ModLinkEditor } from "./editor/project-fields";
-import { hasPermission, useAuthSnapshot } from "../_lib/auth";
+import { canCreateMod, retryAuthentication, useAuthSnapshot } from "../_lib/auth";
 import {
   BackendModAuthor,
   BackendModLocalization,
@@ -43,14 +42,14 @@ import { supportedLocales, useI18n } from "../_lib/i18n-provider";
 import type { Locale } from "../_lib/i18n-provider";
 import { CreatorPicker } from "./creator-picker";
 import { ToolsPlayground } from "./tools-playground";
-import { ContentLanguageSwitcher } from "./editor/content-language-switcher";
-import { SquareImageCropDialog } from "./square-image-crop-dialog";
+import { ContentLanguageSwitcher, contentLanguageTabId, requestedEditorLocale, selectEditorLocale } from "./editor/content-language-switcher";
+import { ProjectIconField } from "./editor/project-icon-field";
+import { Button } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
 import { FileDropZone } from "./file-drop-zone";
 import { AntiAbuseChallengeDialog } from "./anti-abuse-challenge";
 import {
   challengeFromDetails,
-  loadAntiAbuseFormToken,
-  type AntiAbuseFormToken,
   type AntiAbuseChallenge,
 } from "../_lib/anti-abuse-api";
 import { ReviewLockGate } from "./review-edit-lock";
@@ -67,10 +66,6 @@ import { DraftAutosaveStatus, useDraftRevisionBaseline } from "./draft-autosave-
 import { Field, FormSection, SelectField } from "./project-editor-fields";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
 import { OSSUploadBatchStatus } from "./oss-upload-batch-status";
-
-function liveFormToken(metadata?: AntiAbuseFormToken) {
-  return metadata && Date.parse(metadata.expiresAt) > Date.now() ? metadata.token : "";
-}
 
 type ModDraft = Omit<CreateModPayload, "searchKeywords"> & { searchKeywords: string };
 
@@ -114,7 +109,7 @@ export function ModEditor({
 }) {
   const { ready, user } = useAuthSnapshot();
   const editorKey = useProjectEditorKey("mod", siteId, importMethod, importURL);
-  if (ready && user && !siteId && !hasPermission(user, "project.create"))
+  if (ready && user && !siteId && !canCreateMod(user))
     return (
       <main className="mx-auto max-w-3xl py-8">
         <ModCreateAccess />
@@ -143,84 +138,49 @@ function ModEditorForm({
   );
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
-  const [issues, setIssues] = useState<Array<{ field: string; text: string; locale?: Locale }>>([]);
+  const [issues, setIssues] = useState<Array<ProjectIssue & { locale?: Locale }>>([]);
   const [focus, setFocus] = useState<{ field: string }>();
   const form = useRef<HTMLFormElement>(null);
-  const intent = useRef<{ body: string; key: string } | undefined>(undefined);
+  const review = useReviewSubmit(token, siteId ? "/api/v1/mods/" + encodeURIComponent(siteId) + "/revisions" : "/api/v1/mods");
+  const imported = !siteId && Boolean(draft.submissionMethod && draft.submissionMethod !== "manual");
+  const title = t(siteId ? "mods.submission.editTitle" : imported ? "editorFlow.importTitle" : "mods.submission.manualTitle");
   function jump(issue: { field: string; locale?: Locale }) {
-    if (issue.locale) setSelectedLocale(issue.locale);
+    if (issue.locale && issue.locale !== selectedLocale) selectEditorLocale(issue.locale, setSelectedLocale);
     setFocus({ field: issue.field });
   }
   function report(next: typeof issues) {
     setIssues(next);
-    setMessage(next[0]?.text || "");
+    setMessage("");
     if (next[0]) jump(next[0]);
   }
   const [challenge, setChallenge] = useState<{
     value: AntiAbuseChallenge;
     snapshot: CreateModPayload;
     reason: string;
-    idempotencyKey: string;
   }>();
-  const [antiAbuseFormToken, setAntiAbuseFormToken] = useState<AntiAbuseFormToken>();
-  const [honeypot, setHoneypot] = useState("");
-  const formTokenValue = useRef<AntiAbuseFormToken | undefined>(undefined);
 
   useEffect(() => {
-    if (!focus || submitting || challenge) return;
+    if (!focus || submitting || challenge || !issues.length) return;
     const target = Array.from(form.current?.querySelectorAll<HTMLElement>("[data-field]") ?? []).find(
       (node) => node.dataset.field === focus.field,
     );
-    const control = target?.matches("input,textarea,select")
+    const control = focus.field === "modIds" ? document.getElementById("mod-ids-error") : focus.field === "iconUrl" ? target?.querySelector<HTMLElement>("button:not(:disabled)") : target?.matches("input,textarea,select")
       ? target
       : (target?.querySelector<HTMLElement>(":invalid") ??
-        target?.querySelector<HTMLElement>("input:not(:disabled),textarea,select,button:not(:disabled)"));
+        target?.querySelector<HTMLElement>("input:not(:disabled,[type=hidden],[type=file]),textarea,select,button:not(:disabled)"));
     const first = control || document.getElementById("mod-errors");
-    if (control) {
+    if (control && control.matches("input,textarea,select")) {
       control.setAttribute("aria-invalid", "true");
       control.setAttribute("aria-errormessage", "mod-errors");
     }
     first?.focus({ preventScroll: true });
     first?.scrollIntoView({ block: "center", behavior: "instant" });
     return () => {
-      control?.removeAttribute("aria-errormessage");
+      if (!control?.matches("input,textarea,select")) return;
+      control.removeAttribute("aria-errormessage");
       if (control?.dataset.field !== "githubProjectPath") control?.removeAttribute("aria-invalid");
     };
-  }, [focus, submitting, challenge]);
-  const formTokenRequest = useRef<AbortController | undefined>(undefined);
-  const pendingFormToken = useRef<Promise<void> | undefined>(undefined);
-  const refreshSubmissionFormToken = useCallback(async () => {
-    formTokenRequest.current?.abort();
-    if (!token) return;
-    const controller = new AbortController();
-    formTokenRequest.current = controller;
-    const object = siteId ? `/api/v1/mods/${encodeURIComponent(siteId)}/revisions` : "/api/v1/mods";
-    try {
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
-      const next = await loadAntiAbuseFormToken("review.submit", object, token, signal);
-      if (controller.signal.aborted) return;
-      formTokenValue.current = next;
-      setAntiAbuseFormToken(next);
-    } catch {
-      // This metadata is an optional risk signal. Keep the existing server
-      // challenge and rejection paths authoritative if it is unavailable.
-      if (!controller.signal.aborted) {
-        formTokenValue.current = undefined;
-        setAntiAbuseFormToken(undefined);
-      }
-    }
-  }, [siteId, token]);
-  useEffect(() => {
-    const scheduled = window.setTimeout(() => {
-      pendingFormToken.current = refreshSubmissionFormToken();
-    }, 0);
-    return () => {
-      window.clearTimeout(scheduled);
-      formTokenRequest.current?.abort();
-      formTokenValue.current = undefined;
-    };
-  }, [refreshSubmissionFormToken]);
-
+  }, [focus, submitting, challenge, issues.length]);
   const importAttemptRef = useRef("");
   const loadedEditorKey = useRef("");
   const [recordLoaded, setRecordLoaded] = useState(!siteId);
@@ -231,8 +191,7 @@ function ModEditorForm({
     stableDraft,
     iconFileId,
     restoreIcon,
-    uploadIcon,
-    iconPreviewUrl,
+    iconField,
     setIconPreviewUrl,
     iconUploading,
     uploadGallery,
@@ -251,7 +210,11 @@ function ModEditorForm({
   const [changeReason, setChangeReason] = useState("");
   const [minecraftConfig, setMinecraftConfig] = useState<MinecraftVersionConfig>(() => fallbackMinecraftConfig());
   const [selectedLocale, setSelectedLocale] = useState<Locale>(locale);
-  const [iconCropFile, setIconCropFile] = useState<File>();
+  const [editedLocales, setEditedLocales] = useState<ReadonlySet<Locale>>(new Set());
+  function editTranslation(patch: Partial<Pick<ModDraft["localizations"][number], "name" | "summary" | "contentMarkdown">>) {
+    setEditedLocales(edited => edited.has(selectedLocale) ? edited : new Set(edited).add(selectedLocale));
+    setDraft(current => updateModLocalization(current, selectedLocale, patch));
+  }
   const [configAttempt, setConfigAttempt] = useState(0);
   const [configStatus, setConfigStatus] = useState<"loading" | "failed" | "ready">("loading");
   const { importing, importProgress, importFromProvider, importState } = useProjectImport<CreateModPayload>({
@@ -262,7 +225,7 @@ function ModEditorForm({
     applyResult(source) {
       const imported = draftFromSource(source);
       setDraft((current) => mergeImported(current, emptyDraft(), imported));
-      setSelectedLocale((imported.defaultLocale || locale) as Locale);
+      setSelectedLocale(requestedEditorLocale((imported.defaultLocale || locale) as Locale));
     },
   });
   const unsupported = unsupportedConditions(draft);
@@ -281,7 +244,7 @@ function ModEditorForm({
     editUrl: siteId ? `/mods/${encodeURIComponent(siteId)}/edit` : "/mods/new",
     enabled: ready && Boolean(token) && !loading && !importing && recordLoaded,
     kind: "mod",
-    title: draft.primaryName.trim() || t(siteId ? "mods.submission.editTitle" : "mods.submission.manualTitle"),
+    title: draft.primaryName.trim() || title,
     token,
     value: { baseRevisionId, draft: stableDraft, iconFileId, changeReason },
     onRestore: (payload) => {
@@ -289,7 +252,7 @@ function ModEditorForm({
       restoreBaseline(payload.baseRevisionId);
       setDraft(payload.draft);
       setChangeReason(payload.changeReason);
-      setSelectedLocale((payload.draft.defaultLocale || locale) as Locale);
+      setSelectedLocale(requestedEditorLocale((payload.draft.defaultLocale || locale) as Locale));
     },
   });
 
@@ -326,7 +289,7 @@ function ModEditorForm({
             record.iconUrl ? `${API_BASE_URL}/api/v1/mods/${encodeURIComponent(record.siteId)}/icon` : "",
             record.iconUrl,
           );
-          setSelectedLocale((importedDraft.defaultLocale || locale) as Locale);
+          setSelectedLocale(requestedEditorLocale((importedDraft.defaultLocale || locale) as Locale));
           setUniqueId(record.uniqueId);
           loadPublished(record.publishedRevisionId, importedDraft);
         }
@@ -356,6 +319,7 @@ function ModEditorForm({
 
   const blocked =
     submitting ||
+    review.waiting ||
     importing ||
     conflict ||
     autoDraft.recovery !== "ready" ||
@@ -373,13 +337,13 @@ function ModEditorForm({
       "input:invalid,select:invalid,textarea:invalid",
     )) {
       const field = node.closest<HTMLElement>("[data-field]")?.dataset.field || "";
-      const label = node.labels?.[0]?.querySelector("span")?.textContent || node.getAttribute("aria-label") || field;
-      next.push({ field, text: [label, node.validationMessage].join(" · ") });
+      const label = node.labels?.[0]?.querySelector("span")?.textContent || node.getAttribute("aria-label");
+      next.push({ field, text: !field && label ? label + " · " + node.validationMessage : node.validationMessage });
     }
     if (!draft.primaryName.trim() && draft.primaryName)
       next.push({
         field: "primaryName",
-        text: t("mods.submission.fields.primaryName") + " · " + t("editorFlow.invalid"),
+        text: t("editorFlow.invalid"),
       });
     if (
       snapshot.localizations.length &&
@@ -409,8 +373,7 @@ function ModEditorForm({
       report(next);
       return;
     }
-    intent.current = submissionKey(intent.current, JSON.stringify([siteId, baseRevisionId, snapshot, changeReason]));
-    await persistSubmission(snapshot, changeReason, "", intent.current.key);
+    await persistSubmission(snapshot, changeReason, "");
   }
 
   const finishDraft = useFinishProjectDraft(autoDraft.completeDraft);
@@ -419,7 +382,6 @@ function ModEditorForm({
     snapshot: CreateModPayload,
     reason: string,
     challengeProof: string,
-    idempotencyKey: string,
   ) {
     if (blocked) return;
     if (!token) {
@@ -434,31 +396,12 @@ function ModEditorForm({
     setFocus(undefined);
     setMessage("");
     try {
-      await pendingFormToken.current;
-      if (request.signal.aborted) return;
-      const metadata = formTokenValue.current;
-      formTokenValue.current = undefined;
-      const currentFormToken = liveFormToken(metadata);
-      const headers = {
-        "Idempotency-Key": idempotencyKey,
-        ...(currentFormToken ? { "X-Anti-Abuse-Form": currentFormToken } : {}),
-        ...(honeypot ? { "X-Anti-Abuse-Trap": honeypot } : {}),
-        ...(challengeProof ? { "X-Anti-Abuse-Challenge": challengeProof } : {}),
-      };
       if (siteId) {
-        const revision = await apiRequest<BackendModRevision>(
-          `/api/v1/mods/${encodeURIComponent(siteId)}/revisions`,
-          {
-            method: "POST",
-            headers,
-            signal: request.signal,
-            body: JSON.stringify({ snapshot, changeReason: reason, baseRevisionId }),
-          },
-          token,
+        const revision = await review.post<BackendModRevision>(
+          JSON.stringify({ snapshot, changeReason: reason, baseRevisionId }), request.signal, challengeProof,
         );
         if (request.signal.aborted) return;
         setChallenge(undefined);
-        intent.current = undefined;
         navigating = await finishDraft(
           request.signal,
           {
@@ -469,14 +412,9 @@ function ModEditorForm({
           `/mods/${revision.status === "approved" ? snapshot.siteId : siteId}/history`,
         );
       } else {
-        const created = await apiRequest<BackendModRecord>(
-          "/api/v1/mods",
-          { method: "POST", headers, signal: request.signal, body: JSON.stringify(snapshot) },
-          token,
-        );
+        const created = await review.post<BackendModRecord>(JSON.stringify(snapshot), request.signal, challengeProof);
         if (request.signal.aborted) return;
         setChallenge(undefined);
-        intent.current = undefined;
         navigating = await finishDraft(
           request.signal,
           {
@@ -492,51 +430,25 @@ function ModEditorForm({
       if (error instanceof ApiError && error.code === "challenge_required") {
         const value = challengeFromDetails(error.details);
         if (value) {
-          setChallenge({ value, snapshot, reason, idempotencyKey });
+          setChallenge({ value, snapshot, reason });
           setMessage(t("antiAbuse.challengeRequired"));
           return;
         }
       }
       setChallenge(undefined);
-      const failure = t("mods.submission.createFailed");
-      if (!(error instanceof ApiError)) {
-        report([{ field: "", text: failure }]);
-        return;
-      }
-      const details = error.details as { field?: string; index?: number } | undefined;
-      if (error.status === 403) {
+      const issue = projectIssue(error, t, t("mods.submission.createFailed"), snapshot.modIds.length);
+      if (error instanceof ApiError && error.code === "PROJECT_CREATE_FORBIDDEN") {
         autoDraft.retry();
-        report([{ field: "", text: t("editorFlow.permissionChanged") }]);
-        return;
+        void retryAuthentication();
       }
-      const field =
-        error.code === "CREATOR_ID_REQUIRED"
-          ? "authors"
-          : modErrorField(error.message, details?.field) || modErrorField(error.code || "");
-      const fieldLabel = form.current
-        ?.querySelector<HTMLElement>('[data-field="' + field + '"]')
-        ?.closest("label,section")
-        ?.querySelector("span,h2")?.textContent;
-      const text =
-        field === "siteId" && (error.status === 409 || /exists|占用/i.test(error.message))
-          ? t("editorFlow.siteTaken")
-          : field
-            ? [fieldLabel || field, t("editorFlow.invalid")].join(" · ")
-            : apiErrorMessage(error, t, error.message || failure);
-      report([
-        {
-          field,
-          text,
-          locale:
-            field === "secondaryName"
-              ? ((snapshot.localizations[details?.index ?? -1]?.locale || snapshot.defaultLocale) as Locale)
-              : undefined,
-        },
-      ]);
+      const details = error instanceof ApiError ? error.details as { index?: number } | undefined : undefined;
+      report([{
+        ...issue,
+        locale: issue.field === "secondaryName"
+          ? ((snapshot.localizations[details?.index ?? -1]?.locale || snapshot.defaultLocale) as Locale)
+          : undefined,
+      }]);
     } finally {
-      // Start the single-use replacement before releasing this write. The next
-      // explicit submit waits for it, while the user can still cancel the dialog.
-      if (!navigating && !request.signal.aborted) pendingFormToken.current = refreshSubmissionFormToken();
       if (!navigating && submission.finishWrite(request)) setSubmitting(false);
     }
   }
@@ -578,27 +490,26 @@ function ModEditorForm({
       />
     );
 
+  const submitButton = <Button variant="primary" type="submit" busy={submitting} disabled={blocked}>
+    {t(siteId ? "mods.submission.actions.submitRevision" : "mods.submission.actions.submit")}
+  </Button>;
   const editor = (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <form
         ref={form}
         noValidate
         onInputCapture={autoDraft.markEdited}
-        className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6"
+        onChange={event => {
+          const field = (event.target as HTMLElement).closest<HTMLElement>("[data-field]")?.dataset.field;
+          if (field && issues.length) {
+            setFocus(undefined);
+            setIssues(current => current.filter(item => item.field !== field && !(field.startsWith("modIds[") && item.field === "modIds")));
+          }
+        }}
+        className="editor-form mx-auto max-w-7xl px-4 py-6 lg:px-6"
         onSubmit={submit}
       >
         <fieldset disabled={submitting || Boolean(challenge)} className="min-w-0">
-          {antiAbuseFormToken ? (
-            <input
-              aria-hidden="true"
-              autoComplete="off"
-              className="hidden"
-              name={antiAbuseFormToken.fieldName}
-              tabIndex={-1}
-              value={honeypot}
-              onChange={(event) => setHoneypot(event.target.value)}
-            />
-          ) : null}
           <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--line)] pb-5">
             <div>
               <Link
@@ -607,13 +518,13 @@ function ModEditorForm({
               >
                 {t("mods.detail.back")}
               </Link>
-              <h1 className="mt-2 text-3xl font-black">
-                {t(siteId ? "mods.submission.editTitle" : "mods.submission.manualTitle")}
+              <h1 className="mt-2">
+                {title}
               </h1>
               <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">
                 {t("mods.submission.reviewNotice")}
               </p>
-              <ProjectImportState state={importState} />
+              <ProjectImportState state={importState} origin={imported ? draft.submissionMethod : undefined} />
             </div>
             <div className="grid justify-items-end gap-2">
               <DraftAutosaveStatus
@@ -628,11 +539,7 @@ function ModEditorForm({
                   {t("editorFlow.continuePublished")}
                 </button>
               )}
-              <button className="button-primary focus-ring" disabled={blocked} type="submit">
-                {submitting
-                  ? t("mods.submission.actions.submitting")
-                  : t(siteId ? "mods.submission.actions.submitRevision" : "mods.submission.actions.submit")}
-              </button>
+              {submitButton}
             </div>
           </header>
           {issues.length > 0 && (
@@ -646,7 +553,9 @@ function ModEditorForm({
               {issues.map((issue, i) =>
                 issue.field ? (
                   <button key={i} type="button" className="focus-ring text-left underline" onClick={() => jump(issue)}>
-                    {issue.text}
+                    {projectFieldLabel(issue.field, t)}
+                    {issue.locale && ` (${issue.locale})`}
+                    {issue.field !== "iconUrl" && " · " + issue.text}
                   </button>
                 ) : (
                   <p key={i}>{issue.text}</p>
@@ -681,21 +590,22 @@ function ModEditorForm({
             </div>
           )}
 
-          <div className="mb-6 grid gap-3 lg:grid-cols-[1fr_260px]">
-            <ContentLanguageSwitcher
+          <div className="mb-5 grid grid-cols-1 items-center gap-3 lg:grid-cols-[minmax(0,1fr)_220px]">
+            <ContentLanguageSwitcher panelId="mod-locale-panel" dirtyLocales={editedLocales} defaultLocale={draft.defaultLocale} disabled={markdownUploading}
+              errorIds={Object.fromEntries(issues.filter(issue => issue.locale).map(issue => [issue.locale, "mod-errors"]))}
               value={selectedLocale}
               versions={localizationVersions}
               onChange={setSelectedLocale}
             />
-            <label className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-black">
+            <label className="grid min-w-0 gap-2 text-sm font-semibold">
               {t("mods.submission.defaultLocale")}
               <select
-                className="field mt-3"
+                className="field"
                 value={draft.defaultLocale}
                 onChange={(event) => {
                   const nextLocale = event.target.value as Locale;
                   setDraft((current) => setModDefaultLocale(current, nextLocale));
-                  setSelectedLocale(nextLocale);
+                  selectEditorLocale(nextLocale, setSelectedLocale);
                 }}
               >
                 {supportedLocales.map((item) => (
@@ -707,14 +617,15 @@ function ModEditorForm({
             </label>
           </div>
 
+          <div id="mod-locale-panel" role="tabpanel" aria-labelledby={contentLanguageTabId("mod-locale-panel", selectedLocale)}>
           <FormSection
             title={t("mods.submission.sections.identity")}
             description={t("mods.submission.sections.identityHint")}
           >
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label={t("mods.submission.fields.siteId")} required hint={t("mods.submission.hints.siteId")}>
+              <Field label={t("mods.submission.fields.siteId")} required error={issues.find(item => item.field === "siteId")?.text} hint={t("mods.submission.hints.siteId")}>
                 <input
-                  className="field font-mono"
+                  className="field font-mono" name="siteId" autoComplete="off" spellCheck={false}
                   required
                   maxLength={100}
                   pattern={sitePattern}
@@ -731,30 +642,31 @@ function ModEditorForm({
               <Field
                 label={t("mods.submission.fields.primaryName")}
                 required
-                hint={t("mods.submission.hints.primaryName")}
+                error={issues.find(item => item.field === "primaryName")?.text} hint={t("mods.submission.hints.primaryName")}
               >
                 <input
                   className="field"
                   required
-                  data-field="primaryName"
+                  data-field="primaryName" name="primaryName"
                   value={draft.primaryName}
                   onChange={(event) => setDraft({ ...draft, primaryName: event.target.value })}
                 />
               </Field>
               <Field
-                label={`${t("mods.submission.fields.secondaryName")} (${selectedLocale})`}
-                hint={t("mods.submission.hints.secondaryName")}
+                label={`${t("editorFlow.localizedName")} (${selectedLocale})`}
+                error={issues.find(item => item.field === "secondaryName" && (!item.locale || item.locale === selectedLocale))?.text}
+                hint={t("editorFlow.nameRule")}
               >
                 <input
-                  data-field="secondaryName"
+                  data-field="secondaryName" name="localizedName"
                   className="field"
                   value={localized.name}
                   onChange={(event) =>
-                    setDraft(updateModLocalization(draft, selectedLocale, { name: event.target.value }))
+                    editTranslation({ name: event.target.value })
                   }
                 />
               </Field>
-              <Field label={t("mods.submission.fields.abbreviation")} hint={t("mods.submission.hints.abbreviation")}>
+              <Field label={t("mods.submission.fields.abbreviation")} error={issues.find(item => item.field === "abbreviation")?.text} hint={t("mods.submission.hints.abbreviation")}>
                 <input
                   className="field"
                   maxLength={32}
@@ -767,76 +679,22 @@ function ModEditorForm({
             </div>
             <Field
               label={`${t("mods.submission.fields.summary")} (${selectedLocale})`}
-              hint={t("mods.submission.hints.summary")}
+              error={issues.find(item => item.field === "summary")?.text} hint={t("mods.submission.hints.summary")}
             >
               <textarea
                 className="field min-h-24 resize-y"
                 data-field="summary"
                 value={localized.summary}
                 onChange={(event) =>
-                  setDraft(updateModLocalization(draft, selectedLocale, { summary: event.target.value }))
+                  editTranslation({ summary: event.target.value })
                 }
               />
             </Field>
-            <div className="mt-4 flex flex-wrap items-center gap-5 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
-              <div className="grid h-32 w-32 shrink-0 place-items-center overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)]">
-                {draft.iconUrl ? (
-                  <FilePreview
-                    token={token}
-                    alt={t("mods.submission.fields.icon")}
-                    className="h-full w-full object-contain"
-                    fileId={iconFileId}
-                    source={iconPreviewUrl}
-                  />
-                ) : (
-                  <span className="text-4xl font-black text-[var(--muted)]">?</span>
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="font-black">{t("mods.submission.fields.icon")}</h3>
-                <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t("mods.submission.hints.icon")}</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <label
-                    className={`button-secondary focus-ring inline-flex cursor-pointer ${iconUploading ? "pointer-events-none opacity-60" : ""}`}
-                  >
-                    {iconUploading
-                      ? t("mods.submission.actions.uploadingIcon")
-                      : t(draft.iconUrl ? "mods.submission.actions.replaceIcon" : "mods.submission.actions.uploadIcon")}
-                    <input
-                      data-field="iconUrl"
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      className="sr-only"
-                      disabled={iconUploading}
-                      type="file"
-                      onChange={(event) => {
-                        const file = event.currentTarget.files?.[0];
-                        event.currentTarget.value = "";
-                        if (!file) return;
-                        if (!file.type.startsWith("image/")) {
-                          setMessage(t("mods.submission.iconUploadFailed"));
-                          return;
-                        }
-                        setIconCropFile(file);
-                      }}
-                    />
-                  </label>
-                  {draft.iconUrl ? (
-                    <button
-                      className="button-secondary focus-ring text-[var(--red)]"
-                      disabled={iconUploading}
-                      type="button"
-                      onClick={() => {
-                        setDraft((current) => ({ ...current, iconUrl: "" }));
-                        setIconPreviewUrl("");
-                      }}
-                    >
-                      {t("common.delete")}
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            </div>
+            <ProjectIconField {...iconField} external={imported} blocked={blocked}
+              issue={issues.find(issue => issue.field === "iconUrl")}
+              onClear={() => setIssues(current => current.filter(item => item.field !== "iconUrl"))} />
             <ModIdentifierEditor
+              issue={issues.find(item => item.field.startsWith("modIds"))}
               config={minecraftConfig}
               optionCodes={modSupportedVersionOptions(draft, minecraftConfig)}
               values={draft.modIds}
@@ -991,12 +849,14 @@ function ModEditorForm({
               </Field>
               <Field
                 label={t("mods.submission.fields.githubProjectPath")}
+                error={draft.githubProjectPath && !githubRepository(draft.githubProjectPath) ? t("editorFlow.repository") :
+                  issues.find(issue => issue.field === "githubProjectPath")?.text}
                 hint={t("mods.submission.hints.githubProjectPath")}
               >
                 <input
                   className="field font-mono"
-                  placeholder="FortyTwo/Test"
-                  data-field="githubProjectPath"
+                  placeholder="FortyTwo/Test…"
+                  data-field="githubProjectPath" autoComplete="off" name="githubProjectPath" spellCheck={false}
                   value={draft.githubProjectPath}
                   onChange={(event) => setDraft({ ...draft, githubProjectPath: event.target.value })}
                   aria-invalid={Boolean(draft.githubProjectPath && !githubRepository(draft.githubProjectPath))}
@@ -1007,27 +867,24 @@ function ModEditorForm({
                     })
                   }
                 />
-                {draft.githubProjectPath && !githubRepository(draft.githubProjectPath) && (
-                  <small className="text-[var(--red)]">{t("editorFlow.repository")}</small>
-                )}
               </Field>
             </div>
           </FormSection>
 
-          <FormSection title={t("mods.submission.sections.body")} description={t("mods.submission.sections.bodyHint")}>
+          <FormSection field="bodyMarkdown" headingId="mod-editor-heading" title={`${t("mods.submission.sections.body")} (${selectedLocale})`} description={t("mods.submission.sections.bodyHint")}>
             <ToolsPlayground
               embedded
               onBusyChange={setMarkdownUploading}
               documentId={`mod:${siteId || "draft"}:${selectedLocale}:content`}
-              editorTitle={`${t("mods.submission.sections.body")} (${selectedLocale})`}
-              editorDescription={t("mods.submission.sections.bodyHint")}
+              labelledBy="mod-editor-heading" describedBy="mod-editor-heading-hint"
               value={localized.contentMarkdown}
               onChange={(contentMarkdown) =>
-                setDraft((current) => updateModLocalization(current, selectedLocale, { contentMarkdown }))
+                editTranslation({ contentMarkdown })
               }
             />
           </FormSection>
 
+          </div>
           <FormSection
             field="galleryImages"
             title={t("mods.submission.sections.gallery")}
@@ -1062,18 +919,12 @@ function ModEditorForm({
                   />
                   <figcaption className="flex items-center justify-between gap-2 p-2 text-xs">
                     <span className="truncate">{image.name}</span>
-                    <button
-                      className="font-bold text-[var(--red)]"
-                      type="button"
-                      onClick={() =>
+                    <IconButton icon="trash" tone="danger" label={t("common.delete") + " · " + (image.name || index + 1)} onClick={() => window.confirm(t("editorFlow.confirmDelete")) &&
                         setDraft((current) => ({
                           ...current,
                           galleryImages: current.galleryImages.filter((_, itemIndex) => itemIndex !== index),
                         }))
-                      }
-                    >
-                      {t("common.delete")}
-                    </button>
+                      } />
                   </figcaption>
                 </figure>
               ))}
@@ -1085,39 +936,20 @@ function ModEditorForm({
               <textarea
                 className="field min-h-24 resize-y"
                 maxLength={500}
-                data-field="changeReason"
+                data-field="changeReason" name="changeReason" aria-label={t("mods.submission.changeReason")}
                 value={changeReason}
                 onChange={(event) => setChangeReason(event.target.value)}
               />
             </FormSection>
           ) : null}
           {comparison}
-          {message ? (
-            <p
-              className="mb-5 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]"
-              role={issues.length ? "status" : "alert"}
-            >
-              {issues.length ? t("editorFlow.problems") + " · " : ""}
-              {message}
-            </p>
-          ) : null}
-          <div className="flex justify-end">
-            <button className="button-primary focus-ring px-6" disabled={blocked} type="submit">
-              {submitting
-                ? t("mods.submission.actions.submitting")
-                : t(siteId ? "mods.submission.actions.submitRevision" : "mods.submission.actions.submit")}
-            </button>
+          {message && <p className="editor-error" role="alert">{message}</p>}
+          <div className="editor-actions">
+            {review.controls}
+            {issues.length > 0 && <button className="text-sm underline" type="button"
+              onClick={() => document.getElementById("mod-errors")?.focus()}>{t("editorFlow.backToIssues")}</button>}
+            {submitButton}
           </div>
-          <SquareImageCropDialog
-            file={iconCropFile}
-            minimumSize={128}
-            outputSizes={[128]}
-            onCancel={() => setIconCropFile(undefined)}
-            onConfirm={(output) => {
-              setIconCropFile(undefined);
-              void uploadIcon(output);
-            }}
-          />
         </fieldset>
       </form>
       {challenge ? (
@@ -1130,7 +962,7 @@ function ModEditorForm({
             setMessage("");
           }}
           onSubmit={(proof) =>
-            void persistSubmission(challenge.snapshot, challenge.reason, proof, challenge.idempotencyKey)
+            void persistSubmission(challenge.snapshot, challenge.reason, proof)
           }
         />
       ) : null}

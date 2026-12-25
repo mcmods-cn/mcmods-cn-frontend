@@ -311,8 +311,9 @@ test("M-355 M-367 M-802 native media dialog above fullscreen and recoverable dia
     await page.goto(fixture.origin + "/tools/playground");
     await page.waitForFunction(() => document.querySelector("textarea")?.value === "unsent text");
     await page.getByRole("button", { name: "Fullscreen editor" }).click();
+    await page.getByRole("button", { name: "More tools" }).click();
     await page.getByRole("combobox", { name: "Insert media" }).selectOption("bilibili");
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog", { name: "Insert Bilibili video" });
     await dialog.waitFor();
     assert(await dialog.evaluate(element => element.matches(":modal") && element.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2))));
     await inViewport(dialog);
@@ -323,14 +324,15 @@ test("M-355 M-367 M-802 native media dialog above fullscreen and recoverable dia
     await page.clock.install();
     await page.getByRole("button", { name: "Edit / insert draw.io diagram" }).click();
     assert.equal(await page.locator("iframe").count(), 0);
-    await dialog.getByText(/unpublished edits/).waitFor();
-    await dialog.getByRole("button", { name: "Send diagram and open editor" }).click();
-    await dialog.locator("iframe").waitFor();
+    const drawio = page.getByRole("dialog", { name: "draw.io visual editor" });
+    await drawio.getByText(/unpublished edits/).waitFor();
+    await drawio.getByRole("button", { name: "Send diagram and open editor" }).click();
+    await drawio.locator("iframe").waitFor();
     await page.clock.fastForward(15500);
-    await dialog.getByRole("alert").waitFor();
-    await dialog.getByRole("button", { name: "Retry" }).click();
-    await dialog.locator("iframe").waitFor();
-    await dialog.getByRole("button", { name: "Return to source" }).click();
+    await drawio.getByRole("alert").waitFor();
+    await drawio.getByRole("button", { name: "Retry" }).click();
+    await drawio.locator("iframe").waitFor();
+    await drawio.getByRole("button", { name: "Return to source" }).click();
     assert.equal(await page.locator("iframe").count(), 0);
     assert.equal(await page.locator("textarea").inputValue(), value);
   } finally { await browser.close(); }
@@ -555,6 +557,8 @@ test("Uploads focus the missing default name and retain validated file dimension
       await page.goto(fixture.origin + "/" + kind + "/upload");
       await page.getByRole("combobox", { name: "Default content language" }).selectOption("zh-CN");
       const hint = page.getByRole("button", { name: /required zh-CN name/ });
+      await hint.waitFor();
+      assert(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth));
       await hint.click();
       await page.locator('input[maxlength="' + (kind === "skins" ? "80" : "120") + '"]:focus').waitFor();
       if (kind === "skins") {

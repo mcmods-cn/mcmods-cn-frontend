@@ -339,7 +339,11 @@ test("creator name limit counts UTF-8 bytes before saving a multibyte name", { t
     const save = page.getByRole("button", { name: "Create", exact: true });
     await name.fill("🌲".repeat(41));
     await page.getByText("The name cannot exceed 160 UTF-8 bytes.", { exact: true }).waitFor();
-    assert.equal(await save.isDisabled(), true); assert.equal(writes.length, 0);
+    assert.equal(await save.isEnabled(), true);
+    await save.click();
+    assert.equal(await name.evaluate(node => document.activeElement === node), true);
+    assert.equal(await name.getAttribute("aria-invalid"), "true");
+    assert.equal(writes.length, 0);
     await name.fill("🌲".repeat(40));
     const response = page.waitForResponse(value => new URL(value.url()).pathname === "/api/v1/creators" && value.request().method() === "POST");
     await save.click(); await response;
@@ -442,6 +446,7 @@ test("P1 media insert via Enter or the dialog button leaves the surrounding proj
     const { page } = browser;
     await page.goto(fixture.origin + "/plugins/new");
     const editor = page.getByRole("textbox", { name: /^Full introduction \(/ });
+    await page.getByRole("button", { name: "More tools" }).click();
     for (const trigger of ["button", "enter"]) {
       await page.getByRole("combobox", { name: "Insert media", exact: true }).selectOption("bilibili");
       const dialog = page.getByRole("dialog", { name: "Insert Bilibili video", exact: true });

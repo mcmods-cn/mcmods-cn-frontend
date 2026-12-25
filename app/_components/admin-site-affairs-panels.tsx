@@ -1,11 +1,12 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import {
   canSubmitAboutDraft,
   isCurrentAboutDraftResponse,
 } from "../_lib/about-locale-editor";
+import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
 import { supportedLocales, useI18n } from "../_lib/i18n-provider";
 import {
   changelogDraftForLocale,
@@ -30,6 +31,7 @@ type AboutDraft = {
 };
 export function AboutAdminPanel({ token }: { token: string }) {
   const { locale: currentLocale, t } = useI18n();
+  const localePanel = useId();
   const [locale, setLocale] = useState<string>(currentLocale);
   const [draft, setDraft] = useState<AboutDraft>();
   const [loading, setLoading] = useState(true);
@@ -42,6 +44,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
   const selectedLocale = useRef(locale);
   const [drafts, setDrafts] = useState<Record<string, AboutDraft>>({});
   const [original, setOriginal] = useState<AboutDraft>();
+  const [loaded, setLoaded] = useState<Record<string, boolean>>({});
   const bases = useRef(new Map<string, AboutDraft>());
   const [remote, setRemote] = useState<AboutDraft>();
   const [conflict, setConflict] = useState(false);
@@ -93,6 +96,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
         }
         const local = drafts[requestedLocale];
         setOriginal(value);
+        setLoaded(state => ({ ...state, [requestedLocale]: !!value.title.trim() && !!value.bodyMarkdown.trim() }));
         setDraft(local ?? value);
         if (local && value.revision !== local.revision) { setRemote(value); setConflict(true); }
         setLoadError("");
@@ -174,6 +178,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
         },
         token,
       );
+      setLoaded(state => ({ ...state, [saveDraft.locale]: !!saveDraft.title.trim() && !!saveDraft.bodyMarkdown.trim() }));
       bases.current.delete(saveDraft.locale);
       setDrafts(previous => { const next = { ...previous }; delete next[saveDraft.locale]; return next; });
       if (selectedLocale.current === saveDraft.locale) {
@@ -228,18 +233,14 @@ export function AboutAdminPanel({ token }: { token: string }) {
           } : remote);
           setConflict(false); setRemote(undefined); setMessage("");
         }} />}
-      <div className="mt-5 flex flex-wrap gap-2">
-        <select
-          className="field w-auto"
-          value={locale}
-          disabled={saving} onChange={(event) => changeLocale(event.target.value)}
-        >
-          {supportedLocales.map((item) => (
-            <option key={item.code} value={item.code}>
-              {item.label}
-            </option>
-          ))}
-        </select>
+      <CompactLocaleTabs panelId={localePanel} defaultLocale="zh-CN" disabled={saving} onChange={changeLocale}
+        value={supportedLocales.find(item => item.code === locale)?.code ?? currentLocale}
+        locales={supportedLocales.map(item => {
+          const local = drafts[item.code];
+          return { ...item, complete: local ? !!local.title.trim() && !!local.bodyMarkdown.trim() : !!loaded[item.code],
+            hint: local ? t("interaction.unsaved") : loaded[item.code] === undefined ? t("editorFlow.translationUnknown") : undefined };
+        })}>
+      <div className="mt-3 flex flex-wrap gap-2">
         <button
           className="button-secondary focus-ring"
           disabled={!canEdit}
@@ -272,10 +273,10 @@ export function AboutAdminPanel({ token }: { token: string }) {
         onChange={(event) =>
           change(draft ? { ...draft, title: event.target.value } : draft)
         }
-        placeholder={t("admin.governance.titleField")}
+        name="title" aria-label={t("admin.governance.titleField")} placeholder={t("admin.governance.titleField") + "…"}
       />
       <textarea
-        className="field mt-4 min-h-[420px] font-mono"
+        className="field mt-4 min-h-64 font-mono" name="body" aria-label={t("editorFlow.bodyField")}
         disabled={!canEdit}
         value={draft?.bodyMarkdown || ""}
         onChange={(event) =>
@@ -289,6 +290,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
           <MarkdownRenderer emptyText="" markdown={draft.bodyMarkdown} />
         </div>
       ) : null}
+      </CompactLocaleTabs>
     </section>
   );
 }
@@ -324,6 +326,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
     Record<string, ChangelogLocaleDraft>
   >({});
   const [baseUpdatedAt, setBaseUpdatedAt] = useState("");
+  const localePanel = useId();
   const [locale, setLocale] = useState<string>(currentLocale);
   const [date, setDate] = useState(today());
   const [title, setTitle] = useState("");
@@ -593,7 +596,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
             <input
               className="field w-auto"
               required
-              type="date"
+              type="date" name="date" aria-label={t("editorFlow.changeDate")}
               value={date}
               onChange={(event) => setDate(event.target.value)}
             />
@@ -604,31 +607,31 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
             >
               {t("admin.governance.today")}
             </button>
-            <select
-              className="field w-auto"
-              value={locale}
-              onChange={(event) => changeChangelogLocale(event.target.value)}
-            >
-              {supportedLocales.map((item) => (
-                <option key={item.code} value={item.code}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
           </div>
+          <CompactLocaleTabs panelId={localePanel} defaultLocale="zh-CN" onChange={changeChangelogLocale}
+            value={supportedLocales.find(item => item.code === locale)?.code ?? currentLocale}
+            locales={supportedLocales.map(item => {
+              const local = changelogDraftForLocale(editingItem?.translations ?? {}, item.code, pendingDrafts);
+              return { ...item, complete: !!local.title.trim() && !!local.bodyMarkdown.trim(),
+                hint: pendingDrafts[item.code] ? t("interaction.unsaved") : undefined };
+            })}>
+          <div className="grid min-w-0 gap-3">
           <input
             className="field"
             required
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder={t("admin.governance.titleField")}
+            name="title" aria-label={t("admin.governance.titleField")} placeholder={t("admin.governance.titleField") + "…"}
           />
           <textarea
             className="field min-h-72 font-mono"
             required
             value={body}
+            name="body" aria-label={t("editorFlow.bodyField")}
             onChange={(event) => setBody(event.target.value)}
           />
+          </div>
+          </CompactLocaleTabs>
           <label className="flex gap-2 font-bold">
             <input
               checked={publish}

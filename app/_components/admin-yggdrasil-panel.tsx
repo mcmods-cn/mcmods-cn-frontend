@@ -1,6 +1,6 @@
 "use client";
 
-import { useAdminDirty } from "./admin-navigation";
+import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 
 import { useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
@@ -129,7 +129,7 @@ export function AdminYggdrasilPanel({ initialConfig, token }: { initialConfig: A
     <section className="surface overflow-hidden">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] p-5">
         <div>
-          <h2 className="text-xl font-bold">{t("admin.yggdrasil.title")}</h2>
+          <AdminPanelHeading className="text-xl font-bold">{t("admin.yggdrasil.title")}</AdminPanelHeading>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("admin.yggdrasil.description")}</p>
         </div>
         <button className="button-primary focus-ring" disabled={saving || !writable} type="button" onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button>
