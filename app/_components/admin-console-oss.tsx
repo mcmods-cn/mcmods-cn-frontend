@@ -1,7 +1,8 @@
 "use client";
 
 import { Button, Badge } from "./ui/controls";
-import { ossSaveDiagnostic } from "../_lib/api-error.mts";
+import { IconButton } from "./ui/icon-button";
+import { ossSaveDiagnostic, type OSSDiagnostic } from "../_lib/api-error.mts";
 import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -76,7 +77,31 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
   const [latest, setLatest] = useState<OSSConfig>();
   const dirty = !!base && JSON.stringify(draft) !== JSON.stringify(ossConfigDraft(base));
   const [uncertain, setUncertain] = useState(false);
-  const [saveError, setSaveError] = useState("");
+  const [saveError, setSaveError] = useState<OSSDiagnostic>();
+  const [cooling, setCooling] = useState(0);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!cooling) return;
+    const timer = setTimeout(() => setCooling(0), Math.min(2147483647, cooling * 1000));
+    return () => clearTimeout(timer);
+  }, [cooling]);
+  useEffect(() => {
+    if (saving || !(saveError || latest)) return;
+    const root = section.current;
+    const target = root?.querySelector<HTMLElement>('[aria-invalid="true"]:enabled') ?? root?.querySelector<HTMLElement>('[role="alert"]');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "center" });
+  }, [saveError, latest, saving]);
+  function diagnostic(field?: OSSDiagnostic["field"]) {
+    if (!saveError || saveError.field !== field) return null;
+    return <div id="oss-error" className="editor-error mt-2 grid gap-1" role="alert" tabIndex={-1}>
+      <span>{saveError.text}</span>
+      {saveError.stage && <span className="text-xs">{t("adminUI.ossReason")} · <code>{[saveError.stage, saveError.reason].filter(Boolean).join(" / ")}</code></span>}
+    </div>;
+  }
+  function fieldStatus(field: OSSDiagnostic["field"]) {
+    if (saveError?.field === field) return { "aria-invalid": true, "aria-describedby": "oss-error" };
+  }
   useAdminDirty(dirty);
 
   async function compareStored() {
@@ -88,12 +113,12 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
       const current = await apiRequest<OSSConfig>("/api/v1/admin/config/oss", { cache: "no-store", signal: session.signal }, token);
       if (session.isCurrent()) {
         setUncertain(false);
-        setSaveError("");
+        setSaveError(undefined);
         if (current.revision !== base?.revision) conflict(current);
         else setMessage(t("editorFlow.ossUnchanged"));
       }
     } catch {
-      setSaveError(t("editorFlow.ossUnknown"));
+      setSaveError({ text: t("editorFlow.ossUnknown"), uncertain: true });
     } finally {
       savePending.current = false;
       setSaving(false);
@@ -108,12 +133,12 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
         if (draft[key] !== previous[key]) Object.assign(next, { [key]: draft[key] });
       }
     }
-    setBase(value); setDraft(next); setLatest(undefined);
+    setBase(value); setDraft(next); setLatest(undefined); setMessage(""); setSaveError(undefined);
   }
   function conflict(value: OSSConfig) {
     setLatest(value);
     setDraft(current => ({ ...current, accessKeySecret: "", securityToken: "", clearSecurityToken: false }));
-    setMessage(t("admin.oss.reviewCredentials"));
+    setMessage("");
   }
   const uploadEndpointPreview = previewEndpoint(draft.endpoint, "https://oss-cn-beijing.aliyuncs.com");
   const publicEndpointPreview = previewEndpoint(draft.publicEndpoint, "https://oss.mcmods.cn");
@@ -130,19 +155,20 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
         }
       })
       .catch((error) => {
-        if (!cancelled) setMessage(cleanError(error));
+        if (!cancelled) setMessage(cleanOSSError(error, t));
       });
     return () => {
       cancelled = true;
     };
-  }, [loadAttempt, token]);
+  }, [loadAttempt, token, t]);
 
   async function save() {
-    if (uncertain || !canWrite || !base || latest || loadedToken !== token || savePending.current) return;
+    if (cooling || uncertain || !canWrite || !base || latest || loadedToken !== token || savePending.current) return;
     savePending.current = true;
     setSaving(true);
-    setSaveError("");
+    setSaveError(undefined);
     setMessage("");
+    let sent = false;
     try {
       // Hold the shared session lock from the baseline read through the PUT.
       // A server conflict also covers changes during its namespace checks.
@@ -151,7 +177,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
         const current = await apiRequest<OSSConfig>("/api/v1/admin/config/oss", { cache: "no-store", signal: session.signal }, token);
         if (base.revision !== current.revision || storageChanges(base, current).length) { conflict(current); return; }
         if (!draft.restoreDefaultExtensions && draft.extensionText.split(/[\s,;，；]+/).some(ext => ext && !/^\.?[a-z0-9_+-]+$/i.test(ext))) {
-          setMessage(t("admin.oss.allowedExtensionsDesc")); return;
+          setSaveError({ text: t("adminUI.ossInvalidExt"), uncertain: false, field: "extensionText" }); return;
         }
         const payload = {
           revision: base.revision,
@@ -172,6 +198,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
           allowedExtensions: draft.restoreDefaultExtensions ? undefined : splitExtensionText(draft.extensionText),
         };
         await verify();
+        sent = true;
         const saved = await apiRequest<OSSConfig>(
           "/api/v1/admin/config/oss",
           { method: "PUT", signal: session.signal, body: JSON.stringify(payload) },
@@ -183,17 +210,23 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
           const checked = await apiRequest<OSSConfig>("/api/v1/admin/config/oss", { cache: "no-store", signal: session.signal }, token);
           if (saved.revision !== checked.revision || storageChanges(saved, checked).length) conflict(checked);
           else accept(checked);
-        } catch (readError) { setMessage(t("admin.oss.configSaved") + " · " + cleanError(readError)); }
+        } catch (readError) { setMessage(t("admin.oss.configSaved") + " · " + cleanOSSError(readError, t)); }
       });
     } catch (error) {
-      if (error instanceof ApiError && (error.code === "OSS_CONFIG_CHANGED" || error.status === 409)) {
+      if (error instanceof ApiError && error.retryAfter > 0) setCooling(error.retryAfter);
+      if (error instanceof ApiError && error.code === "OSS_CONFIG_CHANGED") {
         setDraft(current => ({ ...current, accessKeySecret: "", securityToken: "", clearSecurityToken: false }));
         try { conflict(await apiRequest<OSSConfig>("/api/v1/admin/config/oss", {}, token)); }
-        catch (readError) { setMessage(cleanError(readError)); }
+        catch (readError) {
+          setUncertain(true);
+          setSaveError({ ...ossSaveDiagnostic(error, t), text: t("adminUI.ossChanged") + " " + cleanOSSError(readError, t), uncertain: true });
+        }
+      } else if (!sent) {
+        setSaveError({ text: cleanOSSError(error, t), uncertain: false });
       } else {
         const diagnostic = ossSaveDiagnostic(error, t);
         setUncertain(diagnostic.uncertain);
-        setSaveError(diagnostic.text);
+        setSaveError(diagnostic);
       }
     } finally {
       savePending.current = false;
@@ -202,22 +235,21 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
   }
 
   return (
-    <section className="min-w-0 space-y-4 [&_label]:min-w-0">
-      {latest && base && <section className="surface grid min-w-0 gap-2 p-4 wrap-anywhere" role="alert">
+    <section ref={section} className="min-w-0 space-y-4 [&_label]:min-w-0">
+      {latest && base && <section className="surface grid min-w-0 gap-2 p-4 wrap-anywhere" role="alert" tabIndex={-1}>
         <strong>{t("admin.oss.changedFields")} · {t("admin.oss.reviewCredentials")}</strong>
-        {storageChanges(base, latest).map(key => <p key={key}>{key} · {JSON.stringify(base[key])} → {JSON.stringify(latest[key])}</p>)}
+        {storageChanges(base, latest).map(key => <p key={key}>{key}{key !== "accessKeyId" && key !== "endpoint" && key !== "publicEndpoint" && <> · {JSON.stringify(base[key])} → {JSON.stringify(latest[key])}</>}</p>)}
         <button type="button" className="button-secondary" onClick={() => accept(latest, true)}>{t("admin.ai.applyEdits")}</button>
-        <button type="button" className="button-secondary" onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
+        <button type="button" className="button-secondary" onClick={() => { if (window.confirm(t("admin.flow.discard"))) accept(latest); }}>{t("admin.ai.discardEdits")}</button>
       </section>}
       <div className="surface rounded-lg p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="mb-2 flex flex-wrap items-center gap-2">
               {base && <>
-                <Badge tone={base.enabled ? "accent" : undefined}>
-                  {t("editorFlow.ossCurrent")} · {t(base.enabled ? "admin.oss.enabled" : "admin.oss.disabled")}
+                <Badge tone={(latest ?? base).enabled ? "accent" : undefined}>
+                  {t("editorFlow.ossCurrent")} · {t((latest ?? base).enabled ? "admin.oss.enabled" : "admin.oss.disabled")}
                 </Badge>
-                {dirty && <Badge tone="warning">{t("editorFlow.ossDirty")}</Badge>}
                 {base.bucketAccess?.state === "private" && <Badge>{t("admin.oss.connectedByPrivateBucket")}</Badge>}
                 {base.useCName && <Badge>{t("admin.oss.cnameMode")}</Badge>}
               </>}
@@ -226,15 +258,17 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               {t("admin.oss.configIntro")} <a className="text-link focus-ring" href="#oss-signing">{t("admin.oss.settingsLink")}</a>
             </p>
           </div>
-          {canWrite && <Button variant="primary" busy={saving} disabled={loadedToken !== token || !!latest}
+          {canWrite && <Button variant="primary" busy={saving} disabled={loadedToken !== token || !!latest || !!cooling}
             onClick={uncertain ? compareStored : save}>
             {t(uncertain ? "editorFlow.ossReload" : "admin.oss.saveConfig")}
           </Button>}
         </div>
-        {saveError && <p className="editor-error mt-3" role="alert">{saveError}</p>}
+        {diagnostic()}
         {loadedToken === token && message && <InlineMessage text={message} />}
 
-        <div className="mt-5 grid gap-3 md:grid-cols-4">
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm font-semibold">{t("adminUI.ossDraft")}</summary>
+          <div className="mt-2 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3">
             <div className="text-xs font-bold uppercase text-[var(--muted)]">{t("admin.oss.uploadEndpoint")}</div>
             <div className="mt-1 truncate font-mono text-sm">{uploadEndpointPreview}</div>
@@ -251,15 +285,16 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
             <div className="text-xs font-bold uppercase text-[var(--muted)]">{t("admin.oss.temporaryUrl")}</div>
             <div className="mt-1 truncate text-sm font-semibold">{t("admin.oss.downloadModeOSSPresignedShort")}</div>
           </div>
-        </div>
+          </div>
+        </details>
       </div>
 
-      {loadedToken !== token ? <div role="status" className="surface rounded-lg p-4"><p>{message || t("common.loading")}</p>{message ? <button className="button-secondary focus-ring mt-2" type="button" onClick={() => { setMessage(""); setLoadAttempt((value) => value + 1); }}>{t("common.retry")}</button> : null}</div> : null}
+      {loadedToken !== token ? <div role="status" className="surface rounded-lg p-4"><p>{message || t("common.loading")}</p>{message ? <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setMessage(""); setLoadAttempt((value) => value + 1); }} /> : null}</div> : null}
       <fieldset disabled={!canWrite || loadedToken !== token || saving} className="contents">
       <div className="grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
         <div className="surface rounded-lg p-5">
           <div className="mb-4">
-            <h3 className="font-bold">{t("admin.oss.connection")}</h3>
+            <h2 className="text-lg">{t("admin.oss.connection")}</h2>
             <p className="text-sm text-[var(--muted)]">{t("admin.oss.connectionDesc")}</p>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
@@ -278,7 +313,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               Region
               <input
                 className="field"
-                placeholder="cn-beijing"
+                placeholder="cn-beijing…"
                 value={draft.region} name="region" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, region: event.target.value }))}
               />
@@ -287,7 +322,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               Bucket
               <input
                 className="field"
-                placeholder="mcmods-cn"
+                placeholder="mcmods-cn…"
                 value={draft.bucket} name="bucket" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, bucket: event.target.value }))}
               />
@@ -296,16 +331,17 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               {t("admin.oss.uploadEndpoint")}
               <input
                 className="field font-mono"
-                placeholder="https://oss-cn-beijing.aliyuncs.com"
-                value={draft.endpoint} name="endpoint" spellCheck={false} autoComplete="off"
+                placeholder="https://oss-cn-beijing.aliyuncs.com…"
+                {...fieldStatus("endpoint")} inputMode="url" value={draft.endpoint} name="endpoint" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, endpoint: event.target.value }))}
               />
+              {diagnostic("endpoint")}
             </label>
             <label className="grid gap-1 text-sm font-semibold md:col-span-2">
               {t("admin.oss.publicEndpoint")}
               <input
                 className="field font-mono"
-                placeholder="https://oss.mcmods.cn"
+                placeholder="https://oss.mcmods.cn…"
                 value={draft.publicEndpoint} name="publicEndpoint" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, publicEndpoint: event.target.value }))}
               />
@@ -326,7 +362,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
 
         <div className="surface rounded-lg p-5">
           <div className="mb-4">
-            <h3 className="font-bold">{t("admin.oss.credentials")}</h3>
+            <h2 className="text-lg">{t("admin.oss.credentials")}</h2>
             <p className="text-sm text-[var(--muted)]">{t("admin.oss.credentialsDesc")}</p>
           </div>
           <div className="grid gap-3">
@@ -365,8 +401,10 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
       <div className="surface rounded-lg p-5">
         <div className="mb-4">
           {draft.hasSecurityToken && <label className="block"><input type="checkbox" checked={draft.clearSecurityToken}
-            onChange={event => setDraft({ ...draft, securityToken: "", clearSecurityToken: event.target.checked })} /> {t("admin.oss.clearSTS")}</label>}
-          <h3 className="font-bold">{t("admin.oss.storagePolicy")}</h3>
+            onChange={event => {
+              if (!event.target.checked || window.confirm(t("adminUI.ossClear"))) setDraft({ ...draft, securityToken: "", clearSecurityToken: event.target.checked });
+            }} /> {t("admin.oss.clearSTS")}</label>}
+          <h2 className="text-lg">{t("admin.oss.storagePolicy")}</h2>
           <p className="text-sm text-[var(--muted)]">{t("admin.oss.storagePolicyDesc")}</p>
         </div>
         <div className="grid gap-3 md:grid-cols-2">
@@ -374,10 +412,11 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
             {t("admin.oss.objectKeyPrefix")}
             <input
               className="field font-mono"
-              placeholder="mcmods"
-              value={draft.prefix}
+              placeholder="mcmods…"
+              {...fieldStatus("prefix")} name="prefix" spellCheck={false} autoComplete="off" value={draft.prefix}
               onChange={(event) => setDraft((current) => ({ ...current, prefix: event.target.value }))}
             />
+              {diagnostic("prefix")}
           </label>
           <label id="oss-signing" className="grid scroll-mt-24 gap-1 text-sm font-semibold">
             {t("admin.oss.downloadUrlMode")}
@@ -404,9 +443,10 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
             {t("admin.oss.allowedExtensions")}
             <textarea
               className="field min-h-28 font-mono"
-              disabled={draft.restoreDefaultExtensions} value={draft.extensionText}
+              disabled={draft.restoreDefaultExtensions} {...fieldStatus("extensionText")} name="extensionText" spellCheck={false} autoComplete="off" value={draft.extensionText}
               onChange={(event) => setDraft((current) => ({ ...current, extensionText: event.target.value }))}
             />
+              {diagnostic("extensionText")}
             <span className="text-xs font-normal text-[var(--muted)]">{t("admin.oss.allowedExtensionsDesc")}</span>
           </label>
         </div>
@@ -419,10 +459,10 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
             return <div className="my-2 min-w-0" key={path}>
               <code className="block text-[var(--foreground)] [overflow-wrap:anywhere]">{key.split("/").map((segment, i) =>
                 <span key={i}>{i > 0 && <>/<wbr /></>}{segment}</span>)}</code>
-              <button className="button-secondary" type="button" onClick={async () => {
+              <IconButton icon="copy" label={t("admin.oss.copy") + " · " + path.split("/")[0]} onClick={async () => {
                 try { await navigator.clipboard.writeText(key); setMessage(t("admin.oss.copy") + " ✓"); }
                 catch { setMessage(key); }
-              }}>{t("admin.oss.copy")}</button>
+              }} />
             </div>;
           })}
         </div>
@@ -465,9 +505,9 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
       setFiles(previous => next ? [...previous, ...page.items] : page.items);
       setCursor(page.hasMore ? page.nextCursor : "");
     } catch (error) {
-      if (!controller.signal.aborted) setMessage(cleanError(error));
+      if (!controller.signal.aborted) setMessage(cleanOSSError(error, t));
     } finally { if (!controller.signal.aborted) setReading(false); }
-  }, [token]);
+  }, [token, t]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -476,12 +516,12 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
       if (!canWrite) return;
       void apiRequest<OSSConfig>("/api/v1/admin/config/oss", { signal: controller.signal }, token)
         .then(config => { if (!controller.signal.aborted) setAllowedExtensions(normalizeExtensionList(config.allowedExtensions)); })
-        .catch(error => { if (!controller.signal.aborted) setMessage(cleanError(error)); });
+        .catch(error => { if (!controller.signal.aborted) setMessage(cleanOSSError(error, t)); });
     }, 0);
     return () => {
       window.clearTimeout(timer); controller.abort(); request.current?.abort(); uploadPending.current?.abort();
     };
-  }, [canWrite, load, token]);
+  }, [canWrite, load, token, t]);
 
   useEffect(() => {
     const earliest = Math.min(...Object.values(tickets).map(ticket => Date.parse(ticket.expiresAt)));
@@ -521,7 +561,7 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
       await load();
     } catch (error) {
       if (controller.signal.aborted) { setMessage(t("admin.oss.interrupted")); if (form.isConnected) await load(); }
-      else setMessage(cleanOSSError(error));
+      else setMessage(cleanOSSError(error, t, "upload"));
     } finally {
       uploadPending.current = null;
       setUploading(false);
@@ -546,7 +586,7 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
         await navigator.clipboard.writeText(result.url);
         setMessage(t("admin.oss.tempUrlCopied", { time: formatDateTime(result.expiresAt) }));
       } catch { setMessage(t("admin.oss.manualCopy")); }
-    } catch (error) { setMessage(cleanError(error)); }
+    } catch (error) { setMessage(cleanOSSError(error, t)); }
     finally { signing.current.delete(fileId); }
   }
 
@@ -575,21 +615,21 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
       if (!updated) throw new Error(t("common.loadFailed"));
       setFiles(current => current.map(item => item.id === updated.id ? updated : item));
       setReviewReceipt({ ...receipt, previousStatus: file.scanStatus, note, currentStatus: updated.scanStatus, updatedAt: updated.updatedAt });
-    } catch (error) { setMessage(current => [current, cleanError(error)].filter(Boolean).join(" · ")); }
+    } catch (error) { setMessage(current => [current, cleanOSSError(error, t)].filter(Boolean).join(" · ")); }
     finally { reviewLock.current = false; setReviewing(false); }
   }
 
   return (
     <section className="surface rounded-lg p-4">
       <div className="mb-4">
-        <h2 className="text-lg font-bold">{t("admin.oss.filesTitle")}</h2>
+        <AdminPanelHeading>{t("admin.oss.filesTitle")}</AdminPanelHeading>
         <p className="text-sm text-[var(--muted)]">{t("admin.oss.filesDesc")}</p>
       </div>
-      {canWrite && <form className="mb-4 grid gap-3 rounded-lg border border-[var(--line)] p-3 lg:grid-cols-[1fr_160px_160px_auto]" onSubmit={upload}>
+      {canWrite && <form className="mb-4 grid grid-cols-1 items-end gap-3 lg:grid-cols-[minmax(0,1fr)_160px_160px_auto]" onSubmit={upload}>
         <fieldset className="contents" disabled={uploading}>
-        <input className="field" accept={allowedExtensions.join(",")} name="file" required type="file" />
-        <input className="field" value={category} onChange={(event) => setCategory(event.target.value)} placeholder="category" />
-        <input className="field" value={source} onChange={(event) => setSource(event.target.value)} placeholder="source" />
+        <label>{t("adminUI.file")}<input className="field" accept={allowedExtensions.join(",")} name="file" required type="file" /></label>
+        <label>{t("admin.oss.category")}<input className="field" name="category" autoComplete="off" spellCheck={false} value={category} onChange={(event) => setCategory(event.target.value)} /></label>
+        <label>{t("adminUI.sourceFile")}<input className="field" name="source" autoComplete="off" spellCheck={false} value={source} onChange={(event) => setSource(event.target.value)} /></label>
         <button className="button-primary focus-ring" disabled={uploading || !allowedExtensions.length} type="submit">
           {uploading ? t("admin.oss.uploading") : t("admin.oss.uploadFile")}
         </button>
@@ -603,12 +643,12 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
         <table className="w-full min-w-[960px] text-left text-sm">
           <thead className="text-[var(--muted)]">
             <tr>
-              <th className="border-b border-[var(--line)] py-2">{t("admin.oss.file")}</th>
-              <th className="border-b border-[var(--line)] py-2">{t("admin.oss.category")}</th>
-              <th className="border-b border-[var(--line)] py-2">{t("admin.oss.size")}</th>
-              <th className="border-b border-[var(--line)] py-2">{t("admin.oss.scan")}</th>
-              <th className="border-b border-[var(--line)] py-2">{t("admin.oss.uploadedAt")}</th>
-              <th className="border-b border-[var(--line)] py-2">{t("admin.oss.operation")}</th>
+              <th scope="col" className="border-b border-[var(--line)] py-2">{t("admin.oss.file")}</th>
+              <th scope="col" className="border-b border-[var(--line)] py-2">{t("admin.oss.category")}</th>
+              <th scope="col" className="border-b border-[var(--line)] py-2">{t("admin.oss.size")}</th>
+              <th scope="col" className="border-b border-[var(--line)] py-2">{t("admin.oss.scan")}</th>
+              <th scope="col" className="border-b border-[var(--line)] py-2">{t("admin.oss.uploadedAt")}</th>
+              <th scope="col" className="border-b border-[var(--line)] py-2">{t("admin.oss.operation")}</th>
             </tr>
           </thead>
           <tbody>
@@ -637,7 +677,7 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
                   {canWrite && file.status !== "deleted" && <details key={file.scanStatus}>
                     <summary className="focus-ring cursor-pointer">{t("admin.oss.scan")}</summary>
                     <form className="grid min-w-48 gap-2" onSubmit={event => void review(event, file)}>
-                      <label>{t("admin.oss.scan")}<select className="field" name="status">
+                      <label>{t("adminUI.newStatus")}<select className="field" name="status">
                         {["pending", "clean", "rejected"].filter(status => status !== file.scanStatus).map(status => <option key={status}>{status}</option>)}
                       </select></label>
                       <label>{t("admin.oss.scanNote")}<textarea className="field" required name="note" maxLength={1000} /></label>
@@ -647,9 +687,7 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
                 </td>
                 <td className="border-b border-[var(--line)] py-2">{formatDateTime(file.createdAt)}</td>
                 <td className="border-b border-[var(--line)] py-2">
-                  <button className="button-secondary focus-ring" type="button" disabled={file.source === "report_evidence" || file.status === "deleted" || !(["clean", "trusted_generated"].includes(file.scanStatus)) || reviewing} onClick={() => copyDownloadLink(file.id)}>
-                    {t("admin.oss.copyTempUrl")}
-                  </button>
+                  <IconButton icon="copy" label={t("admin.oss.copyTempUrl")} disabled={file.source === "report_evidence" || file.status === "deleted" || !(["clean", "trusted_generated"].includes(file.scanStatus)) || reviewing} onClick={() => void copyDownloadLink(file.id)} />
                   {tickets[file.id] && <label className="block">{formatDateTime(tickets[file.id].expiresAt)}
                     <input className="field" readOnly value={tickets[file.id].url} onFocus={event => event.target.select()} /></label>}
                 </td>
@@ -665,13 +703,14 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
 }
 
 function OSSRowsPanel({ token, title, endpoint }: { token: string; title: string; endpoint: string }) {
+  const { t } = useI18n();
   const [rows, setRows] = useState<LogRow[]>([]);
   const [message, setMessage] = useState("");
   useEffect(() => {
     apiRequest<LogRow[]>(endpoint, {}, token)
       .then(setRows)
-      .catch((error) => setMessage(cleanError(error)));
-  }, [endpoint, token]);
+      .catch((error) => setMessage(cleanOSSError(error, t)));
+  }, [endpoint, token, t]);
   return <RowsPanel title={title} rows={rows} message={message} />;
 }
 
@@ -685,6 +724,7 @@ function LogsPanel({ token, title, category, canInspect }: { canInspect: boolean
   const [limit, setLimit] = useState("100");
   const [applied, setApplied] = useState({ query: "", from: "", to: "", level: "", status: "", limit: 100 });
   const [readAttempt, setReadAttempt] = useState(0);
+  const [filtersOpen, setFiltersOpen] = useState(true);
   const displayTitle = logCategoryTitle(category, t) || title;
   const params = new URLSearchParams({ category, limit: String(applied.limit) });
   if (applied.query.trim()) params.set("q", applied.query.trim());
@@ -700,29 +740,32 @@ function LogsPanel({ token, title, category, canInspect }: { canInspect: boolean
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <AdminPanelHeading className="text-lg font-bold">{displayTitle}</AdminPanelHeading>
+          <h2 className="text-base" id="log-filters">{t("adminUI.fields")}</h2>
           <p className="text-sm text-[var(--muted)]">{t("admin.logs.titleDesc")}</p>
         </div>
-        <button className="button-primary focus-ring" type="submit" form="admin-log-query">
-          {t("admin.logs.query")}
-        </button>
+        <div className="flex items-center gap-2">
+          <IconButton icon={filtersOpen ? "up" : "down"} label={t("adminUI.filterToggle")} expanded={filtersOpen}
+            controls="admin-log-query" onClick={() => setFiltersOpen(!filtersOpen)} />
+          <Button variant="primary" type="submit" form="admin-log-query">{t("admin.logs.query")}</Button>
+        </div>
       </div>
 
-      <form id="admin-log-query" className="mb-4 grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-3" onSubmit={event => {
+      <form id="admin-log-query" aria-labelledby="log-filters" data-admin-filter="" className={filtersOpen ? "mb-4 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" : "hidden"} onSubmit={event => {
         event.preventDefault();
         setApplied({ query, from, to, level: application ? level : "", status: category === "permission_change" ? "" : status, limit: Number(limit) });
         setReadAttempt(current => current + 1);
       }}>
-        <input className="field" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("admin.logs.searchPlaceholder")} />
-        <input className="field" type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
-        <input className="field" type="date" value={to} onChange={(event) => setTo(event.target.value)} />
-        <select className="field" value={level} onChange={(event) => setLevel(event.target.value)}>
+        <label>{t("common.search")}<input name="query" type="search" autoComplete="off" className="field" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("admin.logs.searchPlaceholder") + "…"} /></label>
+        <label>{t("adminUI.from")}<input name="from" className="field" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+        <label>{t("adminUI.to")}<input name="to" className="field" type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+        {application && <label>{t("adminUI.level")}<select name="level" className="field" value={level} onChange={(event) => setLevel(event.target.value)}>
           <option value="">{t("admin.logs.allLevels")}</option>
           <option value="info">info</option>
           <option value="warn">warn</option>
           <option value="error">error</option>
-        </select>
-        <input className="field" value={status} onChange={(event) => setStatus(event.target.value)} placeholder={t("admin.logs.status")} />
-        <input aria-label="Limit" className="field" required min={1} max={500} type="number" value={limit} onChange={event => setLimit(event.target.value)} />
+        </select></label>}
+        {category !== "permission_change" && <label>{t("admin.logs.status")}<input name="status" className="field" value={status} onChange={(event) => setStatus(event.target.value)} /></label>}
+        <label>{t("adminUI.limit")}<input name="limit" className="field" required min={1} max={500} type="number" value={limit} onChange={event => setLimit(event.target.value)} /></label>
       </form>
 
       <LogResults key={JSON.stringify([token, pageQuery, readAttempt])} canInspect={canInspect} title={displayTitle} pageQuery={pageQuery} token={token} />
@@ -771,10 +814,10 @@ function LogResults({ title, pageQuery, token, canInspect }: { canInspect: boole
   }
 
   if (readError) return <div role="alert">{cleanError(readError)}
-    <button className="button-secondary" onClick={() => { setReadError(undefined); setAttempt(n => n + 1); }}>{t("common.retry")}</button></div>;
+    <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setReadError(undefined); setAttempt(n => n + 1); }} /></div>;
   if (!page) return <p role="status">{t("common.loading")}</p>;
   return <>
-    <RowsPanel inspect={canInspect ? { token, category: new URLSearchParams(pageQuery).get("category")! } : undefined} title={title} rows={page.items} message={message} />
+    <RowsPanel embedded inspect={canInspect ? { token, category: new URLSearchParams(pageQuery).get("category")! } : undefined} title={title} rows={page.items} message={message} />
     {page?.hasMore && (
       <div className="mt-4 flex justify-center">
         <button className="button-secondary focus-ring" disabled={loadingMore} type="button" onClick={() => void loadMoreLogs()}>
@@ -868,22 +911,22 @@ function RuntimeLogsPanel({ token, title }: { token: string; title: string }) {
           <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.runtimeLogs.description")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button className="button-secondary focus-ring" type="button" onClick={() => void copyVisibleLogs()}>{t("admin.runtimeLogs.copy")}</button>
-          <button className="button-primary focus-ring" type="button" onClick={() => setRefreshAttempt((value) => value + 1)}>{t("admin.runtimeLogs.refresh")}</button>
+          <IconButton icon="copy" label={t("admin.runtimeLogs.copy")} onClick={() => void copyVisibleLogs()} />
+          <IconButton icon="refresh" label={t("admin.runtimeLogs.refresh")} onClick={() => setRefreshAttempt(value => value + 1)} />
         </div>
       </div>
 
-      <div className="mt-4 grid gap-3 lg:grid-cols-[1.5fr_repeat(4,minmax(130px,0.6fr))]">
-        <input className="field" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("admin.runtimeLogs.searchPlaceholder")} />
-        <input className="field" type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
-        <input className="field" type="date" value={to} onChange={(event) => setTo(event.target.value)} />
-        <select className="field" value={level} onChange={(event) => setLevel(event.target.value)}>
+      <div data-admin-filter="" className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[1.5fr_repeat(4,minmax(130px,0.6fr))]">
+        <label>{t("common.search")}<input name="query" type="search" autoComplete="off" className="field" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("admin.runtimeLogs.searchPlaceholder") + "…"} /></label>
+        <label>{t("adminUI.from")}<input name="from" className="field" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+        <label>{t("adminUI.to")}<input name="to" className="field" type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+        <label>{t("adminUI.level")}<select name="level" className="field" value={level} onChange={(event) => setLevel(event.target.value)}>
           <option value="">{t("admin.logs.allLevels")}</option>
           <option value="info">info</option>
           <option value="warn">warn</option>
           <option value="error">error</option>
-        </select>
-        <input aria-label={t("admin.runtimeLogs.limit")} className="field" min={50} max={1000} type="number" value={limit} onChange={(event) => setLimit(Math.min(1000, Math.max(50, Number(event.target.value) || 300)))} />
+        </select></label>
+        <label>{t("admin.runtimeLogs.limit")}<input name="limit" className="field" min={50} max={1000} type="number" value={limit} onChange={(event) => setLimit(Math.min(1000, Math.max(50, Number(event.target.value) || 300)))} /></label>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -981,14 +1024,14 @@ function LogCleanupPanel({ token, canWrite }: { token: string; canWrite: boolean
   }
 
   if (!retention) {
-    return <section className="surface rounded-lg p-5 text-sm text-[var(--muted)]">{message || t("common.loading")}{message && <button className="button-secondary" onClick={() => { setMessage(""); setAttempt(n => n + 1); }}>{t("common.retry")}</button>}</section>;
+    return <section className="surface rounded-lg p-5 text-sm text-[var(--muted)]">{message || t("common.loading")}{message && <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setMessage(""); setAttempt(n => n + 1); }} />}</section>;
   }
 
   return (
     <section className="surface rounded-lg p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-xl font-black">{t("admin.logCleanup.title")}</h2>
+          <AdminPanelHeading>{t("admin.logCleanup.title")}</AdminPanelHeading>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.logCleanup.description")}</p>
         </div>
         {canWrite && <div className="flex flex-wrap gap-2">
@@ -1022,7 +1065,7 @@ function LogCleanupPanel({ token, canWrite }: { token: string; canWrite: boolean
       <div className="mt-5 overflow-x-auto">
         <table className="w-full min-w-[560px] text-left text-sm">
           <caption className="mb-2 text-left text-sm text-[var(--muted)]">{t("admin.logCleanup.inheritDays")}</caption>
-          <thead><tr className="text-[var(--muted)]"><th className="border-b border-[var(--line)] p-3">{t("admin.logCleanup.category")}</th><th className="border-b border-[var(--line)] p-3">{t("admin.logCleanup.retentionDays")}</th></tr></thead>
+          <thead><tr className="text-[var(--muted)]"><th scope="col" className="border-b border-[var(--line)] p-3">{t("admin.logCleanup.category")}</th><th scope="col" className="border-b border-[var(--line)] p-3">{t("admin.logCleanup.retentionDays")}</th></tr></thead>
           <tbody>{categories.map(category => <tr key={category}>
             <th scope="row" className="border-b border-[var(--line)] p-3 font-semibold">{logCategoryTitle(category, t)}</th>
             <td className="border-b border-[var(--line)] p-3">
@@ -1073,20 +1116,20 @@ function SensitiveLogDetails({ row, inspect }: { row: LogRow; inspect: LogInspec
   </details>;
 }
 
-function RowsPanel({ title, rows, message, inspect }: { inspect?: LogInspection; title: string; rows: LogRow[]; message?: string }) {
+function RowsPanel({ title, rows, message, inspect, embedded }: { embedded?: boolean; inspect?: LogInspection; title: string; rows: LogRow[]; message?: string }) {
   const { t } = useI18n();
   const keys = useMemo(() => orderedLogKeys(rows), [rows]);
   return (
-    <section className="surface rounded-lg p-4">
+    <section className={embedded ? "border-t border-[var(--line)] pt-3" : "surface p-4"} aria-label={title}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <AdminPanelHeading className="text-lg font-bold">{title}</AdminPanelHeading>
+        {!embedded && <AdminPanelHeading className="text-lg font-bold">{title}</AdminPanelHeading>}
           <span className="text-sm text-[var(--muted)]">{t("admin.logs.records", { count: rows.length })}</span>
       </div>
       {message ? <InlineMessage text={message} /> : null}
-      <div className="max-h-[calc(100vh-14rem)] overflow-auto">
-        <table className="w-full min-w-[900px] text-left text-sm">
+      <div className="focus-scroll max-h-[calc(100vh-14rem)] overflow-auto">
+        <table aria-label={title} className="w-full min-w-[900px] text-left text-sm">
           <thead className="sticky top-0 bg-[var(--panel)] text-[var(--muted)]">
-            <tr>{inspect && <th>{t("admin.operation")}</th>}{keys.map((key) => <th key={key} className="border-b border-[var(--line)] px-3 py-2">{key}</th>)}</tr>
+            <tr>{inspect && <th scope="col">{t("admin.operation")}</th>}{keys.map((key) => <th scope="col" key={key} className="border-b border-[var(--line)] px-3 py-2">{key}</th>)}</tr>
           </thead>
           <tbody>
             {rows.map((row, index) => (

@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { type FormEvent, useState } from "react";
 import { API_BASE_URL, apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -70,9 +71,9 @@ export function OAuthSettingsPanel({ config, token }: { config: OAuthConfig; tok
             {Array.from(new Set([value.redirectUri, callback].filter(Boolean))).map(url =>
               <div key={url} className="wrap-anywhere lg:col-span-2">
                 <code className="select-all">{url}</code>
-                <button className="button-secondary" type="button" onClick={async () => {
+                <IconButton icon="copy" label={t("admin.oss.copy")} onClick={async () => {
                   try { await navigator.clipboard.writeText(url); } catch { window.prompt(t("admin.oss.copy"), url); }
-                }}>{t("admin.oss.copy")}</button>
+                }} />
               </div>)}
           </div>;
         })}

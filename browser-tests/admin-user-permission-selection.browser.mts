@@ -129,8 +129,8 @@ test("permission catalog retries only failed dirty nodes and preserves a colleag
     if (!await page.locator('[data-admin-panel="permission-list"]').count()) await page.locator('[data-admin-group="permission"]').click();
     await page.locator('[data-admin-panel="permission-list"]').click();
     for (const name of ["alpha", "bravo"]) {
-      const row = page.getByText("fixture." + name, { exact: true }).locator("..");
-      await row.locator("input").first().fill("updated-" + name);
+      await page.getByText("fixture." + name, { exact: true }).click();
+      await page.locator('input[name="permissionModule"]').fill("updated-" + name);
     }
     permissions[2].description = "Colleague's edit";
     const save = page.getByRole("button", { name: "Save permission list", exact: true });

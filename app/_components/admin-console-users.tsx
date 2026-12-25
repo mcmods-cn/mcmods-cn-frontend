@@ -1,10 +1,12 @@
 "use client";
 
+import { Button, Input, Select, Textarea } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
 import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
 import { aiTranslationTaskTypes, runAITranslationTask } from "../_lib/admin-ai-tasks";
 import { FormEvent, use, useEffect, useId, useRef, useState } from "react";
 import { CatalogPagination } from "./catalog-list-ui";
-import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
+import { AdminPanelHeading, updateAdminQuery, useAdminDirty, useAdminLanguage, useAdminQuery } from "./admin-navigation";
 import { usePickerDialog, keepFocusInDialog } from "./picker-dialog-focus";
 import { usePanelRead, ReadStatus } from "./admin-panel-read";
 import { submitAdminIntent } from "../_lib/verified-intent";
@@ -114,7 +116,7 @@ function UsersPanelV2({
         <dialog ref={createDialog} className="surface m-auto max-h-[90dvh] w-[min(46rem,92vw)] rounded-xl p-3 text-[var(--foreground)] backdrop:bg-black/50"
           aria-label={t("admin.createUser")} onKeyDown={event => keepFocusInDialog(event)}
           onCancel={event => { if (creating) event.preventDefault(); }} onClose={() => setCreateOpen(false)}>
-        <button type="button" className="button-secondary focus-ring mb-3" disabled={creating} onClick={() => createDialog.current?.close()}>{t("common.close")}</button>
+        <IconButton icon="close" className="mb-3" label={t("common.close")} disabled={creating} onClick={() => createDialog.current?.close()} />
         <fieldset disabled={creating} className="min-w-0">
         <form className="mb-5 grid gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4" onSubmit={createUser}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -126,11 +128,11 @@ function UsersPanelV2({
         <div className="grid gap-3 lg:grid-cols-3">
           <label className="text-sm font-semibold">
             {t("admin.username")}
-            <input className="field mt-2" name="username" placeholder="steve" required />
+            <input className="field mt-2" name="username" autoComplete="off" spellCheck={false} placeholder="steve…" required />
           </label>
           <label className="text-sm font-semibold">
             {t("admin.email")}
-            <input className="field mt-2" name="email" placeholder="name@example.com" required type="email" />
+            <input className="field mt-2" name="email" autoComplete="off" spellCheck={false} inputMode="email" placeholder="name@example.com…" required type="email" />
           </label>
           <label className="text-sm font-semibold">
             {t("admin.initialPassword")}
@@ -462,7 +464,7 @@ function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; us
       {loading ? <p className="mt-4 text-sm text-[var(--muted)]">{t("common.loading")}</p> : readError ? (
         <div role="alert" className="mt-4 flex items-center gap-3">
           <span>{apiErrorMessage(readError, t, t("admin.userBalancesLoadFailed"))}</span>
-          <button className="button-secondary focus-ring" type="button" onClick={() => { setLoading(true); setAttempt(value => value + 1); }}>{t("common.retry")}</button>
+          <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setLoading(true); setAttempt(value => value + 1); }} />
         </div>
       ) : balances.length === 0 ? <p className="mt-4 text-sm text-[var(--muted)]">{t("admin.noActiveCurrencies")}</p> : (
         <form className="mt-4 grid gap-3 lg:grid-cols-[minmax(180px,1fr)_150px_minmax(160px,1fr)_minmax(240px,2fr)_auto]" onSubmit={saveBalance}>
@@ -516,14 +518,19 @@ function formatUserLocation(countryCode?: string, city?: string) {
 
 function SystemNotificationPanel({ token }: { token: string }) {
   const { locale, t } = useI18n();
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [sourceLocale, setSourceLocale] = useState<Locale>(locale);
+  const [initial] = useState(locale);
+  const [sourceLocale, setSourceLocale] = useAdminLanguage(initial);
+  const panelId = useId();
+  const [drafts, setDrafts] = useState<Partial<Record<Locale, NotificationTemplateTranslation>>>({});
+  const { title = "", body = "" } = drafts[sourceLocale] ?? {};
+  function change(patch: Partial<NotificationTemplateTranslation>) {
+    setDrafts(previous => ({ ...previous, [sourceLocale]: { title, body, ...patch } }));
+  }
   const [sendEmail, setSendEmail] = useState(false);
   const publishPending = useRef(false);
   const [publishing, setPublishing] = useState(false);
 
-  useAdminDirty(!!(title || body || sendEmail));
+  useAdminDirty(sendEmail || Object.values(drafts).some(draft => !!(draft?.title || draft?.body)));
   const preview = [t("admin.flow.email"), sourceLocale, title, body].join("\n");
 
   async function publish(event: FormEvent<HTMLFormElement>) {
@@ -535,8 +542,7 @@ function SystemNotificationPanel({ token }: { token: string }) {
       const receipt = await submitAdminIntent<{ queued: boolean; taskId: string }>(token, "/api/v1/admin/notifications", { title, body, sourceLocale, sendEmail });
       if (!receipt.queued || !receipt.taskId) throw new Error(t("common.loadFailed"));
       setSendEmail(false);
-      setTitle("");
-      setBody("");
+      change({ title: "", body: "" });
       notifyAdminNotice(t("admin.notifications.queued"));
     } catch (error) {
       notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
@@ -553,21 +559,20 @@ function SystemNotificationPanel({ token }: { token: string }) {
         <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.notifications.description")}</p>
       </div>
       <form onSubmit={publish}>
-        <fieldset disabled={publishing} className="grid gap-4">
-        <label className="text-sm font-semibold">
-          {t("admin.notifications.sourceLanguage")}
-          <select className="field mt-2" value={sourceLocale} onChange={(event) => setSourceLocale(event.target.value as Locale)}>
-            {supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
-          </select>
-        </label>
-        <label className="text-sm font-semibold">
-          {t("admin.notifications.notificationTitle")}
-          <input className="field mt-2" maxLength={200} required value={title} onChange={(event) => setTitle(event.target.value)} />
-        </label>
-        <label className="text-sm font-semibold">
-          {t("admin.notifications.body")}
-          <textarea className="field mt-2 min-h-56 resize-y" maxLength={10000} required value={body} onChange={(event) => setBody(event.target.value)} />
-        </label>
+        <fieldset disabled={publishing} className="grid min-w-0 grid-cols-1 gap-4">
+          <p className="text-sm text-[var(--muted)]">{t("adminUI.sourceOnly")}</p>
+          <CompactLocaleTabs panelId={panelId} label={t("admin.notifications.sourceLanguage")} value={sourceLocale}
+            disabled={publishing} defaultLocale={initial} onChange={setSourceLocale}
+            locales={supportedLocales.map(item => ({ ...item, complete: !!(drafts[item.code]?.title.trim() && drafts[item.code]?.body.trim()) }))}>
+            <div className="grid gap-4" lang={sourceLocale}>
+              <label className="grid gap-2 text-sm font-semibold">{t("admin.notifications.notificationTitle")}
+                <Input name="title" maxLength={200} required value={title} onChange={event => change({ title: event.target.value })} />
+              </label>
+              <label className="grid gap-2 text-sm font-semibold">{t("admin.notifications.body")}
+                <Textarea name="body" rows={6} maxLength={10000} required value={body} onChange={event => change({ body: event.target.value })} />
+              </label>
+            </div>
+          </CompactLocaleTabs>
         <label className="flex items-start gap-3 rounded-lg border border-[var(--line)] p-4">
           <input checked={sendEmail} type="checkbox" onChange={(event) => setSendEmail(event.target.checked)} />
           <span>
@@ -575,12 +580,12 @@ function SystemNotificationPanel({ token }: { token: string }) {
             <span className="mt-1 block text-sm text-[var(--muted)]">{t("admin.notifications.sendEmailDescription")}</span>
           </span>
         </label>
-          {sendEmail && <p className="whitespace-pre-wrap rounded-lg border border-[var(--line)] p-3">{preview}</p>}
-        <div className="flex justify-end">
-          <button className="button-primary focus-ring" disabled={publishing} type="submit">
-            {publishing ? t("admin.notifications.publishing") : t("admin.notifications.publish")}
-          </button>
-        </div>
+          <details open={sendEmail}><summary>{t("adminUI.preview")} · {sourceLocale}</summary>
+            <p className="whitespace-pre-wrap p-3 [overflow-wrap:anywhere]">{sendEmail ? preview : [title, body].join("\n")}</p>
+          </details>
+          <div className="flex justify-end">
+            <Button variant="primary" busy={publishing} type="submit">{t("admin.notifications.publish")}</Button>
+          </div>
         </fieldset>
       </form>
     </section>
@@ -600,9 +605,14 @@ function NotificationTemplatePanel({ token }: { token: string }) {
   const [original, setOriginal] = useState<NotificationTemplateDefinition[]>([]);
   const [remote, setRemote] = useState<NotificationTemplateDefinition>();
   const [templates, setTemplates] = useState<NotificationTemplateDefinition[]>([]);
-  const [sourceLocale, setSourceLocale] = useState<Locale>("zh-CN");
+  const [sourceLocale, setSourceLocale] = useAdminLanguage("zh-CN", "source");
   const panelId = useId();
-  const [targetLocale, setTargetLocale] = useState<Locale>(locale === "zh-CN" ? "en-US" : locale);
+  const [targetLocale, setTargetLocale] = useAdminLanguage(locale === "zh-CN" ? "en-US" : locale);
+  const selected = useAdminQuery("notification-templates").get("template");
+  const index = Math.max(0, templates.findIndex(template => template.code === selected));
+  const template = templates[index];
+  const source = template?.translations?.[sourceLocale] ?? { title: "", body: "" };
+  const target = template?.translations?.[targetLocale] ?? { title: "", body: "" };
   const changes = templates.flatMap(({ code, version, translations }) => {
     const prior = original.find(row => row.code === code)?.translations;
     const edited = Object.entries(translations).filter(([key, value]) => JSON.stringify(prior?.[key]) !== JSON.stringify(value));
@@ -660,24 +670,35 @@ function NotificationTemplatePanel({ token }: { token: string }) {
     }
   }
 
-  if (loadedToken !== token) return <section className="surface rounded-lg p-5" role="status"><p>{loadError || t("common.loading")}</p>{loadError ? <button className="button-secondary focus-ring mt-3" type="button" onClick={() => { setLoadError(""); setLoadAttempt((value) => value + 1); }}>{t("common.retry")}</button> : null}</section>;
+  if (loadedToken !== token) return <section className="surface rounded-lg p-5" role="status"><p>{loadError || t("common.loading")}</p>{loadError ? <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setLoadError(""); setLoadAttempt((value) => value + 1); }} /> : null}</section>;
 
-  return <fieldset disabled={saving} className="space-y-4">
+  if (!template) return <p role="status">{t("admin.emptyTranslation")}</p>;
+  return <fieldset disabled={saving} className="min-w-0 space-y-4">
     <header className="flex flex-wrap items-end justify-between gap-4">
-      <div><AdminPanelHeading className="text-2xl font-semibold">{t("admin.notificationTemplates.title")}</AdminPanelHeading><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.notificationTemplates.description")}</p></div>
-      <button className="button-primary focus-ring" disabled={saving} type="button" onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button>
+      <div className="max-w-prose"><AdminPanelHeading>{t("admin.notificationTemplates.title")}</AdminPanelHeading>
+        <p className="text-sm text-[var(--muted)]">{t("admin.notificationTemplates.description")}</p></div>
+      <Button variant="primary" busy={saving} disabled={!!remote} onClick={() => void save()}>{t("common.save")}</Button>
     </header>
-    <div className="surface grid gap-4 rounded-lg p-4 sm:grid-cols-2">
-      <label className="text-sm font-bold">{t("admin.notificationTemplates.sourceLanguage")}<select className="field mt-2" value={sourceLocale} onChange={(event) => setSourceLocale(event.target.value as Locale)}>{supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label>
+    <div className="grid gap-4 sm:grid-cols-2">
+      <label className="grid min-w-0 gap-2 text-sm font-semibold">{t("adminUI.template")}
+        <Select name="template" value={template.code} onChange={event => updateAdminQuery({ template: event.target.value })}>
+          {templates.map(row => <option key={row.code} value={row.code}>{row.code}{changes.some(change => change.code === row.code) ? " •" : ""}</option>)}
+        </Select>
+      </label>
+      <label className="grid min-w-0 gap-2 text-sm font-semibold">{t("admin.notificationTemplates.sourceLanguage")}
+        <Select name="source" value={sourceLocale} onChange={event => setSourceLocale(event.target.value as Locale)}>
+          {supportedLocales.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
+        </Select>
+      </label>
     </div>
     <CompactLocaleTabs panelId={panelId} label={t("admin.notificationTemplates.targetLanguage")} value={targetLocale}
-      defaultLocale={sourceLocale} onChange={setTargetLocale} locales={supportedLocales.map(item => ({
-        ...item, complete: !!templates.length && templates.every(template => {
-          const text = template.translations?.[item.code];
-          return text?.title.trim() && text.body.trim();
-        }),
-      }))}>
-    <div className="grid min-w-0 gap-4">
+      defaultLocale="zh-CN" disabled={saving} onChange={setTargetLocale} locales={supportedLocales.map(item => {
+        const text = template.translations?.[item.code];
+        const complete = !!(text?.title.trim() && text.body.trim());
+        const mismatch = complete && source.title && source.body && !hasSameI18nPlaceholders(source.title + source.body, text.title + text.body);
+        return { ...item, complete: complete && !mismatch, error: mismatch ? t("adminUI.templateFields") : undefined };
+      })}>
+    <div className="grid min-w-0 grid-cols-1 gap-4">
     {remote && <div role="alert" className="p-3">
       {t("admin.flow.templateConflict")}
       <pre className="max-h-64 overflow-auto whitespace-pre-wrap">{JSON.stringify(remote, null, 2)}</pre>
@@ -689,25 +710,34 @@ function NotificationTemplatePanel({ token }: { token: string }) {
         setRemote(undefined);
       }}>{t("admin.compareGrant")}</button>
     </div>}
-    {templates.map((template, index) => {
-      const source = template.translations?.[sourceLocale] ?? { title: "", body: "" };
-      const target = template.translations?.[targetLocale] ?? { title: "", body: "" };
-      return <section className="surface overflow-hidden rounded-lg" key={template.code}>
-        <header className="border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-3"><code className="font-bold">{template.code}</code></header>
-        <div className="grid gap-4 p-4 lg:grid-cols-2">
-          {sourceLocale !== targetLocale && <TemplateTranslationEditor label={t("admin.notificationTemplates.sourceColumn")} value={source} onChange={(field, value) => updateTemplate(index, sourceLocale, field, value)} />}
-          <TemplateTranslationEditor label={t("admin.notificationTemplates.targetColumn")} value={target} onChange={(field, value) => updateTemplate(index, targetLocale, field, value)} />
-        </div>
-      </section>;
-    })}
+    <section className="surface grid min-w-0 grid-cols-1 gap-4 rounded-lg p-4">
+      <div className={sourceLocale === targetLocale ? "grid gap-4" : "grid grid-cols-1 gap-4 lg:grid-cols-2"}>
+        {sourceLocale !== targetLocale && <TemplateTranslationEditor column="source" language={sourceLocale} value={source} onChange={(field, value) => updateTemplate(index, sourceLocale, field, value)} />}
+        <TemplateTranslationEditor column="target" language={targetLocale} value={target} onChange={(field, value) => updateTemplate(index, targetLocale, field, value)} />
+      </div>
+      <details><summary>{t("adminUI.preview")} · {targetLocale}</summary>
+        <div lang={targetLocale} className="grid gap-2 whitespace-pre-wrap p-3 [overflow-wrap:anywhere]"><strong>{target.title}</strong>{target.body}</div>
+      </details>
+    </section>
     </div>
     </CompactLocaleTabs>
   </fieldset>;
 }
 
-function TemplateTranslationEditor({ label, value, onChange }: { label: string; value: NotificationTemplateTranslation; onChange: (field: keyof NotificationTemplateTranslation, value: string) => void }) {
+function TemplateTranslationEditor({ column, language, value, onChange }: {
+  column: "source" | "target"; language: Locale; value: NotificationTemplateTranslation;
+  onChange: (field: keyof NotificationTemplateTranslation, value: string) => void;
+}) {
   const { t } = useI18n();
-  return <div className="grid gap-3"><h3 className="font-black">{label}</h3><label className="text-sm font-bold">{t("admin.notificationTemplates.templateTitle")}<input className="field mt-2" value={value.title} onChange={(event) => onChange("title", event.target.value)} /></label><label className="text-sm font-bold">{t("admin.notificationTemplates.templateBody")}<textarea className="field mt-2 min-h-28 resize-y" value={value.body} onChange={(event) => onChange("body", event.target.value)} /></label></div>;
+  return <fieldset className="grid min-w-0 gap-3">
+    <legend className="mb-3 font-semibold">{t(column === "source" ? "admin.notificationTemplates.sourceColumn" : "admin.notificationTemplates.targetColumn")} · {language}</legend>
+    <label className="grid gap-2 text-sm">{t("admin.notificationTemplates.templateTitle")}
+      <Input name={column + "Title"} lang={language} value={value.title} onChange={event => onChange("title", event.target.value)} />
+    </label>
+    <label className="grid gap-2 text-sm">{t("admin.notificationTemplates.templateBody")}
+      <Textarea name={column + "Body"} lang={language} value={value.body} onChange={event => onChange("body", event.target.value)} />
+    </label>
+  </fieldset>;
 }
 
 type ReviewSettings = {
@@ -842,17 +872,18 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
     setTranslationsIfUnchanged,
     resetTranslation,
   } = useI18n();
-  const [sourceLocale, setSourceLocale] = useState<Locale>("zh-CN");
+  const [sourceLocale] = useAdminLanguage("zh-CN", "source");
   const panelId = useId();
-  const [targetLocale, setTargetLocale] = useState<Locale>(locale);
+  const [targetLocale] = useAdminLanguage(locale);
   const translationKeys = use(loadTranslationKeys());
   const sourceDictionary = use(loadLocaleDictionary(sourceLocale));
   const targetDictionary = use(loadLocaleDictionary(targetLocale));
   const sourceText = (key: string) => readI18nOverride(readMessage(sourceDictionary.default, key), overrides[sourceLocale], key) ?? readMessage(sourceDictionary.default, key) ?? key;
   const targetText = (key: string) => readI18nOverride(readMessage(targetDictionary.default, key), overrides[targetLocale], key) ?? readMessage(targetDictionary.ownMessages ?? targetDictionary.default, key) ?? "";
-  const [query, setQuery] = useState("");
-  const [missingOnly, setMissingOnly] = useState(false);
-  const [page, setPage] = useState(1);
+  const params = useAdminQuery("i18n");
+  const query = params.get("q") ?? "";
+  const missingOnly = params.get("missing") === "1";
+  const page = Math.max(1, Number.parseInt(params.get("page") || "1", 10) || 1);
   const [editingKey, setEditingKey] = useState("");
   const [aiCompleting, setAICompleting] = useState(false);
   const completionGeneration = useRef(0);
@@ -883,6 +914,12 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
   const [range, setRange] = useState("page");
   const [selected, setSelected] = useState<string[]>([]);
   const [editingValue, setEditingValue] = useState("");
+  const [selectionLocale, setSelectionLocale] = useState(targetLocale);
+  if (selectionLocale !== targetLocale) {
+    setSelectionLocale(targetLocale);
+    setSelected([]);
+    setEditingKey("");
+  }
   const [batch, setBatch] = useState<{ locale: Locale; version: string; values: Record<string, string> }>();
   useAdminDirty(Object.keys(unsaved).length > 0);
   useEffect(() => {
@@ -984,7 +1021,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
           <select
             className="field mt-2"
             value={sourceLocale}
-            onChange={(event) => { setPage(1); setSourceLocale(event.target.value as Locale); }}
+            onChange={(event) => { updateAdminQuery({ page: undefined, source: event.target.value }); }}
           >
             {supportedLocales.map((item) => (
               <option key={item.code} value={item.code}>
@@ -996,7 +1033,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
       </div>
       <div className="min-w-0 p-4">
       <CompactLocaleTabs panelId={panelId} label={t("admin.targetLanguage")} defaultLocale={sourceLocale} value={targetLocale}
-        disabled={!!batch || aiCompleting} onChange={code => { setPage(1); setSelected([]); setEditingKey(""); setTargetLocale(code); }}
+        disabled={!!batch || aiCompleting} onChange={code => { updateAdminQuery({ page: undefined, lang: code }); }}
         locales={supportedLocales.map(item => ({
           ...item, complete: translationProgress[item.code] === 100,
           hint: t("site.progress", { percent: translationProgress[item.code] }),
@@ -1006,11 +1043,11 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
           <input
             className="field min-w-0 flex-1"
             value={query}
-            onChange={(event) => { setPage(1); setQuery(event.target.value); }}
+            onChange={(event) => { updateAdminQuery({ page: undefined, q: event.target.value }, true); }}
             type="search" name="translationSearch" aria-label={t("common.search")} placeholder="key…"
           />
           <label className="flex items-center gap-2 rounded-lg border border-[var(--line)] px-3 py-2 text-sm font-semibold">
-            <input checked={missingOnly} type="checkbox" onChange={(event) => { setPage(1); setMissingOnly(event.target.checked); }} />
+            <input checked={missingOnly} type="checkbox" onChange={(event) => { updateAdminQuery({ page: undefined, missing: event.target.checked ? "1" : undefined }); }} />
             {t("admin.missingOnly")}
           </label>
           <select aria-label={t("admin.flow.range")} className="field max-w-full" value={range} onChange={event => setRange(event.target.value)}>
@@ -1052,7 +1089,8 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
                   <td className="whitespace-pre-wrap break-words border-b border-[var(--line)] px-4 py-4 align-top leading-6">{sourceText(key)}</td>
                   <td className="border-b border-[var(--line)] px-4 py-4 align-top">
                     <textarea
-                      key={`${targetLocale}:${key}`}
+                      key={`${targetLocale}:${key}`} name={key} lang={targetLocale}
+                      aria-label={key + " · " + targetLocale + " · " + t("admin.targetLanguage")}
                       className="field min-h-24 resize-y leading-6"
                       onFocus={() => { setEditingKey(key); setEditingValue(unsaved[`${targetLocale}:${key}`] ?? target); }}
                       onBlur={() => setEditingKey("")}
@@ -1065,7 +1103,8 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
                     {edited ? <span className="mt-1 block text-xs text-[var(--accent)]">{t("admin.editedLocally")}</span> : null}
                   </td>
                   <td className="border-b border-[var(--line)] px-4 py-4 align-top">
-                    <button className="button-secondary focus-ring whitespace-nowrap" type="button" onClick={async () => {
+                    <IconButton icon="reset" label={t("admin.resetTranslation") + " · " + key} onClick={async () => {
+                      if (!window.confirm(t("admin.resetTranslation") + " · " + key + "?")) return;
                       setBatch(current => {
                         if (!current) return current;
                         const values = { ...current.values };
@@ -1078,9 +1117,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
                         delete drafts[`${targetLocale}:${key}`];
                         return drafts;
                       });
-                    }}>
-                      {t("admin.resetTranslation")}
-                    </button>
+                    }} />
                   </td>
                 </tr>
               );
@@ -1100,7 +1137,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
             pageSummary: t("mods.pagination.pageSummary", { page: currentPage, pages: totalPages }),
             itemSummary: t("mods.pagination.itemSummary", { start: offset + 1, end: offset + pageKeys.length, total: filteredKeys.length }),
           }}
-          onPageChange={setPage}
+          onPageChange={value => updateAdminQuery({ page: String(value) })}
         />
       </div>}
       </CompactLocaleTabs>

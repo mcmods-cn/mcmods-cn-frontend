@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { ApiError, apiErrorMessage } from "../_lib/api-error.mts";
@@ -168,7 +169,7 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
   return <div className="min-w-0 space-y-6 wrap-anywhere">
     {message ? <p className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold" role="status">{message}</p> : null}
     <section className="surface rounded-xl p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">{t("antiAbuse.overview")}</h2><p className="text-sm text-[var(--muted)]">{t("antiAbuse.privacyHint")}</p></div><button className="button-secondary" disabled={busy} onClick={() => void load()} type="button">{t("common.refresh")}</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">{t("antiAbuse.overview")}</h2><p className="text-sm text-[var(--muted)]">{t("antiAbuse.privacyHint")}</p></div><IconButton icon="refresh" label={t("common.refresh")} disabled={busy} onClick={() => void load()} /></div>
       {overview ? <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Metric label={t("antiAbuse.riskEvents24h")} value={sumCounts(overview.counts?.["24h"])} />
         <Metric label={t("antiAbuse.rateLimits24h")} value={overview.counts?.["24h"]?.delay || 0} />
@@ -250,7 +251,7 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
       {restrictions.map((item) => <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--line)] p-3" key={String(item.public_id)}>
       <span>{String(item.username || item.user_id)} · {String(item.mode)} · {String(item.reason)}</span>{canWrite && item.state === "active" ? <button className="button-secondary" disabled={busy} onClick={() => void liftRestriction(String(item.public_id))}>{t("antiAbuse.lift")}</button> : null}</div>)}
       {botRules.map((item) => <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--line)] p-3" key={String(item.public_id)}>
-      <span>{String(item.label)} · {String(item.kind)} · {t("antiAbuse.readOnly")}</span>{canWrite && <button className="button-secondary" disabled={busy} onClick={() => void deleteBotRule(String(item.public_id))}>{t("common.delete")}</button>}</div>)}</div>
+      <span>{String(item.label)} · {String(item.kind)} · {t("antiAbuse.readOnly")}</span>{canWrite && <IconButton icon="trash" label={t("common.delete")} tone="danger" disabled={busy} onClick={() => void deleteBotRule(String(item.public_id))} />}</div>)}</div>
       </section>
   </div>;
 }
@@ -315,16 +316,16 @@ function BotRuleFields({ busy }: { busy: boolean }) {
   return <fieldset disabled={busy} className="min-w-0">
     <h2 className="text-xl font-black">{t("antiAbuse.botRules")}</h2>
     <div className="mt-4 grid gap-3">
-    <select className="field" name="kind">
+    <label>{t("adminUI.type")}<select className="field" name="kind">
     <option value="allowed_bot">{t("antiAbuse.botKinds.allowed_bot")}</option>
     <option value="monitoring_bot">{t("antiAbuse.botKinds.monitoring_bot")}</option>
     <option value="blocked_bot">{t("antiAbuse.botKinds.blocked_bot")}</option>
     <option value="ip_allow">{t("antiAbuse.botKinds.ip_allow")}</option>
     <option value="ip_block">{t("antiAbuse.botKinds.ip_block")}</option>
-    </select>
-    <input className="field" name="label" placeholder={t("antiAbuse.botRuleName")} required />
-    <input className="field" name="matcher" placeholder={t("antiAbuse.botMatcher")} />
-    <input className="field" name="botToken" type="password" autoComplete="off" placeholder={t("antiAbuse.botToken")} />
+    </select></label>
+    <label>{t("antiAbuse.botRuleName")}<input className="field" name="label" required spellCheck={false} /></label>
+    <label>{t("antiAbuse.botMatcher")}<input className="field" name="matcher" spellCheck={false} /></label>
+    <label>{t("antiAbuse.botToken")}<input className="field" name="botToken" type="password" autoComplete="off" spellCheck={false} /></label>
     <button className="button-primary" type="submit">{t("antiAbuse.saveBotRule")}</button>
     </div>
   </fieldset>;

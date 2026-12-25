@@ -134,7 +134,7 @@ export function MailPanelV2({ config: initialConfig, token }: { config: MailConf
         <ConfigLine label={t("admin.server")} value={config.host || t("admin.notConfigured")} />
         <ConfigLine label={t("admin.sender")} value={config.from || t("admin.notConfigured")} />
         <div className="grid gap-2 pt-2">
-          <input className="field" onChange={(event) => setTestTo(event.target.value)} placeholder="test@example.com" type="email" value={testTo} />
+          <label>{t("admin.email")}<input className="field" name="testEmail" spellCheck={false} autoComplete="email" onChange={(event) => setTestTo(event.target.value)} placeholder="test@example.com…" type="email" value={testTo} /></label>
           <button className="button-secondary focus-ring" disabled={testing || saving || !config.enabled || !testTo.trim()} type="button" onClick={testMail}>
             {testing ? t("admin.sending") : t("admin.sendTestMail")}
           </button>

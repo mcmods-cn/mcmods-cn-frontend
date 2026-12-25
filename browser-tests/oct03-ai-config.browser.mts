@@ -30,8 +30,8 @@ async function openPanel(page: Page, name: AIPanel) {
 function field(page: Page, name: AIPanel) {
   const selected = page.locator(`[data-admin-panel="${name}"][aria-current="page"]`);
   const ready = page.getByRole("main").filter({ has: selected }).locator("fieldset:enabled");
-  if (name === "ai-providers") return ready.getByPlaceholder(/^(Name|名称)$/);
-  if (name === "ai-models") return ready.getByPlaceholder(/^(Display name|显示名)$/);
+  if (name === "ai-providers") return ready.getByLabel(/^(Name|名称)$/);
+  if (name === "ai-models") return ready.getByLabel(/^(Display name|显示名)$/);
   return ready.locator("textarea");
 }
 async function assertReadOnly(page: Page) {

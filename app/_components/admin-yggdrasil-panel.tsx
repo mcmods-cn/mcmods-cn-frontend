@@ -180,9 +180,9 @@ export function AdminYggdrasilPanel({ initialConfig, token }: { initialConfig: A
         </label>
 
         <section className="rounded-lg border border-[var(--line)] p-4">
-          <h3 className="font-bold">{t("admin.yggdrasil.signingKey")}</h3>
+          <h3 className="font-bold"><label htmlFor="signing-key">{t("admin.yggdrasil.signingKey")}</label></h3>
           <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t("admin.yggdrasil.signingKeyDescription")}</p>
-          <textarea autoComplete="off" className="field mt-3 min-h-24 resize-y font-mono" disabled={rotatePrivateKey} placeholder={draft.hasPrivateKey ? t("admin.yggdrasil.keepExistingKey") : t("admin.yggdrasil.privateKeyPlaceholder")} value={privateKeyBase64} onChange={(event) => { setPrivateKeyBase64(event.target.value); setRotatePrivateKey(false); }} />
+          <textarea id="signing-key" name="signingKey" spellCheck={false} autoComplete="off" className="field mt-3 min-h-24 resize-y font-mono" disabled={rotatePrivateKey} placeholder={draft.hasPrivateKey ? t("admin.yggdrasil.keepExistingKey") : t("admin.yggdrasil.privateKeyPlaceholder")} value={privateKeyBase64} onChange={(event) => { setPrivateKeyBase64(event.target.value); setRotatePrivateKey(false); }} />
           <label className="mt-3 flex items-start gap-3 rounded-lg bg-[var(--panel-subtle)] p-3 text-sm">
             <input checked={rotatePrivateKey} className="mt-0.5 h-4 w-4" type="checkbox" onChange={(event) => { setRotatePrivateKey(event.target.checked); if (event.target.checked) setPrivateKeyBase64(""); }} />
             <span><strong className="block">{t("admin.yggdrasil.rotateKey")}</strong><span className="mt-1 block text-[var(--muted)]">{t("admin.yggdrasil.rotateKeyWarning")}</span></span>

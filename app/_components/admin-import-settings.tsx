@@ -1,4 +1,5 @@
 "use client";
+import { IconButton } from "./ui/icon-button";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -123,14 +124,14 @@ export function ModImportConfigPanel({ token, canWrite }: { token: string; canWr
     } finally { inFlight.current = false; setSaving(false); }
   }
 
-  if (!draft) return <div><EmptyState text={message || t("common.loading")} />{message ? <button className="button-secondary focus-ring" type="button" onClick={() => { setMessage(""); setAttempt(value => value + 1); }}>{t("common.retry")}</button> : null}</div>;
+  if (!draft) return <div><EmptyState text={message || t("common.loading")} />{message ? <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setMessage(""); setAttempt(value => value + 1); }} /> : null}</div>;
 
   return (
     <div className="grid gap-4">
       {!canWrite && <p className="surface p-4" role="status">{t("admin.ai.readOnly")}</p>}
       {message && <p className="surface p-4" role="status">{message}</p>}
       {canWrite && !validConfigRevision(base?.revision) && <section className="surface p-4">
-        <p>{t("admin.ai.noRevision")}</p><button className="button-secondary focus-ring mt-2" type="button" disabled={saving} onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button>
+        <p>{t("admin.ai.noRevision")}</p><IconButton icon="refresh" label={t("common.retry")} disabled={saving} onClick={() => setAttempt(value => value + 1)} />
       </section>}
       {conflict && <section className="surface grid gap-3 p-5" role="alert">
         <strong>{t("admin.ai.configConflict")}</strong>

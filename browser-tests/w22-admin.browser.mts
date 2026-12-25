@@ -250,18 +250,20 @@ test("M-186 M-703 M-1379 ninth raw path blocks PUT, reports its line, focuses an
     assert.deepEqual(writes, [eight.map(name => name.split("."))]);
     assert.equal(await paths.inputValue(), eight.join("\n"));
     await page.getByLabel("Add to group").selectOption("second");
-    await page.getByPlaceholder("JSON field ID").fill("typo");
+    await page.locator('input[name="fieldId"]').fill("typo");
     await button(page, "Add field").click();
     const secondGroup = page.locator("section").filter({ has: page.getByRole("heading", { name: /second/ }) }).last();
     await secondGroup.getByLabel("JSON field ID").fill("corrected");
     const secondPaths = secondGroup.getByLabel("Import field paths");
     await secondPaths.fill("custom.name\n\ncustom.label");
+    page.once("dialog", dialog => void dialog.accept());
     await button(page, "Delete · corrected").click();
     await button(page, "Undo removal · corrected").click();
     assert.equal(await secondGroup.getByLabel("JSON field ID").inputValue(), "corrected");
     assert.equal(await secondPaths.inputValue(), "custom.name\n\ncustom.label");
+    page.once("dialog", dialog => void dialog.accept());
     await button(page, "Delete · corrected").click();
-    await page.getByPlaceholder("JSON field ID").fill("corrected");
+    await page.locator('input[name="fieldId"]').fill("corrected");
     await button(page, "Add field").click();
     assert.equal(await secondPaths.inputValue(), "corrected");
     assert.equal(await button(page, "Undo removal · corrected").count(), 0);
@@ -519,7 +521,8 @@ for (const language of ["en-US", "zh-CN"]) test("M-689 M-1506 M-1533 mobile over
     assert((await contrast(output)).ratio >= 4.5);
     await fits(page);
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await page.getByRole("alert").getByRole("button").click();
+    await page.getByRole("alert").waitFor();
+    await page.getByRole("button", { name: language === "en-US" ? "Retry" : "重试", exact: true }).click();
     await page.locator("main").getByRole("alert").waitFor({ state: "detached" });
     assert.equal(calls, 3);
   } finally { await browser.close(); }
@@ -659,11 +662,11 @@ test("M-705 M-706 M-970 M-971 sticker pages merge codes, defer editors, validate
     assert.equal(await article.count(), 1);
     assert.equal(await article.locator('img[loading="lazy"][height][width]').count(), 2);
     assert.equal(await article.locator("form").count(), 0);
-    await article.locator("summary").last().click();
+    await article.locator(".admin-sticker-row").last().getByRole("button", { name: /Edit/ }).click();
     await article.locator("form").waitFor();
-    const form = page.locator("form").filter({ has: page.getByPlaceholder("happy") });
-    await form.locator("select").selectOption("dogs");
-    await page.getByPlaceholder("happy").fill("happy");
+    const form = page.locator("form").filter({ has: page.locator("input[name=stickerCode]") });
+    await form.locator("select[name=pack]").selectOption("dogs");
+    await page.locator("input[name=stickerCode]").fill("happy");
     await form.getByRole("textbox", { name: /English \(US\)/ }).fill("Happy");
     const input = form.locator('[type="file"]');
     const oversized = Buffer.from(png);

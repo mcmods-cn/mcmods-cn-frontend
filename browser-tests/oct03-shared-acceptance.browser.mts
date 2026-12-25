@@ -78,7 +78,7 @@ test("OCT03 FS030 slow runtime polling is serial and stale filters cannot publis
     await initialStarted.promise;
     await page.clock.fastForward(20_000);
     assert.equal(reads, 1, "a still-pending response must not overlap recurring polls");
-    await page.getByPlaceholder("Search runtime log output", { exact: true }).fill("current");
+    await page.locator('input[name="query"]').fill("current");
     await page.clock.runFor(350);
     await page.getByRole("log").locator("div").filter({ hasText: "CURRENT FILTER ENTRY" }).waitFor();
     initialRelease.resolve(); await initialFinished.promise;
@@ -147,7 +147,7 @@ test("OCT03 FS023 pack and sticker failures retain state, freeze duplicate write
     await article.getByRole("button", { name: "Enable · fixture", exact: true }).waitFor();
     assert.equal(reads, 2);
     await article.getByRole("button", { name: /Show stickers/ }).click();
-    const sticker = article.locator('div.rounded-lg').filter({ has: page.getByText("Synthetic wave", { exact: true }) }).first();
+    const sticker = article.locator('.admin-sticker-row').filter({ has: page.getByText("Synthetic wave", { exact: true }) }).first();
     await sticker.getByRole("button", { name: "Disable · wave", exact: true }).click();
     await page.getByText("Synthetic sticker write rejected", { exact: true }).first().waitFor();
     await closeNotice(page);
@@ -155,6 +155,7 @@ test("OCT03 FS023 pack and sticker failures retain state, freeze duplicate write
     await sticker.getByRole("button", { name: "Disable · wave", exact: true }).click();
     await sticker.getByRole("button", { name: "Enable · wave", exact: true }).waitFor();
     const beforeDelete = writes;
+    await sticker.locator("summary").click();
     page.once("dialog", dialog => void dialog.dismiss());
     await sticker.getByRole("button", { name: "Delete · wave", exact: true }).click();
     assert.equal(writes, beforeDelete);
@@ -422,8 +423,8 @@ test("OCT03 FS027 notification-template read failure, locale drafts and actor re
     assert.equal(await page.getByRole("button", { name: "Save", exact: true }).count(), 0);
     await closeNotice(page);
     await page.getByRole("button", { name: "Retry", exact: true }).click();
-    const targetTitle = page.locator('input').last();
-    const targetBody = page.locator('textarea').last();
+    const targetTitle = page.locator('input[name=targetTitle]');
+    const targetBody = page.locator('textarea[name=targetBody]');
     await targetTitle.fill("Manual notification title");
     await targetBody.fill("Manual notification body");
     await changeLanguage(page, "zh-CN");
@@ -443,7 +444,8 @@ test("OCT03 FS027 notification-template read failure, locale drafts and actor re
     assert.equal(await page.getByRole("button", { name: "Save", exact: true }).count(), 0);
     assert.equal(writes, 1);
     actorBRelease.resolve();
-    await page.getByText("notice_actor002", { exact: true }).waitFor();
+    await page.locator("select[name=template]").waitFor();
+    assert.equal(await page.locator("select[name=template]").inputValue(), "notice_actor002");
     assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isEnabled(), true);
     assert.equal(await targetTitle.inputValue(), "Original title");
   } finally { actorBRelease.resolve(); await browser.close(); }

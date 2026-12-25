@@ -40,7 +40,7 @@ for (const actor of actors) test(`account creation matches the user's capabiliti
     await page.locator('[data-admin-group="users"]').click();
     await page.locator('[data-admin-panel="users"]').click();
     await page.getByRole("heading", { name: "User list", exact: true }).first().waitFor();
-    await page.getByRole("searchbox").waitFor();
+    await page.locator(".admin-workspace").getByRole("searchbox").waitFor();
     const evidenceDir = process.env.MCMODS_USER_CREATE_SCREENSHOTS;
     if (evidenceDir && actor.name.startsWith("writer-")) await page.screenshot({ path: join(evidenceDir, actor.name + ".png") });
     const openButton = page.getByRole("button", { name: "Create user", exact: true });

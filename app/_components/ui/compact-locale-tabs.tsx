@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useI18n, type Locale } from "../../_lib/i18n-provider";
 import { Select } from "./controls";
 import { IconButton } from "./icon-button";
@@ -27,12 +27,23 @@ type Props = {
   children?: ReactNode;
 };
 
+function revealTab(tab: HTMLButtonElement) {
+  const list = tab.parentElement!;
+  const left = tab.offsetLeft - 4;
+  const right = tab.offsetLeft + tab.offsetWidth + 4 - list.clientWidth;
+  list.scrollLeft = Math.max(right, Math.min(left, list.scrollLeft));
+}
+
 // The host owns the entire draft, including unmounted languages. This control
 // never infers completeness from DOM values or overwrites the default locale.
 export function CompactLocaleTabs({ locales, value, onChange, defaultLocale, panelId, label, disabled,
   onCopyDefault, children }: Props) {
   const { t } = useI18n();
   const refs = useRef(new Map<Locale, HTMLButtonElement>());
+  useLayoutEffect(() => {
+    const tab = refs.current.get(value);
+    if (tab) revealTab(tab);
+  }, [value]);
   const active = locales.find(item => item.code === value);
   const primary = locales.find(item => item.code === defaultLocale);
   const available = locales.filter(item => !item.disabled);
@@ -67,13 +78,7 @@ export function CompactLocaleTabs({ locales, value, onChange, defaultLocale, pan
             aria-selected={selected} aria-controls={panelId} aria-describedby={item.descriptionId} aria-label={status(item)}
             disabled={disabled || item.disabled} tabIndex={(active?.disabled ? available[0] === item : selected) ? 0 : -1}
             onKeyDown={event => move(event, item.code)} onClick={() => select(item.code)}
-            onFocus={event => {
-              const tab = event.currentTarget;
-              const list = tab.parentElement!;
-              const left = tab.offsetLeft - 4;
-              const right = tab.offsetLeft + tab.offsetWidth + 4 - list.clientWidth;
-              list.scrollLeft = Math.max(right, Math.min(left, list.scrollLeft));
-            }}>
+            onFocus={event => revealTab(event.currentTarget)}>
             <span aria-hidden="true" className="locale-dot" data-complete={item.complete} data-error={!!item.error}>{item.error ? "!" : ""}</span>
             <span lang={item.code}>{item.label}</span>
           </button>;

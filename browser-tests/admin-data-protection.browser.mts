@@ -28,7 +28,8 @@ test("OCT02 failed OSS config reads cannot save defaults and offer a real retry"
   try {
     await panel(browser.page, "oss-config", "oss");
     const save = browser.page.getByRole("button", { name: "Save OSS config", exact: true });
-    await browser.page.getByText("Synthetic configuration read failure", { exact: true }).first().waitFor();
+    await browser.page.getByText(/Could not read storage settings/).first().waitFor();
+    assert.equal(await browser.page.getByText("Synthetic configuration read failure").count(), 0);
     assert.equal(await save.isDisabled(), true);
     assert.equal(writes, 0);
     const notice = browser.page.getByRole("alertdialog");
@@ -620,7 +621,7 @@ test("audit log page size reuses the applied filters and restarts its opaque cur
     await page.locator('input[type="date"]').first().fill("2026-01-01");
     await page.locator('input[type="date"]').last().fill("2026-01-31");
     await page.locator("select").filter({ has: page.locator('option[value="warn"]') }).selectOption("warn");
-    await page.getByPlaceholder("Status").fill("503");
+    await page.getByLabel("Status", { exact: true }).fill("503");
     await page.getByRole("button", { name: "Query logs" }).click();
     await page.getByText("recovery/100/first", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Load older logs" }).click();

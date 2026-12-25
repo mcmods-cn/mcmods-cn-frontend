@@ -35,7 +35,7 @@ export function AdminPanel({
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="grid content-start gap-2">
+    <label className="grid min-w-0 grid-cols-1 content-start gap-2">
       <span className="text-sm font-bold">{label}</span>
       {children}
     </label>

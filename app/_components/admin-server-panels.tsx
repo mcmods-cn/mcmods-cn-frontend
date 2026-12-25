@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
@@ -260,7 +261,7 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
               {detailLoadingID === item.id ? <p className="text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
               {detailErrors[item.id] ? <div className="flex flex-wrap items-center justify-between gap-3" role="alert">
                 <p className="text-sm font-bold text-[var(--danger)]">{detailErrors[item.id]}</p>
-                <button className="button-secondary focus-ring" type="button" onClick={() => void loadDetail(item)}>{t("common.retry")}</button>
+                <IconButton icon="refresh" label={t("common.retry")} onClick={() => void loadDetail(item)} />
               </div> : null}
               {detail ? <div className="grid gap-5">
                 <section>
@@ -290,10 +291,10 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
             </section> : null}
             {status === "pending" ? (
               <>
-                <textarea className="field mt-4 min-h-20 w-full resize-y" disabled={Boolean(busyID)} placeholder={t("admin.serverReviews.notePlaceholder")} value={notes[item.id] ?? ""} onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))} />
+                <label>{t("adminUI.notes")}<textarea name="note" className="field mt-4 min-h-20 w-full resize-y" disabled={Boolean(busyID)} placeholder={t("admin.serverReviews.notePlaceholder") + "…"} value={notes[item.id] ?? ""} onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))} /></label>
                 <div className="mt-3 flex justify-end gap-2">
-                  <button className="button-secondary focus-ring text-[var(--danger)]" disabled={Boolean(busyID) || loadingMore || !expanded || !detail?.profileVersion} type="button" onClick={() => void review(item, "rejected")}>{t("admin.serverReviews.reject")}</button>
-                  <button className="button-primary focus-ring" disabled={Boolean(busyID) || loadingMore || !expanded || !detail?.profileVersion} type="button" onClick={() => void review(item, "approved")}>{t("admin.serverReviews.approve")}</button>
+                  <IconButton icon="close" label={t("admin.serverReviews.reject")} tone="danger" disabled={Boolean(busyID) || loadingMore || !expanded || !detail?.profileVersion} onClick={() => void review(item, "rejected")} />
+                  <IconButton icon="check" label={t("admin.serverReviews.approve")} tone="accent" disabled={Boolean(busyID) || loadingMore || !expanded || !detail?.profileVersion} onClick={() => void review(item, "approved")} />
                 </div>
               </>
             ) : item.reviewNote ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm">{item.reviewNote}</p> : null}

@@ -24,10 +24,10 @@ export const messageBundles = {
   article: [shared, reading, recipeLabels, resourcePicker, pickers, "communityPosts creators globalCatalog catalogSort largeProjects.types servers.title mods.card.details mods.applications mods.submission.relationshipPicker mods.submission.actions mods.comments mods.pagination mods.detail blueprints modContent changelog"].join(" "),
   detail: [shared, catalog, reading, pickers, recipeLabels, resourcePicker, "modContent drafts resourceEditor projectAutomation changelog importReceipt modImportHistory admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody"].join(" "),
   editor: [shared, catalog, pickers, editing, "markdown stickers tools preview reviewLock uploadBatch contentTranslation contentHistory user"].join(" "),
-  admin: [shared, pickers, "admin permissions commentModeration creators servers mods catalogSort user.pending login.password",
+  admin: [shared, pickers, "admin adminUI siteAffairs permissions commentModeration creators servers mods catalogSort user.pending login.password",
     "resourceEditor catalogEditor globalCatalog contentTranslation uploadBatch projectSubmission.invalidImportQuery",
     "markdown tools stickers blueprints"].join(" "),
-  review: [shared, catalog, pickers, recipeLabels, "admin permissions commentModeration uploadBatch"].join(" "),
+  review: [shared, catalog, pickers, recipeLabels, "admin adminUI siteAffairs permissions commentModeration uploadBatch"].join(" "),
   short: "blueprints apiErrors",
 } as const;
 

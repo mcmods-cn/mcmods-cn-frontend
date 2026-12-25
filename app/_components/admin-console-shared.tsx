@@ -4,7 +4,7 @@ import { useContext, useId } from "react";
 import { AdminPageTitle } from "./admin-navigation";
 import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
 import { usePickerDialog, keepFocusInDialog } from "./picker-dialog-focus";
-import { ApiError } from "../_lib/api";
+import { apiErrorMessage, ossRequestId, type ErrorTranslator } from "../_lib/api-error.mts";
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
 import type { OAuthConfig } from "../_lib/oauth-settings.mts";
 import { type MarkdownRendererConfig } from "../_lib/markdown-config";
@@ -288,34 +288,37 @@ function LocalizedTextPairEditor({
   const panel = useId();
   const languages = supportedLocales.map(item => {
     const translation = editableLocalizedText(value, item.code);
-    return { ...item, complete: !!translation.name.trim() && !!translation.description.trim() };
+    const complete = !!translation.name.trim() && !!translation.description.trim();
+    const partial = !complete && !!(translation.name.trim() || translation.description.trim());
+    return { ...item, complete, hint: item.code === sourceLocale ? t("adminUI.reference") : undefined,
+      error: partial ? t("adminUI.fieldsRequired") : undefined };
   });
 
   return (
     <div className="mt-2 grid gap-3 rounded-lg border border-[var(--line)] p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <select className="field w-auto" aria-label={t("admin.sourceLanguage")} value={sourceLocale} onChange={(event) => onSourceLocaleChange(event.target.value as Locale)}>
+        <label className="grid min-w-0 gap-1 text-sm">{t("admin.sourceLanguage")}<select name="source" className="field w-auto" value={sourceLocale} onChange={(event) => onSourceLocaleChange(event.target.value as Locale)}>
           {supportedLocales.map((item) => (
             <option key={item.code} value={item.code}>
-              {t("admin.sourceLanguage")}: {item.label}
+              {item.label}
             </option>
           ))}
-        </select>
+        </select></label>
       </div>
       {description ? <p className="text-sm font-normal text-[var(--muted)]">{description}</p> : null}
       <CompactLocaleTabs panelId={panel} label={t("admin.targetLanguage")} locales={languages}
-        defaultLocale={sourceLocale} value={targetLocale} onChange={onTargetLocaleChange}>
-      <div className="grid gap-3 lg:grid-cols-2">
-        <div className="grid gap-2 rounded-md bg-[var(--panel-subtle)] p-3">
+        defaultLocale="zh-CN" value={targetLocale} onChange={onTargetLocaleChange}>
+      <div className={sourceLocale === targetLocale ? "grid gap-3" : "grid gap-3 lg:grid-cols-2"}>
+        {sourceLocale !== targetLocale && <div className="grid gap-2 rounded-md bg-[var(--panel-subtle)] p-3" lang={sourceLocale}>
           <div className="text-xs font-bold uppercase text-[var(--muted)]">{sourceLocale} {t("admin.reference")}</div>
           <div className="font-bold">{source.name || t("admin.emptyTranslation")}</div>
           <div className="text-sm font-normal text-[var(--muted)]">{source.description || t("admin.emptyTranslation")}</div>
-        </div>
+        </div>}
         <div className="grid gap-2">
           <label className="grid gap-1">
             {targetLocale} {t("admin.displayName")}
             <input
-              key={`${targetLocale}:name`}
+              name="localizedName" lang={targetLocale} key={`${targetLocale}:name`}
               className="field"
               value={target.name}
               onChange={(event) => onChange(setLocalizedText(value.translations, targetLocale, { name: event.target.value }))}
@@ -324,7 +327,7 @@ function LocalizedTextPairEditor({
           <label className="grid gap-1">
             {targetLocale} {t("admin.description")}
             <textarea
-              key={`${targetLocale}:description`}
+              name="localizedDescription" lang={targetLocale} key={`${targetLocale}:description`}
               className="field min-h-20"
               value={target.description}
               onChange={(event) => onChange(setLocalizedText(value.translations, targetLocale, { description: event.target.value }))}
@@ -367,7 +370,7 @@ function ConfigLine({ label, value }: { label: string; value: string | number })
 }
 
 function InlineMessage({ text }: { text: string }) {
-  return text ? <p className="my-2 text-sm font-semibold wrap-anywhere" role="status" aria-live="polite" aria-atomic="true">{text}</p> : null;
+  return text ? <p className="my-3 rounded-lg bg-[var(--panel-subtle)] px-3 py-2 text-sm font-medium wrap-anywhere" role="status" aria-live="polite" aria-atomic="true">{text}</p> : null;
 }
 
 function EmptyState({ text }: { text: string }) {
@@ -399,16 +402,11 @@ function AdminNoticeDialog({ notice, onClose }: { notice: AdminNotice | null; on
 
   return (
     <dialog ref={dialog} role="alertdialog" aria-labelledby="admin-notice-title" aria-describedby="admin-notice-message"
-      onKeyDown={keepFocusInDialog} onCancel={onClose} className="m-auto w-[min(28rem,92vw)] rounded-lg bg-transparent text-[var(--foreground)] backdrop:bg-black/45">
-      <div className="surface flex max-h-[85dvh] w-full min-w-0 flex-col items-center rounded-lg p-5 text-center shadow-2xl wrap-anywhere">
-        <div className={`mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full text-2xl font-black ${
-          danger ? "bg-red-100 text-red-700" : "bg-[var(--accent-soft)] text-[var(--accent)]"
-        }`}>
-          !
-        </div>
-        <h2 id="admin-notice-title" className="text-xl font-bold">{notice.title || t("admin.noticeTitle")}</h2>
+      onKeyDown={keepFocusInDialog} onCancel={onClose} className="ui-dialog w-[min(28rem,92vw)]">
+      <div className="flex max-h-[80dvh] w-full min-w-0 flex-col items-start wrap-anywhere">
+        <h2 id="admin-notice-title" className={danger ? "text-lg font-semibold text-[var(--red)]" : "text-lg font-semibold"}>{notice.title || t("admin.noticeTitle")}</h2>
         <p id="admin-notice-message" tabIndex={0} className="mt-3 w-full min-h-0 overflow-y-auto text-sm leading-6 text-[var(--muted)] [overflow-wrap:anywhere]">{notice.message}</p>
-        <button className="button-primary focus-ring mt-5 min-w-32 shrink-0" type="button" onClick={onClose} autoFocus>
+        <button className="button-primary focus-ring mt-5 shrink-0 self-end" type="button" onClick={onClose} autoFocus>
           {t("common.close")}
         </button>
       </div>
@@ -648,29 +646,15 @@ function permissionSuggestions(permissions: Permission[], input: string, selecte
 
 function cleanError(error: unknown) {
   const message = error instanceof Error ? error.message : "Request failed";
-  if (isPermissionError(error, message)) {
-    return message || "Permission denied";
-  }
   if (message === "Failed to fetch") {
     return "后端不可用或请求失败";
   }
   return message;
 }
 
-function cleanOSSError(error: unknown) {
-  const message = error instanceof Error ? error.message : "Request failed";
-  if (isPermissionError(error, message)) {
-    return message || "Permission denied";
-  }
-  if (message === "Failed to fetch") {
-    return "OSS 直传请求失败。请检查阿里云 OSS Bucket 的 CORS 是否允许当前前端域名、PUT 方法以及 Content-Type / x-oss-forbid-overwrite 请求头。";
-  }
-  return message;
-}
-
-function isPermissionError(error: unknown, message: string) {
-  if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return true;
-  return /(没有权限|权限不足|未授权|unauthorized|forbidden|permission denied|no permission)/i.test(message);
+function cleanOSSError(error: unknown, t: ErrorTranslator, action: "read" | "upload" = "read") {
+  const reason = apiErrorMessage(error, t, t(action === "read" ? "adminUI.ossRead" : "adminUI.ossUpload"));
+  return [reason, ossRequestId(error, t)].filter(Boolean).join(" ");
 }
 
 function notifyPermissionDenied(message: string) {
@@ -684,4 +668,4 @@ function notifyAdminNotice(message: string, title?: string, tone: "info" | "dang
 }
 
 export type { AdminConfig, AdminNotice, AdminUserBalance, AdminUserDetails, LocalizedText, LocalizedTexts, LogPage, LogRetentionConfig, LogRow, MailConfig, ModImportConfig, ModImportProviderConfig, OSSConfig, OSSFile, Permission, PermissionCatalog, PermissionDefaults, Role, RolePermissionEntry, RuntimeLogEntry, RuntimeLogResponse, User, UserPermissionDetails, UserPermissionEntry };
-export { AdminGateMessage, AdminNoticeDialog, ConfigBlock, ConfigLine, EmptyState, InlineMessage, LocalizedTextPairEditor, PanelShell, cleanError, cleanOSSError, cloneRole, detectTextLocale, displayCell, editableLocalizedText, defaultOSSConfig, emptyCatalog, formatDateTime, isPermissionError, isTemplatePermissionCode, localizedText, logCategoryTitle, normalizeEntityTranslations, normalizeLocalizedTexts, normalizePermissionCatalog, notifyAdminNotice, notifyPermissionDenied, permissionInfoForCode, permissionModule, permissionSuggestions, permissionTemplateCode, preferredTranslationLocale, setLocalizedText, splitCodes, valueText, withFallbackLocalizedText };
+export { AdminGateMessage, AdminNoticeDialog, ConfigBlock, ConfigLine, EmptyState, InlineMessage, LocalizedTextPairEditor, PanelShell, cleanError, cleanOSSError, cloneRole, detectTextLocale, displayCell, editableLocalizedText, defaultOSSConfig, emptyCatalog, formatDateTime, isTemplatePermissionCode, localizedText, logCategoryTitle, normalizeEntityTranslations, normalizeLocalizedTexts, normalizePermissionCatalog, notifyAdminNotice, notifyPermissionDenied, permissionInfoForCode, permissionModule, permissionSuggestions, permissionTemplateCode, preferredTranslationLocale, setLocalizedText, splitCodes, valueText, withFallbackLocalizedText };

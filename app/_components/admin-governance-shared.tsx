@@ -128,7 +128,8 @@ export function BanReasonSelect({
   onRetry: () => void;
 }) {
   return (
-    <div className="grid gap-2">
+    <div className="grid content-start gap-2">
+      <label>{label}
       <select
         aria-busy={loading}
         className="field"
@@ -144,7 +145,7 @@ export function BanReasonSelect({
             {item.label}
           </option>
         ))}
-      </select>
+      </select></label>
       {loading ? (
         <p className="text-xs font-bold text-[var(--muted)]" role="status">
           {loadingText}
@@ -230,17 +231,17 @@ export function RecordTable({
   return (
     <section className="mt-6">
       <h3 className="text-lg font-black">{title}</h3>
-      <div className="mt-3 overflow-x-auto rounded-xl border border-[var(--line)]">
+      <div className="focus-scroll relative mt-3 overflow-x-auto rounded-xl border border-[var(--line)]">
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="bg-[var(--panel-subtle)]">
             <tr>
               {columns.map((key) => (
-                <th className="px-3 py-2" key={key}>
+                <th scope="col" className="relative px-3 py-2" key={key}>
                   {labels?.[key] || key}
                 </th>
               ))}
               {onSelect ? (
-                <th className="px-3 py-2">
+                <th scope="col" className="relative px-3 py-2">
                   <span className="sr-only">{selectLabel}</span>
                 </th>
               ) : null}

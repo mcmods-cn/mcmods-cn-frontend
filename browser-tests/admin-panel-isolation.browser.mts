@@ -224,7 +224,7 @@ test("partial Markdown settings cannot populate a writable form; a read-only acc
     await page.locator('[data-admin-group="system"]').click();
     await page.locator('[data-admin-panel="markdown"]').click();
     await page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Retry", exact: true }) }).waitFor();
-    assert.equal(await page.locator('main input').count(), 0);
+    assert.equal(await page.locator('.admin-workspace input').count(), 0);
     await page.locator('[data-admin-panel="mail"]').click();
     const host = page.locator('input[name="host"]');
     await host.waitFor();
@@ -278,8 +278,9 @@ test("the collapsed mobile admin header leaves the failed panel and its retry di
     const menu = header.locator('button[aria-controls="admin-navigation"]');
     await menu.click();
     await page.locator('[data-admin-panel="projects"]').waitFor();
-    await menu.click();
+    await page.keyboard.press("Escape");
     await page.locator('[data-admin-panel="projects"]').waitFor({ state: "hidden" });
+    assert(await menu.evaluate(node => document.activeElement === node));
     assert.equal(await retry.isVisible(), true);
   } finally { await browser.close(); }
 });

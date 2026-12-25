@@ -109,38 +109,64 @@ export function backendUnavailableDetails(value: unknown): Record<string, unknow
 }
 
 
-export function ossSaveDiagnostic(error: unknown, t: ErrorTranslator) {
+const ossStages = new Set(["validation", "revision", "read", "reread", "transaction", "seal", "namespace", "lifecycle", "persist", "commit"]);
+const ossReasons = new Set(["json", "endpoint", "settings", "changed", "read_error", "decrypt_error", "probe", "begin", "lock",
+  "encryption", "reserve", "write", "activity", "unknown", "missing", "disabled", "prefix", "filtered", "days",
+  "access_denied", "timeout", "connection", "provider_unavailable"]);
+
+export type OSSDiagnostic = {
+  text: string;
+  uncertain: boolean;
+  stage?: string;
+  reason?: string;
+  field?: "extensionText" | "endpoint" | "prefix";
+};
+
+export function ossRequestId(error: unknown, t: ErrorTranslator) {
+  const id = error instanceof ApiError ? (error.details as { requestId?: unknown } | null)?.requestId : undefined;
+  return typeof id === "string" && /^[A-Za-z0-9_-]{1,96}$/.test(id) ? t("editorFlow.requestId", { id }) : "";
+}
+
+export function ossSaveDiagnostic(error: unknown, t: ErrorTranslator): OSSDiagnostic {
   if (!(error instanceof ApiError)) return { text: t("editorFlow.ossUnknown"), uncertain: true };
   const details = error.details as { stage?: string; reason?: string; unchanged?: boolean | null; requestId?: string } | null;
-  const stage = details?.stage;
-  const reason = details?.reason;
-  const uncertain = details?.unchanged === null || (!stage && error.status >= 500);
+  const stage = details?.stage && ossStages.has(details.stage) ? details.stage : undefined;
+  const reason = details?.reason && ossReasons.has(details.reason) ? details.reason : undefined;
+  const uncertain = stage === "commit" || details?.unchanged === null || (details?.unchanged !== true && error.status >= 500);
   let action: string;
+  let field: OSSDiagnostic["field"];
   switch (error.code) {
     case "lifecycle_policy_error":
       switch (reason) {
-        case "missing": case "disabled": action = "ossRule"; break;
-        case "days": action = "ossDays"; break;
-        case "filtered": action = "ossFilter"; break;
-        case "prefix": action = "ossPrefix"; break;
-        case "access_denied": action = "ossAccess"; break;
-        case "endpoint": action = "ossEndpoint"; break;
-        case "timeout": case "connection": case "provider_unavailable": action = "ossNetwork"; break;
-        default: action = "ossCheck";
+        case "missing": action = t("adminUI.ossRuleMissing"); break;
+        case "disabled": action = t("adminUI.ossRuleOff"); break;
+        case "days": action = t("editorFlow.ossDays"); break;
+        case "filtered": action = t("editorFlow.ossFilter"); break;
+        case "prefix": action = t("editorFlow.ossPrefix"); field = "prefix"; break;
+        case "access_denied": action = t("editorFlow.ossAccess"); break;
+        case "endpoint": action = t("editorFlow.ossEndpoint"); field = "endpoint"; break;
+        case "timeout": case "connection": case "provider_unavailable": action = t("editorFlow.ossNetwork"); break;
+        default: action = t("editorFlow.ossRule");
       }
       break;
-    case "OSS_CONFIG_INVALID": action = reason === "endpoint" ? "ossEndpoint" : "ossInvalid"; break;
-    case "oss_namespace_unavailable": action = "ossNamespace"; break;
+    case "OSS_CONFIG_INVALID":
+      if (reason === "endpoint") field = "endpoint";
+      action = t(reason === "endpoint" ? "editorFlow.ossEndpoint" : reason === "json" ? "adminUI.ossJson" : "editorFlow.ossInvalid");
+      break;
+    case "OSS_CONFIG_CHANGED": action = t("adminUI.ossChanged"); break;
+    case "oss_namespace_unavailable": action = t("editorFlow.ossNamespace"); field = "prefix"; break;
     case "OSS_CONFIG_UNAVAILABLE": case "OSS_CONFIG_SAVE_FAILED":
-      action = reason === "decrypt_error" || stage === "seal" ? "ossKey" : "ossDatabase";
+      action = t(reason === "decrypt_error" || stage === "seal" ? "editorFlow.ossKey" : "editorFlow.ossDatabase");
       break;
     default:
-      return { text: apiErrorMessage(error, t, t(uncertain ? "editorFlow.ossUnknown" : "editorFlow.ossCheck")), uncertain };
+      action = apiErrorMessage(error, t, t(error.status === 401 || error.status === 403 ? "apiErrors.HTTP_" + error.status : "editorFlow.ossCheck"));
   }
+  // Only echo the bounded correlation token and explicitly documented enums.
   const text = [
     uncertain ? t("editorFlow.ossUnknown") : details?.unchanged === true && t("editorFlow.ossUnchanged"),
-    t("editorFlow." + action),
-    typeof details?.requestId === "string" && t("editorFlow.requestId", { id: details.requestId }),
+    action,
+    error.retryAfter > 0 && t("adminUI.ossRetry", { seconds: error.retryAfter }),
+    ossRequestId(error, t),
   ].filter(Boolean).join(" ");
-  return { text, uncertain };
+  return { text, uncertain, field, stage, reason };
 }

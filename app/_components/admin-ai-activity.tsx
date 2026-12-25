@@ -1,5 +1,7 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
+import { AdminPanelHeading } from "./admin-navigation";
 import { createAITask } from "../_lib/verified-intent";
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -50,20 +52,20 @@ export function AICostsPanel({ token }: { token: string }) {
   const requestBudget = Array.isArray(stats?.requestBudget) ? stats.requestBudget as AIRequestBudgetRow[] : undefined;
   const tokenFormat = new Intl.NumberFormat(locale);
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <section className="surface rounded-lg p-4">
-        <h2 className="text-xl font-bold">{t("admin.ai.costs")}</h2>
+        <AdminPanelHeading>{t("admin.ai.costs")}</AdminPanelHeading>
         <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.ai.costsDesc")}</p>
         {message ? <InlineMessage text={message} /> : null}
       </section>
       <AIStatsTable title={t("admin.ai.byStatus")} rows={byStatus} />
       <AIStatsTable title={t("admin.ai.byProvider")} rows={byProvider} />
       <section className="surface rounded-lg p-4">
-        <h3 className="font-bold">{t("admin.ai.requestBudgetTitle")}</h3>
+        <h2 className="font-bold">{t("admin.ai.requestBudgetTitle")}</h2>
         <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("admin.ai.requestBudgetDesc")}</p>
         {stats && !requestBudget ? <InlineMessage text={t("admin.ai.budgetUnavailable")} /> : null}
         {requestBudget ? <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
-          <thead><tr>{[t("admin.ai.provider"), t("admin.ai.model"), t("admin.status"), t("admin.ai.requestCount"), t("admin.ai.tokens"), t("admin.ai.cost") + " (CNY)", t("admin.ai.reservedTokens"), t("admin.ai.reservedCost")].map((heading) => <th className="border-b border-[var(--line)] px-2 py-2" key={heading}>{heading}</th>)}</tr></thead>
+          <thead><tr>{[t("admin.ai.provider"), t("admin.ai.model"), t("admin.status"), t("admin.ai.requestCount"), t("admin.ai.tokens"), t("admin.ai.cost") + " (CNY)", t("admin.ai.reservedTokens"), t("admin.ai.reservedCost")].map((heading) => <th scope="col" className="border-b border-[var(--line)] px-2 py-2" key={heading}>{heading}</th>)}</tr></thead>
           <tbody>{requestBudget.map((row) => <tr key={`${row.provider}/${row.model}/${row.state}`}>
             <td className="border-b border-[var(--line)] px-2 py-2">{row.provider}</td>
             <td className="border-b border-[var(--line)] px-2 py-2">{row.model}</td>
@@ -255,7 +257,7 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
     <section className="surface rounded-lg p-4">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold">{t("admin.ai.taskLogs")}</h2>
+          <AdminPanelHeading>{t("admin.ai.taskLogs")}</AdminPanelHeading>
           <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.ai.taskLogsDesc")}</p>
         </div>
         {canEnqueue ? <button className="button-primary focus-ring" disabled={Boolean(retryingUID)} type="button" onClick={createTestTask}>
@@ -269,17 +271,17 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
           <input className="field" type={key === "from" || key === "to" ? "date" : "text"}
             value={extra[key]} onChange={e => setExtra({ ...extra, [key]: e.target.value })} />
         </label>)}
-        <input className="field" value={query} placeholder={t("admin.logs.searchPlaceholder")} onChange={(event) => setQuery(event.target.value)} />
-        <select className="field" value={status} onChange={(event) => setStatus(event.target.value)}>
+        <label>{t("common.search")}<input name="q" autoComplete="off" className="field" value={query} placeholder={t("admin.logs.searchPlaceholder") + "…"} onChange={(event) => setQuery(event.target.value)} /></label>
+        <label>{t("admin.status")}<select name="status" className="field" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">{t("admin.ai.allStatuses")}</option>
           {aiTaskStatuses.map(value => <option key={value} value={value}>{aiTaskStatusLabel(value, t)}</option>)}
-        </select>
+        </select></label>
         <button className="button-secondary focus-ring" type="submit" disabled={loading}>
           {t("admin.logs.query")}
         </button>
       </fieldset></form>
       {receipt && <p role="status" className="wrap-anywhere">{receipt}</p>}
-      {message && <button className="button-secondary" disabled={loading} onClick={() => void refresh()}>{t("common.retry")}</button>}
+      {message && <IconButton icon="refresh" label={t("common.retry")} disabled={loading} onClick={() => void refresh()} />}
       {message ? <p role="status" className="mb-3 text-sm font-semibold">{message}</p> : null}
       <p className="mb-3 text-sm text-[var(--muted)]">{t("admin.ai.deliveryRetryHint")}</p>
       <div className="overflow-x-auto">
@@ -287,7 +289,7 @@ export function AITaskLogsPanel({ token, canEnqueue }: { token: string; canEnque
           <thead>
             <tr>
               {["ID", t("admin.ai.taskType"), t("admin.ai.provider"), t("admin.ai.model"), t("admin.status"), t("admin.ai.tokens"), t("admin.ai.cost") + " (CNY)", t("admin.createdAt"), t("admin.ai.delivery")].map((heading) => (
-                <th key={heading} className="border-b border-[var(--line)] py-2">{heading}</th>
+                <th scope="col" key={heading} className="border-b border-[var(--line)] py-2">{heading}</th>
               ))}
             </tr>
           </thead>
@@ -330,12 +332,12 @@ function AIStatsTable({ title, rows }: { title: string; rows: LogRow[] }) {
   const columns = rows[0] ? Object.keys(rows[0]) : [];
   return (
     <section className="surface rounded-lg p-4">
-      <h3 className="mb-3 font-bold">{title}</h3>
+      <h2 className="mb-3 font-bold">{title}</h2>
       {rows.length === 0 ? <EmptyState text={t("admin.logs.noRecords")} /> : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr>{columns.map((column) => <th key={column} className="border-b border-[var(--line)] py-2">{column === "cost_micros" ? t("admin.ai.cost") + " (CNY)" : column}</th>)}</tr>
+              <tr>{columns.map((column) => <th scope="col" key={column} className="border-b border-[var(--line)] py-2">{column === "cost_micros" ? t("admin.ai.cost") + " (CNY)" : column}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map((row, index) => (

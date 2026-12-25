@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -116,7 +117,7 @@ export function AdminProjectAuthorshipPanel({ token }: { token: string }) {
   return <section>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><AdminPanelHeading className="text-2xl font-semibold">{t("admin.projectAuthorship.title")}</AdminPanelHeading><p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("admin.projectAuthorship.description")}</p></div>
-      <button className="button-secondary focus-ring" type="button" onClick={() => void load()}>{t("common.refresh")}</button>
+      <IconButton icon="refresh" label={t("common.refresh")} onClick={() => void load()} />
     </div>
     <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label={t("admin.projectAuthorship.statusFilter")}>
       {statuses.map((value) => <button key={value} className={value === status ? "button-primary focus-ring" : "button-secondary focus-ring"} type="button" aria-pressed={value === status} onClick={() => { if (value !== status) { setItems([]); setNextCursor(""); setLoading(true); setStatus(value); } }}>{t(`admin.projectAuthorship.statuses.${value}`)}</button>)}
@@ -134,9 +135,9 @@ export function AdminProjectAuthorshipPanel({ token }: { token: string }) {
           <time className="text-sm text-[var(--muted)]">{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAt))}</time>
         </div>
         {(item.status === "pending" || item.status === "approved") ? <>
-          <textarea className="field mt-4 min-h-20 resize-y" value={notes[item.id] ?? ""} placeholder={t("admin.projectAuthorship.notePlaceholder")} onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))} />
+          <label>{t("adminUI.notes")}<textarea name="note" className="field mt-4 min-h-20 resize-y" value={notes[item.id] ?? ""} placeholder={t("admin.projectAuthorship.notePlaceholder") + "…"} onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))} /></label>
           <div className="mt-3 flex justify-end gap-2">
-            {item.status === "pending" ? <><button className="button-secondary focus-ring text-[var(--red)]" disabled={reviewing} type="button" onClick={() => void review(item, "rejected")}>{t("admin.reviews.reject")}</button><button className="button-primary focus-ring" disabled={reviewing} type="button" onClick={() => void review(item, "approved")}>{t("admin.reviews.approve")}</button></> : <button className="button-secondary focus-ring text-[var(--red)]" disabled={reviewing} type="button" onClick={() => void review(item, "revoked")}>{t("admin.projectAuthorship.revoke")}</button>}
+            {item.status === "pending" ? <><IconButton icon="close" label={t("admin.reviews.reject")} tone="danger" disabled={reviewing} onClick={() => void review(item, "rejected")} /><IconButton icon="check" label={t("admin.reviews.approve")} tone="accent" disabled={reviewing} onClick={() => void review(item, "approved")} /></> : <button className="button-secondary focus-ring text-[var(--red)]" disabled={reviewing} type="button" onClick={() => void review(item, "revoked")}>{t("admin.projectAuthorship.revoke")}</button>}
           </div>
         </> : null}
       </article>)}
