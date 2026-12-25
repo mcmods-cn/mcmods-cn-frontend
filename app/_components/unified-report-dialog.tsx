@@ -1,5 +1,7 @@
 "use client";
 
+import { Button, Select, Textarea } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
 import { PickerDialog, dialogBody, dialogFooter } from "./picker-dialog";
 import { useHistoryPage } from "./use-history-page";
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -51,7 +53,7 @@ export function UnifiedReportButton({
   targetId,
   targetSummary,
   targetAuthor,
-  className = "button-secondary focus-ring",
+  className,
   label,
   onSubmitted,
 }: Omit<ReportDialogProps, "open" | "onClose"> & { className?: string; label?: string }) {
@@ -60,7 +62,8 @@ export function UnifiedReportButton({
   const [open, setOpen] = useState(false);
   if (!token || !hasPermission(user, "report.create")) return null;
   return <>
-    <button className={className} type="button" onClick={() => setOpen(true)}>{label || t("reports.action")}</button>
+    <IconButton className={className} icon="flag" aria-haspopup="dialog" label={label || t("reports.action")}
+      tooltip={`${label || t("reports.action")} · ${targetSummary.slice(0, 72)}`} onClick={() => setOpen(true)} />
     <UnifiedReportDialog
       open={open}
       targetAuthor={targetAuthor}
@@ -204,7 +207,7 @@ function ReportDialogContent({ targetType, targetId, targetSummary, targetAuthor
       <fieldset className="min-w-0" disabled={busy}>
       <div className="flex items-start justify-between gap-4">
         <div><h2 className="text-xl font-black" id={titleId}>{t("reports.title")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("reports.targetType")}: {t(`reports.targets.${targetType}`)}</p></div>
-        <button className="button-secondary focus-ring" type="button" disabled={busy} onClick={cancel}>{t("common.close")}</button>
+        <IconButton icon="close" label={t("common.close")} disabled={busy} onClick={cancel} />
       </div>
       <section className="mt-5 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
         <strong className="block break-words">{targetSummary}</strong>
@@ -212,11 +215,11 @@ function ReportDialogContent({ targetType, targetId, targetSummary, targetAuthor
         <span className="mt-1 block font-mono text-xs text-[var(--muted)]">{targetId}</span>
       </section>
       {reasonError && <p role="alert">{reasonError} <button className="button-secondary focus-ring" type="button" onClick={() => retryReasons(x => x + 1)}>{t("common.retry")}</button></p>}
-      <label className="mt-5 block"><span className="mb-2 block text-sm font-black">{t("reports.reason")}</span><select className="field" disabled={busy} required value={reasonCode} onChange={(event) => { setReasonCode(event.target.value); setChangedReason(true); setCustomReason(""); }}>{reasons.map((item) => <option key={item.code} value={item.code}>{t(item.i18nKey)}</option>)}</select></label>
-      {selectedReason?.requiresCustomText ? <label className="mt-4 block"><span className="mb-2 block text-sm font-black">{t("reports.customReason")}</span><textarea ref={customInput} aria-invalid={invalidReason} aria-describedby={invalidReason ? titleId + "-error" : undefined} disabled={busy} className="field min-h-24 resize-y" maxLength={500} required value={customReason} onChange={(event) => setCustomReason(event.target.value)} />{invalidReason && <span className="text-[var(--red)]" id={titleId + "-error"}>{t("interaction.enterReason")}</span>}</label> : null}
-      <label className="mt-4 block"><span className="mb-2 block text-sm font-black">{t("reports.detail")}</span><textarea disabled={busy} className="field min-h-32 resize-y" maxLength={4000} value={detail} onChange={(event) => setDetail(event.target.value)} /></label>
+      <label className="mt-5 block"><span className="mb-2 block text-sm font-semibold">{t("reports.reason")}</span><Select name="reason" disabled={busy} required value={reasonCode} onChange={(event) => { setReasonCode(event.target.value); setChangedReason(true); setCustomReason(""); }}>{reasons.map((item) => <option key={item.code} value={item.code}>{t(item.i18nKey)}</option>)}</Select></label>
+      {selectedReason?.requiresCustomText ? <label className="mt-4 block"><span className="mb-2 block text-sm font-semibold">{t("reports.customReason")}</span><Textarea name="customReason" rows={3} ref={customInput} aria-invalid={invalidReason} aria-describedby={invalidReason ? titleId + "-error" : undefined} disabled={busy} maxLength={500} required value={customReason} onChange={(event) => setCustomReason(event.target.value)} />{invalidReason && <span className="text-[var(--red)]" id={titleId + "-error"}>{t("interaction.enterReason")}</span>}</label> : null}
+      <label className="mt-4 block"><span className="mb-2 block text-sm font-semibold">{t("reports.detail")}</span><Textarea name="detail" disabled={busy} maxLength={4000} value={detail} onChange={(event) => setDetail(event.target.value)} /></label>
       <div className="mt-4">
-        <span className="block text-sm font-black">{t("reports.evidence")}</span>
+        <span className="block text-sm font-semibold">{t("reports.evidence")}</span>
         <FileDropZone
           accept=""
           className="mt-2 min-h-28 p-4"
@@ -250,7 +253,7 @@ function ReportDialogContent({ targetType, targetId, targetSummary, targetAuthor
       <footer className={dialogFooter}>
         {(message || evidenceFailures.length > 0) && <p role="alert" className="max-h-16 w-full overflow-auto text-sm text-[var(--red)] [overflow-wrap:anywhere]">{message || t("reports.someEvidenceFailed")}</p>}
         <button className="button-secondary focus-ring" type="button" disabled={busy} onClick={cancel}>{t("common.cancel")}</button>
-        <button className="button-primary focus-ring" disabled={busy || !selectedReason || !!reasonError || !!evidenceFailures.length} aria-disabled={invalidReason} type="submit">{loading ? t("reports.submitting") : t("reports.submit")}</button>
+        <Button variant="primary" busy={loading} disabled={uploading || !selectedReason || !!reasonError || !!evidenceFailures.length} type="submit">{t("reports.submit")}</Button>
       </footer>
     </form>}
   </PickerDialog>;

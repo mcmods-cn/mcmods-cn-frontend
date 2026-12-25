@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { communityCategoryLabel } from "../_lib/community-category.mts";
 
 import Image from "next/image";
@@ -24,6 +25,8 @@ import {
   CatalogPageFallback,
   CatalogRadioList,
   CatalogSortControl,
+  CatalogHero,
+  CatalogSearch,
 } from "./catalog-list-ui";
 import { CatalogMinecraftVersionFilter } from "./catalog-minecraft-version-filter";
 import { ModResourceSelectionField } from "./editor/mod-resource-picker";
@@ -151,21 +154,25 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
   </CatalogFilterPanel>;
 
   return <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-    <section className="border-b border-[var(--line)] bg-[var(--panel)]"><div className="mx-auto max-w-7xl px-4 py-7 lg:py-9">
-      <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="font-bold text-[var(--accent)]">{t("communityPosts.eyebrow")}</p><h1 className="mt-1 text-3xl font-black md:text-4xl">{t(`communityPosts.${kind}.title`)}</h1><p className="mt-2 max-w-3xl text-[var(--muted)]">{t(`communityPosts.${kind}.description`)}</p></div>{canCreate ? <Link className="button-primary focus-ring" href={`/${communityPostCollection(kind)}/new`}>+ {t(`communityPosts.${kind}.create`)}</Link> : !user ? <Link className="button-secondary focus-ring" href={`/login?next=/${communityPostCollection(kind)}/new`}>{t("communityPosts.loginToCreate")}</Link> : null}</header>
-      <form className="mt-6 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={submitSearch}><input className="field" type="search" value={queryDraft} placeholder={t("communityPosts.search")} onChange={(event) => setQueryDraft(event.target.value)} /><button className="button-primary focus-ring px-6" type="submit">{t("common.search")}</button></form>
-    </div></section>
+    <CatalogHero kicker={t("communityPosts.eyebrow")} title={t(`communityPosts.${kind}.title`)}
+      description={t(`communityPosts.${kind}.description`)}
+      actions={canCreate ? <Link className="button-primary" href={`/${communityPostCollection(kind)}/new`}>{t(`communityPosts.${kind}.create`)}</Link>
+        : !user && <Link className="button-secondary" href={`/login?next=/${communityPostCollection(kind)}/new`}>{t("communityPosts.loginToCreate")}</Link>}>
+      <CatalogSearch help={t("communityPosts.search")} value={queryDraft} onChange={setQueryDraft} onSubmit={submitSearch} />
+    </CatalogHero>
     <div className="mx-auto max-w-7xl px-4 py-6">
-      <div className="mb-4 flex items-center justify-between gap-3 lg:hidden"><button className="button-secondary focus-ring" type="button" onClick={() => setMobileFiltersOpen(true)}>{t("communityPosts.catalog.filters")}</button><span className="text-sm font-semibold text-[var(--muted)]">{t("communityPosts.catalog.pageItems", { count: items.length })}</span></div>
       <div className="grid gap-6 lg:grid-cols-[272px_minmax(0,1fr)]">
         <CatalogFilterSidebar>{filterPanel()}</CatalogFilterSidebar>
         <section className="min-w-0" ref={resultsTopRef}>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4"><h2 tabIndex={-1} className="scroll-mt-24 text-xl font-black">{t("communityPosts.catalog.pageItems", { count: items.length })}</h2><CatalogSortControl direction={filters.sortDirection} field={filters.sort} fields={communityCatalogSorts} onDirectionChange={(sortDirection) => changePreference({ sortDirection })} onFieldChange={(sort) => changePreference({ sort })} /></div>
+          <div className="catalog-controls border-b border-[var(--line)] pb-4">
+            <button className="button-secondary lg:hidden" type="button" aria-haspopup="dialog" onClick={() => setMobileFiltersOpen(true)}>{t("communityPosts.catalog.filters")}</button>
+            <h2 tabIndex={-1} aria-live="polite" className="scroll-mt-24">{t("communityPosts.catalog.pageItems", { count: items.length })}</h2>
+            <CatalogSortControl direction={filters.sortDirection} field={filters.sort} fields={communityCatalogSorts} onDirectionChange={(sortDirection) => changePreference({ sortDirection })} onFieldChange={(sort) => changePreference({ sort })} /></div>
           {message ? <div className="mt-4 rounded-lg border border-[var(--red)] bg-[var(--panel)] p-5"><p className="font-bold text-[var(--red)]">{message}</p><button className="button-secondary focus-ring mt-3" type="button" onClick={() => setReload((value) => value + 1)}>{t("communityPosts.catalog.retry")}</button></div> : null}
-          {loading ? <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label={t("common.loading")}>{Array.from({ length: 6 }, (_, index) => <div className="h-72 animate-pulse rounded-xl border border-[var(--line)] bg-[var(--panel)]" key={index} />)}</div> : null}
+          {loading ? <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label={t("common.loading")}>{Array.from({ length: 6 }, (_, index) => <div className="ui-skeleton h-72" key={index} />)}</div> : null}
           {!loading && !message && items.length ? <div className="mt-4 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{items.map((item) => <CommunityPostCard item={item} key={item.id} />)}</div> : null}
           {!loading && !message && !items.length ? <CatalogEmptyState clearLabel={t("communityPosts.catalog.clear")} description={t("communityPosts.catalog.emptyHint")} title={t("communityPosts.empty")} onClear={clearFilters} /> : null}
-          {!loading && !message && page && (communityPostCursorHistory.length > 0 || page.hasMore) ? <div className="mt-6 flex items-center justify-between gap-3"><button className="button-secondary focus-ring" disabled={communityPostCursorHistory.length === 0} type="button" onClick={() => navigate(communityPostCursorHistory.slice(0, -1))}>{t("common.previous")}</button><span className="text-sm font-bold text-[var(--muted)]">{t("communityPosts.catalog.cursorPage", { page: communityPostCursorHistory.length + 1 })}</span><button className="button-secondary focus-ring" disabled={!page.hasMore || !page.nextCursor} type="button" onClick={() => navigate([...communityPostCursorHistory, page.nextCursor])}>{t("common.next")}</button></div> : null}
+          {!loading && !message && page && (communityPostCursorHistory.length > 0 || page.hasMore) ? <div className="mt-6 flex items-center justify-between gap-3"><IconButton icon="left" label={t("common.previous")} disabled={communityPostCursorHistory.length === 0} onClick={() => navigate(communityPostCursorHistory.slice(0, -1))} /><span className="text-sm font-bold text-[var(--muted)]">{t("communityPosts.catalog.cursorPage", { page: communityPostCursorHistory.length + 1 })}</span><IconButton icon="right" label={t("common.next")} disabled={!page.hasMore || !page.nextCursor} onClick={() => navigate([...communityPostCursorHistory, page.nextCursor])} /></div> : null}
         </section>
       </div>
     </div>
@@ -252,7 +259,7 @@ function CommunityPostCard({ item }: { item: CommunityPostSummary }) {
   const href = `/${communityPostCollection(item.kind)}/${item.id}`;
   return <Link className="focus-ring group overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] interactive-card hover:border-[var(--accent)]" href={href}>
     <div className="relative aspect-[121/75] overflow-hidden bg-[var(--panel-subtle)]">{item.coverUrl ? <Image unoptimized fill alt="" className="object-cover card-media" src={communityPostCoverURL(item.coverUrl)} /> : <RotatingResourceIcon resources={item.resources} />}</div>
-    <div className="p-5"><div className="flex flex-wrap gap-2">{item.minecraftVersions.slice(0, 3).map((version) => <span className="rounded bg-[var(--accent-soft)] px-2 py-1 text-xs font-bold text-[var(--accent)]" key={version}>{version}</span>)}{item.kind === "issue" && item.severity ? <span className="rounded bg-[var(--warning-soft)] px-2 py-1 text-xs font-bold text-[var(--warning)]">{t(`communityPosts.severity.${item.severity}`)}</span> : null}{item.kind === "discussion" ? <span className="rounded bg-[var(--accent-soft)] px-2 py-1 text-xs font-bold text-[var(--accent)]">{t(`communityPosts.bounty.status.${item.resolutionStatus || "open"}`)}</span> : null}</div><h2 className="mt-3 line-clamp-2 text-xl font-black group-hover:text-[var(--accent)]">{item.title}</h2><p className="mt-3 text-sm text-[var(--muted)]">{item.authorName} · {new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(item.createdAt))}</p></div>
+    <div className="p-5"><div className="flex flex-wrap gap-2">{item.minecraftVersions.slice(0, 3).map((version) => <span className="rounded bg-[var(--accent-soft)] px-2 py-1 text-xs font-bold text-[var(--accent)]" key={version}>{version}</span>)}{item.kind === "issue" && item.severity ? <span className="rounded bg-[var(--warning-soft)] px-2 py-1 text-xs font-bold text-[var(--warning)]">{t(`communityPosts.severity.${item.severity}`)}</span> : null}{item.kind === "discussion" ? <span className="rounded bg-[var(--accent-soft)] px-2 py-1 text-xs font-bold text-[var(--accent)]">{t(`communityPosts.bounty.status.${item.resolutionStatus || "open"}`)}</span> : null}</div><h3 className="mt-3 line-clamp-2 font-bold group-hover:text-[var(--accent)]">{item.title}</h3><p className="mt-3 text-sm text-[var(--muted)]">{item.authorName} · {new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(item.createdAt))}</p></div>
   </Link>;
 }
 

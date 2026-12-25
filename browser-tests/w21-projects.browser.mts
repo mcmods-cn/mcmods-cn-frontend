@@ -706,16 +706,14 @@ test("M-1093 M-1566 M-1689 catalog displays parent names, separate tag counts an
     await page.goto(fixture.origin + "/addons?parent=mod%3Aparent001&version=1.21,1.20&versionMode=all");
     const card = page.locator('article[data-catalog-item="sample"]');
     await card.waitFor();
-    await page.getByRole("button", { name: "Selected parent", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Remove filter Selected parent", exact: true }).waitFor();
     const more = card.getByRole("button", { name: "+1", exact: true });
     await more.click();
     assert.equal(await card.locator("button[aria-expanded=true]").count(), 1);
     await card.locator("summary").filter({ hasText: "+1" }).click();
     assert.match(await card.innerText(), /1\.16/);
     await fits(page);
-    const chips = page
-      .locator("main button")
-      .filter({ has: page.locator("span[aria-hidden=true]").filter({ hasText: "×" }) });
+    const chips = page.getByRole("button", { name: /^Remove filter / });
     await chips.filter({ hasText: /^All/ }).click();
     await page.waitForURL((url) => !url.searchParams.has("versionMode"));
     await chips.filter({ hasText: /^Any/ }).waitFor();

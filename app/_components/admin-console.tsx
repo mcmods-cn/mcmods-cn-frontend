@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
+import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AdminDraftContext, adminURL, navigateAdmin, useAdminQuery, DraftState } from "./admin-navigation";
@@ -167,7 +168,7 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
                   <span className="block text-xl font-bold">{t("admin.title")}</span>
                 </span>
               </Link>
-              <button aria-controls="admin-navigation" aria-expanded={mobileNavigationOpen} aria-label={t("admin.navigation")} className="button-secondary focus-ring shrink-0 px-3 py-2 lg:hidden" type="button" onClick={() => setMobileNavigationOpen((value) => !value)}>{mobileNavigationOpen ? "×" : "☰"}</button>
+              <IconButton controls="admin-navigation" expanded={mobileNavigationOpen} label={t("admin.navigation")} className="lg:hidden" icon={mobileNavigationOpen ? "close" : "menu"} onClick={() => setMobileNavigationOpen((value) => !value)} />
             </div>
 
             <nav id="admin-navigation" className={`${mobileNavigationOpen ? "block" : "hidden"} min-h-0 flex-1 overflow-y-auto p-3 lg:block`}>

@@ -1,8 +1,9 @@
 "use client";
 
+import { SectionNav } from "./ui/section-nav";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Activity, useCallback, useEffect, useRef, useState } from "react";
+import { Activity, useCallback, useState } from "react";
 import { retryAuthentication, useAuthSnapshot } from "../_lib/auth";
 import { useSectionData } from "./use-section-data";
 import { SectionStatus } from "./section-status";
@@ -40,16 +41,6 @@ function UserHomeSession() {
   const activeSection = accountSection(searchParams.get("section") || searchParams.get("tab"));
   const [visited, setVisited] = useState([activeSection]);
   if (!visited.includes(activeSection)) setVisited([...visited, activeSection]);
-  const nav = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const current = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (current && nav.current) {
-      const rect = current.getBoundingClientRect();
-      const box = nav.current.getBoundingClientRect();
-      if (rect.left < box.left || rect.right > box.right) nav.current.scrollLeft += rect.left - box.left - (box.width - rect.width) / 2;
-    }
-  }, [activeSection, locale, user]);
-
   const settings = useSectionData(useCallback((signal: AbortSignal) =>
     apiRequest<ProfileSettings>("/api/v1/users/me/profile-settings", { signal }, token), [token]), !!token);
   const metrics = useSectionData(useCallback((signal: AbortSignal) =>
@@ -72,7 +63,7 @@ function UserHomeSession() {
         ) : (
           <>
             <div
-              className="surface relative overflow-hidden rounded-lg p-6"
+              className="surface relative p-4 sm:p-6"
               style={profile?.profileBackgroundUrl ? {
                 backgroundImage: `url("${profile.profileBackgroundUrl.replaceAll('"', "%22")}")`,
                 backgroundPosition: "center",
@@ -80,7 +71,7 @@ function UserHomeSession() {
               } : undefined}
             >
               {profile?.profileBackgroundUrl ? (
-                <div className="absolute inset-0 bg-[var(--background)] opacity-80" aria-hidden="true" />
+                <div className="absolute inset-0 rounded-xl bg-[var(--background)] opacity-80" aria-hidden="true" />
               ) : null}
               <div className="relative z-10 flex items-center gap-4">
                 <UserAvatar avatarUrl={profile?.avatarUrl ?? user.avatarUrl} className="rounded-lg" onlineStatus={profile?.onlineStatus ?? "hidden"} size={80} username={user.username} />
@@ -98,7 +89,7 @@ function UserHomeSession() {
                   {t("user.previewAsVisitor")}
                 </Link> : <button className="button-secondary focus-ring" disabled type="button">{t("user.previewAsVisitor")}</button>}
               </div>
-              <div className="relative z-10 mt-5 grid grid-cols-2 border-y border-[var(--line)] sm:grid-cols-4">
+              <div className="relative z-10 mt-3 grid grid-cols-2 border-t border-[var(--line)] pt-2 tabular-nums sm:grid-cols-4">
                 <AccountMetric href={profile?.publicId ? `/user/${encodeURIComponent(profile.publicId)}/following` : undefined} label={t("user.myFollowing")} value={overview ? formatTokenCount(overview.following, locale) : "-"} />
                 <AccountMetric className="sm:border-l sm:border-[var(--line)]" href={profile?.publicId ? `/user/${encodeURIComponent(profile.publicId)}/followers` : undefined} label={t("user.myFollowers")} value={overview ? formatTokenCount(overview.followers, locale) : "-"} />
                 <AccountMetric className="sm:border-x sm:border-[var(--line)]" href={profile?.publicId ? `/user/${encodeURIComponent(profile.publicId)}/blocked` : undefined} label={t("user.myBlocked")} value={overview ? formatTokenCount(overview.blocked, locale) : "-"} />
@@ -106,11 +97,11 @@ function UserHomeSession() {
               </div>
             </div>
 
-            <nav ref={nav} aria-label={t("user.accountSections")} className="surface flex min-w-0 max-w-full overflow-x-auto rounded-lg border-b border-[var(--line)]">
+            <div className="surface min-w-0">
+              <SectionNav label={t("user.accountSections")} active={activeSection} previous={t("common.previous")} next={t("common.next")}>
               {accountSections.map(({ id, label }) => (
                 <Link
                   aria-current={activeSection === id ? "page" : undefined}
-                  className={`focus-ring shrink-0 whitespace-nowrap border-b-2 px-3 py-3 font-black sm:px-5 sm:py-4 ${activeSection === id ? "border-[var(--accent)] text-[var(--accent)]" : "border-transparent text-[var(--muted)]"}`}
                   key={id}
                   href={`/user?section=${id}`}
                   scroll={false}
@@ -122,7 +113,8 @@ function UserHomeSession() {
                   }}
                 >{t(label)}</Link>
               ))}
-            </nav>
+              </SectionNav>
+            </div>
             <SectionStatus {...settings} retry={settings.refresh} />
             <SectionStatus {...metrics} retry={metrics.refresh} />
             {visited.map(id => <Activity key={id} mode={activeSection === id ? "visible" : "hidden"}>
@@ -167,11 +159,11 @@ function AccountMetric({ className = "", href, label, value }: { className?: str
   const content = (
     <>
       <div className="text-sm font-semibold text-[var(--muted)]">{label}</div>
-      <div className="mt-1 text-2xl font-black">{value}</div>
+      <div className="mt-1 text-lg font-bold sm:text-xl">{value}</div>
     </>
   );
-  if (href) return <Link className={`focus-ring px-3 py-4 hover:bg-[var(--panel-subtle)] hover:text-[var(--accent)] ${className}`} href={href}>{content}</Link>;
-  return <div className={`px-3 py-4 ${className}`}>{content}</div>;
+  if (href) return <Link className={`focus-ring min-w-0 px-2 py-2 [overflow-wrap:anywhere] sm:px-3 hover:bg-[var(--panel-subtle)] hover:text-[var(--accent)] ${className}`} href={href}>{content}</Link>;
+  return <div className={`min-w-0 px-2 py-2 [overflow-wrap:anywhere] sm:px-3 ${className}`}>{content}</div>;
 }
 
 function AIBalanceMetric({ balance, locale }: { balance: AITokenBalance | null; locale: string }) {
@@ -179,16 +171,16 @@ function AIBalanceMetric({ balance, locale }: { balance: AITokenBalance | null; 
   const consumed = balance ? balance.usedTokens + balance.reservedTokens : 0;
   const percent = !balance || balance.unlimited || balance.limitTokens <= 0 ? 0 : Math.min(100, Math.round((consumed / balance.limitTokens) * 100));
   return (
-    <div className="px-3 py-4">
+    <div className="min-w-0 px-2 py-2 [overflow-wrap:anywhere] sm:px-3">
       <div className="text-sm font-semibold text-[var(--muted)]">{t("user.todayAITokenBalance")}</div>
-      <div className="mt-1 text-2xl font-black text-[var(--accent)]">
+      <div className="mt-1 text-lg font-bold sm:text-xl text-[var(--accent)]">
         {!balance ? "-" : balance.unlimited ? t("user.unlimited") : formatTokenCount(balance.remainingTokens, locale)}
       </div>
       {balance ? (
         <>
           {!balance.unlimited ? (
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--panel-subtle)]">
-              <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${percent}%` }} />
+              <div className="ui-progress" role="progressbar" aria-label={t("user.todayAITokenBalance")} aria-valuenow={percent} style={{ transform: `scaleX(${percent / 100})` }} />
             </div>
           ) : null}
           <div className="mt-2 text-xs text-[var(--muted)]">

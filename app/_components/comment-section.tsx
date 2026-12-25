@@ -1,5 +1,9 @@
 "use client";
 
+import { useDraftWarning } from "./use-draft-warning";
+import { Button, Input, Select } from "./ui/controls";
+import { ActionDisclosure } from "./ui/action-disclosure";
+import { IconButton } from "./ui/icon-button";
 import { mergeComments, advanceThreadCursor } from "../_lib/comment-pages.mts";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -73,6 +77,15 @@ function useCommentList(auth: AuthSnapshot, targetType: CommentTargetType, targe
   const [total, setTotal] = useState(0);
   const [nextCursor, setNextCursor] = useState("");
   const [sort, setSort] = useState("latest");
+  useEffect(() => {
+    function restore() {
+      const value = new URLSearchParams(location.search).get("comments");
+      setSort(value && ["oldest", "hot", "replies"].includes(value) ? value : "latest");
+    }
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
   const listRequest = useRef<AbortController | null>(null);
   const locatedCommentIdRef = useRef("");
   const [listError, setListError] = useState("");
@@ -110,6 +123,10 @@ function useCommentList(auth: AuthSnapshot, targetType: CommentTargetType, targe
 
   function changeSort(next: string) {
     listRequest.current?.abort();
+    const url = new URL(location.href);
+    if (next === "latest") url.searchParams.delete("comments");
+    else url.searchParams.set("comments", next);
+    window.history.pushState(null, "", url);
     setSort(next);
     setNextCursor("");
     setListError("");
@@ -185,6 +202,8 @@ function useCommentPublisher(auth: AuthSnapshot, targetType: CommentTargetType, 
   const [challenge, setChallenge] = useState<{ value: AntiAbuseChallenge; attempt: CommentAttempt; idempotencyKey: string } | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const [attachments, setAttachments] = useState<CommentEditorAttachment[]>([]);
+  useDraftWarning(!!body.trim() || attachments.length > 0 ||
+    Object.values(drafts).some(reply => !!reply.body.trim() || reply.attachments.length > 0));
   const [uploadingAttachments, setUploadingAttachments] = useState(false);
   const commentsPath = useMemo(() => targetCommentsPath(targetType, targetKey), [targetKey, targetType]);
 
@@ -315,6 +334,10 @@ function useCommentPublisher(auth: AuthSnapshot, targetType: CommentTargetType, 
   async function publish(event: FormEvent, attempt: CommentAttempt) {
     event.preventDefault();
     if (challenge) return;
+    if (!validComment(attempt.content)) {
+      (event.currentTarget as HTMLFormElement).querySelector("textarea")?.focus();
+      return;
+    }
     await submitComment(attempt);
   }
 
@@ -361,45 +384,50 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
   const { body, setBody, publish, message, setMessage, verification, replies, cooldown, submitting, attachments, setAttachments, uploadingAttachments, setUploadingAttachments, honeypot, setHoneypot, formTokens } = useCommentPublisher(auth, targetType, targetKey, canCreate, setItems, setTotal);
   const [floorInput, setFloorInput] = useState("");
   const commentInput = useRef<HTMLTextAreaElement>(null);
+  const floorRef = useRef<HTMLInputElement>(null);
+  const errorId = `floor-error-${targetType}-${targetKey}`;
+  useEffect(() => {
+    if (floorError) floorRef.current?.focus();
+  }, [floorError]);
   return (
     <section className={`mt-10 min-w-0 max-w-full border-t border-[var(--line)] pt-8 ${className}`} aria-labelledby={`comments-${targetType}-${targetKey}`}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-black" id={`comments-${targetType}-${targetKey}`}>{t("mods.comments.title")}</h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">{t("mods.comments.count", { count: total })}</p>
+          <h2 className="font-bold" id={`comments-${targetType}-${targetKey}`}>{t("mods.comments.title")}</h2>
+          <p className="mt-1 text-sm text-[var(--muted)]">{t(total === 1 ? "mods.comments.countOne" : "mods.comments.count", { count: total })}</p>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); void jumpToFloor(floorInput); }}>
+        <div className="flex min-w-0 flex-wrap items-start gap-3">
+          <form noValidate className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (!floorRef.current?.validity.valid) floorRef.current?.focus(); void jumpToFloor(floorInput); }}>
             <label className="sr-only" htmlFor={`comment-floor-${targetType}-${targetKey}`}>{t("commentFeedback.floorInput")}</label>
-            <input id={`comment-floor-${targetType}-${targetKey}`} className="field w-24" inputMode="numeric" min={1} max={1_000_000_000} placeholder={t("commentFeedback.floorPlaceholder")} type="number" value={floorInput} onChange={(event) => setFloorInput(event.target.value)} />
-            <button className="button-secondary focus-ring py-2" type="submit">{t("commentFeedback.jump")}</button>
+            <Input ref={floorRef} id={`comment-floor-${targetType}-${targetKey}`} name="floor" required autoComplete="off" aria-describedby={floorError ? errorId : undefined} aria-invalid={!!floorError} className="w-28" inputMode="numeric" min={1} max={1_000_000_000} placeholder={t("commentFeedback.floorPlaceholder")} type="number" value={floorInput} onChange={(event) => setFloorInput(event.target.value)} />
+            <Button className="whitespace-nowrap" type="submit">{t("commentFeedback.jump")}</Button>
+            {floorError && <span id={errorId} role="alert" className="col-span-2 text-sm text-[var(--danger)]">{floorError}</span>}
           </form>
-          <label className="flex items-center gap-2 text-sm font-bold text-[var(--muted)]">
+          <label className="flex max-w-full flex-wrap items-center gap-2 whitespace-nowrap text-sm font-semibold text-[var(--muted)]">
             <span>{t("mods.comments.sort")}</span>
-            <select className="field min-w-32" value={sort} disabled={replies.replyDraft?.uploading} onChange={(event) => changeSort(event.target.value)}>
+            <Select name="commentSort" className="sort-select w-auto" value={sort} disabled={replies.replyDraft?.uploading} onChange={event => changeSort(event.target.value)}>
             <option value="latest">{t("mods.comments.sortLatest")}</option>
             <option value="oldest">{t("mods.comments.sortOldest")}</option>
             <option value="hot">{t("mods.comments.sortHot")}</option>
             <option value="replies">{t("mods.comments.sortReplies")}</option>
-            </select>
+            </Select>
           </label>
         </div>
       </div>
 
       {user && canCreate ? (
         <form className="mt-5 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4" onSubmit={(event) => void publish(event, { content: body, attachmentFileIds: attachments.map((item) => item.id) })}>
-          <CommentMarkdownEditor attachments={attachments} inputRef={commentInput} onAttachmentsChange={setAttachments} onChange={setBody} onError={setMessage} onUploadingChange={setUploadingAttachments} placeholder={t("mods.comments.placeholder")} token={token} value={body} />
+          <CommentMarkdownEditor attachments={attachments} inputRef={commentInput} onAttachmentsChange={setAttachments} onChange={setBody} onError={setMessage} onUploadingChange={setUploadingAttachments} placeholder={t("browse.comment")} token={token} value={body} />
           <input aria-hidden="true" autoComplete="off" className="absolute -left-[10000px] h-px w-px opacity-0" name={formTokens["comment.create"]?.fieldName || "contact_reference"} tabIndex={-1} value={honeypot} onChange={(event) => setHoneypot(event.target.value)} />
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-[var(--muted)]">{t("mods.comments.markdownHint")}</span>
-            <button className="button-primary focus-ring" disabled={!validComment(body) || submitting || uploadingAttachments || cooldown > 0} type="submit">{uploadingAttachments ? t("mods.comments.editor.uploading") : cooldown > 0 ? t("commentFeedback.retryAfter", { seconds: cooldown }) : t("mods.comments.publish")}</button>
+          <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
+            <Button variant="primary" busy={submitting} disabled={exceedsCommentTextLimit(body) || uploadingAttachments || cooldown > 0} type="submit">{uploadingAttachments ? t("mods.comments.editor.uploading") : cooldown > 0 ? t("commentFeedback.retryAfter", { seconds: cooldown }) : t("mods.comments.publish")}</Button>
           </div>
         </form>
       ) : !loaded ? null : !user ? (
         <Link className="button-primary focus-ring mt-5 inline-flex" href={`/login?next=${encodeURIComponent(currentPath())}`}>{t("mods.comments.loginToComment")}</Link>
       ) : <p className="mt-5 text-sm font-bold text-[var(--muted)]">{t("mods.comments.noCreatePermission")}</p>}
 
-      {[message, floorError].filter(Boolean).map((notice, index) => <p key={index} className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold">{notice}</p>)}
+      {message && !replies.replyDraft && <p role="status" className="surface mt-4 p-3 text-sm">{message}</p>}
       {listError && <div role="alert">{listError} <button type="button" disabled={loading} className="button-secondary focus-ring" onClick={() => void load(nextCursor, !!nextCursor)}>{t("common.retry")}</button></div>}
       {verification}
       <CommentTree
@@ -474,9 +502,10 @@ function useBranchPages({ auth, sort, onItemsChange, onMessage }: CommentTreePro
   };
 }
 
-type EditDraft = { body: string; base: string; busy?: boolean; error?: string; conflict?: boolean };
+type EditDraft = { original: string; body: string; base: string; busy?: boolean; error?: string; conflict?: boolean };
 function CommentTree(props: CommentTreeProps) {
   const [edits, setEdits] = useState<Record<string, EditDraft>>({});
+  useDraftWarning(Object.values(edits).some(edit => edit.original !== edit.body));
   function updateDraft(id: string, change: Partial<EditDraft>) {
     setEdits(current => ({ ...current, [id]: { ...current[id], ...change } }));
   }
@@ -704,22 +733,18 @@ function CommentTree(props: CommentTreeProps) {
         >
           {item.floorNumber ? <span aria-hidden="true" className="absolute" id={`floor-${item.floorNumber}`} /> : null}
           <div className="min-w-0 ml-[calc(var(--comment-depth)*1.5rem)] max-sm:ml-[calc(var(--comment-mobile-depth)*0.75rem)]">
-            {visualDepth > 0 && hasChildren ? (
-              <button
-                aria-label={collapsed.has(item.id) ? t("mods.comments.expandBranch") : t("mods.comments.collapseBranch")}
-                className="focus-ring absolute hidden sm:block bottom-0 left-[calc(var(--comment-depth)*1.5rem-0.75rem)] top-0 w-3 border-l-2 border-[var(--line)] hover:border-[var(--accent)] max-sm:left-[calc(var(--comment-mobile-depth)*0.75rem-0.4rem)]"
-                type="button"
-                onClick={() => setCollapsed((current) => toggleSet(current, item.id))}
-              />
-            ) : null}
+            {visualDepth > 0 && <span aria-hidden="true"
+              className="absolute inset-y-0 left-[calc(var(--comment-depth)*1.5rem-0.75rem)] border-l border-[var(--line)] max-sm:left-[calc(var(--comment-mobile-depth)*0.75rem-0.4rem)]" />}
             <CommentCard
               comment={item}
+              replying={replyDraft?.target.id === item.id}
+              collapsed={collapsed.has(item.id)}
               canWithdrawReaction={item.deleted && canWithdrawDeletedReaction}
               acceptedAnswer={props.acceptedCommentId === item.id}
               canAcceptAnswer={props.canAcceptAnswer && !item.deleted && item.author.id !== user?.id}
               highlighted={highlighted === item.id}
               onEdit={() => {
-                if (!edits[item.id]) updateDraft(item.id, { base: item.updatedAt, body: item.body });
+                if (!edits[item.id]) updateDraft(item.id, { base: item.updatedAt, original: item.body, body: item.body });
                 window.requestAnimationFrame(() => document.getElementById("edit-" + item.id)?.focus());
               }}
               onDelete={() => void remove(item)}
@@ -737,14 +762,13 @@ function CommentTree(props: CommentTreeProps) {
             {item.canReply && replyDraft?.target.id === item.id ? (
               <form className="mt-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4" onSubmit={(event) => props.onReplySubmit(event, replyDraft)}>
                 <p className="mb-2 text-sm font-bold text-[var(--muted)]">{t("mods.comments.replyingTo", { name: item.author.username })}</p>
-                <CommentMarkdownEditor failed={replyDraft.failed} onFailuresChange={failed => props.onReplyDraftChange(item.id, { failed })} attachments={replyDraft.attachments} inputRef={replyInput} onAttachmentsChange={(attachments) => props.onReplyDraftChange(item.id, { attachments })} onChange={(body) => props.onReplyDraftChange(item.id, { body })} onError={props.onMessage} onUploadingChange={(uploading) => props.onReplyDraftChange(item.id, { uploading })} placeholder={t("mods.comments.placeholder")} token={token} value={replyDraft.body} />
+                <CommentMarkdownEditor failed={replyDraft.failed} onFailuresChange={failed => props.onReplyDraftChange(item.id, { failed })} attachments={replyDraft.attachments} inputRef={replyInput} onAttachmentsChange={(attachments) => props.onReplyDraftChange(item.id, { attachments })} onChange={(body) => props.onReplyDraftChange(item.id, { body })} onError={props.onMessage} onUploadingChange={(uploading) => props.onReplyDraftChange(item.id, { uploading })} placeholder={t("browse.comment")} token={token} value={replyDraft.body} />
                 <p className="mt-2 text-xs text-[var(--muted)]">{t("mods.comments.cyHint")}</p>
                 {props.message && <p role="status">{props.message}</p>}
-                <div className="mt-2 flex flex-wrap justify-between gap-2">
-                  <span className="text-xs text-[var(--muted)]">{t("mods.comments.markdownHint")}</span>
+                <div className="mt-2 flex flex-wrap justify-end gap-2">
                   <div className="flex gap-2">
                   <button className="button-secondary focus-ring" type="button" onClick={props.onReplyCancel}>{t("common.cancel")}</button>
-                  <button className="button-primary focus-ring" disabled={!validComment(replyDraft.body) || props.cooldown > 0 || props.submitting || replyDraft.uploading} type="submit">{props.cooldown ? t("commentFeedback.retryAfter", { seconds: props.cooldown }) : replyDraft.uploading ? t("mods.comments.editor.uploading") : t("mods.comments.reply")}</button>
+                  <Button variant="primary" busy={props.submitting} disabled={exceedsCommentTextLimit(replyDraft.body) || props.cooldown > 0 || replyDraft.uploading} type="submit">{props.cooldown ? t("commentFeedback.retryAfter", { seconds: props.cooldown }) : replyDraft.uploading ? t("mods.comments.editor.uploading") : t("mods.comments.reply")}</Button>
                   </div>
                 </div>
               </form>
@@ -765,15 +789,15 @@ function CommentEditForm({ draft, item, onChange, onCancel, onSave }: {
   return <form className="mt-2 grid min-w-0 grid-cols-1 gap-3" onSubmit={event => { event.preventDefault(); onSave(); }}>
     {draft.error && <p role="alert">{draft.error}</p>}
     <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
-      <label>{t("interaction.local")}<textarea id={"edit-" + item.id} className="field min-h-40" autoFocus disabled={draft.busy} maxLength={maxCommentDraftUnits} value={draft.body} onChange={event => onChange(event.target.value)} /></label>
-      {conflict && <label>{t("interaction.remote")} · {item.updatedAt}<textarea className="field min-h-40" readOnly value={item.deleted ? t("mods.comments.deleted") : item.body} /></label>}
+      <label>{t("interaction.local")}<textarea id={"edit-" + item.id} name="editComment" className="field" rows={5} autoFocus disabled={draft.busy} maxLength={maxCommentDraftUnits} value={draft.body} onChange={event => onChange(event.target.value)} /></label>
+      {conflict && <label>{t("interaction.remote")} · {item.updatedAt}<textarea name="savedComment" className="field" rows={5} readOnly value={item.deleted ? t("mods.comments.deleted") : item.body} /></label>}
     </div>
     {exceedsCommentTextLimit(draft.body) && <p role="alert">{t("commentFeedback.bodyLimit", { count: maxCommentCharacters })}</p>}
     <div className="flex flex-wrap gap-2">
-      <button className="button-secondary focus-ring" type="button" onClick={async () => {
+      <IconButton icon="copy" label={t("interaction.copyLocal")} onClick={async () => {
         try { await navigator.clipboard.writeText(draft.body); setCopied(t("interaction.copied")); }
         catch { setCopied(t("common.copyFailed")); }
-      }}>{t("interaction.copyLocal")}</button><span role="status">{copied}</span>
+      }} /><span role="status">{copied}</span>
       <button type="button" className="button-secondary focus-ring" disabled={draft.busy} onClick={onCancel}>{t("common.cancel")}</button>
       <button type="submit" className="button-primary focus-ring" disabled={!validComment(draft.body) || !item.canEdit || item.deleted || draft.busy || trimCommentBody(draft.body) === item.body}>{t(conflict ? "interaction.merge" : "common.save")}</button>
     </div>
@@ -781,6 +805,8 @@ function CommentEditForm({ draft, item, onChange, onCancel, onSave }: {
 }
 
 function CommentCard({
+  collapsed,
+  replying,
   comment,
   canWithdrawReaction,
   acceptedAnswer,
@@ -802,6 +828,8 @@ function CommentCard({
   acceptedAnswer: boolean;
   canAcceptAnswer: boolean;
   highlighted: boolean;
+  collapsed: boolean;
+  replying: boolean;
   onDelete: () => void;
   onEdit: () => void;
   onJumpParent: (id: string) => void;
@@ -818,14 +846,14 @@ function CommentCard({
   const [expanded, setExpanded] = useState(false);
   const authorName = comment.author.username;
   return (
-    <article className={`min-w-0 max-w-full rounded-lg border bg-[var(--panel)] p-4 ${acceptedAnswer ? "border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : highlighted ? "border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : "border-[var(--line)]"}`}>
-      <div className="flex gap-3">
+    <article className={`surface min-w-0 max-w-full p-3 sm:p-4 ${acceptedAnswer || highlighted ? "border-[var(--accent)]" : ""}`}>
+      <div className="flex gap-2 sm:gap-3">
         <UserCardAvatar avatarUrl={comment.author.avatarUrl} onlineStatus={comment.author.onlineStatus} size={36} userId={comment.author.id} username={authorName} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <Link className="font-black hover:text-[var(--accent)]" href={`/user/${comment.author.id}`}>{authorName}</Link>
             {comment.author.projectRole ? <span className="rounded-md border border-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent)]">{t(`mods.comments.projectRoles.${comment.author.projectRole}`)}</span> : null}
-            {comment.floorNumber ? <a className="focus-ring inline-flex min-h-9 min-w-9 items-center justify-center text-xs font-black text-[var(--accent)] hover:underline" href={`#floor-${comment.floorNumber}`}>{t("commentFeedback.floorLabel", { floor: comment.floorNumber })}</a> : null}
+            {comment.floorNumber ? <a className="focus-ring inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center justify-center text-xs font-semibold tabular-nums text-[var(--accent)] hover:underline" href={`#floor-${comment.floorNumber}`}>{t("commentFeedback.floorLabel", { floor: comment.floorNumber })}</a> : null}
             {comment.pinned ? <span className="rounded-md border border-[var(--line)] px-2 py-0.5 text-xs font-bold text-[var(--muted)]">{t("mods.comments.pinnedBadge")}</span> : null}
             {acceptedAnswer ? <span className="rounded-md border border-[var(--accent)] bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-bold text-[var(--accent)]">{t("communityPosts.bounty.acceptedAnswer")}</span> : null}
             <time className="text-xs text-[var(--muted)]">{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(comment.createdAt))}</time>
@@ -843,14 +871,14 @@ function CommentCard({
             if (attachment.url) return <a className="rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm font-bold text-[var(--accent)] hover:border-[var(--accent)]" href={`${apiBaseURL}${attachment.url}`} key={attachment.fileId}>{t("mods.comments.editor.download")} · {label}</a>;
             return <span className="rounded-md border border-[var(--line)] px-3 py-2 text-sm text-[var(--muted)]" key={attachment.fileId}>{t(`mods.comments.editor.attachmentStatus.${attachment.status}`)} · {label}</span>;
           })}</div> : null}
-          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-9 [&_button]:min-w-9 [&_button]:px-1.5">
+          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-1">
             {reactionOptions.map(([reaction, emoji]) => {
               const count = comment.reactions[reaction] || 0;
               const selected = comment.userReactions.includes(reaction);
-              return count || selected ? <button key={reaction} className={`focus-ring rounded-full border px-2.5 py-1 text-xs ${selected ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`} disabled={!comment.canReact && !(canWithdrawReaction && selected)} type="button" onClick={() => onReact(reaction)}>{emoji} {count}</button> : null;
+              return count || selected ? <button key={reaction} aria-pressed={selected} className={`focus-ring min-h-[var(--target)] rounded-full border px-2.5 py-1 text-xs tabular-nums ${selected ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`} disabled={!comment.canReact && !(canWithdrawReaction && selected)} type="button" onClick={() => onReact(reaction)}>{emoji} {count}</button> : null;
             })}
             {comment.canReact && <>
-              <button className="focus-ring rounded-full border border-[var(--line)]" aria-label={t("mods.comments.addReaction")} aria-haspopup="dialog" type="button" onClick={() => setPickerOpen(true)}>☺</button>
+              <IconButton icon="smile" label={t("mods.comments.addReaction")} aria-haspopup="dialog" onClick={() => setPickerOpen(true)} />
               {pickerOpen && <PickerDialog layout="form" className="max-w-60" aria-label={t("mods.comments.addReaction")} onDismiss={() => setPickerOpen(false)}>
                 <div className="grid grid-cols-4 gap-1 overflow-y-auto p-3">
                   {reactionOptions.map(([reaction, emoji]) => <button className="focus-ring min-h-11 rounded-md text-lg hover:bg-[var(--panel-subtle)]" aria-pressed={comment.userReactions.includes(reaction)} key={reaction} type="button" onClick={() => { setPickerOpen(false); onReact(reaction); }}>{emoji}</button>)}
@@ -858,25 +886,20 @@ function CommentCard({
                 </div>
               </PickerDialog>}
             </>}
-            {comment.canReply ? <button className="text-xs font-bold text-[var(--accent)] hover:underline" type="button" onClick={onReply}>{t("mods.comments.reply")}</button> : null}
-            {comment.canWatch ? <button className={`text-xs font-bold hover:underline ${comment.currentUserWatch?.active ? "text-[var(--accent)]" : "text-[var(--muted)]"}`} type="button" onClick={onWatch}>{t(comment.currentUserWatch?.active ? "mods.comments.watchedButton" : "mods.comments.watchButton")}</button> : null}
-            {onToggleCollapse ? <button className="text-xs font-bold text-[var(--muted)] hover:underline" type="button" onClick={onToggleCollapse}>{t("mods.comments.collapseBranch")}</button> : null}
-            <details className="min-w-0 open:w-full" onKeyDown={event => {
-              if (event.key === "Escape" && event.currentTarget.open) {
-                event.stopPropagation();
-                event.currentTarget.open = false;
-                event.currentTarget.querySelector("summary")?.focus();
-              }
-            }}>
-            <summary className="focus-ring min-h-9 min-w-9 cursor-pointer px-2 py-2 text-sm font-bold">{t("interaction.more")}</summary>
-            <div className="flex flex-wrap gap-2 border-t border-[var(--line)] pt-2">
-            <button className="text-xs font-bold text-[var(--muted)] hover:underline" type="button" onClick={onShare}>{t("mods.comments.shareBranch")}</button>
-            {comment.canPin ? <button className="text-xs font-bold text-[var(--accent)] hover:underline" type="button" onClick={onPin}>{t(comment.pinned ? "mods.comments.unpin" : "mods.comments.pin")}</button> : null}
-            {comment.canEdit ? <button className="text-xs font-bold text-[var(--muted)] hover:underline" type="button" onClick={onEdit}>{t("common.edit")}</button> : null}
-            {comment.canDelete ? <button className="text-xs font-bold text-[var(--red)] hover:underline" type="button" onClick={onDelete}>{t("common.delete")}</button> : null}
-            {comment.canReport ? <UnifiedReportButton className="text-xs font-bold text-[var(--red)] hover:underline" label={t("mods.comments.report")} targetAuthor={comment.author.username} targetId={comment.id} targetSummary={comment.body.slice(0, 180) || t("mods.comments.deleted")} targetType="comment" /> : null}
-            </div>
-            </details>
+            {comment.canReply && <IconButton icon="reply" label={t("mods.comments.reply")} pressed={replying}
+              tooltip={t("mods.comments.replyingTo", { name: authorName })} onClick={onReply} />}
+            {comment.canWatch && <IconButton icon="bell" pressed={!!comment.currentUserWatch?.active}
+              label={t(comment.currentUserWatch?.active ? "mods.comments.watchedButton" : "mods.comments.watchButton")} onClick={onWatch} />}
+            {onToggleCollapse && <IconButton icon={collapsed ? "down" : "up"} expanded={!collapsed}
+              label={t(collapsed ? "mods.comments.expandBranch" : "mods.comments.collapseBranch")} onClick={onToggleCollapse} />}
+            <ActionDisclosure label={t("interaction.more")}>
+                <IconButton icon="share" label={t("mods.comments.shareBranch")} onClick={onShare} />
+                {comment.canPin && <IconButton icon="pin" pressed={comment.pinned} label={t(comment.pinned ? "mods.comments.unpin" : "mods.comments.pin")} onClick={onPin} />}
+                {comment.canEdit && <IconButton icon="edit" label={t("common.edit")} onClick={onEdit} />}
+                {comment.canReport && <UnifiedReportButton label={t("mods.comments.report")} targetAuthor={authorName}
+                  targetId={comment.id} targetSummary={comment.body.slice(0, 180) || t("mods.comments.deleted")} targetType="comment" />}
+                {comment.canDelete && <IconButton icon="trash" tone="danger" label={t("common.delete")} onClick={onDelete} />}
+            </ActionDisclosure>
             {canAcceptAnswer && onAcceptAnswer ? <button className="text-xs font-black text-[var(--accent)] hover:underline" type="button" onClick={onAcceptAnswer}>{t("communityPosts.bounty.acceptAnswer")}</button> : null}
           </div>
         </div>

@@ -57,17 +57,22 @@ test("FP012 content-language selections survive a UI language switch and save th
     const navigation = page.getByRole("navigation").filter({ has: page.getByRole("link", { name: "用户设置", exact: true }) });
     await navigation.waitFor();
     assert.equal(await navigation.locator('a[aria-current="page"]').innerText(), "用户设置");
-    const layout = await navigation.evaluate(nav => ({
+    const layout = await navigation.locator(".section-track").evaluate(nav => ({
       width: nav.clientWidth,
       content: nav.scrollWidth,
       pageFits: document.documentElement.scrollWidth <= window.innerWidth,
+      selectedInView: (() => {
+        const selected = nav.querySelector('a[aria-current="page"]')!.getBoundingClientRect();
+        const area = nav.getBoundingClientRect();
+        return selected.left >= area.left && selected.right <= area.right;
+      })(),
       singleLine: Array.from(nav.querySelectorAll("a")).every(link => {
         const range = document.createRange();
         range.selectNodeContents(link);
         return range.getClientRects().length === 1;
       }),
     }));
-    assert(layout.pageFits && layout.content > layout.width && layout.singleLine);
+    assert(layout.pageFits && layout.content > layout.width && layout.selectedInView && layout.singleLine);
   } finally { await browser.close(); }
 });
 

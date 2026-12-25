@@ -37,11 +37,11 @@ export function CatalogMinecraftVersionFilter({
 
   return (
     <div className="grid gap-3">
-      <div className="grid grid-cols-2 rounded-lg border border-[var(--line)] p-1">
+      <div className="flex flex-wrap gap-1 rounded-lg bg-[var(--panel-subtle)] p-1">
         {(["any", "all"] as const).map((mode) => (
           <button
             aria-pressed={versionMode === mode}
-            className={`focus-ring min-w-0 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-bold ${versionMode === mode ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`}
+            className={`focus-ring min-h-[var(--target)] grow rounded-lg px-2 py-1 text-sm font-semibold ${versionMode === mode ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`}
             key={mode}
             type="button"
             onClick={() => onVersionModeChange(mode)}

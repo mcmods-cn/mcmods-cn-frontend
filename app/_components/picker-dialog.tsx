@@ -40,7 +40,15 @@ export function PickerDialog({ onDismiss, dismissOnBackdrop = true, layout = "ce
       viewport.removeEventListener("scroll", update);
     };
   }, [layout, ref]);
-  return <dialog {...props} ref={ref} className={`${layouts[layout]} ${className}`} onKeyDown={keepFocusInDialog}
+  return <dialog {...props} ref={ref} className={`${layouts[layout]} ${className}`} onKeyDown={event => {
+      keepFocusInDialog(event);
+      // Chrome consumes Escape to clear a search input before the dialog sees cancel.
+      if (event.key === "Escape" && !event.defaultPrevented && event.target instanceof HTMLInputElement &&
+        event.target.type === "search" && event.target.closest("dialog") === event.currentTarget) {
+        event.preventDefault();
+        onDismiss();
+      }
+    }}
     onCancel={(event) => { event.preventDefault(); event.stopPropagation(); onDismiss(); }}
     onMouseDown={(event) => { if (dismissOnBackdrop && event.target === event.currentTarget) onDismiss(); }}
   />;

@@ -875,7 +875,7 @@ test("activity monitor shows the latest filter, retries failures and omits empty
     await object.selectOption("rating");
     await page.getByRole("textbox", { name: "User ID", exact: true }).fill("sample");
     await page.getByRole("button", { name: "Search", exact: true }).click();
-    await page.getByRole("alert").waitFor();
+    await page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Retry", exact: true }) }).waitFor();
     initialRelease.resolve();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await page.getByText("No activity events match the current filters.", { exact: true }).waitFor();
@@ -937,7 +937,7 @@ test("ordinary reviewers and sticker managers see only their available actions",
     assert.equal(await page.locator('form select[name="conclusion"]').isEnabled(), true);
     assert.equal(await page.locator('input[name="banUserId"], input[name="deleteTarget"]').count(), 0);
     await panel(page, "stickers", "content");
-    await page.locator('form input[placeholder="dogs"]').waitFor();
+    await page.locator('form input[name="packCode"]').waitFor();
     assert.equal(await page.locator('input[type="file"]').count(), 0);
     assert.equal(reasonReads, 0);
   } finally { await browser.close(); }

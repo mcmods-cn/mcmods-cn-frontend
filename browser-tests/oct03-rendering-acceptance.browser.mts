@@ -425,8 +425,8 @@ test("PERF069 real production renderer submits 600k instances, slices layers and
         assert.ok(decoders > 0, "the production viewer must start its decoder Worker");
         const interaction = performance.now();
         recordStage("production-600k-admission-and-layers", "begin keyboard layer selection", started);
-        await browser.page.getByRole("button", { name: "↓", exact: true }).press("Enter");
-        await browser.page.getByRole("button", { name: "↓", exact: true }).press("Enter");
+        await browser.page.getByRole("button", { name: "Layer down", exact: true }).press("Enter");
+        await browser.page.getByRole("button", { name: "Layer down", exact: true }).press("Enter");
         await waitDraw(browser.page, 0, 6000, initial.instancedDraws);
         const firstInteractionMs = performance.now() - interaction;
         console.log("600k render metrics", JSON.stringify({ builtMs, firstInteractionMs, mainHeapBytes: heap.usedSize, decoders }));

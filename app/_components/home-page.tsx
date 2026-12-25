@@ -1,5 +1,7 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
+import { Badge, Input, Select } from "./ui/controls";
 import { communityCategoryLabel } from "../_lib/community-category.mts";
 
 import Image from "next/image";
@@ -99,11 +101,11 @@ export function HomePage() {
         <h1 className="font-bold">{t("home.heroTitle")}</h1>
         <form className="mt-4 grid max-w-3xl grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]" role="search" onSubmit={search}>
           <label className="sr-only" htmlFor="home-category">{t("home.searchCategory")}</label>
-          <select id="home-category" name="category" data-density="touch" className="field col-span-2 w-fit max-w-full sm:col-span-1" value={category.href} onChange={(event) => setCategory(searchCategories.find((item) => item.href === event.target.value) ?? categories.mods)}>
+          <Select id="home-category" name="category" density="touch" className="col-span-2 w-fit max-w-full sm:col-span-1" value={category.href} onChange={(event) => setCategory(searchCategories.find((item) => item.href === event.target.value) ?? categories.mods)}>
             {searchCategories.map((item) => <option key={item.href} value={item.href}>{t(item.titleKey)}</option>)}
-          </select>
+          </Select>
           <label className="sr-only" htmlFor="home-search">{t("home.searchPlaceholder")}</label>
-          <input id="home-search" name="q" autoComplete="off" data-density="touch" className="field min-w-0" placeholder={t("home.searchPlaceholder")} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <Input id="home-search" name="q" autoComplete="off" spellCheck={false} density="touch" placeholder={t("browse.searchHint")} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
           <button className="button-primary focus-ring h-11 px-5" type="submit">{t("home.searchAction")}</button>
         </form>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{quickLinks.map((link) => <Link key={link.href} className="focus-ring inline-flex min-h-11 items-center rounded px-1 text-sm font-bold text-[var(--accent)] hover:underline" href={link.href}>{t(link.titleKey)}</Link>)}</div>
@@ -112,9 +114,9 @@ export function HomePage() {
 
     <div className="mx-auto w-full max-w-7xl space-y-7 px-4 py-6 sm:space-y-9 sm:py-8">
       <FeedSection title={t("home.hotTitle")} href="/mods?sort=heat&order=desc" sources={[hot]} empty={t("home.noResources")} skeleton={<ResourceSkeleton />}>
-        {featured && <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
+        {featured && <div className="mt-3 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)]">
           <FeaturedResource item={featured} />
-          {hotGrid.length > 0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">{hotGrid.map((item) => <ResourceTile item={item} key={item.id} />)}</div>}
+          {hotGrid.length > 0 && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{hotGrid.map((item) => <ResourceTile item={item} key={item.id} />)}</div>}
         </div>}
       </FeedSection>
 
@@ -123,7 +125,7 @@ export function HomePage() {
           {tutorials.items.length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2">{tutorials.items.map((item, index) => <CommunityCard featured={index === 0} item={item} key={item.id} />)}</div>}
         </FeedSection>
         <FeedSection title={t("home.newsTitle")} href="/news?sort=published&order=desc" sources={[news]} empty={t("home.noNews")} skeleton={<ListSkeleton compact />}>
-          {news.items.length > 0 && <div className="mt-3 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)]">{news.items.map((item) => <NewsRow item={item} key={item.id} />)}</div>}
+          {news.items.length > 0 && <div className="surface mt-3">{news.items.map((item) => <NewsRow item={item} key={item.id} />)}</div>}
         </FeedSection>
       </div>
 
@@ -132,7 +134,7 @@ export function HomePage() {
       </FeedSection>
 
       <section aria-labelledby="home-categories">
-        <h2 className="text-xl font-black sm:text-2xl" id="home-categories">{t("home.categoryTitle")}</h2>
+        <h2 className="font-bold" id="home-categories">{t("home.categoryTitle")}</h2>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">{Object.values(categories).map((item) => <CategoryLink item={item} key={item.href} />)}</div>
       </section>
     </div>
@@ -153,34 +155,52 @@ function FeedSection({ title, href, links, sources, empty, skeleton, children }:
   const hasItems = sources.some((source) => source.items.length > 0);
   return <section aria-labelledby={titleId} aria-busy={pending}>
     <header className="flex flex-wrap items-center justify-between gap-x-3">
-      <h2 className="text-xl font-black sm:text-2xl" id={titleId}>{title}</h2>
+      <h2 className="font-bold" id={titleId}>{title}</h2>
       <div className="flex flex-wrap gap-x-3">{href && <BrowseLink href={href}>{t("home.viewMore")}</BrowseLink>}{links}</div>
     </header>
     {hasItems ? children : pending ? skeleton : failed.length === 0 && <EmptySection text={empty} />}
     {failed.length > 0 && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-1 text-sm">
       <span role="status">{t("home.sectionUnavailable")}</span>
-      <button type="button" className="focus-ring min-h-11 rounded px-2 font-bold underline" onClick={() => failed.forEach((source) => source.retry())}>{t("common.retry")}</button>
+      <IconButton label={t("common.retry")} icon="refresh" tooltip={`${t("common.retry")} · ${title}`} onClick={() => failed.forEach(source => source.retry())} />
     </div>}
   </section>;
 }
 
 function FeaturedResource({ item }: { item: HomeResource }) {
   const { locale, t } = useI18n();
-  return <Link className="focus-ring group grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3 hover:border-[var(--accent)] sm:grid-cols-[minmax(6rem,9rem)_minmax(0,1fr)] sm:gap-5 sm:p-5" href={item.href}><ResourceVisual icon={item.icon} name={item.name} large /><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-black text-[var(--accent)]">{t(item.typeKey)}</span>{item.versions.slice(0, 2).map((version) => <span className="rounded-full border border-[var(--line)] px-2.5 py-1 text-xs font-bold text-[var(--muted)]" key={version}>{version}</span>)}</div><h3 className="mt-2 break-words text-lg font-black group-hover:text-[var(--accent)] sm:text-2xl">{item.name}</h3><p className="mt-2 line-clamp-3 text-sm leading-6 text-[var(--muted)]">{item.summary || t("home.resourceFallback")}</p><p className="mt-2 text-xs font-bold text-[var(--muted)]">{formatDate(item.timestamp, locale)}</p></div></Link>;
+  return <Link className="surface interactive-card group grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-4 p-4 sm:grid-cols-[9rem_minmax(0,1fr)] sm:p-5 lg:grid-cols-1" href={item.href}>
+    <ResourceVisual icon={item.icon} name={item.name} large />
+    <div className="min-w-0 [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone="accent">{t(item.typeKey)}</Badge>
+        {item.versions.slice(0, 2).map(version => <Badge key={version}>{version}</Badge>)}
+      </div>
+      <h3 className="mt-2 text-xl font-bold group-hover:text-[var(--accent)] sm:text-2xl">{item.name}</h3>
+      <p className="mt-2 line-clamp-3 text-sm leading-6 text-[var(--muted)]">{item.summary || t("home.resourceFallback")}</p>
+      <time className="catalog-meta mt-3 block" dateTime={item.timestamp}>{t("mods.card.updated")} · {formatDate(item.timestamp, locale)}</time>
+    </div>
+  </Link>;
 }
 
 function ResourceTile({ item }: { item: HomeResource }) {
   const { t } = useI18n();
-  return <Link className="focus-ring group min-w-0 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] interactive-card hover:border-[var(--accent)]" href={item.href}><div className="aspect-[4/3] bg-[var(--panel-subtle)] p-4"><ResourceVisual icon={item.icon} name={item.name} /></div><div className="p-3"><span className="text-[10px] font-black uppercase tracking-wider text-[var(--accent)]">{t(item.typeKey)}</span><h3 className="mt-1 line-clamp-2 text-sm font-black leading-5 group-hover:text-[var(--accent)]">{item.name}</h3></div></Link>;
+  return <Link className="focus-ring group min-w-0 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] interactive-card hover:border-[var(--accent)]" href={item.href}><div className="aspect-[4/3] bg-[var(--panel-subtle)] p-4"><ResourceVisual icon={item.icon} name={item.name} /></div><div className="p-3"><span className="text-xs font-semibold text-[var(--accent)]">{t(item.typeKey)}</span><h3 className="mt-1 line-clamp-2 text-sm font-black leading-5 group-hover:text-[var(--accent)]">{item.name}</h3></div></Link>;
 }
 
 function ResourceVisual({ icon, name, large = false }: { icon: string; name: string; large?: boolean }) {
-  return <div className={`relative grid place-items-center overflow-hidden rounded-xl bg-[var(--panel-subtle)] ${large ? "aspect-square w-full self-center" : "h-full"}`}>{icon ? <Image unoptimized alt="" className="h-full w-full object-contain p-2 [image-rendering:auto]" height={large ? 180 : 120} src={icon} width={large ? 180 : 120} /> : <span aria-hidden="true" className={`${large ? "text-2xl sm:text-5xl" : "text-4xl"} font-black text-[var(--accent)] opacity-70`}>{resourceInitials(name)}</span>}</div>;
+  const ink = Array.from(name).reduce((sum, letter) => (sum + letter.codePointAt(0)!) % 4, 0);
+  return <div className={`catalog-icon relative ${large ? "aspect-square w-full lg:aspect-[2/1] lg:max-h-56" : "h-full"}`}>
+    {icon ? <Image unoptimized alt="" className="card-media absolute inset-0 h-full w-full object-contain p-2"
+      height={large ? 180 : 120} src={icon} width={large ? 180 : 120} /> :
+      <span aria-hidden="true" data-ink={ink} className={`resource-initials card-media ${large ? "text-2xl sm:text-5xl" : "text-4xl"}`}>
+        {resourceInitials(name)}
+      </span>}
+  </div>;
 }
 
 function CommunityCard({ item, featured }: { item: CommunityPostSummary; featured: boolean }) {
   const { locale, t } = useI18n();
-  return <Link className={`focus-ring group grid overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] hover:border-[var(--accent)] ${featured ? "sm:col-span-2 sm:grid-cols-[minmax(180px,.8fr)_1.2fr]" : "grid-cols-[96px_1fr]"}`} href={`/${communityPostCollection(item.kind)}/${item.id}`}><div className={`relative bg-[var(--panel-subtle)] ${featured ? "min-h-48" : "min-h-28"}`}>{item.coverUrl ? <Image unoptimized fill alt="" className="object-cover" src={communityPostCoverURL(item.coverUrl)} /> : <span aria-hidden="true" className="grid h-full place-items-center text-3xl font-black text-[var(--accent)] opacity-70">{resourceInitials(item.title)}</span>}</div><div className={featured ? "p-5" : "min-w-0 p-3"}><p className="text-xs font-bold text-[var(--accent)]">{communityCategoryLabel(t, item.kind, item.category || "") || item.minecraftVersions[0] || "Minecraft"}</p><h3 className={`${featured ? "mt-2 text-xl sm:text-2xl" : "mt-1 text-sm"} line-clamp-2 font-black group-hover:text-[var(--accent)]`}>{item.title}</h3><p className="mt-2 text-xs text-[var(--muted)]">{item.authorName} · {formatDate(item.createdAt, locale)}</p>{featured ? <p className="mt-3 line-clamp-2 text-sm leading-6 text-[var(--muted)]">{plainExcerpt(item.summary)}</p> : null}</div></Link>;
+  return <Link className={`focus-ring group grid interactive-card overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] hover:border-[var(--accent)] ${featured ? "sm:col-span-2 sm:grid-cols-[minmax(180px,.8fr)_1.2fr]" : "grid-cols-[96px_1fr]"}`} href={`/${communityPostCollection(item.kind)}/${item.id}`}><div className={`relative bg-[var(--panel-subtle)] ${featured ? "min-h-48" : "min-h-28"}`}>{item.coverUrl ? <Image unoptimized fill alt="" className="card-media object-cover" src={communityPostCoverURL(item.coverUrl)} /> : <span aria-hidden="true" className="grid h-full place-items-center text-3xl font-black text-[var(--accent)] opacity-70">{resourceInitials(item.title)}</span>}</div><div className={featured ? "p-5" : "min-w-0 p-3"}><p className="text-xs font-bold text-[var(--accent)]">{communityCategoryLabel(t, item.kind, item.category || "") || item.minecraftVersions[0] || "Minecraft"}</p><h3 className={`${featured ? "mt-2 text-xl sm:text-2xl" : "mt-1 text-sm"} line-clamp-2 font-black group-hover:text-[var(--accent)]`}>{item.title}</h3><p className="mt-2 text-xs text-[var(--muted)]">{item.authorName} · {formatDate(item.createdAt, locale)}</p>{featured ? <p className="mt-3 line-clamp-2 text-sm leading-6 text-[var(--muted)]">{plainExcerpt(item.summary)}</p> : null}</div></Link>;
 }
 
 function NewsRow({ item }: { item: CommunityPostSummary }) {
@@ -190,7 +210,7 @@ function NewsRow({ item }: { item: CommunityPostSummary }) {
 
 function CategoryLink({ item }: { item: HomeCategory }) {
   const { t } = useI18n();
-  return <Link className="focus-ring group flex min-h-11 min-w-0 items-center rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]" href={item.href}><span className="truncate text-sm font-black">{t(item.titleKey)}</span></Link>;
+  return <Link className="focus-ring interactive-card group flex min-h-11 min-w-0 items-center rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]" href={item.href}><span className="truncate text-sm font-black">{t(item.titleKey)}</span></Link>;
 }
 
 function ResourceSkeleton() {

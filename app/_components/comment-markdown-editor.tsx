@@ -1,6 +1,8 @@
 "use client";
 
-import { ChangeEvent, DragEvent, ReactNode, RefObject, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { Select, Textarea } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
+import { ChangeEvent, DragEvent, RefObject, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 import { exceedsCommentTextLimit, maxCommentCharacters, maxCommentDraftUnits } from "../_lib/comment-text-limit.mts";
 import { useTextareaSelection } from "../_lib/use-textarea-selection";
@@ -70,6 +72,7 @@ export function CommentMarkdownEditor({
   const [mode, setMode] = useState<"edit" | "preview">("edit");
   const [rejectedInsertion, setRejectedInsertion] = useState(false);
   const lengthMessageID = useId();
+  const hintId = useId();
   const previousSelection = useRef({ start: 0, end: 0 });
   const overLimit = exceedsCommentTextLimit(value);
   const showLengthMessage = overLimit || rejectedInsertion;
@@ -189,7 +192,7 @@ export function CommentMarkdownEditor({
 
   return (
     <div
-      className={`overflow-visible rounded-lg border bg-[var(--panel-subtle)] ${dragging ? "border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : "border-[var(--line)]"}`}
+      className={`min-w-0 rounded-lg border bg-[var(--panel-subtle)] ${dragging ? "border-[var(--accent)]" : "border-[var(--line)]"}`}
       onDragEnter={(event) => { event.preventDefault(); if (!disabled) setDragging(true); }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
       onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
@@ -198,9 +201,9 @@ export function CommentMarkdownEditor({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] p-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <StickerPicker disabled={disabled || mode === "preview"} inputRef={textareaRef} value={value} onInsert={updateText} />
-          <select
+          <Select name="heading" density="compact"
             aria-label={t("mods.comments.editor.fontSize")}
-            className="field w-auto min-w-24 text-sm"
+            className="sort-select w-auto"
             defaultValue=""
             disabled={disabled || mode === "preview"}
             onChange={(event) => { applyTextSize(event.target.value); event.target.value = ""; }}
@@ -210,42 +213,32 @@ export function CommentMarkdownEditor({
             <option value="large">{t("mods.comments.editor.largeText")}</option>
             <option value="medium">{t("mods.comments.editor.mediumText")}</option>
             <option value="small">{t("mods.comments.editor.smallText")}</option>
-          </select>
-          <ToolbarButton label={t("mods.comments.editor.bold")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("**", "**", t("mods.comments.editor.selectedText"))}><strong>B</strong></ToolbarButton>
-          <ToolbarButton label={t("mods.comments.editor.italic")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("*", "*", t("mods.comments.editor.selectedText"))}><em>I</em></ToolbarButton>
-          <ToolbarButton label={t("mods.comments.editor.strike")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("~~", "~~", t("mods.comments.editor.selectedText"))}><span className="line-through">S</span></ToolbarButton>
-          <ToolbarButton label={t("mods.comments.editor.code")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("`", "`", t("mods.comments.editor.selectedText"))}>{"<>"}</ToolbarButton>
-          <ToolbarButton label={t("mods.comments.editor.link")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("[", "](https://)", t("mods.comments.editor.linkText"))}>↗</ToolbarButton>
-          <ToolbarButton label={t("mods.comments.editor.attachFile")} disabled={disabled} onClick={() => fileInputRef.current?.click()}>＋</ToolbarButton>
-          <input className="sr-only" disabled={disabled} multiple ref={fileInputRef} type="file" onChange={chooseFiles} />
+          </Select>
+          <IconButton icon="bold" label={t("mods.comments.editor.bold")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("**", "**", t("mods.comments.editor.selectedText"))} />
+          <IconButton icon="italic" label={t("mods.comments.editor.italic")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("*", "*", t("mods.comments.editor.selectedText"))} />
+          <IconButton icon="strike" label={t("mods.comments.editor.strike")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("~~", "~~", t("mods.comments.editor.selectedText"))} />
+          <IconButton icon="code" label={t("mods.comments.editor.code")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("`", "`", t("mods.comments.editor.selectedText"))} />
+          <IconButton icon="link" label={t("mods.comments.editor.link")} disabled={disabled || mode === "preview"} onClick={() => wrapSelection("[", "](https://)", t("mods.comments.editor.linkText"))} />
+          <IconButton icon="attach" label={t("mods.comments.editor.attachFile")} disabled={disabled} onClick={() => fileInputRef.current?.click()} />
+          <input hidden name="attachments" aria-label={t("mods.comments.editor.attachFile")} disabled={disabled} multiple ref={fileInputRef} type="file" onChange={chooseFiles} />
         </div>
-        <div className="flex rounded-md border border-[var(--line)] bg-[var(--panel)] p-0.5" role="group" aria-label={t("mods.comments.editor.mode")}>
-          <button className={`focus-ring rounded px-3 py-1.5 text-xs font-bold ${mode === "edit" ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "text-[var(--muted)]"}`} type="button" onClick={() => setMode("edit")}>{t("mods.comments.editor.edit")}</button>
-          <button className={`focus-ring rounded px-3 py-1.5 text-xs font-bold ${mode === "preview" ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "text-[var(--muted)]"}`} type="button" disabled={overLimit} onClick={() => setMode("preview")}>{t("mods.comments.editor.preview")}</button>
+        <div className="flex gap-1" role="group" aria-label={t("mods.comments.editor.mode")}>
+          <IconButton icon="edit" label={t("mods.comments.editor.edit")} pressed={mode === "edit"} onClick={() => setMode("edit")} />
+          <IconButton icon="eye" label={t("mods.comments.editor.preview")} pressed={mode === "preview"} disabled={overLimit} onClick={() => setMode("preview")} />
         </div>
       </div>
 
       {mode === "edit" ? (
-        <div className="relative">
-          <textarea
-            ref={textareaRef}
-            className="min-h-32 w-full resize-y bg-transparent p-4 placeholder:text-[var(--muted)]"
-            disabled={disabled}
-            aria-describedby={showLengthMessage ? lengthMessageID : undefined}
+        <div className="relative p-2">
+          <Textarea name="comment" autoComplete="off" ref={textareaRef}
+            aria-label={t("mods.comments.title")} disabled={disabled}
+            aria-describedby={showLengthMessage ? `${hintId} ${lengthMessageID}` : hintId}
             aria-invalid={overLimit || undefined}
             placeholder={placeholder}
             required
             value={value}
             onSelect={(event) => rememberSelection(event.currentTarget)}
             onBeforeInput={(event) => rememberSelection(event.currentTarget)}
-            onPaste={(event) => {
-              const input = event.currentTarget;
-              const available = maxCommentDraftUnits - (value.length - (input.selectionEnd - input.selectionStart));
-              if (event.clipboardData.getData("text/plain").length > available) {
-                event.preventDefault();
-                setRejectedInsertion(true);
-              }
-            }}
             onChange={(event) => changeDraft(event.currentTarget)}
           />
           {dragging ? <div className="pointer-events-none absolute inset-2 grid place-items-center rounded-md border-2 border-dashed border-[var(--accent)] bg-[var(--panel)]/95 text-sm font-black text-[var(--accent)]">{t("mods.comments.editor.dropFiles")}</div> : null}
@@ -276,20 +269,19 @@ export function CommentMarkdownEditor({
           {uploads.map((upload) => (
             <div className="rounded-md border border-[var(--line)] bg-[var(--panel)] px-3 py-2" key={upload.key}>
               <div className="flex items-center justify-between gap-3 text-sm"><span className="min-w-0 truncate font-bold">{upload.name}</span><span className={upload.error ? "text-[var(--red)]" : "text-[var(--muted)]"}>{upload.error || `${upload.progress}%`}</span></div>
-              {!upload.error ? <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--line)]"><div className="ui-progress" style={{ transform: `scaleX(${upload.progress / 100})` }} /></div> : null}
+              {!upload.error ? <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--line)]"><div role="progressbar" aria-label={upload.name} aria-valuenow={upload.progress} className="ui-progress" style={{ transform: `scaleX(${upload.progress / 100})` }} /></div> : null}
               {upload.error && <button type="button" className="button-secondary focus-ring" disabled={disabled} onClick={() => void uploadFiles([upload.file], upload)}>{t("common.retry")}</button>}
               {upload.error ? <button className="mt-1 text-xs font-bold text-[var(--red)] hover:underline" type="button" onClick={() => setUploads((current) => current.filter((item) => item.key !== upload.key))}>{t("common.delete")}</button> : null}
             </div>
           ))}
         </div>
       ) : null}
-      <p className="border-t border-[var(--line)] px-3 py-2 text-xs text-[var(--muted)]">{t("mods.comments.editor.dropHint")}</p>
+      <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-3 pb-3 text-xs leading-5 text-[var(--muted)]">
+        <span id={hintId}>{t("mods.comments.markdownHint")}</span>
+        <span>{t("mods.comments.editor.dropHint")}</span>
+      </div>
     </div>
   );
-}
-
-function ToolbarButton({ children, disabled, label, onClick }: { children: ReactNode; disabled: boolean; label: string; onClick: () => void }) {
-  return <button aria-label={label} className="focus-ring grid h-9 min-w-9 place-items-center rounded-md border border-[var(--line)] bg-[var(--panel)] px-2 text-sm hover:border-[var(--accent)] disabled:opacity-50" disabled={disabled} title={label} type="button" onClick={onClick}>{children}</button>;
 }
 
 export function isAutomaticLogAttachment(fileName: string) {

@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "./ui/controls";
+import { useDraftWarning } from "./use-draft-warning";
 import { useCallback, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import { useOwnedFileUpload } from "./use-owned-file-upload";
@@ -108,6 +110,8 @@ function ProfileFields({ profile, commit, refresh, token, owner }: {
   const [timezone, setTimezone] = useState(profile.timezone);
   const [cardSlots, setCardSlots] = useState(profile.publicCardStatSlots);
   const validation = usernameValidationKey(username);
+  useDraftWarning(username !== profile.username || signature !== profile.signature || timezone !== profile.timezone ||
+    cardSlots.some((slot, index) => slot !== profile.publicCardStatSlots[index]));
   const [savingProfile, setSavingProfile] = useState(false);
   async function updateProfile(payload: Record<string, unknown>, signal?: AbortSignal) {
     const session = profileOwner.session();
@@ -195,8 +199,11 @@ function ProfileFields({ profile, commit, refresh, token, owner }: {
         <label className="font-semibold" htmlFor="profile-username">{t("user.username")}</label>
         <p className="mt-1 text-sm text-[var(--muted)]">{t("user.usernameDescription")}</p>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-          <input id="profile-username" aria-invalid={!!validation} aria-describedby={validation ? "username-error" : undefined} className="field min-w-0 flex-1" value={username} onChange={(event) => setUsername(event.target.value)} />
-          <button className="button-primary focus-ring shrink-0" disabled={savingProfile || !!validation || username === profile.username} type="button" onClick={() => void saveProfile({ username }, "user.usernameSaved")}>{t("user.saveUsername")}</button>
+          <input type="text" name="username" autoComplete="username" spellCheck={false} id="profile-username" aria-invalid={!!validation} aria-describedby={validation ? "username-error" : undefined} className="field min-w-0 flex-1" value={username} onChange={(event) => setUsername(event.target.value)} />
+          <Button variant="primary" className="shrink-0" busy={savingProfile} disabled={username === profile.username} onClick={() => {
+            if (validation) document.getElementById("profile-username")?.focus();
+            else void saveProfile({ username }, "user.usernameSaved");
+          }}>{t("user.saveUsername")}</Button>
         </div>
         {validation && <p id="username-error" role="alert" className="mt-1 text-sm text-[var(--red)]">{t(validation)}</p>}
       </div>
@@ -226,14 +233,15 @@ function ProfileFields({ profile, commit, refresh, token, owner }: {
       </div>
       <div className="rounded-lg border border-[var(--line)] p-4">
         <label className="font-semibold" htmlFor="profile-signature">{t("user.signature")}</label>
-        <textarea id="profile-signature" className="field mt-2 min-h-24 resize-y" value={signature} onChange={(event) => setSignature(event.target.value)} />
+        <textarea name="signature" rows={3} id="profile-signature" aria-describedby="signature-size" aria-invalid={utf8Bytes(signature) > profile.signatureMaxBytes} className="field mt-2" value={signature} onChange={(event) => setSignature(event.target.value)} />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-          <span className={`text-xs font-semibold ${utf8Bytes(signature) > profile.signatureMaxBytes ? "text-red-600" : "text-[var(--muted)]"}`}>
+          <span id="signature-size" className={`text-xs font-semibold tabular-nums ${utf8Bytes(signature) > profile.signatureMaxBytes ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}>
             {t("user.signatureBytes", { used: utf8Bytes(signature), limit: profile.signatureMaxBytes })}
           </span>
-          <button className="button-primary focus-ring" disabled={savingProfile || utf8Bytes(signature) > profile.signatureMaxBytes} type="button" onClick={() => void saveProfile({ signature }, "user.profileSaved")}>
-            {t("user.saveProfile")}
-          </button>
+          <Button variant="primary" busy={savingProfile} onClick={() => {
+            if (utf8Bytes(signature) > profile.signatureMaxBytes) document.getElementById("profile-signature")?.focus();
+            else void saveProfile({ signature }, "user.profileSaved");
+          }}>{t("user.saveProfile")}</Button>
         </div>
       </div>
       <label className="flex items-center justify-between gap-4 rounded-lg border border-[var(--line)] p-4">
@@ -258,7 +266,7 @@ function ProfileFields({ profile, commit, refresh, token, owner }: {
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {cardSlots.map((value, index) => (
             <label className="text-sm font-semibold" key={index}>{t("user.userCardPosition", { position: index + 1 })}
-              <select className="field mt-1" value={value} onChange={(event) => setCardSlots((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))}>
+              <select name={`slot-${index}`} className="field mt-2" value={value} onChange={(event) => setCardSlots((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))}>
                 <option value="">{t("user.userCardEmpty")}</option>
                 {profile.cardStatisticOptions.map((option) => <option disabled={cardSlots.includes(option) && option !== value} key={option} value={option}>{t(`user.cardStatistics.${option}`)}</option>)}
               </select>

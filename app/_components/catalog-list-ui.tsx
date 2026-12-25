@@ -1,8 +1,11 @@
 "use client";
 
+import type { CatalogView, CatalogFilterChip } from "../_lib/catalog-state";
+import { Icon } from "./ui/icon";
+import { IconButton, IconLink } from "./ui/icon-button";
 import Link from "next/link";
-import { Select, Skeleton } from "./ui/controls";
-import { PickerDialog } from "./picker-dialog";
+import { Button, Input, Select, Skeleton } from "./ui/controls";
+import { Dialog } from "./ui/dialog";
 import { createContext, useContext, useId, useState } from "react";
 import { type CatalogSortDirection, type CatalogSortField } from "../_lib/catalog-sort";
 import { useI18n } from "../_lib/i18n-provider";
@@ -36,6 +39,66 @@ export function CatalogPageFallback() {
   </main>;
 }
 
+export function CatalogSearch({ help, value, onChange, onSubmit, id }: {
+  help: string;
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: React.FormEventHandler<HTMLFormElement>;
+  id?: string;
+}) {
+  const { t } = useI18n();
+  const helpId = useId();
+  return <form className="catalog-search" onSubmit={onSubmit}>
+    <label>
+      <span className="text-sm font-semibold">{t("home.searchPlaceholder")}</span>
+      <Input id={id} type="search" inputMode="search" name="q" autoComplete="off" spellCheck={false}
+        value={value} aria-describedby={helpId} placeholder={t("browse.searchHint")} onChange={event => onChange(event.target.value)} />
+    </label>
+    <Button variant="primary" type="submit"><Icon name="search" />{t("common.search")}</Button>
+    <p id={helpId}>{help}</p>
+  </form>;
+}
+
+export function CatalogViews({ value, onChange, namespace }: {
+  value: CatalogView;
+  onChange: (view: CatalogView) => void;
+  namespace: "mods" | "largeProjects.catalog";
+}) {
+  const { t } = useI18n();
+  return <div className="catalog-views" role="group" aria-label={t(`${namespace}.viewLabel`)}>
+    {(["list", "grid"] as const).map(view =>
+      <IconButton key={view} label={t(`${namespace}.view.${view}`)} icon={view}
+        pressed={view === value} onClick={() => onChange(view)} />
+    )}
+  </div>;
+}
+
+export function CatalogChips({ chips, reset }: { chips: CatalogFilterChip[]; reset: () => void }) {
+  const { t } = useI18n();
+  return <div className="mt-3 flex flex-wrap items-center gap-2">
+    {chips.map(chip => <button key={chip.id} type="button" className="button-secondary min-w-0 gap-2 px-3 text-sm"
+      aria-label={t("browse.remove", { label: chip.label })} onClick={chip.remove}>
+      <span className="[overflow-wrap:anywhere]">{chip.label}</span>
+      <Icon name="close" size={16} className="shrink-0" />
+    </button>)}
+    <IconButton icon="reset" label={t("interaction.resetSearch")} onClick={reset} />
+  </div>;
+}
+
+export function CatalogResultCount({ namespace, count, query }: {
+  namespace: "mods" | "modpacks" | "largeProjects.catalog" | "servers";
+  count: number;
+  query: string;
+}) {
+  const { t } = useI18n();
+  const key = namespace === "servers"
+    ? (query ? "queryLoadedResults" : "loadedResults")
+    : (query ? "queryResults" : "results");
+  const singular = { queryLoadedResults: "queryLoadedResultOne", loadedResults: "loadedResultOne",
+    queryResults: "queryResultOne", results: "resultOne" };
+  return <h2 aria-live="polite">{t(`${namespace}.${count === 1 ? singular[key] : key}`, { query, count })}</h2>;
+}
+
 export function CatalogSortControl({
   field,
   direction,
@@ -57,10 +120,10 @@ export function CatalogSortControl({
 }) {
   const { t } = useI18n();
   return (
-    <div className={`flex min-w-0 flex-wrap items-center gap-2 ${className}`}>
+    <div className={`catalog-sort ${className}`}>
       <label className="sort-option">
         <Select
-          aria-label={t("catalogSort.fieldLabel")}
+          name="sort" aria-label={t("catalogSort.fieldLabel")}
           className="sort-select"
           value={field}
           onChange={(event) => onFieldChange(event.target.value as CatalogSortField)}
@@ -70,7 +133,7 @@ export function CatalogSortControl({
       </label>
       <label className="sort-option">
         <Select
-          aria-label={t("catalogSort.directionLabel")}
+          name="order" aria-label={t("catalogSort.directionLabel")}
           disabled={fixedDirection}
           className="sort-select"
           value={direction}
@@ -100,17 +163,17 @@ export function CatalogHero({
 }) {
   return (
     <section className="border-b border-[var(--line)] bg-[var(--panel)]">
-      <div className="mx-auto max-w-7xl px-4 py-7 lg:py-9">
+      <div className="mx-auto max-w-7xl px-4 py-6 lg:py-8">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-sm font-bold text-[var(--accent)]">{kicker}</p>
-            <h1 className="mt-1 text-3xl font-black md:text-4xl">{title}</h1>
+            <h1 className="mt-1 font-bold">{title}</h1>
             {total ? <p className="mt-2 text-sm font-semibold text-[var(--muted)]">{total}</p> : null}
             <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{description}</p>
           </div>
           {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
         </header>
-        {children ? <div className="mt-6">{children}</div> : null}
+        {children ? <div className="mt-4">{children}</div> : null}
       </div>
     </section>
   );
@@ -119,7 +182,7 @@ export function CatalogHero({
 export function CatalogFilterSidebar({ children }: { children: React.ReactNode }) {
   return (
     <aside className="hidden lg:block">
-      <div className="sticky top-20 max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--panel)]">
+      <div className="surface catalog-filters sticky top-20 max-h-[calc(100dvh-6rem)]">
         {children}
       </div>
     </aside>
@@ -139,11 +202,9 @@ export function CatalogMobileFilterDrawer({
 }) {
   if (!open) return null;
   return (
-    <PickerDialog aria-label={title} layout="drawer" className="p-0 backdrop:bg-black/45" onDismiss={onClose}>
-      <aside className="relative h-full w-[min(90vw,360px)] overflow-y-auto bg-[var(--panel)] shadow-2xl">
-        {children}
-      </aside>
-    </PickerDialog>
+    <Dialog sheet aria-label={title} className="catalog-filters p-0" onDismiss={onClose}>
+      {children}
+    </Dialog>
   );
 }
 
@@ -159,16 +220,16 @@ export function CatalogFilterPanel({
 }: CatalogFilterPanelProps) {
   return (
     <div>
-      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--line)] bg-[var(--panel)] px-4 py-4">
-        <h2 className="font-black">{title}</h2>
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--panel)] px-4 py-3">
+        <h2 className="text-base font-bold">{title}</h2>
         <div className="flex items-center gap-2">
-          {onClear && <button className="text-xs font-bold text-[var(--accent)] hover:underline" type="button" onClick={onClear}>{clearLabel}</button>}
-          {onClose ? <button className="button-secondary focus-ring px-2 py-1 text-xs" type="button" onClick={onClose}>{closeLabel}</button> : null}
+          {onClear && <IconButton icon="reset" label={clearLabel} onClick={onClear} />}
+          {onClose && <IconButton icon="close" label={closeLabel} onClick={onClose} />}
         </div>
       </div>
       {children}
       {showResultsLabel && onShowResults ? (
-        <div className="sticky bottom-0 border-t border-[var(--line)] bg-[var(--panel)] p-4">
+        <div className="sticky bottom-0 border-t border-[var(--line)] bg-[var(--panel)] p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <button className="button-primary focus-ring w-full" type="button" onClick={onShowResults}>{showResultsLabel}</button>
         </div>
       ) : null}
@@ -204,10 +265,9 @@ export function CatalogFilterGroup({
         if (group && onToggle) onToggle(group, event.currentTarget.open);
       }}
     >
-      <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-black hover:bg-[var(--panel-subtle)]">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-3 text-sm font-semibold hover:bg-[var(--panel-subtle)]">
         {label}
-        <span className="text-[var(--muted)] group-open:hidden" aria-hidden="true">+</span>
-        <span className="hidden text-[var(--muted)] group-open:inline" aria-hidden="true">−</span>
+        <Icon name={open ? "up" : "down"} className="text-[var(--muted)]" />
       </summary>
       <div className="px-4 pb-4"><FilterLabel.Provider value={label}>{children}</FilterLabel.Provider></div>
     </details>
@@ -227,8 +287,8 @@ export function CatalogEmptyState({
 }) {
   return (
     <div className="mt-4 border-y border-[var(--line)] py-16 text-center">
-      <div className="mx-auto grid h-14 w-14 place-items-center rounded-lg bg-[var(--panel-subtle)] text-2xl font-black text-[var(--muted)]" aria-hidden="true">0</div>
-      <h2 className="mt-4 text-xl font-black">{title}</h2>
+      <div className="mx-auto grid h-14 w-14 place-items-center rounded-xl bg-[var(--panel-subtle)] text-[var(--muted)]" aria-hidden="true"><Icon name="search" size={20} /></div>
+      <h2 className="mt-4 font-bold">{title}</h2>
       {description && <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-[var(--muted)]">{description}</p>}
       {onClear && clearLabel && <button className="button-primary focus-ring mt-5" type="button" onClick={onClear}>{clearLabel}</button>}
     </div>
@@ -307,20 +367,25 @@ export function CatalogPagination({
 } & ({ onPageChange: (page: number) => void; pageHref?: never } | { pageHref: (page: number) => string; onPageChange?: never })) {
   const {t}=useI18n();
   const pages = paginationPages(currentPage, totalPages);
-  function pageControl(page: number, label: string | number, className: string, disabled = false) {
-    if (pageHref && !disabled) return <Link key={page} className={className} href={pageHref(page)}
+  function step(page: number, label: string, icon: "left" | "right") {
+    const disabled = page < 1 || page > totalPages;
+    if (pageHref && !disabled) return <IconLink href={pageHref(page)} icon={icon} label={label} />;
+    return <IconButton label={label} icon={icon} disabled={disabled} onClick={() => onPageChange?.(page)} />;
+  }
+  function pageControl(page: number, label: string | number, className: string) {
+    if (pageHref) return <Link key={page} className={className} href={pageHref(page)}
       aria-current={page === currentPage ? "page" : undefined}>{label}</Link>;
-    return <button key={page} aria-current={page===currentPage?"page":undefined} className={className} disabled={disabled} type="button" onClick={() => onPageChange?.(page)}>{label}</button>;
+    return <button key={page} aria-current={page===currentPage?"page":undefined} className={className} type="button" onClick={() => onPageChange?.(page)}>{label}</button>;
   }
   return (
     <div role="navigation" aria-label={t("editorFlow.pagination")} className="mt-6 border-t border-[var(--line)] pt-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-1">
-          {pageControl(currentPage - 1, labels.previous, "button-secondary focus-ring px-3 py-2 text-sm", currentPage <= 1)}
+          {step(currentPage - 1, labels.previous, "left")}
           {pages.map((page, index) => page === "ellipsis"
             ? <span key={`ellipsis-${index}`} className="px-2 text-[var(--muted)]">…</span>
             : pageControl(page, page, `focus-ring grid min-h-[var(--target)] min-w-[var(--target)] place-items-center tabular-nums rounded-md border px-2 text-sm font-bold ${page === currentPage ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--line)] bg-[var(--panel)]"}`))}
-          {pageControl(currentPage + 1, labels.next, "button-secondary focus-ring px-3 py-2 text-sm", currentPage >= totalPages)}
+          {step(currentPage + 1, labels.next, "right")}
         </div>
         {onPageSizeChange && <label className="flex items-center gap-2 text-sm font-bold text-[var(--muted)]">
           {labels.pageSize}

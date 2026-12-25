@@ -104,7 +104,7 @@ test("a failed edit from the first visible thread action retains the authorized 
     await page.addInitScript(() => {
       const observer = new MutationObserver(() => {
         const card = document.querySelector('[data-comment-id="comment01"]');
-        const action = Array.from(card?.querySelectorAll("button") ?? []).find(button => button.textContent?.trim() === "Edit" && !button.disabled);
+        const action = Array.from(card?.querySelectorAll("button") ?? []).find(button => button.getAttribute("aria-label") === "Edit" && !button.disabled);
         if (action) { observer.disconnect(); action.click(); }
       });
       observer.observe(document, { childList: true, subtree: true });
@@ -210,7 +210,7 @@ test("comment submission receipts distinguish published, pending review and no l
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/discussions/post00001`);
-    const editor = page.getByPlaceholder("Write a comment. Markdown is supported.");
+    const editor = page.getByRole("textbox", { name: "Comments", exact: true });
     for (const [index, message] of [
       "Comment published. Its details are temporarily unavailable.",
       "The comment was submitted for review and will be public after approval.",
@@ -241,7 +241,7 @@ test("an unconfirmed comment response keeps the draft and its idempotency key fo
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/discussions/post00001`);
-    const editor = page.getByPlaceholder("Write a comment. Markdown is supported.");
+    const editor = page.getByRole("textbox", { name: "Comments", exact: true });
     const submit = page.getByRole("button", { name: "Comment", exact: true });
     await editor.fill("Synthetic retry draft");
     await submit.click();
@@ -278,7 +278,7 @@ for (const purpose of ["comment", "report"] as const) test(`switching accounts c
   try {
     const { page } = browser;
     await page.goto(fixture.origin + "/discussions/post00001");
-    const editor = page.getByPlaceholder("Write a comment. Markdown is supported.");
+    const editor = page.getByRole("textbox", { name: "Comments", exact: true });
     await editor.waitFor();
     const names = ["first.txt", "second.txt"];
     if (purpose === "report") {

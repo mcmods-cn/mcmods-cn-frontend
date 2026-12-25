@@ -24,7 +24,10 @@ test("favorite collection and item APIs expose bounded opaque cursor pages", () 
 test("catalog checks only the current result page through one membership summary request", () => {
   assert.match(api, /function loadFavoriteMembershipSummary/);
   assert.match(api, /favorites\/summary/);
-  assert.match(catalog, /loadFavoriteMembershipSummary/);
+  const shared = readFileSync(new URL("../_components/favorite-status.tsx", import.meta.url), "utf8");
+  assert.match(catalog, /useFavoriteStatus\(projectType, backendMods\.map/);
+  assert.match(shared, /loadFavoriteMembershipSummary\(token, type, ids, \[\], signal\)/);
+  assert.doesNotMatch(shared, /loadFavoriteCollections|loadFavoriteItems/);
   assert.match(catalog, /backendMods\.map/);
   assert.doesNotMatch(catalog, /loadFavoriteCollections|loadFavoriteItems|Promise\.all\(collections\.map/);
 });

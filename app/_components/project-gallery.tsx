@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import Image from "next/image";
 import { useState } from "react";
 import { API_BASE_URL } from "../_lib/api";
@@ -61,10 +62,10 @@ export function ProjectGallery({ images, emptyText, published = false }: { image
         }
       }}>
         <div className="mb-2 flex flex-wrap justify-center gap-2">
-          <button className="button-secondary focus-ring" type="button" onClick={() => setSelected(null)}>{t("common.close")}</button>
+          <IconButton className="bg-[var(--panel)]" icon="close" label={t("common.close")} onClick={() => setSelected(null)} />
           {images.length > 1 && <>
-            <button className="button-secondary focus-ring" type="button" onClick={() => move(-1)}>{t("common.previous")}</button>
-            <button className="button-secondary focus-ring" type="button" onClick={() => move(1)}>{t("common.next")}</button>
+            <IconButton className="bg-[var(--panel)]" icon="left" label={t("common.previous")} onClick={() => move(-1)} />
+            <IconButton className="bg-[var(--panel)]" icon="right" label={t("common.next")} onClick={() => move(1)} />
           </>}
           {source(current) && <a className="button-secondary focus-ring" href={source(current)} target="_blank" rel="noopener noreferrer">{t("interaction.galleryOriginal")}</a>}
         </div>

@@ -658,7 +658,7 @@ test("M-705 M-706 M-970 M-971 sticker pages merge codes, defer editors, validate
     const oversized = Buffer.from(png);
     oversized.writeUInt32BE(1025, 16);
     await input.setInputFiles({ name: "oversize.png", mimeType: "image/png", buffer: oversized });
-    await form.getByRole("button", { name: "Create" }).click();
+    await form.getByRole("button", { name: "Create", exact: true }).click();
     await page.getByText(/Use a valid PNG or GIF/).waitFor();
     assert.equal(presigns, 0);
     const valid = await page.evaluate(() => {
@@ -668,7 +668,7 @@ test("M-705 M-706 M-970 M-971 sticker pages merge codes, defer editors, validate
     });
     await input.setInputFiles({ name: "valid.png", mimeType: "image/png", buffer: Buffer.from(valid, "base64") });
     await form.getByRole("img", { name: "valid.png" }).waitFor();
-    await form.getByRole("button", { name: "Create" }).click();
+    await form.getByRole("button", { name: "Create", exact: true }).click();
     await page.getByText("Sticker saved", { exact: true }).waitFor();
     await page.getByText(/Catalog refresh failed/).waitFor();
     assert.equal(await input.inputValue(), "");

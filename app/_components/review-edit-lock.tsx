@@ -1,5 +1,6 @@
 "use client";
 
+import { IconLink } from "./ui/icon-button";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -126,15 +127,13 @@ export function ReviewAwareEditAction({
     );
   if (!status)
     return (
-      <span className="button-primary opacity-60" aria-busy="true">
+      <span className="text-sm text-[var(--muted)]" aria-busy="true">
         {t("common.loading")}
       </span>
     );
   if (!status.locked)
     return (
-      <Link className="button-primary focus-ring" href={editHref}>
-        {t("common.edit")}
-      </Link>
+      <IconLink icon="edit" label={t("common.edit")} href={editHref} />
     );
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">

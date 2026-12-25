@@ -34,7 +34,8 @@ test("OCT02 header submenu is keyboard reachable and notices contain and restore
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("href")), "/recipe-types");
     await page.keyboard.press("Escape");
     assert.equal(await mods.evaluate(node => node === document.activeElement), true);
-    assert.equal(await page.getByRole("menu").count(), 0);
+    assert.equal(await mods.getAttribute("aria-expanded"), "false");
+    await page.getByRole("menu").waitFor({ state: "detached" });
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("mcmods-site-notice", { detail: { title: "Controlled notice", message: "Controlled notice body" } })));
     const dialog = page.getByRole("alertdialog", { name: "Controlled notice", exact: true });
     await dialog.waitFor();

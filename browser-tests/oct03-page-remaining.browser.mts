@@ -357,7 +357,10 @@ test("FP056 loot advanced JSON rejects primitive/array roots without erasing its
     const textarea = advanced.locator("textarea");
     const save = page.getByRole("button", { name: "Save", exact: true }).first();
     assert.deepEqual(JSON.parse(await textarea.inputValue()), original);
-    const saveOpacity = () => save.evaluate(button => Number(getComputedStyle(button).opacity));
+    const saveOpacity = () => save.evaluate(async button => {
+      await Promise.allSettled(button.getAnimations().map(animation => animation.finished));
+      return Number(getComputedStyle(button).opacity);
+    });
     const enabledOpacity = await saveOpacity();
     const saveButton = await save.elementHandle();
     assert.ok(saveButton);

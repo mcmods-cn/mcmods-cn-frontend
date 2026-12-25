@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { markLibraryCard, useLibraryLocation, useLibraryPosition } from "./use-library-location";
 import Link from "next/link";
 import { FormEvent, useCallback, useState } from "react";
@@ -43,19 +44,19 @@ function SkinLibraryContent({ location }: { location: ReturnType<typeof useLibra
         title={t("skins.title")}
       >
           <form onSubmit={search}>
-            <fieldset className="grid min-w-0 gap-2 lg:grid-cols-[minmax(240px,1fr)_150px_150px_minmax(280px,auto)_auto]" disabled={!ready}>
-            <input aria-label={t("skins.searchPlaceholder")} className="field" type="search" value={query} placeholder={t("skins.searchPlaceholder")} onChange={(event) => setQuery(event.target.value)} />
-            <select aria-label={t("skins.kind")} className="field" value={kind} onChange={(event) => change({ kind: event.target.value })}>
+            <fieldset className="flex min-w-0 flex-wrap items-center gap-2" disabled={!ready}>
+            <input aria-label={t("skins.searchPlaceholder")} className="field flex-[1_1_16rem]" name="q" spellCheck={false} autoComplete="off" type="search" value={query} placeholder={t("browse.searchHint")} onChange={(event) => setQuery(event.target.value)} />
+            <select aria-label={t("skins.kind")} name="kind" className="field sort-select flex-[1_0_max-content]" value={kind} onChange={(event) => change({ kind: event.target.value })}>
               <option value="">{t("skins.allKinds")}</option>
               <option value="skin">{t("skins.kindSkin")}</option>
               <option value="cape">{t("skins.kindCape")}</option>
             </select>
-            <select aria-label={t("skins.model")} className="field" disabled={kind === "cape"} value={kind === "cape" ? "" : model} onChange={(event) => change({ model: event.target.value })}>
+            <select aria-label={t("skins.model")} name="model" className="field sort-select flex-[1_0_max-content]" disabled={kind === "cape"} value={kind === "cape" ? "" : model} onChange={(event) => change({ model: event.target.value })}>
               <option value="">{t(kind === "cape" ? "interaction.notApplicable" : "skins.allModels")}</option>
               <option value="default">{t("skins.modelDefault")}</option>
               <option value="slim">{t("skins.modelSlim")}</option>
             </select>
-            <CatalogSortControl className="lg:flex-nowrap" direction={sortDirection} field={sort} fields={skinSortFields} labels={{ downloads: t("interaction.adopters") }} onDirectionChange={order => change({ order })} onFieldChange={sort => change({ sort })} />
+            <CatalogSortControl  direction={sortDirection} field={sort} fields={skinSortFields} labels={{ downloads: t("interaction.adopters") }} onDirectionChange={order => change({ order })} onFieldChange={sort => change({ sort })} />
             <button className="button-primary focus-ring px-6" type="submit">{t("home.searchAction")}</button>
             </fieldset>
           </form>
@@ -85,7 +86,7 @@ function SkinResults({ actor, target, query, kind, model, sort, order, ready, to
   return <section className="mx-auto max-w-7xl px-4 py-7">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--muted)]">
           <h2 ref={headingRef} tabIndex={-1} className="focus-ring">{t("skins.cursorResults", { start, end })}</h2>
-          <button className="font-bold text-[var(--accent)] hover:underline" type="button" onClick={resetFilters}>{t("skins.resetFilters")}</button>
+          <IconButton icon="reset" label={t("skins.resetFilters")} onClick={resetFilters} />
         </div>
         {error ? <div className="surface rounded-lg border border-[var(--red)]/40 bg-[var(--red)]/10 p-4 text-sm font-bold text-[var(--red)]"><p role="alert">{error}</p><button className="button-secondary focus-ring mt-2" type="button" onClick={pages.retry}>{t("common.retry")}</button></div> : null}
         {loading && !records ? <p className="py-20 text-center font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
@@ -95,9 +96,9 @@ function SkinResults({ actor, target, query, kind, model, sort, order, ready, to
         </div>
         {pages.hasPagination ? (
           <nav className="mt-7 flex items-center justify-center gap-3" aria-label={t("skins.pagination")}>
-            <button className="button-secondary focus-ring" disabled={!pages.canGoBack} type="button" onClick={pages.previous}>{t("skins.previous")}</button>
+            <IconButton icon="left" label={t("skins.previous")} disabled={!pages.canGoBack} onClick={pages.previous} />
             <span className="text-sm font-bold text-[var(--muted)]">{t("skins.cursorPage", { page: pages.pageNumber })}</span>
-            <button className="button-secondary focus-ring" disabled={!pages.canGoNext} type="button" onClick={pages.next}>{t("skins.next")}</button>
+            <IconButton icon="right" label={t("skins.next")} disabled={!pages.canGoNext} onClick={pages.next} />
           </nav>
         ) : null}
       </section>;
@@ -107,8 +108,8 @@ function SkinCard({ texture, locale, actor }: { texture: SkinTexture; locale: st
   const { t } = useI18n();
   const owner = texture.owner?.username || t("skins.anonymous");
   return (
-    <article id={"card-" + texture.publicId} className="surface group flex min-h-80 flex-col overflow-hidden rounded-lg interactive-card hover:border-[var(--accent)]">
-      <Link className="focus-ring relative block h-52 bg-[var(--panel-subtle)]" onClick={() => markLibraryCard("/skins", texture.publicId, actor)} href={`/skins/${texture.publicId}`}>
+    <article id={"card-" + texture.publicId} className="surface group flex min-h-80 flex-col interactive-card hover:border-[var(--accent)]">
+      <Link className="focus-ring relative block h-52 overflow-hidden rounded-t-xl bg-[var(--panel-subtle)]" onClick={() => markLibraryCard("/skins", texture.publicId, actor)} href={`/skins/${texture.publicId}`}>
         <SkinPreview2D publicHash={texture.visibility === "public" && texture.reviewStatus === "approved" ? texture.textureHash : undefined} className="h-full w-full p-4 card-media" kind={texture.kind} label={texture.name} model={texture.model} src={skinTextureURL(texture)} />
         <span className="absolute left-3 top-3 rounded-md bg-black/70 px-2 py-1 text-xs font-black text-white backdrop-blur">
           {texture.kind === "cape" ? t("skins.kindCape") : texture.model === "slim" ? t("skins.modelSlim") : t("skins.modelDefault")}
@@ -116,7 +117,7 @@ function SkinCard({ texture, locale, actor }: { texture: SkinTexture; locale: st
         {texture.inWardrobe ? <span className="absolute right-3 top-3 rounded-md bg-[var(--accent)] px-2 py-1 text-xs font-black text-[var(--on-accent)]">{t("skins.inWardrobe")}</span> : null}
       </Link>
       <div className="flex flex-1 flex-col p-4">
-        <h2 className="truncate text-lg font-black"><Link className="hover:text-[var(--accent)]" onClick={() => markLibraryCard("/skins", texture.publicId, actor)} href={`/skins/${texture.publicId}`}>{texture.name}</Link></h2>
+        <h2 className="min-w-0 text-[length:var(--type-card)] font-bold"><Link className="block truncate hover:text-[var(--accent)]" onClick={() => markLibraryCard("/skins", texture.publicId, actor)} href={`/skins/${texture.publicId}`}>{texture.name}</Link></h2>
         <code className="mt-1 text-xs text-[var(--muted)]">{texture.publicId}</code>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {texture.tags.slice(0, 4).map((tag) => <span className="rounded-md bg-[var(--panel-subtle)] px-2 py-1 text-[11px] font-bold text-[var(--muted)]" key={tag}>#{tag}</span>)}

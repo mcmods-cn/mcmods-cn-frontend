@@ -156,11 +156,11 @@ test("M-148 M-149 M-350 independent reply drafts, branch cursors and edit confli
     await reply(first).click();
     assert.equal(await first.locator("textarea").inputValue(), "First unsent");
     await first.getByRole("button", { name: /Load .* replies/ }).click();
-    await page.getByText("Comment body 5").waitFor();
+    await page.getByText("Comment body 5", { exact: true }).waitFor();
     await page.getByRole("combobox", { name: "Sort", exact: true }).selectOption("hot");
-    await page.getByText("Comment body 5").waitFor({ state: "detached" });
+    await page.getByText("Comment body 5", { exact: true }).waitFor({ state: "detached" });
     await first.getByRole("button", { name: /Load .* replies/ }).click();
-    await page.getByText("Comment body 5").waitFor();
+    await page.getByText("Comment body 5", { exact: true }).waitFor();
     assert.deepEqual(cursors, [null, null]);
     await first.locator("summary").click();
     await first.locator("details").getByRole("button", { name: "Edit", exact: true }).click();
@@ -598,7 +598,7 @@ test("Applied library links replay fresh cursors, restore the selected card and 
   try {
     await page.goto(fixture.origin + "/blueprints?q=red&sort=views&order=asc");
     await page.waitForFunction(() => Array.from(document.querySelectorAll("input")).some(input => input.value === "red"));
-    assert.equal(await page.getByPlaceholder(/required mods/).inputValue(), "red");
+    assert.equal(await page.locator('main input[type="search"][name="q"]').inputValue(), "red");
     const card = page.locator("main article").first();
     await card.waitFor();
     assert.equal(await card.locator('a[href^="/mods/"]').count(), 3);
@@ -628,7 +628,7 @@ test("Applied library links replay fresh cursors, restore the selected card and 
     assert.match((await skinBack.getAttribute("href"))!, /q=green.*page=2#card-skin00001/);
     await skinBack.click();
     await page.locator("#card-" + item.publicId).getByRole("link", { name: item.name, exact: true }).waitFor();
-    assert.equal(await page.getByPlaceholder(/creators, or public/).inputValue(), "green");
+    assert.equal(await page.getByRole("searchbox", { name: /creators, or public/ }).inputValue(), "green");
     await page.getByRole("button", { name: /Previous/ }).last().click();
     await page.getByText("Texture 0", { exact: true }).first().waitFor();
   } finally { await browser.close(); }
@@ -733,7 +733,7 @@ test("M-647 M-648 M-1468 list retry, quote return and one-shot floor focus", asy
     await page.locator("#comment-post2:focus").waitFor();
     const more = section.getByRole("button", { name: "Load 3 replies" });
     await more.click();
-    await page.getByText("Comment body 6").waitFor();
+    await page.getByText("Comment body 6", { exact: true }).waitFor();
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     assert.equal(await source.evaluate(el => el === document.activeElement), false);
     assert.equal(attempts, 2);

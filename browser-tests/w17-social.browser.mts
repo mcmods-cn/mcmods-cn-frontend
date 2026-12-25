@@ -239,7 +239,7 @@ test("mobile chats keep the directory tail, per-thread drafts, visible read rece
     assert.ok(refreshes > prior);
     await more.click();
     await page.getByRole("button", { name: /Partner 31/ }).click();
-    await page.getByText("Messaging is unavailable for this user.").waitFor();
+    await page.getByText("This conversation isn’t accepting new messages.").waitFor();
     assert.equal(await draft.count(), 0);
     assert.deepEqual(cursors, ["p2", "p3"]);
     await back.click();
@@ -348,7 +348,7 @@ test("restoring a news draft resolves its cover, supports accessible stickers, a
     if (await retry.isVisible()) await retry.click();
     await dialog.getByTitle("Wave").waitFor();
     assert.ok(await dialog.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.getBoundingClientRect().top >= 0));
-    await dialog.getByRole("textbox").fill("Missing");
+    await dialog.getByRole("searchbox").fill("Missing");
     await dialog.getByText("No matching stickers").waitFor();
     for (let i = 0; i < 6; i++) {
       await page.keyboard.press("Tab");
@@ -397,11 +397,11 @@ test("community cursor navigation restores focus, back restores results and tran
     await page.goBack();
     await page.getByText(news.title).click();
     await page.getByRole("button", { name: "Translate to my primary language" }).click();
-    await page.getByText("Translated headline").waitFor();
+    await page.getByText("Translated headline", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Show original" }).click();
     await page.getByRole("heading", { name: news.title }).waitFor();
     await page.getByRole("button", { name: "Show translation" }).click();
-    await page.getByText("Translated headline").waitFor();
+    await page.getByText("Translated headline", { exact: true }).waitFor();
     assert.equal(translations, 1);
   } finally { await close(); }
 });

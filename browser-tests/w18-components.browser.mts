@@ -176,7 +176,7 @@ test("Viewer keeps selected block above the layer control and recovers denied fu
     await page.getByText("pick block").click();
     const panel = page.locator("aside");
     await panel.waitFor();
-    const controls = page.getByRole("button", { name: "↑" });
+    const controls = page.getByRole("button", { name: "Layer up" });
     const info = await panel.boundingBox(), layer = await controls.boundingBox();
     assert(info && layer && info.y + info.height <= layer.y);
     await page.getByRole("button", { name: "Fullscreen", exact: true }).click();

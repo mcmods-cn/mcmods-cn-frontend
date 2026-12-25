@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
 import { PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -114,7 +115,7 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
             {published && <><ProjectFollowButton publicId={record.id} />
             <UnifiedReportButton className="button-secondary focus-ring mb-3 w-full" targetId={record.id} targetSummary={record.name} targetType="server" />
             <ProjectEditorApplicationButton canEdit={canEdit} projectId={record.id} projectName={record.name} projectType="minecraft_server" returnPath={`/servers/${serverId}`} /></>}
-            {canEdit ? <button className="button-secondary focus-ring mb-3 w-full" type="button" onClick={() => setEditOpen(true)}>{t("common.edit")}</button> : null}
+            {canEdit ? <IconButton icon="edit" label={t("common.edit")} onClick={() => setEditOpen(true)} /> : null}
             <div className="grid grid-cols-2 gap-5 text-center sm:grid-cols-1 sm:text-right">
             <span><strong className="block text-2xl">{record.online && typeof record.playersOnline === "number" ? `${record.playersOnline}/${record.playersMax ?? "?"}` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.players")}</small></span>
             <span><strong className="block text-2xl">{typeof record.latencyMs === "number" ? `${record.latencyMs} ms` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.latency")}</small></span>
@@ -203,10 +204,10 @@ function ServerAddress({ address }: { address: string }) {
   const [result, setResult] = useState("");
   return <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
     <code className="select-all">{address}</code>
-    <button className="button-secondary focus-ring" type="button" onClick={async () => {
+    <IconButton icon="copy" label={t("interaction.copyAddress")} onClick={async () => {
       try { await navigator.clipboard.writeText(address); setResult(t("interaction.copied")); }
       catch { setResult(t("common.copyFailed")); }
-    }}>{t("interaction.copyAddress")}</button>
+    }} />
     <span role="status">{result}</span>
   </div>;
 }

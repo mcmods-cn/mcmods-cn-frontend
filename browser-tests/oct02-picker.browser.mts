@@ -98,7 +98,7 @@ test("FP074 mod catalog corrects an out of range URL page and re-fetches its res
     assert.equal(url.searchParams.get("sort"), "updated");
     assert.equal(url.searchParams.get("order"), "asc");
     assert.equal(url.searchParams.get("size"), "20");
-    assert.equal(await browser.page.getByRole("searchbox", { name: "Search", exact: true }).inputValue(), "recover");
+    assert.equal(await browser.page.getByRole("searchbox", { name: "Keywords", exact: true }).inputValue(), "recover");
     assert(offsets.includes(19_960), "The initial request must use the original URL page");
     assert(offsets.includes(0), "Correcting the URL must issue a new request for the actual first page");
     const downloads = browser.page.getByRole("link", { name: "Downloads", exact: true });

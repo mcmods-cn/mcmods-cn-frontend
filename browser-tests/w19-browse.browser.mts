@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { contrast } from "./contrast.mts";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { ProductionBrowserFixture, type APIHandler, type APIReply } from "./fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
@@ -58,7 +58,7 @@ for (const locale of ["en-US", "zh-CN"]) test("M-372 long bilingual catalog fits
     assert.equal(await title.getAttribute("href"), "/mods/sample");
     for (const layout of ["list", "grid"]) {
       if (layout === "grid") {
-        await page.locator("main button[aria-pressed=false]:visible").filter({ hasText: /Grid|网格|卡片/ }).click();
+        await page.locator("main").getByRole("button", { name: /Grid|网格|卡片/, pressed: false }).click();
         await page.waitForURL(url => url.searchParams.get("view") === layout);
       }
       assert.equal(new URL(page.url()).searchParams.get("page"), "2");
@@ -305,4 +305,152 @@ test("M-205 global recipe alternatives without coordinates remain discoverable i
     assert.doesNotMatch(await card.innerText(), /should:not_appear/);
     assert.equal(await card.locator('[data-recipe-canvas] [tabindex="0"]').count(), 0);
   } finally { await browser.close(); }
+});
+
+async function assertReadableSort(page: Page, select: Locator, locale: string, width: number) {
+  await select.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const geometry = await select.evaluate(element => {
+    if (!(element instanceof HTMLSelectElement)) throw new Error('Expected a native select');
+    const style = getComputedStyle(element);
+    const canvas = document.createElement("canvas").getContext("2d")!;
+    canvas.font = style.font;
+    const options = Array.from(element.options, option => ({
+      text: option.text, width: Math.ceil(canvas.measureText(option.text).width),
+    }));
+    const rect = element.getBoundingClientRect();
+    const px = (value: string) => parseFloat(value);
+    return {
+      options,
+      end: px(style.paddingInlineEnd),
+      innerWidth: element.clientWidth - px(style.paddingInlineStart) - px(style.paddingInlineEnd),
+      innerHeight: element.clientHeight - px(style.paddingTop) - px(style.paddingBottom),
+      lineHeight: px(style.lineHeight) || px(style.fontSize) * 1.2,
+      fontSize: px(style.fontSize),
+      height: rect.height,
+      inBounds: rect.left >= 0 && rect.right <= document.documentElement.clientWidth,
+      accessible: Boolean(element.labels?.length || element.ariaLabel || element.hasAttribute("aria-labelledby")),
+    };
+  });
+  const message = JSON.stringify({ locale, width, geometry });
+  assert.ok(geometry.options.length && geometry.accessible && geometry.inBounds, message);
+  assert.ok(geometry.end >= 28, message);
+  assert.ok(geometry.innerHeight >= geometry.lineHeight, message);
+  assert.ok(geometry.height >= (width < 768 ? 44 : 32), message);
+  if (width < 768) assert.ok(geometry.fontSize >= 16, message);
+  for (const option of geometry.options) assert.ok(option.width <= geometry.innerWidth, message);
+}
+
+async function assertFitsViewport(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.equal(overflow, 0, page.url());
+}
+
+async function assertActionTooltip(page: Page, button: Locator, expected: string) {
+  assert.equal(await button.getAttribute("aria-label"), expected);
+  await button.hover();
+  const tip = page.getByRole("tooltip", { name: expected, exact: true });
+  await tip.waitFor({ state: "visible" });
+  await page.keyboard.press("Escape");
+  await tip.waitFor({ state: "hidden" });
+  await page.mouse.move(0,0);
+  await page.keyboard.press("Tab");
+  await button.focus();
+  await tip.waitFor({ state: "visible" });
+  const outline = await button.evaluate(el => {
+    const style = getComputedStyle(el);
+    return [parseFloat(style.outlineWidth), parseFloat(style.outlineOffset), style.outlineStyle];
+  });
+  assert.ok(Number(outline[0]) >= 2 && Number(outline[1]) >= 0 && outline[2] !== "none");
+  await page.keyboard.press("Escape");
+  await tip.waitFor({ state: "hidden" });
+  assert.ok(await button.evaluate(el => el === document.activeElement));
+}
+
+for (const locale of ["zh-CN", "en-US"]) {
+  for (const width of [1440, 390]) test("W04 catalog text, keyboard and filter focus " + locale + " " + width, async () => {
+    const mobile = width === 390;
+    const { page, close } = await fixture.page(request => {
+      if (request.path === "/api/v1/auth/me") return guest;
+      if (request.path === "/api/v1/mods") return { data: { total: 1, items: [project] } };
+      if (request.path === "/api/v1/modpacks") return { data: { total: 0, items: [] } };
+      return related(request);
+    }, { ...(mobile ? phone : { viewport: { width, height: 900 } }), colorScheme: locale === "zh-CN" ? "dark" : "light" });
+    try {
+      await page.context().addCookies([{ name: "mcmods-ui-locale", value: locale, url: fixture.origin }]);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(fixture.origin + "/mods");
+      const card = page.locator('[data-catalog-item="sample"]');
+      await card.waitFor();
+      const sort = page.locator('select[name="sort"]');
+      const order = page.locator('select[name="order"]');
+      await assertFitsViewport(page);
+      await assertReadableSort(page, sort, locale, width);
+      await assertReadableSort(page, order, locale, width);
+      assert.equal(await sort.locator("option:checked").innerText(), locale === "zh-CN" ? "相关度" : "Relevance");
+      const placeholder = await page.locator('input[name="q"]:visible').first().getAttribute("placeholder");
+      assert.ok(placeholder?.endsWith("…"));
+      await sort.press("End");
+      await page.waitForURL(url => url.searchParams.get("sort") === "name");
+      await page.goBack();
+      await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('select[name="sort"]')?.value === "relevance");
+      const grid = page.locator(".catalog-views button").last();
+      if (!mobile) {
+        const label = await grid.getAttribute("aria-label");
+        assert.match(label ?? "", /Grid|网格|卡片/);
+        await assertActionTooltip(page, grid, label!);
+        await card.hover();
+        assert.equal(await card.evaluate(el => getComputedStyle(el).transform), "none");
+      }
+      await grid.click();
+      await page.waitForURL(url => url.searchParams.get("view") === "grid");
+      assert.equal(await grid.getAttribute("aria-pressed"), "true");
+      assert.equal(await card.locator("button.icon-button:not([aria-label])").count(), 0);
+      await page.goto(fixture.origin + "/modpacks?q=stone");
+      const heading = page.locator(".catalog-controls h2");
+      await heading.waitFor();
+      assert.match(await heading.innerText(), locale === "zh-CN" ? /整合包/ : /0 modpacks/);
+      assert.match(await heading.innerText(), /stone/);
+      if (mobile) {
+        const toggle = page.locator('.catalog-controls button[aria-haspopup="dialog"]');
+        await toggle.click();
+        const drawer = page.getByRole("dialog", { name: locale === "zh-CN" ? /整合包/ : /Filter modpacks/ });
+        await drawer.waitFor();
+        await assertFitsViewport(page);
+        await page.keyboard.press("Escape");
+        await drawer.waitFor({ state: "hidden" });
+        assert.ok(await toggle.evaluate(el => document.activeElement === el));
+      } else {
+        await page.getByRole("heading", { name: locale === "zh-CN" ? /筛选整合包/ : /Filter modpacks/ }).waitFor();
+      }
+      await assertFitsViewport(page);
+    } finally { await close(); }
+  });
+}
+
+test("W04 unknown favorite status recovers with one page read and never presents a failed read as unselected", async () => {
+  let reads = 0;
+  const { page, close } = await fixture.page(request => {
+    if (request.path === "/api/v1/auth/me") return { data: { id: "owner001", username: "Owner", roleCodes: [],
+      permissionVersion: 1, rbacVersion: 1, sessionMarker: "f".repeat(43), permissionRules: [{ code: "*", priority: 100, allow: true }] } };
+    if (request.path === "/api/v1/mods") return { data: { total: 1, items: [project] } };
+    if (request.path === "/api/v1/users/me/favorites/summary") {
+      assert.deepEqual(JSON.parse(request.body).entityPublicIds, ["sample001"]);
+      if (++reads === 1) return { status: 503, error: "Transient failure" };
+      return { data: { entityPublicIds: ["sample001"], collectionIds: [] } };
+    }
+    return related(request);
+  }, phone);
+  try {
+    await page.goto(fixture.origin + "/mods");
+    await page.getByText(/Favorite status unavailable/).waitFor();
+    const card = page.locator('[data-catalog-item="sample"]');
+    const unknown = card.getByRole("button", { name: "Check favorite status", exact: true });
+    assert.equal(await unknown.getAttribute("aria-pressed"), null);
+    await page.getByRole("button", { name: "Grid", exact: true }).click();
+    await card.getByRole("button", { pressed: true }).waitFor();
+    await page.getByText(/Favorite status unavailable/).waitFor({ state: "hidden" });
+    assert.equal(reads, 2);
+    await fits(page);
+  } finally { await close(); }
 });

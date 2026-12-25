@@ -174,7 +174,7 @@ test("FP022 FP023 metrics survive denied storage, deduplicate views and format t
     await page.getByText("1.234.567", { exact: true }).waitFor();
     assert.equal(views, 1, "changing the display language must not bill/record a second page view");
     assert.equal(await page.locator("body").innerText().then(value => value.includes("contentMetrics.")), false);
-    await page.locator("select[aria-label]").selectOption("zh-CN");
+    await page.getByRole("combobox", { name: "Sprache", exact: true }).selectOption("zh-CN");
     await page.getByRole("heading", { name: "资料统计", exact: true }).waitFor();
     assert.equal(views, 1);
   } finally { await browser.close(); }

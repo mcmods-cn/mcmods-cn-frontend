@@ -42,12 +42,25 @@ async function componentSource(url: URL) {
 // (StrictMode replay, disabled props) that have no production-page control.
 export async function mountComponents(page: Page, files: Record<string, string>, boundaries: Record<string, string>, setup: string) {
   const sources = new Map<string, string>(await runtime);
-  const available = new Set([...sources.keys(), ...Object.keys(files), ...Object.keys(boundaries)]);
-  for (const [id, file] of Object.entries(files)) {
+  // Use the actual shared controls when a mounted surface imports them.
+  // Keep application boundaries explicit, including test-specific overrides.
+  const controls: Record<string, string> = {
+    "./use-draft-warning": "use-draft-warning.ts",
+    "./ui/action-disclosure": "ui/action-disclosure.tsx",
+    "./ui/controls": "ui/controls.tsx", "./ui/icon-button": "ui/icon-button.tsx",
+    "./ui/icon": "ui/icon.tsx", "./icon": "ui/icon.tsx", "./icon-button": "ui/icon-button.tsx",
+    "./ui/tooltip": "ui/tooltip.tsx", "./tooltip": "ui/tooltip.tsx", "./ui/section-nav": "ui/section-nav.tsx",
+    "./ui/dialog": "ui/dialog.tsx", "../picker-dialog": "picker-dialog.tsx", "./picker-dialog-focus": "picker-dialog-focus.ts",
+  };
+  const dependenciesToMount = new Map(Object.entries(files));
+  for (const [id, file] of dependenciesToMount) {
     const url = new URL("../" + file, import.meta.url);
     const { code, dependencies } = await componentSource(url);
     for (const fileName of dependencies) {
-      if (!available.has(fileName)) throw new Error(`Missing component test dependency: ${fileName} (from ${file})`);
+      if (sources.has(fileName) || dependenciesToMount.has(fileName) || Object.hasOwn(boundaries, fileName)) continue;
+      if (Object.hasOwn(controls, fileName)) dependenciesToMount.set(fileName, "app/_components/" + controls[fileName]);
+      else if (fileName === "next/link" && file.endsWith("ui/icon-button.tsx")) sources.set(fileName, 'module.exports="a";');
+      else throw new Error(`Missing component test dependency: ${fileName} (from ${file})`);
     }
     sources.set(id, code);
   }
@@ -62,7 +75,7 @@ export async function mountComponents(page: Page, files: Record<string, string>,
     }
     const React = require("react"), h=React.createElement;
     const host=document.createElement("main"); host.id="component-test"; document.body.append(host);
-    const root=require("react-dom/client").createRoot(host,{onUncaughtError(error){host.textContent=String(error?.stack || error);}});
+    const root=require("react-dom/client").createRoot(host,{identifierPrefix:"mount-",onUncaughtError(error){host.textContent=String(error?.stack || error);}});
     ${setup}
   })()`);
 }

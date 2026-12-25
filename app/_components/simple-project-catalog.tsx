@@ -1,5 +1,7 @@
 "use client";
 
+import { Badge } from "./ui/controls";
+import { IconButton } from "./ui/icon-button";
 import Image from "next/image";
 import Link from "next/link";
 import { ProjectShare } from "./project-share";
@@ -31,6 +33,10 @@ import {
   type SimpleProjectType,
 } from "../_lib/simple-project-api";
 import {
+  CatalogChips,
+  CatalogResultCount,
+  CatalogSearch,
+  CatalogViews,
   CatalogEmptyState,
   CatalogHero,
   CatalogFilterGroup,
@@ -170,6 +176,9 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
 
   const options = useMemo(() => catalogFilterOptions(config, parentFacetItems), [config, parentFacetItems]);
 
+  const dataQuery = new URLSearchParams(paramsKey);
+  dataQuery.delete("view");
+  const dataKey = dataQuery.toString();
   const load = useCallback(async () => {
     if (!ready) return;
     listControllerRef.current?.abort();
@@ -178,10 +187,9 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
     setLoading(true);
     let correctedPage = false;
     try {
-      const requestParams = new URLSearchParams(paramsKey);
+      const requestParams = new URLSearchParams(dataKey);
       requestParams.delete("page");
       requestParams.delete("size");
-      requestParams.delete("view");
       requestParams.set("sort", filters.sort);
       requestParams.set("order", filters.sortDirection);
       requestParams.set("limit", String(filters.pageSize));
@@ -196,7 +204,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
       const lastPage = Math.max(1, Math.ceil(result.total / filters.pageSize));
       if (filters.page > lastPage) {
         correctedPage = true;
-        replaceParams({ page: lastPage }, false);
+        replaceParams({ page: lastPage }, false, true);
         return;
       }
       setItems(result.items);
@@ -216,10 +224,10 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
     filters.sort,
     filters.sortDirection,
     locale,
-    paramsKey,
+    dataKey,
+    replaceParams,
     projectType,
     ready,
-    replaceParams,
     t,
     token,
   ]);
@@ -270,19 +278,8 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
         kicker={t("largeProjects.kicker")}
         title={t(`largeProjects.types.${projectType}`)}
       >
-        <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={submitSearch}>
-          <input
-            aria-label={t("largeProjects.catalog.searchPlaceholder")}
-            className="field"
-            type="search"
-            value={queryDraft}
-            placeholder={t("largeProjects.catalog.searchPlaceholder")}
-            onChange={(event) => setQueryDraft(event.target.value)}
-          />
-          <button className="button-primary focus-ring px-6" type="submit">
-            {t("common.search")}
-          </button>
-        </form>
+      <CatalogSearch help={t("largeProjects.catalog.searchPlaceholder")}
+          value={queryDraft} onChange={setQueryDraft} onSubmit={submitSearch} />
       </CatalogHero>
 
       <div className="mx-auto max-w-7xl px-4 py-6">
@@ -291,81 +288,33 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
 
           <section className="min-w-0" ref={resultsTopRef}>
             <div className="border-b border-[var(--line)] pb-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  className="button-secondary focus-ring lg:hidden"
-                  type="button"
-                  onClick={() => setMobileFiltersOpen(true)}
-                >
+              <div className="catalog-controls">
+                <button type="button" className="button-secondary lg:hidden" aria-haspopup="dialog" onClick={() => setMobileFiltersOpen(true)}>
                   {t("largeProjects.catalog.filterButton", { count: selectedFilterCount })}
                 </button>
-                <h2 className="min-w-0 [overflow-wrap:anywhere] text-xl font-black">
-                  {filters.query
-                    ? t("largeProjects.catalog.queryResults", { query: filters.query, count: backendTotal })
-                    : t("largeProjects.catalog.results", { count: backendTotal })}
-                </h2>
-                <div className="flex flex-wrap items-center gap-2">
-                  <CatalogSortControl
-                    direction={filters.sortDirection}
-                    fixedDirection={!!filters.query && filters.sort === "relevance"}
-                    field={filters.sort}
-                    fields={sortFields}
-                    onDirectionChange={(sortDirection) => changePreference({ sortDirection })}
-                    onFieldChange={(sort) => changePreference({ sort })}
-                  />
-                  <div
-                    className="grid grid-cols-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1"
-                    role="group"
-                    aria-label={t("largeProjects.catalog.viewLabel")}
-                  >
-                    {(["list", "grid"] as const).map((view) => (
-                      <button
-                        key={view}
-                        className={`focus-ring min-w-16 rounded-md px-3 py-1.5 text-sm font-bold ${filters.view === view ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"}`}
-                        type="button"
-                        aria-pressed={view === filters.view}
-                        onClick={() => changePreference({ view })}
-                      >
-                        {t(`largeProjects.catalog.view.${view}`)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <CatalogResultCount namespace="largeProjects.catalog" query={filters.query} count={backendTotal} />
+                <CatalogSortControl
+                  direction={filters.sortDirection}
+                  fixedDirection={!!filters.query && filters.sort === "relevance"}
+                  field={filters.sort}
+                  fields={sortFields}
+                  onDirectionChange={(sortDirection) => changePreference({ sortDirection })}
+                  onFieldChange={(sort) => changePreference({ sort })}
+                />
+                <CatalogViews namespace="largeProjects.catalog" value={filters.view} onChange={view => changePreference({ view })} />
               </div>
-              {(chips.length > 0 || filters.query) && (
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {chips.map((chip) => (
-                    <button
-                      key={chip.id}
-                      className="focus-ring rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-xs font-bold hover:border-[var(--accent)]"
-                      type="button"
-                      onClick={chip.remove}
-                    >
-                      {chip.label} <span aria-hidden="true">×</span>
-                    </button>
-                  ))}
-                  <button
-                    className="focus-ring min-h-10 px-2 text-sm font-bold text-[var(--accent)] hover:underline"
-                    type="button"
-                    onClick={clearFilters}
-                  >
-                    {t("interaction.resetSearch")}
-                  </button>
-                </div>
-              )}
+              {(chips.length > 0 || filters.query) && <CatalogChips chips={chips} reset={clearFilters} />}
             </div>
 
             {loading ? (
-              <div className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-8 text-center text-sm font-bold text-[var(--muted)]">
+              <div role="status" className="surface mt-4 p-8 text-center text-sm text-[var(--muted)]">
                 {t("common.loading")}
               </div>
             ) : null}
             {message ? (
-              <div className="mt-4 rounded-lg border border-[var(--red)] bg-[var(--panel)] p-4">
+              <div role="alert" className="surface mt-4 flex items-center justify-between gap-3 p-4">
                 <p className="font-bold text-[var(--red)]">{message}</p>
-                <button className="button-secondary focus-ring mt-3" type="button" onClick={() => void load()}>
-                  {t("common.refresh")}
-                </button>
+                <IconButton icon="refresh" label={t("common.retry")} onClick={() => void load()} />
               </div>
             ) : null}
             {!loading && !message && visibleItems.length > 0 ? (
@@ -696,13 +645,13 @@ function ProjectCard({
   const hiddenTags = Math.max(0, item.categories.length - 4) + Math.max(0, item.features.length - 2);
   const cardClass =
     view === "list"
-      ? "grid min-w-0 grid-cols-1 gap-4 p-4 lg:grid-cols-[96px_minmax(0,1fr)_190px]"
+      ? "grid min-w-0 grid-cols-1 gap-4 p-4 lg:grid-cols-[80px_minmax(0,1fr)_208px]"
       : "flex h-full min-w-0 flex-col p-4";
 
   return (
     <article
       data-catalog-item={item.siteId}
-      className={`surface relative isolate group [overflow-wrap:anywhere] [&_button]:relative rounded-lg interactive-card hover:border-[var(--accent)] ${cardClass}`}
+      className={`surface relative isolate group [overflow-wrap:anywhere] interactive-card hover:border-[var(--accent)] ${cardClass}`}
     >
       <div className={view === "grid" ? "flex min-w-0 items-start gap-3" : "flex min-w-0 items-start gap-3 lg:block"}>
         <ProjectIcon icon={simpleProjectIconURL(item)} name={displayName} t={t} />
@@ -789,8 +738,8 @@ function ProjectCard({
           <CardMeta label={t("largeProjects.catalog.groups.source")} value={optionLabel(item.sourceStatus, t)} />
           <CardMeta label={t("largeProjects.catalog.groups.license")} value={item.license || "—"} />
         </dl>
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <Link className="relative button-primary focus-ring col-span-2 px-3 py-2 text-sm" href={href}>
+        <div className="relative mt-4 flex flex-wrap items-center gap-2">
+          <Link className="button-primary grow" href={href}>
             {t("largeProjects.catalog.card.details")}
           </Link>
           <ProjectShare title={displayName} href={href} label={t("largeProjects.catalog.card.share")} />
@@ -816,8 +765,8 @@ function ProjectTitle({
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="min-w-0 text-lg font-black group-hover:text-[var(--accent)]">
-          <Link className="focus-ring after:absolute after:inset-0" href={href}>
+        <h3 className="min-w-0 font-bold group-hover:text-[var(--accent)]">
+          <Link className="focus-ring" href={href}>
             {item.abbreviation ? `[${item.abbreviation}] ` : ""}
             {displayName}
           </Link>
@@ -838,33 +787,15 @@ function ProjectTitle({
 }
 
 function ProjectIcon({ icon, name, t }: { icon: string; name: string; t: Translation }) {
-  return icon ? (
-    <Image
-      unoptimized
-      alt={t("largeProjects.catalog.card.iconAlt", { name })}
-      className="h-20 w-20 shrink-0 rounded-lg object-contain lg:h-24 lg:w-24"
-      height={96}
-      src={icon}
-      width={96}
-    />
-  ) : (
-    <span
-      className="grid h-20 w-20 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-[var(--accent-soft)] text-xl font-black text-[var(--accent)] lg:h-24 lg:w-24"
-      aria-label={t("largeProjects.catalog.card.iconAlt", { name })}
-    >
-      {[...name.trim()].slice(0, 2).join("").toUpperCase() || "?"}
-    </span>
-  );
+  return <div className="catalog-icon h-16 w-16 sm:h-20 sm:w-20">
+    {icon ? <Image unoptimized className="card-media h-full w-full object-contain" src={icon}
+      alt={t("largeProjects.catalog.card.iconAlt", { name })} width={80} height={80} /> :
+      <span className="text-xl font-bold text-[var(--accent)]" aria-hidden="true">{[...name.trim()].slice(0, 2).join("").toUpperCase()}</span>}
+  </div>;
 }
 
 function Tag({ children, accent = false }: { children: React.ReactNode; accent?: boolean }) {
-  return (
-    <span
-      className={`rounded-md border px-2 py-0.5 text-xs font-bold ${accent ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-subtle)] text-[var(--muted)]"}`}
-    >
-      {children}
-    </span>
-  );
+  return <Badge tone={accent ? "accent" : undefined}>{children}</Badge>;
 }
 
 function CardMeta({ label, value }: { label: string; value: string }) {

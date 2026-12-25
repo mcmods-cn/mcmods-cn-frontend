@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "./ui/icon-button";
 import { markLibraryCard, useLibraryLocation, useLibraryPosition } from "./use-library-location";
 import { useNearViewport } from "./use-near-viewport";
 import Link from "next/link";
@@ -56,9 +57,9 @@ function BlueprintLibrarySession({ ready, token, location, actor }: { actor?: st
         kicker={t("blueprints.kicker")}
         title={t("blueprints.title")}
       >
-          <form className="grid gap-2 lg:grid-cols-[minmax(240px,1fr)_minmax(280px,auto)_auto]" onSubmit={search}>
-            <input aria-label={t("blueprints.search")} className="field" value={query} placeholder={t("blueprints.search")} onChange={(event) => setQuery(event.target.value)} />
-            <CatalogSortControl className="lg:flex-nowrap" direction={sortDirection} field={sort} fields={coreCatalogSortFields} onDirectionChange={order => change({ order })} onFieldChange={sort => change({ sort })} />
+          <form className="flex flex-wrap items-center gap-2" onSubmit={search}>
+            <input aria-label={t("blueprints.search")} name="q" type="search" autoComplete="off" spellCheck={false} className="field flex-[1_1_16rem]" value={query} placeholder={t("browse.searchHint")} onChange={(event) => setQuery(event.target.value)} />
+            <CatalogSortControl  direction={sortDirection} field={sort} fields={coreCatalogSortFields} onDirectionChange={order => change({ order })} onFieldChange={sort => change({ sort })} />
             <button className="button-primary focus-ring shrink-0 px-6" type="submit">{t("globalCatalog.searchAction")}</button>
           </form>
       </CatalogHero>
@@ -66,7 +67,7 @@ function BlueprintLibrarySession({ ready, token, location, actor }: { actor?: st
       <section className="mx-auto max-w-7xl px-4 py-7">
         {loading ? <p className="py-16 text-center text-[var(--muted)]">{t("common.loading")}</p> : null}
         {error ? <div className="mb-4 rounded-lg border border-[var(--red)] p-4"><p role="alert">{cleanError(error)}</p>
-          <button className="button-secondary focus-ring mt-2" type="button" onClick={page ? loadMore : refresh}>{t("common.retry")}</button></div> : null}
+          <IconButton icon="refresh" label={t("common.retry")} onClick={page ? loadMore : refresh} /></div> : null}
         {!loading && !error && records.length === 0 ? <p className="surface rounded-lg border border-[var(--line)] p-12 text-center text-[var(--muted)]">{t("blueprints.empty")}</p> : null}
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {records.map((item) => (
@@ -74,7 +75,7 @@ function BlueprintLibrarySession({ ready, token, location, actor }: { actor?: st
               {item.coverUrl ? <BlueprintCover key={item.coverUrl} path={item.coverUrl} token={token} /> : null}
               <div className="flex flex-1 flex-col p-5">
               <div className="flex items-start justify-between gap-3"><span className="rounded-md bg-[var(--panel-subtle)] px-2 py-1 font-mono text-xs font-bold uppercase">{item.sourceFormat}</span><span className="text-xs font-bold text-[var(--accent)]">{statusText(t, item.status)}</span></div>
-              <h2 className="mt-4 text-xl font-black">{item.title}</h2>
+              <h2 className="mt-4 font-bold [overflow-wrap:anywhere]">{item.title}</h2>
               <code className="mt-1 text-xs text-[var(--muted)]">{item.id}</code>
               <p className="mt-3 line-clamp-3 flex-1 text-sm leading-6 text-[var(--muted)]">{plainText(item.description) || t("blueprints.noIntroduction")}</p>
               <BlueprintRequiredMods compact mods={item.requiredMods} />

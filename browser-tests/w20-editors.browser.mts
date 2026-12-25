@@ -476,7 +476,7 @@ test("M-201 M-1471 M-1472 resource creation restores a child category through th
     await page.evaluate(() => window.scrollTo(0, 480));
     await page.waitForFunction(() => {
       const aside = document.querySelector("main form aside")!;
-      const top = document.querySelector("header.sticky")!.getBoundingClientRect().bottom;
+      const top = document.querySelector("header.site-header")!.getBoundingClientRect().bottom;
       return (
         getComputedStyle(aside).position === "sticky" &&
         aside.getBoundingClientRect().top >= top &&

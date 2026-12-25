@@ -1,5 +1,9 @@
 "use client";
 
+import { useDraftWarning } from "./use-draft-warning";
+import { Button, Input, Textarea } from "./ui/controls";
+import { SectionNav } from "./ui/section-nav";
+import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -122,6 +126,12 @@ function useInboxPages<T extends { id: string }>(scope: string, empty: () => Fee
     setFailure(undefined);
     setLoadingMore(false);
   };
+
+  const [loadedScope, setLoadedScope] = useState(scope);
+  if (loadedScope !== scope) {
+    setLoadedScope(scope);
+    reset();
+  }
 
   const reload = useCallback(async () => {
     const version = ++sequence.current;
@@ -551,6 +561,7 @@ function useMessageDrafts() {
   const { token, user } = useAuthSnapshot();
   const { t } = useI18n();
   const [drafts, setDrafts] = useState(new Map<string, Draft>());
+  useDraftWarning([...drafts.values()].some(draft => !!draft.body.trim()));
   const [results, setResults] = useState<Record<string, { sending?: boolean; status?: string; denied?: boolean }>>({});
   const sending = useRef(new Set<string>());
 
@@ -597,7 +608,8 @@ function Composer({ conversation, drafts, acknowledge }: {
   const { t } = useI18n();
   const { token, user } = useAuthSnapshot();
   const { id, partnerId } = conversation;
-  const allowed = conversation.canMessage && hasPermission(user, "user.message.send");
+  const permitted = hasPermission(user, "user.message.send");
+  const allowed = conversation.canMessage && permitted;
   const eligibility = useSectionData(useCallback((signal: AbortSignal) =>
     loadPublicUserProfile(partnerId, token, signal), [partnerId, token]), allowed);
   const result = drafts.results[id];
@@ -605,16 +617,22 @@ function Composer({ conversation, drafts, acknowledge }: {
   const canSend = allowed && eligibility.data?.canMessage && eligibility.data.id === partnerId && !result?.denied && !eligibility.error;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!body.trim()) {
+      event.currentTarget.querySelector("textarea")?.focus();
+      return;
+    }
     if (canSend) void drafts.send(id, acknowledge);
   }
-  return <div className="shrink-0 border-t border-[var(--line)] p-3">
+  return <div className="shrink-0 border-t border-[var(--line)] p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
     {allowed && <SectionStatus {...eligibility} retry={eligibility.refresh} />}
     {result?.status && <p role="status" className="text-sm">{result.status}</p>}
     {canSend ? <form className="flex items-end gap-2" onSubmit={submit}>
-      <textarea aria-label={t("messages.messagePlaceholder")} className="field min-h-16 min-w-0 flex-1 resize-none" maxLength={4000}
-        value={body} placeholder={t("messages.messagePlaceholder")} onChange={event => drafts.edit(id, event.target.value)} />
-      <button className="button-primary focus-ring" disabled={result?.sending || !body.trim()} type="submit">{t("messages.send")}</button>
-    </form> : !result?.denied && !eligibility.loading && !eligibility.error ? <p>{t("social.unavailable")}</p> : null}
+      <Textarea name="body" aria-label={t("messages.messagePlaceholder")} className="min-w-0 flex-1"
+        rows={3} required maxLength={4000} value={body} autoComplete="off"
+        placeholder={t("messages.messagePlaceholder")} onChange={event => drafts.edit(id, event.target.value)} />
+      <Button variant="primary" busy={result?.sending} type="submit">{t("messages.send")}</Button>
+    </form> : !result?.denied && !eligibility.loading && !eligibility.error ?
+      <p role="status" className="text-sm text-[var(--muted)]">{t(permitted ? "browse.restricted" : "browse.unavailable")}</p> : null}
   </div>;
 }
 
@@ -637,7 +655,7 @@ function MessagesCenterSession() {
   const searchParams = useSearchParams();
   const targetUserID = searchParams.get("user") ?? "";
   const requestedMode: Mode = targetUserID || searchParams.get("tab") === "chats" ? "chats" : "notifications";
-  const [kind, setKind] = useState<NotificationKind>("system");
+  const kind = notificationKinds.find(item => item === searchParams.get("kind")) ?? "system";
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [status, setStatus] = useState("");
@@ -804,32 +822,36 @@ function MessagesCenterSession() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm font-bold text-[var(--accent)]">{t("messages.kicker")}</p>
-            <h1 className="text-2xl font-black">{t("messages.title")}</h1>
+            <h1 className="font-bold">{t("messages.title")}</h1>
           </div>
-          <div className="flex rounded-lg border border-[var(--line)] bg-[var(--panel)] p-1">
+          <div className="surface flex max-w-full flex-wrap gap-1 p-1">
             <ModeButton active={mode === "notifications"} onClick={() => navigateMode("notifications")}>{t("messages.notifications")}</ModeButton>
             <ModeButton active={mode === "chats"} onClick={() => navigateMode("chats")}>{t("messages.privateChats")}</ModeButton>
           </div>
         </div>
-        {status ? <div className="mb-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-4 py-3 text-sm">{status}</div> : null}
+        {status ? <div role="status" className="surface mb-4 px-4 py-3 text-sm">{status}</div> : null}
 
         {mode === "notifications" ? (
-          <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
-            <aside className="surface h-fit p-3">
-              <nav className="grid gap-1">
-                {notificationKinds.map((item) => (
-                  <button key={item} aria-pressed={kind === item} className={`focus-ring rounded-md px-3 py-3 text-left text-sm font-bold ${kind === item ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"}`} type="button" onClick={() => { if (item === kind) return; inbox.reset(); setStatus(""); setKind(item); }}>
-                    {t(`messages.kinds.${item}`)}
-                  </button>
+          <div className="grid min-w-0 grid-cols-1 gap-4">
+            <aside className="surface min-w-0">
+              <SectionNav label={t("messages.notifications")} previous={t("common.previous")} next={t("common.next")} active={kind}>
+                {notificationKinds.map(item => (
+                  <button key={item} aria-pressed={kind === item} type="button" onClick={() => {
+                    if (kind === item) return;
+                    const url = new URL(location.href);
+                    if (item === "system") url.searchParams.delete("kind");
+                    else url.searchParams.set("kind", item);
+                    setStatus("");
+                    history.pushState(null, "", url);
+                  }}>{t(`messages.kinds.${item}`)}</button>
                 ))}
-              </nav>
+              </SectionNav>
               {hasTranslatableNotifications && hasCurrentAIBalance && aiBalance ? <AIBalanceCard balance={aiBalance} /> : null}
             </aside>
             <section className="grid min-w-0 grid-cols-1 content-start gap-3 [overflow-wrap:anywhere]">
               <div className="flex justify-end">
-                <button className="button-secondary focus-ring px-3 py-2 text-sm" disabled={markingAllRead || unreadNotifications === 0} type="button" onClick={() => void markAllRead()}>
-                  {markingAllRead ? t("messages.markingAllRead") : t("messages.markAllRead")}
-                </button>
+                <IconButton icon="checkAll" busy={markingAllRead} disabled={unreadNotifications === 0}
+                  label={t("messages.markAllRead")} onClick={() => void markAllRead()} />
               </div>
               <SectionStatus loading={!inbox.ready && !inbox.failure} error={inbox.failure?.error} retry={inbox.retry} />
               {translationsState.status && <p role="status">{translationsState.status}</p>}
@@ -839,7 +861,7 @@ function MessagesCenterSession() {
                 const title = translated?.title || item.title;
                 const body = translated?.body || item.body;
                 return (
-                  <article key={item.id} className={`surface p-5 ${item.read ? "opacity-75" : "border-l-4 border-l-[var(--accent)]"}`} onClick={() => void markRead(item)}>
+                  <article key={item.id} className="surface p-4 sm:p-5">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <h2 className="text-lg font-bold">
@@ -853,7 +875,7 @@ function MessagesCenterSession() {
                           <NotificationBody body={body} item={item} target={target} onOpen={openNotificationTarget} />
                         </p>
                       </div>
-                      {!item.read ? <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--accent)]" /> : null}
+                      {!item.read ? <IconButton icon="check" tone="accent" label={t("browse.markRead")} tooltip={`${t("browse.markRead")} · ${title}`} onClick={() => void markRead(item)} /> : null}
                     </div>
                     {item.actors.length > 0 ? (
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -868,7 +890,7 @@ function MessagesCenterSession() {
                       </div>
                     ) : null}
                     <div className="mt-4 flex flex-wrap items-end justify-between gap-3 border-t border-[var(--line)] pt-3">
-                      <time className="text-xs text-[var(--muted)]">{new Date(item.updatedAt).toLocaleString()}</time>
+                      <time className="text-xs text-[var(--muted)]">{new Date(item.updatedAt).toLocaleString(locale)}</time>
                       <div className="flex flex-wrap items-center justify-end gap-2">
                         {target ? (
                           <Link className="button-secondary focus-ring px-3 py-2 text-sm" href={target.href} onClick={(event) => void openNotificationTarget(event, item)}>
@@ -888,15 +910,15 @@ function MessagesCenterSession() {
             </section>
           </div>
         ) : (
-          <div className="grid min-w-0 grid-cols-1 overflow-hidden border border-[var(--line)] bg-[var(--panel)] lg:h-[min(76dvh,820px)] lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-1">
+          <div className="surface grid min-w-0 grid-cols-1 lg:h-[min(76dvh,820px)] lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-1">
             <aside className={`min-h-0 min-w-0 flex-col border-[var(--line)] lg:flex lg:border-r ${selectedConversationID ? "hidden" : "flex"}`}>
               <h2 className="border-b border-[var(--line)] p-4 font-bold">{t("messages.conversations")}</h2>
               {hasPermission(user, "user.message.send") && <form className="flex gap-2 p-2" onSubmit={event => { event.preventDefault(); void start(recipient.trim()); }}>
-                <input className="field min-w-0 flex-1" aria-label={t("social.recipient")} placeholder={t("social.recipient")} value={recipient} onChange={event => setRecipient(event.target.value)} />
-                <button className="button-secondary focus-ring" disabled={starting || !recipient.trim()}>{t("social.newChat")}</button>
+                <Input name="recipient" autoComplete="off" spellCheck={false} required className="min-w-0 flex-1" aria-label={t("social.recipient")} placeholder={t("social.recipient")} value={recipient} onChange={event => setRecipient(event.target.value)} />
+                <Button type="submit" busy={starting}>{t("social.newChat")}</Button>
               </form>}
               <SectionStatus loading={!directory.ready && !directory.failure} error={directory.failure?.error} retry={directory.retry} />
-              <div className="max-h-[70dvh] overflow-y-auto lg:max-h-none">
+              <div className="focus-scroll max-h-[70dvh] overflow-y-auto lg:max-h-none">
                 {conversations.map((item) => (
                   <button key={item.id} className={`focus-ring flex w-full items-start gap-3 border-b border-[var(--line)] p-4 text-left ${selectedConversationID === item.id ? "bg-[var(--accent-soft)]" : "hover:bg-[var(--panel-subtle)]"}`} type="button" onClick={() => { cancelLaunch(); selectConversation(item.id); }}>
                     <UserAvatar avatarUrl={item.avatarUrl} onlineStatus={item.onlineStatus} size={40} username={item.username} />
@@ -912,8 +934,8 @@ function MessagesCenterSession() {
             <section className={`min-h-0 min-w-0 flex-col lg:flex ${selectedConversation ? "flex h-[var(--chat-height,calc(100dvh-6rem))] lg:h-auto" : "hidden"}`}>
               {selectedConversation ? (<>
                 <div className="flex shrink-0 items-center gap-2 border-b border-[var(--line)] p-3">
-                  <button className="button-secondary focus-ring lg:hidden" type="button" onClick={() => { cancelLaunch(); selectConversation(null); }}>{t("messages.conversations")}</button>
-                  <h2 className="min-w-0 font-bold" tabIndex={-1} ref={headingRef}>
+                  <IconButton icon="left" label={t("messages.conversations")} className="lg:hidden" onClick={() => { cancelLaunch(); selectConversation(null); }} />
+                  <h2 className="min-w-0 text-base font-bold" tabIndex={-1} ref={headingRef}>
                     <Link className="flex items-center gap-2 hover:text-[var(--accent)]" href={`/user/${selectedConversation.partnerId}`}>
                       <OnlineStatusDot className="h-3 w-3" status={selectedConversation.onlineStatus} /><span className="truncate">{selectedConversation.username}</span>
                     </Link>

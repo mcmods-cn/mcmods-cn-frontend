@@ -345,7 +345,7 @@ test("MSG-R01 real cross-tab storage and a transport barrier keep late account-A
     assert.equal(await page.getByText("Notification for actor B", { exact: true }).count(), 1);
     assert.equal(await page.getByText("Notification for actor A", { exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Mark all as read", exact: true }).isDisabled(), true);
-    assert.match(await page.locator('a[title="Message center"]').innerText(), /Messages\s*2/);
+    assert.equal(await page.getByRole("link", { name: "Messages", exact: true }).locator(".unread-count").innerText(), "2");
   } finally { oldUnread.resolve({ data: { total: 73, notifications: 73 } }); await switcher.close(); await browser.close(); }
 });
 

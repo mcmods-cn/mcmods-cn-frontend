@@ -1,5 +1,8 @@
 "use client";
 
+import { ProjectSections } from "./project-sections";
+import { Icon } from "./ui/icon";
+import { IconLink } from "./ui/icon-button";
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useMemo } from "react";
@@ -82,13 +85,13 @@ function SimpleProjectDetail({ record }: { record: SimpleProjectRecord }) {
   return (
     <main className="min-h-screen [overflow-wrap:anywhere] bg-[var(--background)] text-[var(--foreground)]">
       <header className="border-b border-[var(--line)] bg-[var(--panel)]">
-        <div className="mx-auto max-w-[1440px] px-4 py-7 lg:px-6">
+        <div className="mx-auto max-w-7xl px-4 py-6">
           <ProjectActions record={record} name={name} />
           <div className="mt-5 flex flex-col gap-5 sm:flex-row">
             <ProjectIcon icon={simpleProjectIconURL(record)} name={name} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-black sm:text-3xl">
+                <h1 className="font-bold">
                   {record.abbreviation ? `[${record.abbreviation}] ` : ""}
                   {name}
                 </h1>
@@ -114,8 +117,11 @@ function SimpleProjectDetail({ record }: { record: SimpleProjectRecord }) {
           </div>
         </div>
       </header>
-      <div className="mx-auto max-w-[1440px] px-4 py-6 lg:px-6">
-        <div className="mb-4">
+      <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Link className="button-primary" href={`${simpleProjectConfig(record.projectType).path}/${encodeURIComponent(record.siteId)}?tab=downloads`}>
+            <Icon name="download" />{t("mods.card.viewDownloads")}
+          </Link>
           <ProjectFollowButton publicId={record.id} />
         </div>
         <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
@@ -135,23 +141,9 @@ function SimpleProjectDetail({ record }: { record: SimpleProjectRecord }) {
             ))}
           </div>
         </section>
-        <nav
-          className="mt-5 flex overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--panel)]"
-          aria-label={t("largeProjects.detail.sections")}
-        >
-          {PROJECT_DETAIL_TABS.map((item) => (
-            <button
-              aria-current={tab === item ? "page" : undefined}
-              className={`focus-ring min-w-36 border-r border-[var(--line)] px-4 py-4 text-left last:border-r-0 ${tab === item ? "text-[var(--accent)]" : "text-[var(--muted)]"}`}
-              key={item}
-              type="button"
-              onClick={() => selectTab(item)}
-            >
-              <strong className="block whitespace-nowrap">{t(`largeProjects.detail.tabs.${item}`)}</strong>
-              <span className={`mt-2 block h-0.5 ${tab === item ? "bg-[var(--accent)]" : "bg-transparent"}`} />
-            </button>
-          ))}
-        </nav>
+        <div className="mt-5">
+          <ProjectSections project="largeProjects" current={tab} tabs={PROJECT_DETAIL_TABS} onSelect={selectTab} />
+        </div>
         <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0">
             <ProjectContent {...{ tab, record, name, token, localization, locale }} />
@@ -304,9 +296,7 @@ function ProjectActions({ record, name }: { record: SimpleProjectRecord; name: s
         ← {t("largeProjects.detail.back")}
       </Link>
       <div className="flex flex-wrap gap-2">
-        <Link className="button-secondary focus-ring" href={`${config.path}/${record.siteId}/history`}>
-          {t("mods.detail.history")}
-        </Link>
+        <IconLink icon="history" href={`${config.path}/${encodeURIComponent(record.siteId)}/history`} label={t("mods.detail.history")} />
         <UnifiedReportButton
           targetAuthor={record.authors
             .map((item) => item.name)
