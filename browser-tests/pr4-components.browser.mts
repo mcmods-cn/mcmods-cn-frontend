@@ -283,12 +283,23 @@ test("real locale dictionaries render compressed version groups, manual resource
       const versions=["alpha","beta"].map(code=>({code,type:"legacy"}));
       function Controls(){
         const {locale,setLocale,t}=useI18n();window.selectLocale=setLocale;
-        return h(React.Fragment,null,h("output",{id:"inherited"},t("admin.ai.noUsableTranslations")),
+        return h(React.Fragment,null,h("output",{id:"localized"},t("admin.ai.noUsableTranslations")),
           h(require("picker").MinecraftVersionPicker,{values:["alpha","beta"],config:{versions,loaders:[]},onChange:()=>{}}),
           h(require("resource").ResourcePickerDialog,{open:true,value:[],selected:[],allowUnresolved:true,onClose:()=>{},onConfirm:()=>{},loadPage:load}));
       }
-      root.render(h(require("provider").RouteBundleContext.Provider,{value:{initial:"admin",current:"admin"}},
-        h(I18nProvider,{initialLocale:"en-US",initialMessages:require("./en-US.ts").default},h(Controls))));
+      // Keep the inheritance case separate from the now complete production bundle.
+      const en=require("./en-US.ts").default, ja=require("../_locales/ja.ts").ownMessages;
+      const partial=require("./messages-with-fallback.ts").messagesWithFallback(en,{
+        admin:{ai:{cancelTask:ja.admin.ai.cancelTask}},
+      });
+      function Inherited(){
+        const {t}=useI18n();
+        return h("output",{id:"inherited"},t("admin.ai.noUsableTranslations")," ",t("admin.ai.cancelTask"));
+      }
+      root.render(h(React.Fragment,null,
+        h(require("provider").RouteBundleContext.Provider,{value:{initial:"admin",current:"admin"}},
+          h(I18nProvider,{initialLocale:"en-US",initialMessages:en},h(Controls))),
+        h(I18nProvider,{initialLocale:"ja-JP",initialMessages:partial},h(Inherited))));
     `);
     const version=page.locator('#component-test button[aria-haspopup="dialog"]');
     await version.waitFor({state:"attached"});
@@ -302,8 +313,12 @@ test("real locale dictionaries render compressed version groups, manual resource
     assert.match(await version.innerText(),/远古版本/);
     await page.evaluate('window.selectLocale("ja-JP")');
     await page.waitForFunction(()=>document.documentElement.lang==="ja-JP");
+    await dialog.getByText("ID の形式が無効です",{exact:true}).waitFor();
+    assert.match(await version.innerText(),/旧バージョン/);
+    assert.equal(await page.locator("#localized").innerText(),"未翻訳の項目があります。有効な訳文を取得できなかったため、再試行してください。");
     await page.locator("#inherited").filter({hasText:/No usable translation was returned/}).waitFor();
     assert.match(await page.locator("#inherited").innerText(),/No usable translation was returned/);
+    assert.match(await page.locator("#inherited").innerText(),/タスクをキャンセル/);
   } finally {await close();}
 });
 

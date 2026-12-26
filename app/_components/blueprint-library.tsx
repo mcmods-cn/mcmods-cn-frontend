@@ -14,7 +14,7 @@ import { loadBlueprintPage, mergeBlueprintPageItems } from "../_lib/blueprint-pa
 import { coreCatalogSortFields } from "../_lib/catalog-sort";
 import { useI18n } from "../_lib/i18n-provider";
 import { notifySite } from "../_lib/site-notice";
-import { CatalogHero, CatalogSortControl } from "./catalog-list-ui";
+import { CatalogHero, CatalogLoginLink, CatalogSortControl } from "./catalog-list-ui";
 
 export function BlueprintLibrary() {
   const { generation, ready, token, user } = useAuthSnapshot();
@@ -52,7 +52,9 @@ function BlueprintLibrarySession({ ready, token, location, actor }: { actor?: st
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <CatalogHero
-        actions={<Link className="button-primary focus-ring" href={token ? "/blueprints/upload" : "/login?next=/blueprints/upload"}>{t("blueprints.upload")}</Link>}
+        actions={actor
+          ? <Link className="button-primary" href="/blueprints/upload">{t("blueprints.upload")}</Link>
+          : <CatalogLoginLink nextPath="/blueprints/upload" />}
         description={<>{t("blueprints.subtitle")}<span className="mt-1 block">{t("blueprints.uploadHint")}</span></>}
         kicker={t("blueprints.kicker")}
         title={t("blueprints.title")}

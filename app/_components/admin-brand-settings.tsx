@@ -1,7 +1,9 @@
 "use client";
-/* eslint-disable @next/next/no-img-element */
-import { useAdminDirty } from "./admin-navigation";
+
 import { useState } from "react";
+import { safeSiteLogoURL } from "../_lib/site-logo-url.mts";
+import { BrandLogo } from "./ui/brand-logo";
+import { useAdminDirty } from "./admin-navigation";
 import { apiRequest, backendFetch } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
 import { PanelShell, cleanError } from "./admin-console-shared";
@@ -10,7 +12,6 @@ export function GeneralSettingsPanel({ initialConfig, token }: { initialConfig: 
   const { t } = useI18n();
   const [siteName, setSiteName] = useState(initialConfig.siteName || "Mcmods-cn");
   const [logoUrl, setLogoUrl] = useState(initialConfig.logoUrl || "");
-  const [logoPreviewUrl, setLogoPreviewUrl] = useState(initialConfig.logoUrl || "");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
@@ -39,8 +40,7 @@ export function GeneralSettingsPanel({ initialConfig, token }: { initialConfig: 
       });
       const result = await response.json().catch(() => ({})) as { url?: string; error?: string };
       if (!response.ok || !result.url) throw new Error(result.error || t("tools.playground.uploadMissingUrl"));
-    setLogoUrl(result.url);
-    setLogoPreviewUrl(result.url);
+      setLogoUrl(result.url);
     } catch (error) {
       setMessage(cleanError(error));
     } finally {
@@ -68,20 +68,35 @@ export function GeneralSettingsPanel({ initialConfig, token }: { initialConfig: 
   }
 
   return <PanelShell title={t("admin.generalSettings.title")}>
-      <div className="grid gap-5 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
-      <label className="text-sm font-semibold">{t("admin.generalSettings.siteName")}<input className="field mt-2" maxLength={80} value={siteName} onChange={(event) => setSiteName(event.target.value)} />
+    <div className="grid gap-5 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
+      <label className="text-sm font-semibold">
+        {t("admin.generalSettings.siteName")}
+        <input className="field mt-2" maxLength={80} value={siteName} onChange={event => setSiteName(event.target.value)} />
       </label>
       <section>
-      <h3 className="text-sm font-semibold">{t("admin.generalSettings.siteLogo")}</h3>
-      <div className="mt-3 flex flex-wrap items-center gap-4">{logoUrl ? <img width={80} height={80} alt="" className="h-20 w-20 rounded-lg border border-[var(--line)] object-contain" src={logoPreviewUrl || logoUrl} /> : <span className="grid h-20 w-20 place-items-center rounded-lg bg-[var(--accent)] text-2xl font-black text-[var(--on-accent)]">M</span>}<div className="flex flex-wrap gap-2">
-      <label className="button-secondary focus-ring cursor-pointer">
-      <span>{uploading ? t("tools.playground.uploading") : t("admin.generalSettings.uploadLogo")}</span>
-      <input className="hidden" disabled={uploading || saving} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void uploadLogo(file); }} />
-      </label>{logoUrl ? <button className="button-secondary focus-ring text-[var(--red)]" disabled={uploading || saving} type="button" onClick={() => { setLogoUrl(""); setLogoPreviewUrl(""); }}>{t("admin.generalSettings.removeLogo")}</button> : null}</div>
+        <h3 className="text-sm font-semibold">{t("admin.generalSettings.siteLogo")}</h3>
+        <div className="mt-3 flex flex-wrap items-center gap-4">
+          <BrandLogo src={safeSiteLogoURL(logoUrl)} size={80} />
+          <div className="flex flex-wrap gap-2">
+            <label className="button-secondary cursor-pointer">
+              <span>{uploading ? t("tools.playground.uploading") : t("admin.generalSettings.uploadLogo")}</span>
+              <input className="sr-only" disabled={uploading || saving} type="file" accept="image/png,image/jpeg,image/webp,image/gif"
+                onChange={event => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  void uploadLogo(file);
+                }} />
+            </label>
+            {logoUrl && <button className="button-secondary focus-ring text-[var(--red)]" disabled={uploading || saving}
+              type="button" onClick={() => setLogoUrl("")}>{t("admin.generalSettings.removeLogo")}</button>}
+          </div>
+        </div>
+      </section>
+      {message && <p role="status" className="text-sm font-bold text-[var(--muted)]">{message}</p>}
+      <div className="flex justify-end">
+        <button className="button-primary focus-ring" disabled={!siteName.trim() || saving || uploading}
+          type="button" onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button>
       </div>
-      </section>{message ? <p className="text-sm font-bold text-[var(--muted)]">{message}</p> : null}<div className="flex justify-end">
-      <button className="button-primary focus-ring" disabled={!siteName.trim() || saving || uploading} type="button" onClick={() => void save()}>{saving ? t("admin.saving") : t("common.save")}</button>
-      </div>
-      </div>
-      </PanelShell>;
+    </div>
+  </PanelShell>;
 }

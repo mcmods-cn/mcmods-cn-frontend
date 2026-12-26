@@ -3,6 +3,7 @@ import type { BackendModAuthor, BackendModGalleryImage, BackendModRecord } from 
 import { API_BASE_URL, apiRequest } from "./api";
 import {
   normalizeSimpleProjectParentFacetPage,
+  pluginLoaders,
   simpleProjectParentFacetPagePath,
   type SimpleProjectParentFacetPage,
 } from "./simple-project-facets.mts";
@@ -188,7 +189,7 @@ function catalogSource(type: SimpleProjectType) {
 const simpleProjectConfigs: Record<SimpleProjectType, SimpleProjectConfig> = {
   plugin: {
     ...catalogSource("plugin"),
-    loaders: ["bukkit", "spigot", "paper", "purpur", "folia", "sponge", "bungeecord", "waterfall", "velocity"],
+    loaders: pluginLoaders,
     categories: [
       "administration",
       "chat",

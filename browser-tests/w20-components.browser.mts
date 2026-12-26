@@ -96,6 +96,7 @@ test("M-1517 M-1518 M-1683 M-1599 grouped radios, current page, readable fallbac
       page,
       {
         list: "app/_components/catalog-list-ui.tsx",
+        "../_lib/navigation": "app/_lib/navigation.ts",
         filter: "app/_components/catalog-contained-mod-filter.tsx",
       },
       {

@@ -1,5 +1,11 @@
 // One adapter for the owned 24-unit stroke set. Use the control's accessible name.
 const paths = {
+  layers: "m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
+  plug: "m14 4 6 6M16 6l4-4M18 8l4-4M9 7l8 8M7 9l-2 2a5.66 5.66 0 0 0 8 8l2-2M4 20l-2 2m7-11 3-3m1 7 3-3",
+  map: "m3 5 6-3 6 3 6-3v17l-6 3-6-3-6 3ZM9 2v17M15 5v17",
+  server: "M3 3h18v7H3ZM3 14h18v7H3ZM6.5 6.5h.5m-.5 11h.5",
+  arrowRight: "M4 12h16m-6-6 6 6-6 6",
+  flame: "M12 2c2 6-6 7-3 12 1-3 4-3 6-7 3 3 5 5 5 8a8 8 0 0 1-16 0C4 9 9 6 12 2Z",
   quote: "M4 11h6v5a5 5 0 0 1-5 5m-1-10V5h6v6M15 11h6v5a5 5 0 0 1-5 5m-1-10V5h6v6",
   orderedList: "M10 6h11M10 12h11M10 18h11M3 4h1v5m-1 0h2m-2 6a1.5 1.5 0 1 1 3 0l-3 4h3",
   codeBlock: "M8 3H6a2 2 0 0 0-2 2v5l-2 2 2 2v5a2 2 0 0 0 2 2h2m8-18h2a2 2 0 0 1 2 2v5l2 2-2 2v5a2 2 0 0 1-2 2h-2",
@@ -56,6 +62,9 @@ const paths = {
   shield: "M12 2q4 3 8 3v7q0 6-8 10-8-4-8-10V5q4 0 8-3ZM9 12l2 2 4-4",
   settings: "M3 6h4m4 0h10M3 12h10m4 0h4M3 18h3m4 0h11M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM17 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM10 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
   logout: "M10 3H5q-2 0-2 2v14q0 2 2 2h5M9 12h12m-5-5 5 5-5 5",
+  login: "M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M3 12h12m-5-5 5 5-5 5",
+  userPlus: "M14 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM19 8v6m-3-3h6",
+  home: "m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z",
   copy: "M9 9h12v12H9ZM5 15H3V3h12v2",
   power: "M12 2v10M6 5a9 9 0 1 0 12 0",
   check: "m4 12 5 5L20 6",

@@ -53,7 +53,7 @@ async function fit(page: Page) {
   assert(widths.layout <= widths.client && widths.body <= widths.client, JSON.stringify(widths));
 }
 
-test("whole navigation items, split triggers and anchored account work at both desktop widths", async () => {
+test("whole navigation items, unified menu triggers and anchored account work at both desktop widths", async () => {
   for (const [width, height] of [[1440, 900], [1280, 800]]) {
     const { page, close } = await fixture.page(req => {
       if (req.path === "/api/v1/me/unread-summary") return { data: { total: 14, messages: 11, notifications: 3 } };
@@ -97,6 +97,7 @@ test("touch navigation and account use independent focus-contained, scrollable d
     assert.equal(page.url(), start);
     assert.equal(await dialog.locator('a[href="/site-affairs/about"]').count(), 1);
     assert.equal(await dialog.locator('a[href="/recipe-types"]').count(), 1);
+    assert.equal(await dialog.locator('a[href="/mods"]').count(), 1);
     assert.equal(await dialog.locator('a[href="/mods-tag"]').count(), 1);
     await dialog.locator("input").fill("recipe");
     await dialog.locator('a[href="/recipe-types"]').waitFor();
@@ -121,16 +122,16 @@ test("touch navigation and account use independent focus-contained, scrollable d
   } finally { await close(); }
 });
 
-test("all six partial locales switch on a phone and keep the login task in the chosen language", { timeout: 45000 }, async () => {
+test("switching languages on a phone loads only the login bundle and keeps the login task translated", { timeout: 45000 }, async () => {
   const { page, close } = await fixture.page(guest, mobile);
   try {
     await page.goto(fixture.origin + "/login");
     const settings = page.locator("header summary");
-    for (const locale of ["de-DE", "es-ES", "fr-FR", "ja-JP", "ru-RU", "zh-TW"] as const) {
-      const own = (await loadLocaleDictionary(locale)).ownMessages!;
+    for (const locale of ["de-DE", "es-ES", "fr-FR", "ja-JP", "ru-RU", "zh-TW", "zh-CN"] as const) {
+      const own = (await loadLocaleDictionary(locale)).ownMessages;
       if (!await page.locator("header details").evaluate(el => el.hasAttribute("open"))) await settings.tap();
       const language = page.locator("header details select");
-      assert.match(await language.locator('option[value="' + locale + '"]').innerText(), /\d+\s*%/);
+      assert.match(await language.locator('option[value="' + locale + '"]').innerText(), /\b100\s*%/);
       const reply = page.waitForResponse(r => r.url().endsWith("/api/ui-messages/" + locale + "/login"));
       await language.selectOption(locale);
       const messages = await (await reply).json();
@@ -165,10 +166,10 @@ test("login errors receive focus, changing purpose clears secrets and ignores la
     assert.equal(await page.getByText(text("strengthWeak")).count(), 0);
     await form.locator('[type="submit"]').click();
     await form.locator('[role="alert"]:focus').waitFor();
-    await page.getByRole("button", { name: readMessage(en, "common.register"), exact: true }).first().click();
+    await page.getByRole("tab", { name: readMessage(en, "common.register"), exact: true }).click();
     assert.equal(await form.locator('[autocomplete="new-password"]').inputValue(), "");
     assert.equal(await form.locator('[role="alert"]').count(), 0);
-    await form.locator('[autocomplete="username"]:focus').waitFor();
+    assert.equal(await page.getByRole("tab", { selected: true }).evaluate(el => el === document.activeElement), true);
     assert.match(await form.innerText(), /Los Angeles|Los_Angeles|Pacific/);
     await fit(page);
     const email = form.locator('input[type="email"]');
@@ -408,10 +409,10 @@ test("a failed second recipe page never displays the first, and templates retry 
   } finally { pageTwo.resolve(); await close(); }
 });
 
-test("recent home entries may all come from one source and tutorial chips are translated", async () => {
+test("modpacks and plugins keep independent home sections and tutorial chips are translated", async () => {
   const limits: string[] = [];
   const { page, close } = await fixture.page(({ path, url }) => {
-    if (path === "/api/v1/mods") return { data: { items: [] } };
+    if (path === "/api/v1/mods" || path === "/api/v1/servers") return { data: { items: [] } };
     if (path === "/api/v1/community/posts") return { data: {
       items: url.searchParams.get("kind") === "tutorial" ? [{ ...post, category: "modding", authorName: "Helper", minecraftVersions: [] }] : [],
       limit: 6, hasMore: false, nextCursor: "",
@@ -419,7 +420,7 @@ test("recent home entries may all come from one source and tutorial chips are tr
     if (path === "/api/v1/modpacks" || path === "/api/v1/content-projects/plugin") {
       limits.push(url.searchParams.get("limit")!);
       const plugin = path.endsWith("plugin");
-      return { data: { items: Array.from({ length: 6 }, (_, i) => ({
+      return { data: { items: Array.from({ length: 3 }, (_, i) => ({
         siteId: (plugin ? "plug0000" : "pack0000") + i, primaryName: "Old " + i, secondaryName: "", minecraftVersions: [], loaders: [],
         defaultLocale: "en-US", localizations: [{ locale: "en-US", name: "New " + i, summary: "" }],
         publishedAt: plugin ? "2026-12-1" + (9 - i) + "T12:00:00Z" : "2025-01-01T00:00:00Z",
@@ -429,10 +430,14 @@ test("recent home entries may all come from one source and tutorial chips are tr
   }, mobile);
   try {
     await page.goto(fixture.origin);
-    await page.locator('main a[href="/plugins/plug00005"]').waitFor();
-    assert.deepEqual(limits, ["6", "6"]);
-    assert.equal(await page.locator('main a[href^="/plugins/plug"]').count(), 6);
-    assert.equal(await page.locator('main a[href^="/modpacks/pack"]').count(), 0);
+    await page.locator('main a[href="/plugins/plug00002"]').waitFor();
+    await page.locator('main a[href="/modpacks/pack00002"]').waitFor();
+    assert.deepEqual(limits, ["3", "3"]);
+    for (const type of ["plugins", "modpacks"]) {
+      const region = page.getByRole("region", { name: "Latest " + type });
+      assert.equal(await region.locator(`a[href^="/${type}/"]`).count(), 3);
+      assert.equal(await region.getByRole("link").count(), 4);
+    }
     const label = readMessage((await loadLocaleDictionary("en-US")).default, "communityPosts.categories.tutorial.modding")!;
     await page.getByText(label, { exact: true }).waitFor();
     await fit(page);

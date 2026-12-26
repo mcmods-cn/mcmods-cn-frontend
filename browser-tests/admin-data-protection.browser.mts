@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Page } from "playwright";
 import { ProductionBrowserFixture } from "./fixture.mts";
+import { selectIncompleteTarget } from "./translation-fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
 before(async () => { await fixture.start(); });
@@ -45,10 +46,12 @@ test("OCT02 failed OSS config reads cannot save defaults and offer a real retry"
 test("OCT02 failed notification-template reads offer retry and language switches preserve edits", { timeout: 30_000 }, async () => {
   let reads = 0;
   let writes = 0;
-  const browser = await fixture.page(({ path, method }) => {
+  const retry = Promise.withResolvers<void>();
+  const browser = await fixture.page(async ({ path, method }) => {
     if (path === "/api/v1/admin/config/notifications") {
       if (method === "PUT") { writes++; return { data: {} }; }
       if (++reads === 1) return { status: 503, error: "Synthetic template read failure" };
+      await retry.promise;
       return { data: { templates: [{ version: 1, code: "fixture_notice", translations: { "zh-CN": { title: "合成通知", body: "合成正文" }, "en-US": { title: "Synthetic notice", body: "Synthetic body" } } }] } };
     }
   });
@@ -59,8 +62,15 @@ test("OCT02 failed notification-template reads offer retry and language switches
     const notice = browser.page.getByRole("alertdialog");
     if (await notice.count()) await notice.getByRole("button", { name: "Close", exact: true }).click();
     await browser.page.getByRole("button", { name: "Retry", exact: true }).click();
-    const title = browser.page.locator('input').filter({ visible: true }).last();
+    // The sidebar search is already editable while the template is loading.
+    const title = browser.page.locator('input[name="targetTitle"][lang="en-US"]');
+    const source = browser.page.locator('input[name="sourceTitle"][lang="zh-CN"]');
+    assert.equal(await title.count(), 0);
+    retry.resolve();
+    assert.equal(await title.inputValue(), "Synthetic notice");
+    assert.equal(await source.inputValue(), "合成通知");
     await title.fill("Unsaved manual notice");
+    await browser.page.getByRole("status").filter({ hasText: /^Unsaved$/ }).waitFor();
     // Admin replaces SiteHeader, so change the actual preference in another
     // tab. The provider receives the browser's real cookie/storage update.
     const languagePage = await browser.page.context().newPage();
@@ -70,11 +80,12 @@ test("OCT02 failed notification-template reads offer retry and language switches
       await languagePage.waitForFunction(() => document.documentElement.lang === "zh-CN");
       await browser.page.waitForFunction(() => document.documentElement.lang === "zh-CN");
     } finally { await languagePage.close(); }
-    await browser.page.waitForFunction(() => document.documentElement.lang === "zh-CN");
+    await browser.page.getByRole("status").filter({ hasText: /^未保存$/ }).waitFor();
     assert.equal(await title.inputValue(), "Unsaved manual notice");
+    assert.equal(await source.inputValue(), "合成通知");
     assert.equal(reads, 2);
     assert.equal(writes, 0);
-  } finally { await browser.close(); }
+  } finally { retry.resolve(); await browser.close(); }
 });
 
 test("OCT02 user permission reads must succeed before an empty draft can be saved", { timeout: 30_000 }, async () => {
@@ -135,7 +146,7 @@ test("missing translations retain the focused row and explicitly translated iden
     const { page } = browser;
     await panel(page, "i18n", "system");
     const query = page.locator('input[name="translationSearch"]');
-    await page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Deutsch/ }).click();
+    await selectIncompleteTarget(page, "de-DE");
     await query.fill("mods.detail.downloads.loader");
     const loader = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "mods.detail.downloads.loader", exact: true }) });
     await loader.waitFor();
@@ -373,7 +384,7 @@ test("OCT02 a late local AI completion cannot overwrite manual translations", { 
   });
   try {
     await panel(browser.page, "i18n", "system");
-    await browser.page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Français/ }).click();
+    await selectIncompleteTarget(browser.page, "fr-FR");
     await browser.page.locator('input[name="translationSearch"]').fill("apiErrors.invalidLanguageTag");
     await browser.page.getByRole("button", { name: "Complete with AI", exact: true }).click();
     await started.promise;
@@ -660,7 +671,7 @@ test("an uncertain AI creation reuses its key without reading the task list", { 
   try {
     const { page } = browser;
     await panel(page, "i18n", "system");
-    await page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Français/ }).click();
+    await selectIncompleteTarget(page, "fr-FR");
     await page.locator('input[name="translationSearch"]').fill("apiErrors.invalidLanguageTag");
     const create = page.getByRole("button", { name: "Complete with AI", exact: true });
     await create.click();

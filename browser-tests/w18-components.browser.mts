@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "playwright";
+import sharp from "sharp";
 import { mountComponents } from "./component-mount.mts";
 import { loadLocaleDictionary } from "../app/_lib/locale-dictionaries.mts";
 
@@ -162,6 +163,125 @@ test("Keyboard crop and failed challenge script recover inside native dialogs", 
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Retry" }).click();
     await page.locator('dialog button[type="submit"]:enabled').waitFor();
+  });
+});
+
+test("Wide crop keeps the checkerboard clear, locks the edge midpoint and encodes transparent WebP", async () => {
+  await mount({ ...dialogFiles, crop: "app/_components/aspect-image-crop-dialog.tsx", "../_lib/crop-image.mts": "app/_lib/crop-image.mts" }, {}, `
+    const source=document.createElement('canvas'); source.width=800;source.height=600;
+    const ctx=source.getContext("2d");
+    ctx.fillStyle="#269570";ctx.fillRect(120,100,100,400);
+    ctx.fillStyle="#2f81c5";ctx.fillRect(580,100,100,400);
+    function Editor({file}) {
+      const [open,setOpen]=React.useState(false);
+      const [receipt,setReceipt]=React.useState("");
+      const confirm=async ({files,previewUrl})=>{
+        URL.revokeObjectURL(previewUrl);
+        const result=files.get("wide");
+        const bitmap=await createImageBitmap(result);
+        ctx.clearRect(0,0,800,600);ctx.drawImage(bitmap,0,0);
+        setReceipt([result.type,bitmap.width,bitmap.height,ctx.getImageData(160,90,1,1).data[3]].join("/"));
+        bitmap.close();setOpen(false);
+      };
+      return h(React.Fragment,null,h("button",{onClick:()=>setOpen(true)},"Open"),h("p",{},receipt),
+        open&&h(require("crop").AspectImageCropDialog,{file,aspectWidth:16,aspectHeight:9,minimumWidth:160,minimumHeight:90,
+          outputs:[{key:"wide",width:320,height:180,type:"image/webp"}],onCancel:()=>setOpen(false),onConfirm:confirm}));
+    }
+    source.toBlob(blob=>root.render(h(Editor,{file:new File([blob],"cover.png",{type:"image/png"})})));
+  `, async page => {
+    const open = page.getByRole("button", { name: "Open" });
+    await open.click();
+    const dialog = page.locator("dialog.crop-dialog");
+    const stage = dialog.locator(".crop-image");
+    const frame = dialog.locator(".crop-frame");
+    await frame.waitFor();
+    await dialog.evaluate(async el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    const rect = await frame.boundingBox();
+    assert(rect && Math.abs(rect.width / rect.height - 16 / 9) < .002);
+    assert(await stage.locator("canvas").evaluate(canvas => document.activeElement === canvas));
+    const edge = (await frame.locator('[data-handle="e"]').boundingBox())!;
+    const mid = edge.y + edge.height / 2;
+    await page.mouse.move(edge.x + edge.width / 2, mid);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + edge.width / 2 - 44, mid + 13, { steps: 8 });
+    await page.mouse.up();
+    const moved = (await frame.boundingBox())!;
+    assert(Math.abs(moved.width / moved.height - 16 / 9) < .002);
+    assert(Math.abs(moved.width - rect.width + 44) < 1 && Math.abs(moved.x - rect.x) < .1, JSON.stringify({ rect, moved }));
+    assert(Math.abs(moved.y + moved.height / 2 - mid) < .1);
+    await dialog.getByRole("button", { name: "Center selection" }).click();
+    const pixels = await stage.screenshot({ scale: "css" });
+    const { data, info } = await sharp(pixels).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const sample = (x: number, y: number) => data[3 * (y * info.width + x)];
+    const x = Math.floor(info.width / 2), y = Math.floor(info.height / 2);
+    assert(sample(x, y) >= 220 && sample(x + 8, y) >= 220);
+    assert(Math.abs(sample(x, y) - sample(x + 8, y)) > 20);
+    assert(sample(x, 6) < 150 && sample(x + 8, 6) < 150);
+    assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().width <= innerWidth));
+    const actions = await dialog.locator("footer button").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+    assert.equal(actions[0], actions[1]);
+    if (process.env.P2_SCREENSHOTS) await dialog.screenshot({ path: process.env.P2_SCREENSHOTS + "/wide-crop.png" });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await stage.locator("canvas").press("Alt+ArrowLeft");
+    assert((await frame.boundingBox())!.width < moved.width);
+    await dialog.locator("footer .button-primary").click();
+    await page.getByText("image/webp/320/180/0").waitFor();
+    assert(await open.evaluate(node => node === document.activeElement));
+    await open.press("Enter");
+    await frame.waitFor();
+    assert.equal(await dialog.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert(await open.evaluate(node => node === document.activeElement));
+  });
+});
+
+test("Locale, detail and profile indicators land on the selected item and stop immediately for reduced motion", async () => {
+  await mount({ tabs: "app/_components/ui/compact-locale-tabs.tsx", detail: "app/_components/project-sections.tsx",
+    profile: "app/_components/ui/section-nav.tsx" }, {}, `
+    function Example(){
+      const [index,set]=React.useState(0);
+      const codes=["en-US","zh-CN","fr-FR"], sections=["introduction","downloads","changelog"];
+      return h(React.Fragment,null,
+        h(require("tabs").CompactLocaleTabs,{locales:codes.map(code=>({code,label:code,complete:true})),
+          value:codes[index],defaultLocale:codes[0],onChange:v=>set(codes.indexOf(v)),panelId:"sample"},"Draft"),
+        h(require("detail").ProjectSections,{project:"mods",tabs:sections,current:sections[index],onSelect:v=>set(sections.indexOf(v))}),
+        h(require("profile").SectionNav,{active:codes[index],label:"Sections",previous:"Previous",next:"Next"},
+          codes.map((code,i)=>h("button",{key:code,type:"button","aria-pressed":index===i,onClick:()=>set(i)},code))));
+    }
+    root.render(h(Example));
+  `, async page => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const tracks = page.locator("[data-indicator]");
+    await tracks.nth(2).waitFor();
+    const positions = () => tracks.evaluateAll(nodes => nodes.map(row => {
+      const marker = getComputedStyle(row, "::before");
+      const matrix = new DOMMatrix(marker.transform);
+      const item = row.querySelector<HTMLElement>('[aria-selected=true],[aria-current=page],[aria-pressed=true]')!;
+      const pill = row.classList.contains("locale-tabs");
+      return { x: matrix.e, expected: item.offsetLeft + (pill ? 0 : 12),
+        width: parseFloat(marker.width) * matrix.a, target: item.offsetWidth - (pill ? 0 : 24), time: marker.transitionDuration };
+    }));
+    const start = await positions();
+    await page.getByRole("tab").first().press("ArrowRight");
+    await page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      await Promise.all(document.getAnimations().map(animation => animation.finished));
+    });
+    const end = await positions();
+    assert.equal(end.length, 3);
+    end.forEach((p, i) => {
+      assert(p.x > start[i].x && Math.abs(p.x - p.expected) < .1, JSON.stringify(p));
+      assert(Math.abs(p.width - p.target) < .1 && p.time === "0.16s", JSON.stringify(p));
+    });
+    await page.getByRole("tab").nth(1).press("End");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("tab").last().press("Home");
+    for (const p of await positions()) assert(p.time === "0s" && p.x === p.expected, JSON.stringify(p));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".project-section").last().click();
+    for (const p of await positions()) assert.equal(p.x, p.expected);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   });
 });
 

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useEffectEvent, useMemo, useState } from "react";
-import { CatalogEmptyState, CatalogPagination } from "./catalog-list-ui";
+import { CatalogEmptyState, CatalogLoginLink, CatalogPagination } from "./catalog-list-ui";
 import { updatedCatalogQuery } from "../_lib/catalog-state";
 import { useAuthSnapshot } from "../_lib/auth";
 import { loadCatalogTagForEditing } from "../_lib/catalog-editor-api";
@@ -106,7 +106,11 @@ function GlobalCatalogList<T>({ kind, load, card }: {
   return <CatalogFrame active={kind} description={t(`${keys}.description`)} title={t(`${keys}.title`)}>
     <div className="mt-5 flex flex-wrap items-center gap-3"><div className="min-w-0 flex-1">
       <CatalogToolbar compact query={query} placeholder={t(`${keys}.search`)} onQuery={setQuery} onSubmit={search} />
-    </div>{user && <Link className="button-primary focus-ring" href={`${base}?editor=create`}>{t(kind === "tags" ? "catalogEditor.tagCreate" : "catalogEditor.recipeTypeCreate")}</Link>}</div>
+    </div>
+      {user
+        ? <Link className="button-primary" href={`${base}?editor=create`}>{t(kind === "tags" ? "catalogEditor.tagCreate" : "catalogEditor.recipeTypeCreate")}</Link>
+        : <CatalogLoginLink nextPath={`${base}?editor=create`} />}
+    </div>
     {!displayed ? <Loading /> : displayed.error !== undefined ? <><ErrorBox text={displayed.error || t("common.loadFailed")} />
       <button className="button-secondary focus-ring mt-3" type="button" onClick={() => setAttempt(current => current + 1)}>{t("common.retry")}</button></> : null}
     {result && (result.items.length

@@ -44,10 +44,14 @@ declare global {
     oct03ReleaseCover: (index: number) => void;
     oct03MarkerImagesLoaded: number;
     oct03OpaqueProbeReads: number;
+    oct03CanvasLocked: boolean;
   }
 }
 
-const fixture = new ProductionBrowserFixture();
+// Linux's headless shell can generate a runaway stream of synthetic mouse
+// movement while locked, even on a blank canvas. Use the full pinned Chromium
+// installed by CI for native rendering. Explicit browser channels still win.
+const fixture = new ProductionBrowserFixture({ channel: process.platform === "linux" ? "chromium" : undefined });
 const reports: Array<{ name: string; ids: string[]; status: string; samples?: unknown; error?: string }> = [];
 const diagnostics: Record<string, unknown> = {};
 const stages: Record<string, Array<{ stage: string; elapsedMs: number }>> = {};
@@ -481,18 +485,29 @@ test("FS016 real production renderer releases three consecutive 100k builds", { 
     const browser = await scopedPage(provider("oct03-render-repeated", 100000), context.signal);
     try {
       await observeNativeRendering(browser.page);
+      // The first untextured draw can precede texture upload by several frames
+      // on software WebGL. It cannot establish readiness or prove a rebuild.
+      const waitForScene = async (cycle: number, afterSequence = 0) => {
+        await waitDraw(browser.page, cycle, 100000, afterSequence, { requireTexture: true });
+        await frames(browser.page);
+      };
       const started = performance.now();
       await browser.page.goto(`${fixture.origin}/blueprints/oct03-render-repeated`, { waitUntil: "domcontentloaded" });
-      await waitDraw(browser.page, 0, 100000);
+      await waitForScene(0);
       const buildSamplesMs = [performance.now() - started];
       const initial = (await snapshot(browser.page)).contexts[0];
       const reads = () => browser.page.evaluate(() => performance.getEntriesByType("resource").filter(e => e.name.endsWith("/render")).length);
       const initialReads = await reads();
       assert.equal(initialReads, 1);
-      await browser.page.getByRole("button", { name: "Cull hidden faces", exact: true }).click();
-      await waitDraw(browser.page, 0, 100000, initial.instancedDraws);
+      const culling = browser.page.getByRole("button", { name: "Cull hidden faces", exact: true });
+      assert.equal(await culling.getAttribute("aria-pressed"), "true");
+      await culling.click();
+      await waitForScene(0, initial.instancedDraws);
+      assert.equal(await culling.getAttribute("aria-pressed"), "false");
       assert.equal(await reads(), initialReads, "culling reuses decoded input");
-      assert.equal((await snapshot(browser.page)).contexts.length, 1);
+      const toggled = await snapshot(browser.page);
+      assert.equal(toggled.contexts.length, 1);
+      assert.ok(toggled.contexts[0].bufferUploadBytes > initial.bufferUploadBytes, "culling must rebuild the scene in the original context");
       // Exercise real mount/dispose cycles independently of the display toggle.
       for (let cycle = 1; cycle <= 2; cycle++) {
         const rebuilt = performance.now();
@@ -501,7 +516,7 @@ test("FS016 real production renderer releases three consecutive 100k builds", { 
         await browser.page.locator("canvas").waitFor({ state: "detached" });
         assertReleased((await snapshot(browser.page)).contexts[cycle - 1]);
         await browser.page.goBack();
-        await waitDraw(browser.page, cycle, 100000);
+        await waitForScene(cycle);
         buildSamplesMs.push(performance.now() - rebuilt);
         assertReleased((await snapshot(browser.page)).contexts[cycle - 1]);
       }
@@ -586,8 +601,15 @@ test("FS014 FS016 production first-person survives rebuild, blur stops movement 
       await browser.page.waitForFunction(() => window.oct03RenderObservation.contexts[0].liveTextures > 5);
       assert.equal(await browser.page.locator("canvas").first().evaluate(canvas => canvas.style.cursor), "crosshair");
       assert.equal((await snapshot(browser.page)).contexts.length, 1);
+      // The DOM property can change before the event that activates Three.js controls.
+      await browser.page.evaluate(() => {
+        window.oct03CanvasLocked = false;
+        document.addEventListener("pointerlockchange", () => {
+          window.oct03CanvasLocked = document.pointerLockElement instanceof HTMLCanvasElement;
+        });
+      });
       await browser.page.locator("canvas").first().click({ position: { x: 200, y: 200 } });
-      await browser.page.waitForFunction(() => document.pointerLockElement instanceof HTMLCanvasElement);
+      await browser.page.waitForFunction(() => window.oct03CanvasLocked && document.pointerLockElement instanceof HTMLCanvasElement);
       const beforeMovement = (await snapshot(browser.page)).contexts[0].viewMatrix;
       assert.equal(beforeMovement.length, 16);
       await browser.page.keyboard.down("w");
@@ -601,6 +623,7 @@ test("FS014 FS016 production first-person survives rebuild, blur stops movement 
       assert.deepEqual((await snapshot(browser.page)).contexts[0].viewMatrix, stopped, "Held W must no longer move the real camera after blur");
       await browser.page.keyboard.up("w");
       await browser.page.evaluate(() => document.exitPointerLock());
+      await browser.page.waitForFunction(() => !window.oct03CanvasLocked && document.pointerLockElement === null);
       await frames(browser.page);
       const samples = await snapshot(browser.page);
       assert.equal(samples.contexts.length, 1);

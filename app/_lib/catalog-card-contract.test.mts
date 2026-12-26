@@ -15,10 +15,12 @@ test("catalog list contracts use body-free card DTOs", async () => {
 
 test("simple-project list consumers request only their active locale", async () => {
   const catalog = await readFile(new URL("../_components/simple-project-catalog.tsx", import.meta.url), "utf8");
+  const controls = await readFile(new URL("./catalog-state.ts", import.meta.url), "utf8");
   const home = await readFile(new URL("../_components/home-page.tsx", import.meta.url), "utf8");
   const picker = await readFile(new URL("../_components/editor/mod-resource-picker.tsx", import.meta.url), "utf8");
 
-  assert.match(catalog, /requestParams\.set\("locale", locale\)/);
+  assert.match(catalog, /useProjectCatalogPage<SimpleProjectList>\(\{[^;]*\bfilters, locale,/);
+  assert.match(controls, /if \(locale\) params\.set\("locale", locale\)/);
   assert.match(home, /content-projects\/plugin\?[^`]*locale=\$\{encodeURIComponent\(locale\)\}/);
   assert.match(picker, /parameters\.set\("locale", locale\)/);
   for (const source of [catalog, home, picker]) {

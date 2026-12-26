@@ -829,6 +829,7 @@ function ParentsFields({
           ))}
         </select>
         <ModResourceSelectionField
+          allowUnresolved
           projectTypes={[parentType]}
           token={token}
           value={parentPickerValues}

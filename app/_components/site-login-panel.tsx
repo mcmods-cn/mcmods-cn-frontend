@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AuthResult, acceptOAuthSession, canAccessAdmin, clearAuth, hasUnconfirmedLogout, saveAuth } from "../_lib/auth";
 import { ApiError, apiErrorMessage } from "../_lib/api-error.mts";
 import { API_BASE_URL, apiRequest } from "../_lib/api";
@@ -12,35 +12,64 @@ import { supportedLocales, useI18n } from "../_lib/i18n-provider";
 import { normalizeInternalPath } from "../_lib/navigation";
 import { usernameValidationKey } from "../_lib/username-validation";
 import { MinecraftLanguagePicker } from "./minecraft-language-picker";
+import { useSiteBrand } from "./site-brand-provider";
 import { TimezonePicker } from "./timezone-picker";
+import { BrandLogo } from "./ui/brand-logo";
+import { ChoiceTabs } from "./ui/choice-tabs";
+
+type Registration = { token: string; expires: number };
+type AuthMode = "login" | "register";
+type LoginMethod = "password" | "emailCode";
+
+const subscribeOnce = () => () => undefined;
+
+function useRegistrationDefaults(locale: string) {
+  const hydrated = useSyncExternalStore(subscribeOnce, () => true, () => false);
+  return useMemo(() => ({
+    country: new Intl.Locale(hydrated ? navigator.language || locale : locale).region ?? new Intl.Locale(locale).region ?? "",
+    timezone: hydrated ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" : "",
+  }), [hydrated, locale]);
+}
+
+function switchForm(mode: AuthMode, method: LoginMethod = "password") {
+  const url = new URL(window.location.href);
+  url.searchParams.set("mode", mode);
+  if (mode === "login") url.searchParams.set("method", method);
+  else url.searchParams.delete("method");
+  url.searchParams.delete("oauth");
+  url.searchParams.delete("oauthError");
+  window.history.pushState(null, "", url);
+}
 
 export function SiteLoginPanel() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { t, locale } = useI18n();
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [loginMethod, setLoginMethod] = useState<"password" | "emailCode">("password");
+  const brand = useSiteBrand();
+  const mode = searchParams.get("mode") === "register" ? "register" : "login";
+  const loginMethod = mode === "login" && searchParams.get("method") === "emailCode" ? "emailCode" : "password";
+  const view = mode === "register" ? mode : loginMethod;
+  const [previousView, setPreviousView] = useState(view);
   const [account, setAccount] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [emailCode, setEmailCode] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [country, setCountry] = useState(new Intl.Locale(locale).region ?? "");
-  const [timezone, setTimezone] = useState("");
+  const defaults = useRegistrationDefaults(locale);
+  const [country = defaults.country, setCountry] = useState<string>();
+  const [timezone = defaults.timezone, setTimezone] = useState<string>();
   const [contentChoice, setPreferredContentLanguage] = useState("");
   const [uiChoice, setPreferredUILanguage] = useState("");
   const preferredContentLanguage = contentChoice || locale;
   const preferredUILanguage = uiChoice || locale;
-  const [registration, setRegistration] = useState<{ token: string; expires: number }>();
+  const [registration, setRegistration] = useState<Registration>();
   const [providers, setProviders] = useState<string[]>([]);
   const [cooldown, setCooldown] = useState(0);
   const [submitDelay, setSubmitDelay] = useState(0);
   const codeRequest = useRef<AbortController | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const [sent, setSent] = useState("");
-  const focusFirst = useRef(false);
-  const initializedRegistration = useRef(false);
   const [accountType, setAccountType] = useState("");
   const [ambiguous, setAmbiguous] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -68,7 +97,7 @@ export function SiteLoginPanel() {
     apiRequest<{ providers: string[] }>("/api/v1/auth/oauth/providers", { signal: controller.signal })
       .then(result => { if (!controller.signal.aborted && Array.isArray(result.providers)) setProviders(result.providers); })
       .catch(() => { /* Only configured providers can start sign-in. */ });
-    return () => { controller.abort(); codeRequest.current?.abort(); };
+    return () => controller.abort();
   }, []);
 
   const waiting = cooldown > 0 || submitDelay > 0;
@@ -89,41 +118,45 @@ export function SiteLoginPanel() {
     return () => clearTimeout(timer);
   }, [registration, t]);
 
-  function clearCode() {
+  useLayoutEffect(() => () => {
     codeRequest.current?.abort();
     codeRequest.current = null;
+  }, [view]);
+
+  function resetCodeFields() {
     setSendingCode(false);
     setCooldown(0);
     setEmailCode("");
     setMessage("");
     setSent("");
-    setRegistration(undefined);
   }
 
-  function switchForm(next: typeof mode, method: typeof loginMethod = "password") {
-    if (next === mode && method === loginMethod) return;
-    clearCode();
+  function changeEmail(value: string) {
+    codeRequest.current?.abort();
+    resetCodeFields();
+    setRegistration(undefined);
+    setEmail(value);
+  }
+
+  // Clear secrets before rendering another form, including on Back/Forward.
+  // The one-time registration token is created only by verified email login.
+  if (previousView !== view) {
+    setPreviousView(view);
+    resetCodeFields();
     setPassword("");
     setShowPassword(false);
     setAmbiguous(false);
     setAccountType("");
-    setMode(next);
-    setLoginMethod(method);
-    if (next === "register" && !initializedRegistration.current) {
-      initializedRegistration.current = true;
-      setCountry(new Intl.Locale(navigator.language || locale).region ?? new Intl.Locale(locale).region ?? "");
-      setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-    }
-    focusFirst.current = true;
+    if (mode !== "register") setRegistration(undefined);
   }
+  useEffect(() => {
+    if (mode === "register" && registration) form.current?.querySelector("input")?.focus();
+  }, [mode, registration]);
 
   const visibleMessage = message || (mode === "login" && searchParams.get("oauthError") ? t("login.oauthParseFailed") : "");
   useEffect(() => {
-    if (focusFirst.current) {
-      focusFirst.current = false;
-      form.current?.querySelector("input")?.focus();
-    } else if (visibleMessage && !loading) form.current?.querySelector<HTMLElement>('[role="alert"]')?.focus();
-  }, [mode, loginMethod, visibleMessage, loading]);
+    if (visibleMessage && !loading) form.current?.querySelector<HTMLElement>('[role="alert"]')?.focus();
+  }, [visibleMessage, loading]);
 
   function errorText(error: unknown) {
     if (error instanceof Error && error.name === "ConfigurationChanged") return t("login.refreshRequired");
@@ -195,9 +228,8 @@ export function SiteLoginPanel() {
         if (error.code === "REGISTRATION_REQUIRED" && loginMethod === "emailCode" && mode === "login") {
           const details = error.details as { registrationToken?: string; expiresInSeconds?: number } | undefined;
           if (details?.registrationToken?.length === 32 && details.expiresInSeconds) {
-            switchForm("register");
             setRegistration({ token: details.registrationToken, expires: Date.now() + details.expiresInSeconds * 1000 });
-            setSent(t("login.verifyRegistration"));
+            switchForm("register");
             return;
           }
         }
@@ -238,8 +270,8 @@ export function SiteLoginPanel() {
     }
   }
 
-  const codeFields = <div className="grid min-w-0 gap-3">
-    <Field label={t("login.email")} value={email} onChange={value => { clearCode(); setEmail(value); }} type="email" placeholder="name@example.com" required />
+  const codeFields = <div className="grid min-w-0 gap-4">
+    <Field label={t("login.email")} value={email} onChange={changeEmail} type="email" placeholder="name@example.com" required />
     {!registration && <div className="grid gap-2">
       <label className="text-sm font-semibold" htmlFor="auth-code">{t("login.code")}</label>
       <div className="flex flex-wrap gap-2">
@@ -249,98 +281,102 @@ export function SiteLoginPanel() {
         </button>
       </div>
     </div>}
-    {sent && <p role="status" className="text-sm text-[var(--accent)]">{sent}</p>}
+    {(sent || registration) && <p role="status" className="text-sm text-[var(--accent)]">
+      {registration ? t("login.verifyRegistration") : sent}
+    </p>}
   </div>;
 
+  const passwordField = (
+    <div className="grid gap-2">
+      <label className="text-sm font-semibold" htmlFor="auth-password">{t("login.password")}</label>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+        <input id="auth-password" name="password" spellCheck={false} className="field" type={showPassword ? "text" : "password"}
+          value={password} onChange={event => setPassword(event.target.value)}
+          autoComplete={mode === "register" ? "new-password" : "current-password"} required />
+        <button className="button-secondary" type="button" onClick={() => setShowPassword(value => !value)}>
+          {showPassword ? t("login.hidePassword") : t("login.showPassword")}
+        </button>
+      </div>
+      {mode === "register" && <PasswordStrength password={password} />}
+    </div>
+  );
+
+  const registrationFields = (
+    <div className="grid gap-4">
+      <Field label={t("login.username")} value={username} onChange={setUsername} required />
+      {codeFields}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t("login.country")} value={country} onChange={setCountry} />
+        <label className="block text-sm font-semibold">
+          {t("login.timezone")}
+          <TimezonePicker className="mt-2" title={t("timezonePicker.registrationTitle")} value={timezone} onChange={setTimezone} />
+        </label>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-2 text-sm font-semibold">
+          <span>{t("login.primaryLanguage")}</span>
+          <MinecraftLanguagePicker
+            multiple={false}
+            title={t("contentLanguage.selectPrimary")}
+            values={preferredContentLanguage ? [preferredContentLanguage] : []}
+            onChange={(values) => setPreferredContentLanguage(values[0] ?? "")}
+          />
+        </label>
+        <LanguageSelect label={t("login.secondaryLanguage")} value={preferredUILanguage} onChange={setPreferredUILanguage} />
+      </div>
+      {passwordField}
+    </div>
+  );
+
   return (
-    <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]">
-      <div className="mx-auto grid grid-cols-1 min-h-[calc(100vh-4rem)] w-full max-w-6xl items-center gap-6 lg:grid-cols-[1fr_420px]">
-        <section className="space-y-5">
-          <Link className="inline-flex items-center gap-3" href="/">
-            <span className="grid h-11 w-11 place-items-center rounded-lg bg-[var(--accent)] font-bold text-[var(--on-accent)]">M</span>
-            <span className="text-xl font-bold">{t("common.appName")}</span>
+    <main className="min-h-[calc(100dvh-var(--site-header-height,4rem))] px-4 py-6 lg:pt-[clamp(3rem,12vh,8rem)]">
+      <div className="mx-auto grid max-w-md grid-cols-1 items-start gap-6 lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_448px] lg:gap-12">
+        <section className="min-w-0 space-y-4 lg:pt-6">
+          <Link className="inline-flex max-w-full items-center gap-3" href="/">
+            <BrandLogo src={brand.logoUrl} size={44} />
+            <span className="truncate text-xl font-bold" translate="no">{brand.siteName}</span>
           </Link>
-          <div className="max-w-2xl space-y-3">
-            <h1 className="text-4xl font-bold leading-tight md:text-5xl">{t(mode === "login" ? "login.title" : "login.createAccount")}</h1>
-            <p className="text-lg leading-8 text-[var(--muted)]">{t("login.subtitle")}</p>
+          <div className="max-w-xl space-y-2">
+            <h1>{t(mode === "login" ? "login.title" : "login.createAccount")}</h1>
+            <p className="text-[var(--muted)]">{t("login.subtitle")}</p>
           </div>
         </section>
 
-        <section className="surface min-w-0 rounded-lg p-4 sm:p-6">
-          <div className="mb-6">
-            <div>
-              <h2 className="text-2xl font-bold">{mode === "login" ? t("common.login") : t("common.register")}</h2>
-
-            </div>
-          </div>
-
-          <div className="mb-5 grid grid-cols-2 gap-2 rounded-lg bg-[var(--panel-subtle)] p-1">
-            <button className={`rounded-md px-3 py-2 text-sm font-semibold ${mode === "login" ? "bg-[var(--panel)]" : "text-[var(--muted)]"}`} type="button" aria-pressed={mode === "login"} disabled={loading} onClick={() => switchForm("login")}>{t("common.login")}</button>
-            <button className={`rounded-md px-3 py-2 text-sm font-semibold ${mode === "register" ? "bg-[var(--panel)]" : "text-[var(--muted)]"}`} type="button" aria-pressed={mode === "register"} disabled={loading} onClick={() => switchForm("register")}>{t("common.register")}</button>
-          </div>
-
-          <form ref={form} onSubmit={handleSubmit}>
-            <fieldset className="min-w-0 space-y-4" disabled={loading}>
-            {mode === "login" ? (
-              <>
-                <div className="grid grid-cols-2 gap-2 rounded-lg bg-[var(--panel-subtle)] p-1">
-                  <button className={`rounded-md px-3 py-2 text-sm font-semibold ${loginMethod === "password" ? "bg-[var(--panel)]" : "text-[var(--muted)]"}`} type="button" aria-pressed={loginMethod === "password"} onClick={() => switchForm("login", "password")}>{t("login.passwordLogin")}</button>
-                  <button className={`rounded-md px-3 py-2 text-sm font-semibold ${loginMethod === "emailCode" ? "bg-[var(--panel)]" : "text-[var(--muted)]"}`} type="button" aria-pressed={loginMethod === "emailCode"} onClick={() => switchForm("login", "emailCode")}>{t("login.emailCodeLogin")}</button>
-                </div>
-                {loginMethod === "password" ? (
-                  <>
-                    <Field label={t("login.account")} value={account} onChange={setAccount} placeholder={t("login.accountPlaceholder")} required />
-                    {ambiguous && <select className="field" value={accountType} aria-label={t("login.account")} onChange={e => setAccountType(e.target.value)}>
-                      <option value="">{t("login.accountPlaceholder")}</option>
-                      <option value="username">{t("login.username")}</option><option value="email">{t("login.email")}</option><option value="publicId">ID</option>
-                    </select>}
-                  </>
-                ) : codeFields}
-              </>
-            ) : (
-              <>
-                <Field label={t("login.username")} value={username} onChange={setUsername} required />
-                {codeFields}
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label={t("login.country")} value={country} onChange={setCountry} />
-                  <label className="block text-sm font-semibold">
-                    {t("login.timezone")}
-                    <TimezonePicker className="mt-2" title={t("timezonePicker.registrationTitle")} value={timezone} onChange={setTimezone} />
-                  </label>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="grid gap-2 text-sm font-semibold">
-                    <span>{t("login.primaryLanguage")}</span>
-                    <MinecraftLanguagePicker
-                      multiple={false}
-                      title={t("contentLanguage.selectPrimary")}
-                      values={preferredContentLanguage ? [preferredContentLanguage] : []}
-                      onChange={(values) => setPreferredContentLanguage(values[0] ?? "")}
-                    />
-                  </label>
-                  <LanguageSelect label={t("login.secondaryLanguage")} value={preferredUILanguage} onChange={setPreferredUILanguage} />
-                </div>
-              </>
-            )}
-
-            {mode === "register" || loginMethod === "password" ? (
-              <label className="block text-sm font-semibold">
-                {t("login.password")}
-                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                  <input name="password" spellCheck={false} className="field" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} required />
-                  <button className="button-secondary focus-ring" type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? t("login.hidePassword") : t("login.showPassword")}</button>
-                </div>
-                {mode === "register" && <PasswordStrength password={password} />}
-              </label>
-            ) : null}
-
-            {visibleMessage ? <div role="alert" tabIndex={-1} className="rounded-lg border border-[var(--red)]/40 bg-[var(--red)]/10 px-3 py-2 text-sm text-[var(--red)]">{visibleMessage}</div> : null}
-
-            <button className="button-primary focus-ring w-full" disabled={loading || submitDelay > 0} type="submit">
-              {submitDelay ? t("login.retryAfter", { seconds: submitDelay }) : loading ? t("login.processing") : mode === "login" ? t("common.login") : t("login.createAccount")}
-            </button>
-            </fieldset>
-          </form>
+        <section className="surface min-w-0 p-4 sm:p-6">
+          <ChoiceTabs<AuthMode> label={t("login.modeLabel")} variant="segmented" value={mode}
+            disabled={loading} onChange={switchForm} options={[
+              { value: "login", label: t("common.login"), icon: "login" },
+              { value: "register", label: t("common.register"), icon: "userPlus" },
+            ]}>
+            <form ref={form} className={mode === "login" ? "mt-3" : "mt-5"} onSubmit={handleSubmit}>
+              <fieldset className="min-w-0 space-y-4" disabled={loading}>
+                {mode === "register" ? registrationFields : (
+                  <ChoiceTabs<LoginMethod> label={t("login.methodLabel")} variant="underline" value={loginMethod}
+                    disabled={loading} onChange={method => switchForm("login", method)} options={[
+                      { value: "password", label: t("login.passwordLogin") },
+                      { value: "emailCode", label: t("login.emailCodeLogin") },
+                    ]}>
+                    <div className="mt-4 grid gap-4">
+                      {loginMethod === "emailCode" ? codeFields : <>
+                        <Field label={t("login.account")} value={account} onChange={setAccount} placeholder={t("login.accountPlaceholder")} required />
+                        {ambiguous && <select className="field" value={accountType} aria-label={t("login.account")} onChange={e => setAccountType(e.target.value)}>
+                          <option value="">{t("login.accountPlaceholder")}</option>
+                          <option value="username">{t("login.username")}</option><option value="email">{t("login.email")}</option><option value="publicId">ID</option>
+                        </select>}
+                        {passwordField}
+                      </>}
+                    </div>
+                  </ChoiceTabs>
+                )}
+                {visibleMessage && <div role="alert" tabIndex={-1} className="rounded-lg bg-[var(--red-soft)] px-3 py-2 text-sm text-[var(--red)]">
+                  {visibleMessage}
+                </div>}
+                <button className="button-primary w-full" disabled={loading || submitDelay > 0} type="submit">
+                  {submitDelay ? t("login.retryAfter", { seconds: submitDelay }) : loading ? t("login.processing") : mode === "login" ? t("common.login") : t("login.createAccount")}
+                </button>
+              </fieldset>
+            </form>
+          </ChoiceTabs>
 
           {providers.length > 0 && <>
           <div className="my-5 flex items-center gap-3 text-xs font-semibold text-[var(--muted)]">

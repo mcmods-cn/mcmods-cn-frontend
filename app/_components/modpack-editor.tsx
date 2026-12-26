@@ -494,6 +494,7 @@ function ModpackEditorForm({
           ) : null}
           <div className="editor-actions">{review.controls}{submitButton}</div>
           <ModResourcePickerDialog
+            allowUnresolved
             open={pickerOpen}
             token={token}
             value={draft.mods.filter((item) => isManual(item)).map(modpackModToResource)}

@@ -23,6 +23,7 @@ import {
 import {
   CatalogEmptyState,
   CatalogHero,
+  CatalogLoginLink,
   CatalogFilterGroup,
   CatalogFilterPanel,
   CatalogFilterSidebar,
@@ -201,7 +202,9 @@ export function ServerCatalog() {
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <CatalogHero
-        actions={canCreate ? <Link className="button-primary focus-ring" href="/servers/new" rel="noopener noreferrer" target="_blank">{t("servers.addServer")}</Link> : null}
+        actions={canCreate
+          ? <Link className="button-primary" href="/servers/new" rel="noopener noreferrer" target="_blank">{t("servers.addServer")}</Link>
+          : !user && <CatalogLoginLink nextPath="/servers/new" />}
         description={t("servers.intro")}
         kicker={t("servers.kicker")}
         title={t("servers.title")}
@@ -228,7 +231,7 @@ export function ServerCatalog() {
                     </Select>
                 </label>
               </div>
-              {!canCreate && ready ? <p className="mt-3 text-sm text-[var(--muted)]">{user ? t("servers.permissionRequired") : <Link className="focus-ring inline-flex min-h-[var(--target)] items-center font-semibold text-[var(--accent)] underline" href="/login?next=%2Fservers%2Fnew">{t("servers.loginToSubmit")}</Link>}</p> : null}
+              {user && ready && !canCreate && <p className="mt-3 text-sm text-[var(--muted)]">{t("servers.permissionRequired")}</p>}
               {activeFilterCount || searchParams.has("q") ? <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
                 {activeFilterCount > 0 && t("servers.activeFilters", { count: activeFilterCount })}
                 <IconButton icon="reset" label={t("interaction.resetSearch")} onClick={clearFilters} />

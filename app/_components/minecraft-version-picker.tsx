@@ -153,11 +153,11 @@ export function MinecraftVersionPicker({
   return (
     <>
       <button aria-expanded={open} aria-haspopup="dialog" className={`field focus-ring flex min-h-11 min-w-0 max-w-full items-center justify-between gap-3 overflow-hidden text-left ${className}`} disabled={disabled} title={fullSummary} type="button" onClick={openPicker}>
-        <span className="min-w-0 flex-1 truncate">{summary}</span>
+        <span className={`min-w-0 flex-1 ${values.length ? "truncate" : "wrap-anywhere"}`}>{summary}</span>
         <span aria-hidden="true" className="shrink-0 text-[var(--muted)]">...</span>
       </button>
       {open && typeof document !== "undefined" ? createPortal(
-        <dialog ref={dialogRef} aria-label={t("minecraftVersionPicker.title")} className="fixed inset-0 z-[100] m-0 grid h-dvh max-h-none w-screen max-w-none place-items-center overflow-hidden border-0 bg-black/50 p-3 text-[var(--foreground)] sm:p-6" onCancel={(event) => { event.preventDefault(); setOpen(false); }} onKeyDown={keepFocusInDialog} onMouseDown={() => setOpen(false)}>
+        <dialog ref={dialogRef} aria-label={t("minecraftVersionPicker.title")} className="fixed inset-0 z-[100] m-0 grid h-dvh max-h-none w-screen max-w-none place-items-center overflow-hidden border-0 bg-black/50 p-3 text-[var(--foreground)] sm:p-6" onCancel={(event) => { event.preventDefault(); event.stopPropagation(); setOpen(false); }} onKeyDown={keepFocusInDialog} onMouseDown={() => setOpen(false)}>
           <section className="surface flex max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-[var(--line)] shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
             <header className="border-b border-[var(--line)] p-4 sm:p-5">
               <div className="flex items-center justify-between gap-3">

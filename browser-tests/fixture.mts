@@ -79,6 +79,7 @@ export async function listenLoopback(server: Server) {
 export class ProductionBrowserFixture {
   private application?: ChildProcess;
   private browser?: Browser;
+  private readonly defaultChannel?: string;
   private output = "";
   private diagnosticPage = 0;
   private transportServer?: HTTPServer;
@@ -87,9 +88,21 @@ export class ProductionBrowserFixture {
   origin = "";
 
   readonly privatePrefix = "/runtime-" + crypto.randomUUID();
+  constructor(options: { channel?: string } = {}) {
+    this.defaultChannel = options.channel;
+  }
+
   async start(serverAPI?: APIHandler, browserArgs: string[] = [], runtime: Record<string, string> = {}) {
     const started = performance.now();
-    if (serverAPI) {
+    const publicAPI = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api.example.test";
+    // Without an SSR provider the reserved CI host should be unavailable. Keep
+    // these reads on loopback even when a DNS proxy resolves *.test. Unexpected
+    // writes and any unmatched endpoint on an explicit provider still fail.
+    const offline: APIHandler = ({ method }) => method === "GET"
+      ? { status: 503, error: "No server API configured for this browser fixture" }
+      : undefined;
+    const provider = serverAPI ?? (publicAPI === "https://api.example.test" ? offline : undefined);
+    if (provider) {
       this.transportServer = createHTTPServer(async (request, response) => {
         try {
           const chunks: Buffer[] = [];
@@ -103,7 +116,7 @@ export class ProductionBrowserFixture {
           const headers = Object.fromEntries(Object.entries(request.headers).map(([name, value]) => [name, Array.isArray(value) ? value.join(",") : value ?? ""]));
           if (url.pathname.startsWith("/api/")) throw new Error("Missing configured API prefix");
           const path = url.pathname.startsWith(this.privatePrefix + "/") ? url.pathname.slice(this.privatePrefix.length) : url.pathname;
-          const reply = await serverAPI({ path, method: request.method ?? "GET", url, body: Buffer.concat(chunks).toString("binary"), headers });
+          const reply = await provider({ path, method: request.method ?? "GET", url, body: Buffer.concat(chunks).toString("binary"), headers });
           if (!reply) throw new Error(`Unexpected owned server API endpoint: ${request.method} ${url.pathname}`);
           const result = reply;
           response.writeHead(result.status ?? 200, { "Content-Type": result.contentType ?? "application/json", ...result.headers });
@@ -135,9 +148,9 @@ export class ProductionBrowserFixture {
         NEXT_TELEMETRY_DISABLED: "1",
         PORT: String(port),
         HOSTNAME: "127.0.0.1",
-        INTERNAL_API_BASE_URL: serverAPI ? this.transportOrigin + this.privatePrefix : "",
+        INTERNAL_API_BASE_URL: provider ? this.transportOrigin + this.privatePrefix : "",
         ...runtime,
-        NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL || "https://api.example.test",
+        NEXT_PUBLIC_API_BASE_URL: publicAPI,
         NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL || "https://www.example.test",
         NEXT_PUBLIC_YGGDRASIL_API_ROOT: process.env.NEXT_PUBLIC_YGGDRASIL_API_ROOT || "https://api.example.test/api/yggdrasil/",
       },
@@ -161,7 +174,9 @@ export class ProductionBrowserFixture {
         await delay(50);
       }
       assert(ready, `Production server was not ready: ${this.output}`);
-      this.browser = await chromium.launch({ headless: true, args: browserArgs, ...(process.env.MCMODS_BROWSER_CHANNEL ? { channel: process.env.MCMODS_BROWSER_CHANNEL } : {}) });
+      this.browser = await chromium.launch({
+        headless: true, args: browserArgs, channel: process.env.MCMODS_BROWSER_CHANNEL || this.defaultChannel,
+      });
       preparation.push(performance.now() - started);
     } catch (error) {
       await this.close();

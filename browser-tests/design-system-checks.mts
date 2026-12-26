@@ -11,7 +11,13 @@ export async function checkDesktopHeader(page: Page) {
     const s = getComputedStyle(node);
     return [s.fontSize, s.lineHeight, s.fontWeight, s.height];
   }));
-  assert.equal(styles.length, 19);
+  assert.equal(styles.length, 18);
+  const menus = items.and(page.locator('[aria-haspopup="menu"]'));
+  assert.equal(await menus.count(), 2);
+  for (const trigger of await menus.all()) {
+    assert.ok((await trigger.textContent())?.trim());
+    assert.equal(await trigger.locator("svg").count(), 1);
+  }
   for (const style of styles) assert.deepEqual(style, ["14px", "20px", "700", "44px"]);
 
   const next = page.locator(".desktop-nav > button").last();

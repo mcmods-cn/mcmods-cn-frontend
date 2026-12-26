@@ -1,4 +1,5 @@
 import type { Messages } from "./locale-dictionaries.mts";
+import { pluginLoaders } from "./simple-project-facets.mts";
 
 // Every route includes the header and its signed-in menu. Keep the projection
 // server-side so the browser never imports the source dictionary to filter it.
@@ -12,7 +13,10 @@ const recipeLabels = "catalogEditor.applicableVersions catalogEditor.candidates 
 const editing = "catalogEditor resourceEditor assetEditor drafts importReceipt modImportHistory projectAutomation changelog modContent admin.community admin.ai.applyEdits admin.ai.discardEdits admin.ai.discardHelp admin.ai.structuralConflict admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody";
 
 export const messageBundles = {
-  home: "home browse.searchHint communityPosts.categories mods.card.updated",
+  home: [
+    "home browse.searchHint browse.loginToSubmit largeProjects.create.mod communityPosts.categories.tutorial mods.card.updated mods.card.siteDownloads mods.card.favorites servers.online servers.offline servers.tags servers.players servers.modded servers.noSummary interaction.copyAddress interaction.copied",
+    ...pluginLoaders.map(loader => "largeProjects.options." + loader),
+  ].join(" "),
   login: "login apiErrors antiAbuse.challengeDescription contentLanguage minecraftLanguagePicker timezonePicker",
   logs: "logShare apiErrors uploadBatch interaction.continueSearch interaction.matches interaction.deleted interaction.copied",
   tools: "tools apiErrors social.undo interaction.proxy interaction.longDiagram",

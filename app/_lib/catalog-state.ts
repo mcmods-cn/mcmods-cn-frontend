@@ -2,7 +2,8 @@
 
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
 import { usePathname, useSearchParams } from "next/navigation";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { apiRequest } from "./api";
 import { type CatalogSortDirection, normalizeCatalogSortDirection } from "./catalog-sort";
 
 export type CatalogView = "list" | "grid";
@@ -23,6 +24,57 @@ export type CatalogFilterChip = {
 };
 
 export type CatalogParamValue = string | string[] | number | null;
+
+// The URL and the rendered result must describe the same page, including on
+// Back/Forward. A layout-only view change keeps both the request and its cards.
+export function useProjectCatalogPage<T extends { total: number }>({
+  endpoint, paramsKey, filters, locale, ready, token, replaceParams, fallback,
+}: {
+  endpoint: string;
+  paramsKey: string;
+  filters: CatalogPreferences & { page: number };
+  locale?: string;
+  ready: boolean;
+  token: string;
+  replaceParams: (updates: Record<string, CatalogParamValue>, resetPage: boolean, correct: boolean) => void;
+  fallback: string;
+}) {
+  const { page, pageSize, sort, sortDirection } = filters;
+  const params = new URLSearchParams(paramsKey);
+  for (const key of ["view", "page", "size"]) params.delete(key);
+  params.set("sort", sort);
+  params.set("order", sortDirection);
+  params.set("limit", String(pageSize));
+  params.set("offset", String((page - 1) * pageSize));
+  if (locale) params.set("locale", locale);
+  const url = endpoint + "?" + params;
+  const [attempt, setAttempt] = useState(0);
+  const request = useMemo(() => ready ? { url, token, attempt } : null, [ready, url, token, attempt]);
+  const [result, setResult] = useState<{ request: NonNullable<typeof request>; data?: T; error?: string }>();
+
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    apiRequest<T>(request.url, { signal }, request.token).then(data => {
+      if (signal.aborted) return;
+      const lastPage = Math.max(1, Math.ceil(data.total / pageSize));
+      if (page > lastPage) replaceParams({ page: lastPage }, false, true);
+      else setResult({ request, data });
+    }).catch(error => {
+      if (!signal.aborted) setResult({ request, error: error instanceof Error ? error.message : "" });
+    });
+    return () => controller.abort();
+  }, [request, page, pageSize, replaceParams]);
+
+  const current = result?.request === request ? result : undefined;
+  return {
+    data: current?.data,
+    loading: !current,
+    message: current && !current.data ? current.error || fallback : "",
+    retry: () => setAttempt(value => value + 1),
+  };
+}
 
 type CatalogControlOptions<TSort extends string> = {
   preferenceStorageKey: string;

@@ -28,6 +28,7 @@ import {
 } from "../_lib/skin-api";
 import { notifySite } from "../_lib/site-notice";
 import { SkinPreview2D } from "./skin-preview";
+import { useSlidingIndicator } from "./ui/use-sliding-indicator";
 
 const SkinViewerCanvas = dynamic(
   () => import("@/components/minecraft-skin/SkinViewerCanvas").then((module) => module.SkinViewerCanvas),
@@ -85,6 +86,8 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   const [visibility, setVisibility] = useState<SkinVisibility>("private");
   const [changes, setChanges] = useState<Record<string, Changes>>({});
   const [panel, setPanel] = useState("profiles");
+  const tabs = useRef<HTMLElement>(null);
+  useSlidingIndicator(tabs, panel, 3);
   const [sessionError, setSessionError] = useState("");
   const selected = profiles.find(profile => profile.publicId === selectedId) ?? null;
   const saved = profileFields(selected);
@@ -435,7 +438,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
 
   return (
     <fieldset className="grid min-w-0 gap-4" disabled={loading || Boolean(busy)}>
-      <nav className="flex flex-wrap gap-2">
+      <nav className="project-tabs flex flex-wrap gap-2" ref={tabs} aria-label={t("skins.playerProfiles")}>
         {Object.entries({ profiles: "skins.playerProfiles", wardrobe: "skins.wardrobe", launcher: "skins.launcherLogin" }).map(([id, label]) =>
           <button key={id} type="button" className="button-secondary focus-ring" aria-pressed={panel === id} onClick={() => setPanel(id)}>{t(label)}</button>)}
       </nav>

@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { contrast } from "./contrast.mts";
 import type { Page } from "playwright";
 import { ProductionBrowserFixture } from "./fixture.mts";
+import { selectIncompleteTarget } from "./translation-fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
 before(async () => fixture.start());
@@ -69,6 +70,7 @@ test("M-182 M-183 M-184 M-242 M-1372 M-1544 grant selection survives neither a r
     permissionEntries: ["fixture.one", "fixture.two"].map(code => ({ code, allow: true })), permissions: [] });
   let roles = [make("alpha"), make("bravo")];
   const writes: string[] = [];
+  const save = Promise.withResolvers<void>();
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const browser = await fixture.page(async ({ path, method, body }) => {
     if (path === "/api/v1/admin/permissions") {
@@ -78,6 +80,7 @@ test("M-182 M-183 M-184 M-242 M-1372 M-1544 grant selection survives neither a r
     if (path === "/api/v1/admin/roles/alpha") {
       writes.push(method);
       if (method === "PUT") {
+        await save.promise;
         const updated = JSON.parse(body);
         roles[0] = { ...updated, version: 2, permissionEntries: updated.permissionEntries.reverse() };
         return { data: roles[0] };
@@ -108,10 +111,19 @@ test("M-182 M-183 M-184 M-242 M-1372 M-1544 grant selection survives neither a r
     }
     await fits(page);
     await button(page, "Save permission group").click();
-    await page.getByRole("status").filter({ hasText: /saved/i }).first().waitFor();
+    // "Unsaved" also matches /saved/i. Hold the write until we see the pending state.
+    const saved = page.getByRole("status").filter({ hasText: /^Permission group saved$/ });
+    await page.getByRole("status").filter({ hasText: /^Unsaved$/ }).waitFor();
+    assert.equal(await saved.count(), 0);
+    assert(await checkbox.isChecked());
+    assert(await checkbox.isDisabled());
+    save.resolve();
+    await saved.waitFor();
     assert.equal(await page.getByRole("alertdialog").count(), 0);
     assert.deepEqual(writes, ["PUT"]);
     assert.deepEqual(roles[0].permissionEntries.map(entry => entry.code), ["logs.read", "fixture.two", "fixture.one"]);
+    assert.deepEqual(await page.getByRole("checkbox", { name: /^Select (logs|fixture)\./ }).evaluateAll(
+      boxes => boxes.map(box => box.getAttribute("aria-label"))), ["Select logs.read", "Select fixture.two", "Select fixture.one"]);
     assert.equal(await page.locator('input[type=checkbox]:checked').count(), 0);
     page.on("dialog", d => void d.accept());
     await input.fill("unsaved.only");
@@ -123,7 +135,7 @@ test("M-182 M-183 M-184 M-242 M-1372 M-1544 grant selection survives neither a r
     await page.getByRole("button", { name: /alpha/ }).waitFor({ state: "detached" });
     assert.equal(await input.inputValue(), "");
     assert.deepEqual(writes, ["PUT", "DELETE"]);
-  } finally { release.resolve(); await browser.close(); }
+  } finally { save.resolve(); release.resolve(); await browser.close(); }
 });
 
 test("M-185 M-1376 M-1534 mobile users can cancel pending reads and late status writes never reopen A", async () => {
@@ -708,7 +720,7 @@ test("M-1081 M-1378 local translation writes are debounced and candidate scope i
       };
     });
     await go(page, "i18n");
-    await page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Deutsch/ }).click();
+    await selectIncompleteTarget(page, "de-DE", 101);
     const scope = page.getByLabel("Translation scope");
     assert.equal(await scope.inputValue(), "page");
     await page.getByRole("checkbox", { name: "Only missing translations" }).check();

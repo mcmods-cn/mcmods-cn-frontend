@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
+import { messagesWithFallback } from "../_locales/messages-with-fallback.ts";
+import { loadLocaleDictionary, type Messages } from "./locale-dictionaries.mts";
+import { translationCoverage } from "./translation-coverage.mts";
+import { translationProgress } from "./translation-progress.mts";
+import { uiLocaleCodes } from "./ui-locale.mts";
 
-type Messages = { [key: string]: string | Messages };
 const localeFiles = ["en-US", "zh-CN", "zh-TW", "de", "es", "fr", "ja", "ru"];
 
 function flatten(messages: Messages, prefix = ""): Record<string, string> {
@@ -15,22 +19,52 @@ function flatten(messages: Messages, prefix = ""): Record<string, string> {
 
 async function loadDictionary(name: string, own = false): Promise<Messages> {
   const messages = await import(new URL(`../_locales/${name}.ts`, import.meta.url).href);
-  return (own ? messages.ownMessages ?? messages.default : messages.default) as Messages;
+  if (own) assert.ok(messages.ownMessages, `${name}: missing ownMessages export`);
+  return (own ? messages.ownMessages : messages.default) as Messages;
 }
 
 test("explicitly translated technical terms retain their provenance even if fallback text is identical", async () => {
-  const explicit = flatten(await loadDictionary("de", true));
-  const effective = flatten(await loadDictionary("de"));
+  const german = await loadDictionary("de", true);
+  const explicit = flatten(german);
   assert.equal(explicit["mods.detail.downloads.loader"], "Loader");
   assert.equal(explicit["common.copyFailed"], "Kopieren fehlgeschlagen. Kopiere den Text von Hand.");
-  assert.equal(explicit["apiErrors.invalidLanguageTag"], undefined);
-  assert.equal(effective["apiErrors.invalidLanguageTag"], flatten(await loadDictionary("en-US"))["apiErrors.invalidLanguageTag"]);
-  assert.equal(flatten(await loadDictionary("zh-TW"))["apiErrors.invalidLanguageTag"], flatten(await loadDictionary("zh-CN"))["apiErrors.invalidLanguageTag"]);
+  const english = await loadDictionary("en-US");
+  const subset = { mods: german.mods, common: german.common };
+  const effective = flatten(messagesWithFallback(english, subset));
+  assert.equal(flatten(subset)["apiErrors.invalidLanguageTag"], undefined);
+  assert.equal(effective["apiErrors.invalidLanguageTag"], flatten(english)["apiErrors.invalidLanguageTag"]);
+  assert.equal(effective["mods.detail.downloads.loader"], explicit["mods.detail.downloads.loader"]);
+  assert.equal(effective["common.copyFailed"], explicit["common.copyFailed"]);
+  const zhCN = await loadDictionary("zh-CN");
+  const partial = messagesWithFallback(zhCN, { apiErrors: { HTTP_400: "請檢查輸入內容。" } });
+  assert.equal(flatten(partial)["apiErrors.invalidLanguageTag"], flatten(zhCN)["apiErrors.invalidLanguageTag"]);
+  assert.equal(flatten(partial)["apiErrors.HTTP_400"], "請檢查輸入內容。");
+});
+
+test("translated dictionaries own their language errors and preserve verification limits", async () => {
+  const reference = flatten(await loadDictionary("en-US"));
+  for (const [name, languageTagError] of [
+    ["zh-TW", "請為兩項內容語言填寫有效的 BCP-47 語言標籤。"],
+    ["ja", "両方のコンテンツ言語に有効な BCP-47 言語タグを入力してください。"],
+    ["fr", "Saisissez une balise BCP-47 valide pour chacune des deux langues préférées."],
+    ["de", "Gib für beide bevorzugten Sprachen gültige BCP-47-Sprachcodes ein."],
+    ["es", "Introduce etiquetas BCP-47 válidas para los dos idiomas preferidos."],
+    ["ru", "Укажите действительные языковые теги BCP-47 для обоих предпочитаемых языков."],
+  ]) {
+    const own = flatten(await loadDictionary(name, true));
+    assert.deepEqual(Object.keys(own).sort(), Object.keys(reference).sort(), `${name}: explicit keys`);
+    assert.deepEqual(own, flatten(await loadDictionary(name)), `${name}: effective messages`);
+    assert.equal(own["apiErrors.invalidLanguageTag"], languageTagError);
+    assert.deepEqual(own["login.emailCodeSent"].match(/\d+/g), reference["login.emailCodeSent"].match(/\d+/g),
+      `${name}: verification code lifetime`);
+    assert.deepEqual(own["user.transferRecipientPublicIdHint"].match(/\d+/g), reference["user.transferRecipientPublicIdHint"].match(/\d+/g),
+      `${name}: public recipient ID length`);
+  }
 });
 
 function placeholders(message: string) {
-  // This project's runtime uses simple {name} substitutions, not ICU syntax.
-  return [...new Set([...message.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]))].sort();
+  // Preserve repeated substitutions and distinguish single and double braces.
+  return (message.match(/\{\{[^{}]+\}\}|\{[^{}]+\}|%(?:\d+\$)?[sdif]|<\/?[a-zA-Z][^<>]*>/g) ?? []).sort();
 }
 
 test("locale source files parse and have no silently overwritten object keys", async () => {
@@ -56,18 +90,53 @@ test("locale source files parse and have no silently overwritten object keys", a
   }
 });
 
-test("all effective locale keys, nonempty messages and runtime placeholders match English", async () => {
+test("all eight locales own every nonblank key and core flow with matching Chinese and English placeholders", async () => {
+  const zhCN = await loadDictionary("zh-CN");
+  const chinese = flatten(zhCN);
   const english = flatten(await loadDictionary("en-US"));
-  for (const name of localeFiles) {
-    const messages = flatten(await loadDictionary(name));
-    assert.deepEqual(Object.keys(messages).sort(), Object.keys(english).sort(), `${name}: effective key set`);
+  const keys = Object.keys(chinese).sort();
+  assert.deepEqual(keys, Object.keys(english).sort(), "reference key sets");
+  assert.deepEqual([...uiLocaleCodes].sort(), ["de-DE", "en-US", "es-ES", "fr-FR", "ja-JP", "ru-RU", "zh-CN", "zh-TW"]);
+  assert.deepEqual(Object.keys(translationProgress).sort(), [...uiLocaleCodes].sort());
+  for (const locale of uiLocaleCodes) {
+    const { default: effective, ownMessages } = await loadLocaleDictionary(locale);
+    assert.ok(ownMessages, `${locale}: missing ownMessages export`);
+    const coverage = translationCoverage(zhCN, ownMessages);
+    assert.deepEqual(coverage.missing, [], `${locale}: missing or blank messages`);
+    assert.equal(coverage.total, keys.length, locale);
+    assert.equal(coverage.translated, keys.length, locale);
+    assert.equal(coverage.percent, 100, locale);
+    assert.equal(translationProgress[locale], coverage.percent, locale);
+    assert.deepEqual(coverage.flows.map(flow => flow.name).sort(),
+      ["authentication", "confirmation", "navigation", "payment", "upload"]);
+    for (const flow of coverage.flows) {
+      assert.ok(flow.total > 0, `${locale}: empty flow ${flow.name}`);
+      assert.deepEqual(flow.missing, [], `${locale}: ${flow.name}`);
+    }
+    const messages = flatten(ownMessages);
+    assert.deepEqual(Object.keys(messages).sort(), keys, `${locale}: missing or extra keys`);
+    assert.deepEqual(messages, flatten(effective), `${locale}: effective messages must be owned`);
     for (const [key, message] of Object.entries(messages)) {
-      assert.ok(message.trim(), `${name}: ${key} is blank`);
-      assert.deepEqual(placeholders(message), placeholders(english[key]), `${name}: ${key} placeholder mismatch`);
+      assert.ok(message.trim(), `${locale}: ${key} is blank`);
+      const tokens = placeholders(message);
+      assert.deepEqual(tokens, placeholders(chinese[key]), `${locale}: ${key} differs from zh-CN`);
+      assert.deepEqual(tokens, placeholders(english[key]), `${locale}: ${key} differs from en-US`);
     }
   }
 });
 
+test("localized UI copy never falls back to complete English sentences", async () => {
+  // Names like Google Drive and technical labels like Mod ID can legitimately match.
+  const sentences = Object.entries(flatten(await loadDictionary("en-US")))
+    .filter(([, text]) => /\s/.test(text) && /[.!?]$/.test(text));
+  assert.ok(sentences.length > 0);
+  for (const locale of uiLocaleCodes) {
+    if (locale === "en-US") continue;
+    const own = flatten((await loadLocaleDictionary(locale)).ownMessages);
+    const copies = sentences.filter(([key, text]) => own[key]?.trim() === text).map(([key]) => key);
+    assert.deepEqual(copies, [], `${locale}: copied English sentences`);
+  }
+});
 
 test("statically named interface translations exist in the source dictionary", async () => {
   const keys = new Set(Object.keys(flatten(await loadDictionary("en-US"))));

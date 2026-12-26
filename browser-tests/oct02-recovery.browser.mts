@@ -25,10 +25,12 @@ test("OCT02 header submenu is keyboard reachable and notices contain and restore
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/login`);
-    const mods = page.locator('nav[aria-label="Main navigation"] a[href="/mods"] + button');
+    const mods = page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Mods", exact: true });
     await mods.focus();
     await mods.press("ArrowDown");
     await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "menuitem");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("href")), "/mods");
+    await page.keyboard.press("ArrowDown");
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("href")), "/mods-tag");
     await page.keyboard.press("ArrowDown");
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("href")), "/recipe-types");

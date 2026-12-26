@@ -4,8 +4,16 @@ import test from "node:test";
 import {
   mergeSimpleProjectParentFacets,
   normalizeSimpleProjectParentFacetPage,
+  simpleProjectOptionLabel,
   simpleProjectParentFacetPagePath,
 } from "./simple-project-facets.mts";
+
+test("project option labels preserve unrecognized provider values and use translated known codes", () => {
+  const t = (key: string) => key === "largeProjects.options.paper" ? "Paper" : key;
+  assert.equal(simpleProjectOptionLabel("paper", t), "Paper");
+  assert.equal(simpleProjectOptionLabel("Iris", t), "Iris");
+  assert.equal(simpleProjectOptionLabel("futureLoader", t), "futureLoader");
+});
 
 test("parent facet page path carries a bounded cursor and selected URL facts", () => {
   assert.equal(

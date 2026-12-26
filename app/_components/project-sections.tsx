@@ -1,7 +1,8 @@
 "use client";
 
 import { Icon, type IconName } from "./ui/icon";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useSlidingIndicator } from "./ui/use-sliding-indicator";
 import { useI18n } from "../_lib/i18n-provider";
 
 const icons: Record<string, IconName> = {
@@ -20,11 +21,13 @@ export function ProjectSections<T extends string>({ tabs, current, onSelect, pro
 }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
+  const track = useRef<HTMLElement>(null);
+  useSlidingIndicator(track, current, tabs.length);
   const render = (tab: T) => <button type="button" key={tab} data-project-tab={tab}
     aria-current={current === tab ? "page" : undefined}
     className="project-section"
     onClick={() => onSelect(tab)}><Icon name={icons[tab] ?? "file"} size={16} />{t(`${project}.detail.tabs.${tab}`)}</button>;
-  return <nav className="surface flex flex-wrap gap-1 p-1" aria-label={t(`${project}.detail.sections`)}
+  return <nav ref={track} className="project-tabs surface flex flex-wrap gap-1 p-1" aria-label={t(`${project}.detail.sections`)}
     onKeyDown={event => {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const controls = [...event.currentTarget.querySelectorAll("button")].filter(button => button.getClientRects().length);

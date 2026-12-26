@@ -12,6 +12,7 @@ type HeaderNavItem = {
   labelKey: string;
   href: string;
   external?: boolean;
+  alignEnd?: boolean;
   children?: HeaderNavItem[];
 };
 
@@ -20,6 +21,7 @@ export const navItems: HeaderNavItem[] = [
     labelKey: "nav.mods",
     href: "/mods",
     children: [
+      { labelKey: "nav.allMods", href: "/mods" },
       { labelKey: "nav.modsTags", href: "/mods-tag" },
       { labelKey: "nav.recipeTypes", href: "/recipe-types" },
     ],
@@ -43,6 +45,7 @@ export const navItems: HeaderNavItem[] = [
   {
     labelKey: "nav.siteAffairs",
     href: "/site-affairs/about",
+    alignEnd: true,
     children: [
       { labelKey: "nav.aboutSite", href: "/site-affairs/about" },
       { labelKey: "nav.siteChangelogs", href: "/site-affairs/changelogs" },
@@ -60,7 +63,7 @@ function inSection(path: string, item: HeaderNavItem) {
   return isSection(path, item.href) || item.children?.some(child => isSection(path, child.href));
 }
 
-// Measure each whole group (including the split Mods trigger). Off-page items
+// Measure each whole group including its chevron. Off-page items
 // stay measurable for font changes without leaking partial links at the edges.
 export function DesktopNavigation() {
   const { t, locale } = useI18n();
@@ -142,15 +145,15 @@ export function DesktopNavigation() {
 
 function NavigationMenu({ item, path }: { item: HeaderNavItem; path: string }) {
   const { t } = useI18n();
-  const { id, rootProps, triggerProps, open, pin, close } = usePopover();
+  const { id, rootProps, triggerProps, open, pinned, pin, close } = usePopover();
   const links = useRef<HTMLDivElement>(null);
   const requested = useRef<number | null>(null);
-  const split = !item.children!.some(child => child.href === item.href);
 
   function focus(index: number) {
     const items = links.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+    pin();
     if (items?.length && open) items[(index + items.length) % items.length].focus();
-    else { requested.current = index; pin(); }
+    else requested.current = index;
   }
 
   useLayoutEffect(() => {
@@ -161,20 +164,20 @@ function NavigationMenu({ item, path }: { item: HeaderNavItem; path: string }) {
     }
   }, [open]);
 
-  return <div {...rootProps} className="nav-split">
-    {split && <Link className="nav-item" href={item.href} aria-current={path === item.href ? "page" : undefined}
-      onClick={() => close()}>{t(item.labelKey)}</Link>}
+  return <div {...rootProps} className="nav-disclosure">
     <button type="button" {...triggerProps} className="nav-item" aria-haspopup="menu"
-      aria-label={split ? t("site.expandNav", { section: t(item.labelKey) }) : undefined}
-      onClick={() => focus(0)} onKeyDown={event => {
+      onClick={() => {
+        if (pinned) close();
+        else focus(0);
+      }} onKeyDown={event => {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           focus(event.key === "ArrowDown" ? 0 : -1);
         }
       }}>
-      {!split && t(item.labelKey)}<Icon name="down" size={16} />
+      {t(item.labelKey)}<Icon name="down" size={16} />
     </button>
-    <Popover id={id} open={open} className={split ? "nav-menu" : "nav-menu align-end"}>
+    <Popover id={id} open={open} className={item.alignEnd ? "nav-menu align-end" : "nav-menu"}>
       <div ref={links} role="menu" aria-label={t(item.labelKey)} onKeyDown={event => {
         if (event.key === "Tab") {
           // Let native Tab proceed from the trigger in the document's order.

@@ -6,7 +6,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { ProjectShare } from "./project-share";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { type CatalogSortField, normalizeCatalogSortDirection, normalizeCatalogSortField } from "../_lib/catalog-sort";
 import {
@@ -17,10 +16,11 @@ import {
   type CatalogTranslation as Translation,
   type CatalogView,
   useCatalogControls,
+  useProjectCatalogPage,
 } from "../_lib/catalog-state";
 import { useI18n } from "../_lib/i18n-provider";
 import { licenseOptions } from "../_lib/mod-catalog-data";
-import { mergeSimpleProjectParentFacets } from "../_lib/simple-project-facets.mts";
+import { mergeSimpleProjectParentFacets, simpleProjectOptionLabel as optionLabel } from "../_lib/simple-project-facets.mts";
 import {
   loadSimpleProjectParentFacetPage,
   localizedSimpleProject,
@@ -49,7 +49,7 @@ import {
   CatalogSortControl,
 } from "./catalog-list-ui";
 import { CatalogMinecraftVersionFilter } from "./catalog-minecraft-version-filter";
-import { ProjectSubmissionModal } from "./project-submission-modal";
+import { ProjectSubmissionAction } from "./project-submission-modal";
 
 type CatalogFilters = ReturnType<typeof parseFilters>;
 const sortFields: CatalogSortField[] = ["published", "updated", "heat", "views", "relevance", "name"];
@@ -91,21 +91,16 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
   const resultsTopRef = useRef<HTMLElement | null>(null);
   const preferenceStorageKey = `mcmods-${projectType}-catalog-preferences`;
   const expandedStorageKey = `mcmods-${projectType}-filter-groups`;
-  const [items, setItems] = useState<SimpleProjectCard[]>([]);
-  const [backendTotal, setBackendTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
-  const [submissionOpen, setSubmissionOpen] = useState(false);
   const [parentFacetItems, setParentFacetItems] = useState<SimpleProjectParentFacet[]>([]);
   const [parentFacetsCursor, setParentFacetsCursor] = useState("");
   const [parentFacetsHasMore, setParentFacetsHasMore] = useState(false);
   const [parentFacetsLoading, setParentFacetsLoading] = useState(false);
   const [parentFacetsError, setParentFacetsError] = useState("");
   const parentFacetGenerationRef = useRef(0);
-  const listControllerRef = useRef<AbortController | null>(null);
   const {
     paramsKey,
     preferences,
+    preferencesReady,
     expandedGroups,
     mobileFiltersOpen,
     setMobileFiltersOpen,
@@ -133,10 +128,15 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
     () => parseFilters(new URLSearchParams(paramsKey), preferences, config),
     [config, paramsKey, preferences],
   );
+  const { data, loading, message, retry } = useProjectCatalogPage<SimpleProjectList>({
+    endpoint: `/api/v1/content-projects/${projectType}`, paramsKey, filters, locale,
+    ready: ready && preferencesReady, token, replaceParams, fallback: t("largeProjects.catalog.loadFailed"),
+  });
+  const backendTotal = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(backendTotal / filters.pageSize));
   const currentPage = Math.min(filters.page, totalPages);
   const pageStart = (currentPage - 1) * filters.pageSize;
-  const visibleItems = items;
+  const visibleItems = data?.items ?? [];
   const selectedFilterCount = countSelectedFilters(filters);
 
   const parentKey = JSON.stringify([...new Set(filters.parents)].sort());
@@ -176,70 +176,6 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
 
   const options = useMemo(() => catalogFilterOptions(config, parentFacetItems), [config, parentFacetItems]);
 
-  const dataQuery = new URLSearchParams(paramsKey);
-  dataQuery.delete("view");
-  const dataKey = dataQuery.toString();
-  const load = useCallback(async () => {
-    if (!ready) return;
-    listControllerRef.current?.abort();
-    const controller = new AbortController();
-    listControllerRef.current = controller;
-    setLoading(true);
-    let correctedPage = false;
-    try {
-      const requestParams = new URLSearchParams(dataKey);
-      requestParams.delete("page");
-      requestParams.delete("size");
-      requestParams.set("sort", filters.sort);
-      requestParams.set("order", filters.sortDirection);
-      requestParams.set("limit", String(filters.pageSize));
-      requestParams.set("offset", String((filters.page - 1) * filters.pageSize));
-      requestParams.set("locale", locale);
-      const result = await apiRequest<SimpleProjectList>(
-        `/api/v1/content-projects/${projectType}?${requestParams}`,
-        { signal: controller.signal },
-        token,
-      );
-      if (controller.signal.aborted) return;
-      const lastPage = Math.max(1, Math.ceil(result.total / filters.pageSize));
-      if (filters.page > lastPage) {
-        correctedPage = true;
-        replaceParams({ page: lastPage }, false, true);
-        return;
-      }
-      setItems(result.items);
-      setBackendTotal(result.total);
-      setMessage("");
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setItems([]);
-      setBackendTotal(0);
-      setMessage(error instanceof Error ? error.message : t("largeProjects.catalog.loadFailed"));
-    } finally {
-      if (!controller.signal.aborted && !correctedPage) setLoading(false);
-    }
-  }, [
-    filters.page,
-    filters.pageSize,
-    filters.sort,
-    filters.sortDirection,
-    locale,
-    dataKey,
-    replaceParams,
-    projectType,
-    ready,
-    t,
-    token,
-  ]);
-
-  useEffect(() => {
-    const task = window.setTimeout(() => void load(), 0);
-    return () => {
-      window.clearTimeout(task);
-      listControllerRef.current?.abort();
-    };
-  }, [load]);
-
   const chips = buildFilterChips(filters, config, options, t, (key, values) =>
     replaceParams({ [key]: values, ...(key === "version" && values.length < 2 ? { versionMode: null } : {}) }),
   );
@@ -269,11 +205,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <CatalogHero
-        actions={
-          <button className="button-primary focus-ring" type="button" onClick={() => setSubmissionOpen(true)}>
-            + {t("largeProjects.catalog.create")}
-          </button>
-        }
+        actions={<ProjectSubmissionAction projectType={projectType} />}
         description={t(`largeProjects.descriptions.${projectType}`)}
         kicker={t("largeProjects.kicker")}
         title={t(`largeProjects.types.${projectType}`)}
@@ -292,8 +224,9 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
                 <button type="button" className="button-secondary lg:hidden" aria-haspopup="dialog" onClick={() => setMobileFiltersOpen(true)}>
                   {t("largeProjects.catalog.filterButton", { count: selectedFilterCount })}
                 </button>
-                <CatalogResultCount namespace="largeProjects.catalog" query={filters.query} count={backendTotal} />
+                <CatalogResultCount namespace="largeProjects.catalog" query={filters.query} count={loading ? undefined : backendTotal} />
                 <CatalogSortControl
+                  disabled={!preferencesReady}
                   direction={filters.sortDirection}
                   fixedDirection={!!filters.query && filters.sort === "relevance"}
                   field={filters.sort}
@@ -314,7 +247,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
             {message ? (
               <div role="alert" className="surface mt-4 flex items-center justify-between gap-3 p-4">
                 <p className="font-bold text-[var(--red)]">{message}</p>
-                <IconButton icon="refresh" label={t("common.retry")} onClick={() => void load()} />
+                <IconButton icon="refresh" label={t("common.retry")} onClick={retry} />
               </div>
             ) : null}
             {!loading && !message && visibleItems.length > 0 ? (
@@ -382,11 +315,6 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
           {notice}
         </div>
       ) : null}
-      <ProjectSubmissionModal
-        open={submissionOpen}
-        projectType={projectType}
-        onClose={() => setSubmissionOpen(false)}
-      />
     </main>
   );
 }
@@ -929,10 +857,6 @@ function selectorValue(item: SimpleProjectCard, selector: NonNullable<SimpleProj
   if (selector === "resolution") return item.resolution;
   if (selector === "performance") return item.performance;
   return item.mapSize;
-}
-
-function optionLabel(value: string, t: Translation) {
-  return t(`largeProjects.options.${value}`);
 }
 
 function formatDate(value: string, locale: string) {

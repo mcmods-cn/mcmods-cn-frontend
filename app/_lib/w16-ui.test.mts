@@ -16,9 +16,12 @@ import { translationProgress } from "./translation-progress.mts";
 import type { UILocale } from "./ui-locale.mts";
 
 test("all eight dictionaries fit first-load budgets and own every core workflow", async t => {
+  const { ownMessages: reference } = await loadLocaleDictionary("zh-CN");
   for (const locale of Object.keys(translationProgress) as UILocale[]) {
     const { default: messages, ownMessages } = await loadLocaleDictionary(locale);
-    const coverage = translationCoverage(messages, ownMessages ?? messages);
+    const coverage = translationCoverage(reference, ownMessages);
+    assert.equal(coverage.percent, 100, locale);
+    assert.deepEqual(coverage.missing, [], locale);
     assert.equal(translationProgress[locale], coverage.percent, locale);
     for (const { name, total, missing } of coverage.flows) {
       assert(total > 0);
@@ -39,6 +42,50 @@ test("all eight dictionaries fit first-load budgets and own every core workflow"
     assert(readMessage(messages, "logShare.privacyHint"));
     for (const count of [1, 2, 5]) assert(readMessage(messages, selectedFileKey(locale, count)));
     assert(readMessage(projectMessages(messages, "admin"), "admin.ai.discardHelp"));
+  }
+});
+
+test("all locales own menu, auth, admin and typed catalog labels on their routes", async () => {
+  for (const locale of Object.keys(translationProgress) as UILocale[]) {
+    const { default: messages, ownMessages } = await loadLocaleDictionary(locale);
+    const check = (path: string, key: string) => {
+      const value = readMessage(ownMessages, key);
+      assert(value?.trim(), locale + " / " + key);
+      assert.equal(readMessage(projectMessages(messages, bundleForPath(path)), key), value, path + " / " + key);
+      return value;
+    };
+    check("/", "nav.allMods");
+    check("/", "browse.loginToSubmit");
+    for (const key of ["heroTitle", "heroDescription", "searchHint", "creators", "modpacksTitle", "pluginsTitle",
+      "serversTitle", "allServers", "resourcesTitle", "discussionTitle", "discussions", "noServers", "noPlugins", "noModpacks",
+      "noDiscussions", "viewMore", "categories.resourcePacksDesc", "categories.shadersDesc", "categories.mapsDesc",
+      "categories.datapacksDesc"]) check("/", "home." + key);
+    for (const key of ["servers.online", "servers.offline", "servers.players", "servers.tags.survival", "interaction.copyAddress",
+      "interaction.copied", "mods.card.siteDownloads", "mods.card.favorites", "mods.card.updated"]) check("/", key);
+    for (const key of ["editorFlow.cropTitle", "editorFlow.cropShrink", "editorFlow.cropGrow", "editorFlow.cropCenter",
+      "editorFlow.cropReset", "editorFlow.cropPreview", "editorFlow.cropBudget", "resourceEditor.cropDescription",
+      "resourceEditor.cropHint", "resourceEditor.cropTooSmall", "resourceEditor.cropFailed"]) check("/mods/new", key);
+    check("/admin", "adminUI.backHome");
+    for (const key of ["modeLabel", "methodLabel", "passwordLogin", "emailCodeLogin"]) check("/login", "login." + key);
+    for (const key of ["collectors", "directionLabel", "fieldLabel", "directions.desc", "fields.relevance"]) {
+      check("/skins", "catalogSort." + key);
+    }
+    for (const [slug, key] of Object.entries({
+      servers: "servers.addServer", authors: "creators.create", skins: "skins.upload", blueprints: "blueprints.upload",
+      tutorials: "communityPosts.tutorial.create", issues: "communityPosts.issue.create", news: "communityPosts.news.create",
+      discussions: "communityPosts.discussion.create", "mods-tag": "catalogEditor.tagCreate", "recipe-types": "catalogEditor.recipeTypeCreate",
+    })) {
+      check("/" + slug, "browse.loginToSubmit");
+      check("/" + slug, key);
+    }
+    const types = { mods: "mod", modpacks: "modpack", addons: "addon", plugins: "plugin", maps: "map",
+      datapacks: "datapack", shaders: "shader_pack", "resource-packs": "resource_pack" };
+    const actions = Object.entries(types).map(([slug, type]) => {
+      check("/" + slug, "largeProjects.kicker");
+      check("/" + slug, "browse.loginToSubmit");
+      return check("/" + slug, "largeProjects.create." + type);
+    });
+    assert.equal(new Set(actions).size, actions.length, locale);
   }
 });
 
@@ -147,7 +194,7 @@ test("Chinese report types, user vocabulary and separate catalog editor payload"
   assert.deepEqual(reasons(zh), reasons(en));
   assert.doesNotMatch(JSON.stringify(en), /new news/i);
   assert.equal(readMessage(tw, "nav.plugins"), "外掛");
-  assert.match(readMessage(tw, "home.recentTitle")!, /外掛/);
+  assert.match(readMessage(tw, "home.pluginsTitle")!, /外掛/);
   for (const key of ["visibilityUnlisted", "visibilityPrivate"]) {
     assert.equal(readMessage(tw, "skins." + key), readMessage(tw, "assetEditor." + key));
   }

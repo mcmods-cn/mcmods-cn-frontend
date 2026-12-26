@@ -594,7 +594,8 @@ test("OCT02 a late community translation cannot replace a newly selected target 
     await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("fr-FR");
     await page.waitForFunction(() => document.documentElement.lang === "fr-FR");
     assert.match((await oldCancelled).failure()?.errorText ?? "", /ERR_ABORTED/, "Switching the target must cancel the real pending request");
-    await translationAction.click();
+    assert.equal(await translationAction.count(), 0, "the English action must be replaced after switching to French");
+    await page.locator("article > header").getByRole("button", { name: "Traduire dans ma langue principale", exact: true }).click();
     await page.getByRole("heading", { name: "Translated into French", exact: true }).waitFor();
     releaseOld();
     await oldReturned.promise;

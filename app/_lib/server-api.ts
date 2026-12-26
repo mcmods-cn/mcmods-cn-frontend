@@ -48,6 +48,8 @@ export type ServerProbeResult = {
 export type ServerCatalogItem = {
   id: string;
   name: string;
+  edition?: string;
+  address?: string;
   shortDescription: string;
   iconUrl?: string;
   modded: boolean;

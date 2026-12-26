@@ -1,7 +1,7 @@
 import type { UILocale } from "./ui-locale.mts";
 
 export type Messages = { [key: string]: string | Messages };
-export type LocaleDictionary = { default: Messages; ownMessages?: Messages };
+export type LocaleDictionary = { default: Messages; ownMessages: Messages };
 
 const loaders: Record<UILocale, () => Promise<LocaleDictionary>> = {
   "zh-CN": () => import("../_locales/zh-CN.ts"),

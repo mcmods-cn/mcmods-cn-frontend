@@ -29,10 +29,13 @@ export function useTooltip(label: string, description?: string) {
     node.showPopover();
     const position = () => {
       const rect = anchor.getBoundingClientRect();
-      const { width, height } = node.getBoundingClientRect();
+      const { offsetWidth: width, offsetHeight: height } = node;
       const above = rect.bottom + height + 12 > window.innerHeight;
-      node.style.left = Math.max(8, Math.min(rect.left + (rect.width - width) / 2, window.innerWidth - width - 8)) + "px";
+      const left = Math.max(8, Math.min(rect.left + (rect.width - width) / 2, window.innerWidth - width - 8));
+      node.style.left = left + "px";
       node.style.top = Math.max(8, above ? rect.top - height - 6 : rect.bottom + 6) + "px";
+      node.style.transformOrigin = `${rect.left + rect.width / 2 - left}px ${above ? "bottom" : "top"}`;
+      node.dataset.side = above ? "top" : "bottom";
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape" || (event.target === anchor && ["Enter", " "].includes(event.key))) {

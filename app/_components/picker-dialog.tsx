@@ -28,7 +28,7 @@ export function PickerDialog({ onDismiss, dismissOnBackdrop = true, layout = "ce
       const { width, height, offsetTop, offsetLeft } = viewport;
       Object.assign(dialog.style, {
         inset: "auto", top: `${offsetTop + height / 2}px`, left: `${offsetLeft + width / 2}px`,
-        transform: "translate(-50%, -50%)", width: `min(100dvw, ${width - 24}px)`,
+        translate: "-50% -50%", width: `min(100dvw, ${width - 24}px)`,
         maxHeight: `min(100dvh, ${height - 24}px)`,
       });
     }
@@ -40,7 +40,7 @@ export function PickerDialog({ onDismiss, dismissOnBackdrop = true, layout = "ce
       viewport.removeEventListener("scroll", update);
     };
   }, [layout, ref]);
-  return <dialog {...props} ref={ref} className={`${layouts[layout]} ${className}`} onKeyDown={event => {
+  return <dialog {...props} ref={ref} data-layout={layout} className={`${layouts[layout]} ${className}`} onKeyDown={event => {
       keepFocusInDialog(event);
       // Chrome consumes Escape to clear a search input before the dialog sees cancel.
       if (event.key === "Escape" && !event.defaultPrevented && event.target instanceof HTMLInputElement &&

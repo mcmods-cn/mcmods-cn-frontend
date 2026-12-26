@@ -1,5 +1,6 @@
 const en = {
   adminUI: {
+    backHome: "Back to Home",
     sourceOnly: "Only the current language will be published. Other drafts will stay here.",
     templateFields: "Keep the variables in braces.",
     from: "From",
@@ -124,8 +125,8 @@ const en = {
     cropBudget: "Use an image up to 16 MiB and 32 MP with no edge over 16,384 px.",
     cropCenter: "Center selection",
     cropReset: "Reset crop",
-    cropZoomIn: "Zoom in",
-    cropZoomOut: "Zoom out",
+    cropShrink: "Shrink selection",
+    cropGrow: "Enlarge selection",
     cropFirst: "Animated images use the first frame only.",
     cropPreview: "Crop preview",
     cropTitle: "Crop image",
@@ -778,6 +779,7 @@ const en = {
     protocolError: "Invalid review status",
   },
   catalogSort: {
+    collectors: "Collectors",
     fieldLabel: "Sort by",
     directionLabel: "Sort direction",
     fields: {
@@ -1026,6 +1028,7 @@ const en = {
     },
   },
   nav: {
+    allMods: "All Mods",
     mods: "Mods",
     modsTags: "Mod tags",
     recipeTypes: "Recipe methods",
@@ -1099,9 +1102,8 @@ const en = {
   home: {
     title: "Resource navigation",
     searchPlaceholder: "Keywords",
-    heroTitle: "Minecraft library",
+    heroTitle: "Minecraft community hub",
     searchAction: "Search",
-    quickSubmit: "Submit a mod",
     quickPlayground: "Markdown playground",
     siteActivity: "Site activity",
     projectCount: "Collected projects",
@@ -1111,12 +1113,24 @@ const en = {
     quickBrowse: "Quick browse",
     categoryTitle: "Browse categories",
     hotTitle: "Popular mods",
-    recentTitle: "Latest modpacks and plugins",
+    heroDescription: "Find a mod, plan your next world, or join a community server.",
+    searchHint: "Name or keyword…",
+    creators: "Creators",
+    modpacksTitle: "Latest modpacks",
+    pluginsTitle: "Latest plugins",
+    serversTitle: "Popular servers",
+    allServers: "All servers",
+    resourcesTitle: "More resources",
+    discussions: "Discussions",
+    discussionTitle: "Recent discussions",
+    noModpacks: "No modpacks have been published yet.",
+    noPlugins: "No plugins have been published yet.",
+    noServers: "There are no public servers yet.",
+    noDiscussions: "There are no discussions yet.",
     tutorialTitle: "Popular tutorials",
     newsTitle: "Latest news",
     viewMore: "View more",
     noResources: "There are no popular resources to show yet.",
-    noRecent: "There are no newly submitted resources yet.",
     noTutorials: "There are no published tutorials yet.",
     noNews: "There is no published news yet.",
     resourceFallback: "This project does not have a summary yet.",
@@ -1755,12 +1769,12 @@ const en = {
     upload: "Upload image",
     uploading: "Uploading...",
     cropTitle: "Crop a square image",
-    cropDescription: "Drag the selection or use the arrow keys. Hold Shift to move 10 pixels.",
-    cropScale: "Crop area size",
+    cropDescription: "Drag the frame to move it or pull a handle to resize. Use arrows to move, Shift for 10 px, and + or − to resize.",
+    cropScale: "Crop selection",
     cropHint: "Minimum size {size} px. Output {output}.",
     cropTooSmall: "Both source dimensions must be at least {size}px.",
     cropInvalid: "This image cannot be read. Choose a valid image file.",
-    cropFailed: "The image could not be cropped or encoded as PNG. Try again.",
+    cropFailed: "Could not crop or encode this image. Try again.",
     cropConfirm: "Crop and upload",
     processing: "Processing...",
     assetRecords: "Attached file records",
@@ -1913,6 +1927,8 @@ const en = {
     chooseMethod: "Choose how to add this project. Third-party imports fill the same fields as the manual form and can be reviewed before submission.",
   },
   browse: {
+    noProjectFilter: "No project filter selected.",
+    loginToSubmit: "Log In to Submit",
     layerUp: "Layer up",
     layerDown: "Layer down",
     markRead: "Mark as read",
@@ -1932,7 +1948,6 @@ const en = {
     title: "Minecraft Mods",
     total: "{count} mods currently indexed",
     description: "Find, filter, and learn about mods for different Minecraft versions and loaders.",
-    submit: "Add a mod",
     searchPlaceholder: "Name, author, mod ID or keyword…",
     search: "Search",
     filterButton: "Filters ({count})",
@@ -2558,7 +2573,6 @@ const en = {
     adminAccess: "Admin access",
     level: "Level {level}",
     unread: "Message center, {count} unread",
-    expandNav: "Open {section} menu",
     filterSections: "Find a section…",
     defaultLocale: "Default language",
     complete: "Complete",
@@ -2629,7 +2643,6 @@ const en = {
   },
   communityPosts: {
     eyebrow: "Community content",
-    loginToCreate: "Sign in to publish",
     search: "Search titles or content",
     empty: "No matching content yet.",
     translate: "Translate to my primary language",
@@ -3542,6 +3555,8 @@ const en = {
     },
   },
   login: {
+    modeLabel: "Log in or register",
+    methodLabel: "Login method",
     refreshRequired: "Site configuration changed. Refresh this page.",
     invalidCredentials: "Incorrect account or password.",
     invalidCode: "The code is invalid or expired.",
@@ -3594,7 +3609,6 @@ const en = {
     title: "Minecraft Modpacks",
     total: "{count} modpacks",
     description: "Browse modpacks, their mod lists, compatibility, downloads, galleries, and related community content.",
-    submit: "Add modpack",
     searchPlaceholder: "Modpack, author or description…",
     filters: {
       containedMods: "Included mods",
@@ -5112,7 +5126,17 @@ const en = {
     },
   },
   largeProjects: {
-    kicker: "Minecraft project library",
+    kicker: "Minecraft Resource Projects",
+    create: {
+      mod: "Add Mod",
+      modpack: "Add Modpack",
+      plugin: "Add Plugin",
+      addon: "Add Addon",
+      shader_pack: "Add Shader",
+      resource_pack: "Add Resource Pack",
+      map: "Add Map",
+      datapack: "Add Datapack",
+    },
     types: { mod: "Mods", modpack: "Modpacks", plugin: "Plugins", map: "Maps", resource_pack: "Resource packs", shader_pack: "Shader packs", datapack: "Data packs", addon: "Add-on resources" },
     descriptions: {
       plugin: "Browse server and hybrid-platform plugins with multilingual introductions, downloads, gallery and community content.",
@@ -5123,7 +5147,6 @@ const en = {
       addon: "Browse add-ons linked to mods, modpacks, plugins, maps and other large projects.",
     },
     catalog: {
-      create: "Submit project",
       searchPlaceholder: "Search name, introduction or project ID",
       total: "{count} projects",
       resultOne: "{count} project found",
@@ -5486,4 +5509,5 @@ const en = {
   },
 };
 
+export { en as ownMessages };
 export default en;

@@ -26,6 +26,7 @@ import {
   CatalogRadioList,
   CatalogSortControl,
   CatalogHero,
+  CatalogLoginLink,
   CatalogSearch,
 } from "./catalog-list-ui";
 import { CatalogMinecraftVersionFilter } from "./catalog-minecraft-version-filter";
@@ -157,7 +158,7 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
     <CatalogHero kicker={t("communityPosts.eyebrow")} title={t(`communityPosts.${kind}.title`)}
       description={t(`communityPosts.${kind}.description`)}
       actions={canCreate ? <Link className="button-primary" href={`/${communityPostCollection(kind)}/new`}>{t(`communityPosts.${kind}.create`)}</Link>
-        : !user && <Link className="button-secondary" href={`/login?next=/${communityPostCollection(kind)}/new`}>{t("communityPosts.loginToCreate")}</Link>}>
+        : !user && <CatalogLoginLink nextPath={`/${communityPostCollection(kind)}/new`} />}>
       <CatalogSearch help={t("communityPosts.search")} value={queryDraft} onChange={setQueryDraft} onSubmit={submitSearch} />
     </CatalogHero>
     <div className="mx-auto max-w-7xl px-4 py-6">
@@ -222,7 +223,7 @@ function CommunityProjectCatalogFilter({ projectRefs, token, onChange }: { proje
 
   return <ModResourceSelectionField
     buttonLabel={t("communityPosts.fields.selectProjects")}
-    emptyLabel={t("communityPosts.fields.projectsHint")}
+    emptyLabel={t("browse.noProjectFilter")}
     projectTypes={communityProjectTypes}
     token={token}
     value={selectedProjects}

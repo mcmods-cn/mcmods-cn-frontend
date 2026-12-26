@@ -191,7 +191,7 @@ test("M-1092 M-746 M-805 addon view changes retain parent facets, import URL is 
   const { page, close } = await fixture.page(async (req) => {
     if (req.path.endsWith("/facets/parents")) {
       parents++;
-      return { data: { items: [], selectedItems: [], nextCursor: "", hasMore: false } };
+      return { data: { items: [{ key: "mod:parent001", label: "Parent mod" }], selectedItems: [], nextCursor: "", hasMore: false } };
     }
     if (req.path.endsWith("/content-projects/addon")) return { data: { items: [], total: 0 } };
     if (req.path.endsWith("/mod-imports/providers")) {
@@ -205,11 +205,21 @@ test("M-1092 M-746 M-805 addon view changes retain parent facets, import URL is 
   }, mobile);
   try {
     await page.goto(fixture.origin + "/addons");
-    const view = page.locator('main [aria-label="View"]').locator('button[aria-pressed="false"]').first();
-    await view.click();
-    await page.waitForURL(/view=/);
-    assert.equal(parents, 1);
-    await page.getByRole("button", { name: /Submit project/ }).click();
+    const checkParent = async () => {
+      await page.getByRole("button", { name: "Filters (0)", exact: true }).click();
+      const drawer = page.getByRole("dialog");
+      await drawer.getByRole("checkbox", { name: "Parent mod", exact: true }).waitFor();
+      await page.keyboard.press("Escape");
+      await drawer.waitFor({ state: "hidden" });
+      assert.equal(parents, 1);
+    };
+    await checkParent();
+    const views = page.getByRole("group", { name: "View", exact: true });
+    await views.getByRole("button", { name: "Grid", pressed: false }).click();
+    await page.waitForURL(/view=grid/);
+    await views.getByRole("button", { name: "Grid", pressed: true }).waitFor();
+    await checkParent();
+    await page.getByRole("button", { name: "Add Addon", exact: true }).click();
     const dialog = page.getByRole("dialog");
     const provider = dialog.getByRole("button", { name: /Modrinth/ });
     await provider.waitFor();

@@ -1,3 +1,13 @@
+export const pluginLoaders: readonly string[] = [
+  "bukkit", "spigot", "paper", "purpur", "folia", "sponge", "bungeecord", "waterfall", "velocity",
+];
+
+export function simpleProjectOptionLabel(value: string, t: (key: string) => string) {
+  const key = `largeProjects.options.${value}`;
+  const label = t(key);
+  return label === key ? value : label;
+}
+
 export type SimpleProjectParentFacet = { key: string; label: string };
 
 export type SimpleProjectParentFacetPage = {

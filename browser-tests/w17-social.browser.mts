@@ -541,11 +541,15 @@ test("visitor preview filters private characters while a failed showcase leaves 
 
 test("statistics keep cumulative and selected counts distinct and cache visited ranges until refresh", async () => {
   const ranges: string[] = [];
-  const { page, close } = await visit(({ path, url }) => {
+  const refresh = Promise.withResolvers<void>();
+  const { page, close } = await visit(async ({ path, url }) => {
     if (path.endsWith("/statistics")) {
       const range = url.searchParams.get("range")!;
       ranges.push(range);
-      return { data: { range, userId: me, full: true, cumulative: { actionCount: 343 }, selectedRange: { actionCount: range === "7d" ? 72 : 343 },
+      const updating = ranges.length === 4;
+      if (updating) await refresh.promise;
+      const actionCount = range === "7d" ? (updating ? 73 : 72) : range === "30d" ? 186 : 343;
+      return { data: { range, userId: me, full: true, cumulative: { actionCount: 343 }, selectedRange: { actionCount },
         level: { level: 2, experience: 32, experienceInLevel: 2, experienceToNextLevel: 9, lifetimeExperience: 40, progressPercent: 1 },
         contentCreation: [{ contentType: "mod", total: 51, existing: 45, approved: 43, pending: 2, rejected: 0 }], community: {} } };
     }
@@ -556,17 +560,21 @@ test("statistics keep cumulative and selected counts distinct and cache visited 
     const range = page.getByLabel("Time range");
     for (const value of ["7d", "30d", "7d"]) {
       await range.selectOption(value);
-      await page.getByText(value === "7d" ? "72" : "343", { exact: true }).waitFor();
+      await page.getByText(value === "7d" ? "72" : "186", { exact: true }).waitFor();
     }
     assert.deepEqual(ranges, ["all", "7d", "30d"]);
     await page.getByRole("heading", { name: "All-time totals" }).waitFor();
     await page.locator("details summary").filter({ hasText: "51" }).click();
     await page.locator("details[open]").getByText("43", { exact: true }).waitFor();
     await fits(page);
-    await page.locator("main").getByRole("button", { name: "Refresh", exact: true }).click();
-    await page.waitForFunction(() => !document.querySelector("main button:disabled"));
+    const action = page.locator("main").getByRole("button", { name: "Refresh", exact: true });
+    await action.click();
+    await action.and(page.locator(":disabled")).waitFor();
+    refresh.resolve();
+    await page.getByText("73", { exact: true }).waitFor();
+    assert(await action.isEnabled());
     assert.deepEqual(ranges, ["all", "7d", "30d", "7d"]);
-  } finally { await close(); }
+  } finally { refresh.resolve(); await close(); }
 });
 
 test("transfers lock fields, keep loaded history, refresh only money and show editable heat targets", async () => {

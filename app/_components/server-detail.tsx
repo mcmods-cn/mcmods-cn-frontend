@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { IconButton } from "./ui/icon-button";
+import { ServerAddress } from "./server-address";
 import Link from "next/link";
 import { PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -109,7 +110,7 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
               {record.modded ? <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-black text-[var(--accent)]">{record.loader || t("servers.modded")}</span> : null}
             </div>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{record.shortDescription || t("servers.noSummary")}</p>
-            <ServerAddress address={record.address} />
+            <div className="mt-2"><ServerAddress key={record.id} id={record.id} address={record.address} /></div>
           </div>
           <div>
             {published && <><ProjectFollowButton publicId={record.id} />
@@ -197,19 +198,6 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
       ) : null}
     </main>
   );
-}
-
-function ServerAddress({ address }: { address: string }) {
-  const { t } = useI18n();
-  const [result, setResult] = useState("");
-  return <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-    <code className="select-all">{address}</code>
-    <IconButton icon="copy" label={t("interaction.copyAddress")} onClick={async () => {
-      try { await navigator.clipboard.writeText(address); setResult(t("interaction.copied")); }
-      catch { setResult(t("common.copyFailed")); }
-    }} />
-    <span role="status">{result}</span>
-  </div>;
 }
 
 function ServerModIcon({ src }: { src?: string }) {

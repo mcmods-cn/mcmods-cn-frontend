@@ -14,7 +14,7 @@ export function assertPublic(bytes, sentinels = []) {
 
 export function checkRendering(prerender, actions, key) {
   for (const [path, route] of Object.entries(prerender.routes)) {
-    if (!["/_global-error", "/robots.txt", "/sitemap.xml", "/favicon.ico"].includes(path) || typeof route.initialRevalidateSeconds === "number") {
+    if (!["/_global-error", "/robots.txt", "/sitemap.xml", "/icon.svg"].includes(path) || typeof route.initialRevalidateSeconds === "number") {
       throw new Error("Unexpected prerender or ISR without shared cache and tag invalidation");
     }
   }

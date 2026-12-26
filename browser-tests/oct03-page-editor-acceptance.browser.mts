@@ -217,10 +217,11 @@ test("FP021 FP059 draw.io accepts only the current iframe and maps the actual UI
     assert((await editor.inputValue()).includes(xml));
     await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("ja-JP");
     await page.waitForFunction(() => document.documentElement.lang === "ja-JP");
-    await page.getByRole("button", { name: /draw.io.*|.*draw.io/ }).first().click();
-    const localizedFrame = page.locator('iframe[title="draw.io visual editor"]');
+    await page.getByRole("button", { name: "draw.io の図を編集・挿入", exact: true }).click();
+    const localizedFrame = page.locator('iframe[title="draw.io ビジュアルエディター"]');
+    assert.equal(await frame.count(), 0);
     assert.equal(await localizedFrame.count(), 0);
-    await page.locator("dialog button.button-primary").click();
+    await page.getByRole("dialog").getByRole("button", { name: "同意してエディターを開く", exact: true }).click();
     await localizedFrame.waitFor();
     assert.equal(new URL((await localizedFrame.getAttribute("src"))!).searchParams.get("lang"), "ja");
   } finally { await browser.close(); }

@@ -1,6 +1,7 @@
 "use client";
 
 import type { CatalogView, CatalogFilterChip } from "../_lib/catalog-state";
+import { loginReturnHref } from "../_lib/navigation";
 import { Icon } from "./ui/icon";
 import { IconButton, IconLink } from "./ui/icon-button";
 import Link from "next/link";
@@ -88,10 +89,11 @@ export function CatalogChips({ chips, reset }: { chips: CatalogFilterChip[]; res
 
 export function CatalogResultCount({ namespace, count, query }: {
   namespace: "mods" | "modpacks" | "largeProjects.catalog" | "servers";
-  count: number;
+  count: number | undefined;
   query: string;
 }) {
   const { t } = useI18n();
+  if (count === undefined) return <h2 aria-busy="true">{t("common.loading")}</h2>;
   const key = namespace === "servers"
     ? (query ? "queryLoadedResults" : "loadedResults")
     : (query ? "queryResults" : "results");
@@ -124,30 +126,33 @@ export function CatalogSortControl({
   const { t } = useI18n();
   return (
     <div className={`catalog-sort ${className}`}>
-      <label className="sort-option">
-        <Select
-          name="sort" aria-label={t("catalogSort.fieldLabel")}
-          className="sort-select"
-          disabled={disabled}
-          value={field}
-          onChange={(event) => onFieldChange(event.target.value as CatalogSortField)}
-        >
-          {fields.map((item) => <option key={item} value={item}>{labels?.[item] ?? t(`catalogSort.fields.${item}`)}</option>)}
-        </Select>
-      </label>
-      <label className="sort-option">
-        <Select
-          name="order" aria-label={t("catalogSort.directionLabel")}
-          disabled={disabled || fixedDirection}
-          className="sort-select"
-          value={direction}
-          onChange={(event) => onDirectionChange(event.target.value as CatalogSortDirection)}
-        >
-          {(["desc", "asc"] as const).map((item) => <option key={item} value={item}>{t(`catalogSort.directions.${item}`)}</option>)}
-        </Select>
-      </label>
+      <Select
+        name="sort" aria-label={t("catalogSort.fieldLabel")}
+        className="sort-select"
+        disabled={disabled}
+        value={field}
+        onChange={(event) => onFieldChange(event.target.value as CatalogSortField)}
+      >
+        {fields.map(item => <option key={item} value={item}>{labels?.[item] ?? t(`catalogSort.fields.${item}`)}</option>)}
+      </Select>
+      <Select
+        name="order" aria-label={t("catalogSort.directionLabel")}
+        disabled={disabled || fixedDirection}
+        className="sort-select"
+        value={direction}
+        onChange={(event) => onDirectionChange(event.target.value as CatalogSortDirection)}
+      >
+        {(["desc", "asc"] as const).map((item) => <option key={item} value={item}>{t(`catalogSort.directions.${item}`)}</option>)}
+      </Select>
     </div>
   );
+}
+
+export function CatalogLoginLink({ nextPath }: { nextPath: string }) {
+  const { t } = useI18n();
+  return <Link className="button-primary" href={loginReturnHref(nextPath, null, "")}>
+    {t("browse.loginToSubmit")}
+  </Link>;
 }
 
 export function CatalogHero({
@@ -158,7 +163,7 @@ export function CatalogHero({
   actions,
   children,
 }: {
-  kicker?: React.ReactNode;
+  kicker: string;
   title: React.ReactNode;
   total?: React.ReactNode;
   description: React.ReactNode;
@@ -170,7 +175,7 @@ export function CatalogHero({
       <div className="mx-auto max-w-7xl px-4 py-6 lg:py-8">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            {kicker && <p className="mb-1 text-sm font-bold text-[var(--accent)]">{kicker}</p>}
+            <p className="mb-1 text-sm font-bold text-[var(--accent)]">{kicker}</p>
             <h1 className="font-bold">{title}</h1>
             {total ? <p className="mt-2 text-sm font-semibold text-[var(--muted)]">{total}</p> : null}
             <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{description}</p>

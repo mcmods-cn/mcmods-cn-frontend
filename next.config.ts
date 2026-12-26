@@ -21,6 +21,9 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/site-logo": ["./node_modules/@img/sharp-*/lib/**/*", "./node_modules/@img/sharp-*/versions.json"],
   },
+  async redirects() {
+    return [{ source: "/favicon.ico", destination: "/favicon.svg", permanent: true }];
+  },
   async headers() {
     const securityHeaders = [
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

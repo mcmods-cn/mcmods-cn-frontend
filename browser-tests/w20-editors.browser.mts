@@ -920,7 +920,7 @@ test("M-361 mod catalog refuses a manual create flow for edit-only users and res
   }, mobile);
   try {
     await page.goto(fixture.origin + "/mods");
-    const open = page.getByRole("button", { name: "Add a mod" });
+    const open = page.getByRole("button", { name: "Add Mod", exact: true });
     await open.click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText(/administrator for project.create/).waitFor();
@@ -1376,7 +1376,7 @@ test("W05 one introduction and one outer halo, selection and draft survive local
   } finally { await close(); }
 });
 
-for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${dpr}`, async () => {
+for (const dpr of [1, 1.5, 3]) test(`F07 W05 real WebP, PNG and JPEG crops at DPR ${dpr}`, async () => {
   const origin = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api.example.test";
   let written: Buffer | undefined;
   let receipts = 0;
@@ -1399,7 +1399,8 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
     }
     if (req.path === "/fixture-preview") return { contentType: "image/png", bytes: written };
     return common(req);
-  }, { ...(dpr === 3 ? mobile : { viewport: { width: dpr === 1 ? 1440 : 1280, height: 900 } }), deviceScaleFactor: dpr });
+  }, { ...(dpr === 3 ? mobile : { viewport: { width: dpr === 1 ? 1440 : 1280, height: dpr === 1 ? 900 : 800 } }),
+    deviceScaleFactor: dpr, colorScheme: dpr === 1 ? "light" : "dark", reducedMotion: dpr === 3 ? "reduce" : "no-preference" });
   page.on("request", request => {
     if (request.method() === "PUT" && request.url().endsWith("/fixture-put")) written = request.postDataBuffer() ?? undefined;
   });
@@ -1424,6 +1425,8 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
     const png = await source.clone().png().toBuffer();
     for (const [name, buffer] of [
       ["alpha.webp", await source.clone().webp().toBuffer()],
+      ["opaque.webp", await source.clone().removeAlpha().webp().toBuffer()],
+      ["lossless.webp", await source.clone().webp({ lossless: true }).toBuffer()],
       ["first.webp", await animation.webp({ delay: [60, 60], lossless: true }).toBuffer()],
       ["alpha.png", png],
       ["opaque.jpeg", await source.clone().jpeg().toBuffer()],
@@ -1432,7 +1435,52 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
       await field.locator("button").first().click();
       await (await chooser).setFiles({ name, mimeType: "image/" + name.split(".")[1], buffer });
       await canvas.waitFor();
-      await dialog.locator("input[type=range]").press("PageDown");
+      const frame = dialog.locator(".crop-frame");
+      const handle = frame.locator('[data-handle="nw"]');
+      await handle.waitFor();
+      await dialog.evaluate(async el => Promise.all(el.getAnimations().map(a => a.finished)));
+      if (name === "alpha.webp") {
+        if (dpr === 3) {
+          await fits(page);
+          assert.equal(await dialog.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+        }
+        for (const target of [dialog.locator("h2"), dialog.locator("output"), dialog.locator("footer .button-primary")]) {
+          const sample = await contrast(target);
+          assert.equal(sample.computedTheme, dpr === 1 ? "light" : "dark");
+          assert(sample.ratio >= 4.5, JSON.stringify(sample));
+        }
+      }
+      assert.equal(await dialog.locator("input[type=range]").count(), 0);
+      assert.equal(await frame.locator(".crop-handle:visible").count(), 8);
+      const corner = (await handle.boundingBox())!;
+      assert(corner.width >= (dpr === 3 ? 44 : 28) && corner.height >= (dpr === 3 ? 44 : 28));
+      const before = (await frame.boundingBox())!;
+      const preview = () => dialog.locator(".crop-tools canvas").evaluate(c => (c as HTMLCanvasElement).toDataURL());
+      const initial = await preview();
+      const start = { x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 };
+      const end = { x: start.x + 18, y: start.y + 18 };
+      if (dpr === 3) {
+        const session = await page.context().newCDPSession(page);
+        await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [end] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await session.detach();
+      } else {
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(end.x, end.y, { steps: 6 });
+        await page.mouse.up();
+      }
+      await page.waitForFunction(width => document.querySelector(".crop-frame")!.getBoundingClientRect().width < width - 15, before.width);
+      const resized = (await frame.boundingBox())!;
+      assert(Math.abs(resized.width - resized.height) < .1 && Math.abs(before.x + before.width - resized.x - resized.width) < .2);
+      assert.notEqual(await preview(), initial);
+      await dialog.getByRole("button", { name: "Reset crop" }).click();
+      assert.equal(await preview(), initial);
+      await canvas.press("-");
+      await canvas.press("-");
+      await canvas.press("+");
+      await canvas.press("-");
       await canvas.scrollIntoViewIfNeeded();
       const rect = (await canvas.boundingBox())!;
       const x = rect.x + rect.width / 2;
@@ -1442,9 +1490,18 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
       await page.mouse.move(x + 6, y + 3, { steps: 4 });
       await page.mouse.up();
       await canvas.press("Shift+ArrowRight");
-      const [left, top, percent] = (await dialog.locator("output").innerText()).match(/\d+/g)!.map(Number);
-      const side = 320 * percent / 100;
-      assert(left > (640 - side) / 2 && top > 0 && percent < 100);
+      const selection = async () => (await dialog.locator("output").innerText()).match(/\d+/g)!.map(Number);
+      const [left, top, percent, movedSide] = await selection();
+      assert(left > (640 - movedSide) / 2 && top > 0 && percent < 100);
+      // Leave this resize in the exported image. The opposite corner must stay fixed.
+      const se = (await frame.locator('[data-handle="se"]').boundingBox())!;
+      await page.mouse.move(se.x + se.width / 2, se.y + se.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(se.x + se.width / 2 - 16, se.y + se.height / 2 - 16, { steps: 4 });
+      await page.mouse.up();
+      const [finalX, finalY, , side, height] = await selection();
+      assert.deepEqual([finalX, finalY, height], [left, top, side]);
+      assert(side < movedSide, name);
       const check = await canvas.evaluate(element => {
         const c = element as HTMLCanvasElement;
         return [c.width, Math.round(c.clientWidth * devicePixelRatio), getComputedStyle(c.parentElement!).outlineWidth,
@@ -1452,21 +1509,28 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
       });
       assert.equal(check[0], check[1]);
       assert.equal(check[2], "2px");
-      if (!name.endsWith("jpeg")) assert.equal(check[3], 0);
+      if (!name.startsWith("opaque")) assert.equal(check[3], 0);
+      if (name === "alpha.webp" && process.env.P2_SCREENSHOTS) {
+        await dialog.screenshot({ path: process.env.P2_SCREENSHOTS + "/crop-" + dpr + ".png", scale: "css" });
+      }
       const complete = page.waitForResponse(response => response.url().endsWith("/oss/uploads/complete"));
       await dialog.locator("footer .button-primary").click();
       await complete;
       await field.getByText("Uploaded to this site").waitFor();
       assert(written);
+      assert.equal((await sharp(written).metadata()).format, "png");
       const { data, info } = await sharp(written).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       assert.deepEqual([info.width, info.height], [128, 128]);
-      if (!name.endsWith("jpeg")) {
+      if (!name.startsWith("opaque")) {
         assert.equal(data[4 * (64 * 128 + 64) + 3], 0);
         assert(data.some((alpha, k) => k % 4 === 3 && alpha > 120 && alpha < 136));
       }
       const sample = (16 * 128 + 16) * 4;
       assert(Math.abs(data[sample] - 255 * (left + 16.5 / 128 * side) / 640) < 5);
       assert(Math.abs(data[sample + 1] - 255 * (top + 16.5 / 128 * side) / 320) < 5);
+      const bottom = data[4 * (112 * 128 + 112) + 1];
+      const expected = (size: number) => 255 * (top + 112.5 / 128 * size) / 320;
+      assert(Math.abs(bottom - expected(side)) < 5 && Math.abs(bottom - expected(movedSide)) > 5, name);
     }
     for (const buffer of [Buffer.from("broken"), await source.clone().resize(64, 64).png().toBuffer()]) {
       await input.setInputFiles({ name: "same.png", mimeType: "image/png", buffer });
@@ -1480,7 +1544,7 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
     await input.setInputFiles({ name: "same.png", mimeType: "image/png", buffer: png });
     await dialog.locator("footer .button-primary").click();
     await field.getByText("Uploaded to this site").waitFor();
-    assert.equal(receipts, 4);
+    assert.equal(receipts, 6);
     assert.equal(await field.getByRole("alert").count(), 0);
   } finally { await close(); }
 });
