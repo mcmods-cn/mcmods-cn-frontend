@@ -1399,7 +1399,8 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
     }
     if (req.path === "/fixture-preview") return { contentType: "image/png", bytes: written };
     return common(req);
-  }, { ...(dpr === 3 ? mobile : { viewport: { width: dpr === 1 ? 1440 : 1280, height: 900 } }), deviceScaleFactor: dpr });
+  }, { ...(dpr === 3 ? mobile : { viewport: { width: dpr === 1 ? 1440 : 1280, height: dpr === 1 ? 900 : 800 } }),
+    deviceScaleFactor: dpr, colorScheme: dpr === 1 ? "light" : "dark", reducedMotion: dpr === 3 ? "reduce" : "no-preference" });
   page.on("request", request => {
     if (request.method() === "PUT" && request.url().endsWith("/fixture-put")) written = request.postDataBuffer() ?? undefined;
   });
@@ -1424,6 +1425,8 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
     const png = await source.clone().png().toBuffer();
     for (const [name, buffer] of [
       ["alpha.webp", await source.clone().webp().toBuffer()],
+      ["opaque.webp", await source.clone().removeAlpha().webp().toBuffer()],
+      ["lossless.webp", await source.clone().webp({ lossless: true }).toBuffer()],
       ["first.webp", await animation.webp({ delay: [60, 60], lossless: true }).toBuffer()],
       ["alpha.png", png],
       ["opaque.jpeg", await source.clone().jpeg().toBuffer()],
@@ -1432,7 +1435,52 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
       await field.locator("button").first().click();
       await (await chooser).setFiles({ name, mimeType: "image/" + name.split(".")[1], buffer });
       await canvas.waitFor();
-      await dialog.locator("input[type=range]").press("PageDown");
+      const frame = dialog.locator(".crop-frame");
+      const handle = frame.locator('[data-handle="nw"]');
+      await handle.waitFor();
+      await dialog.evaluate(async el => Promise.all(el.getAnimations().map(a => a.finished)));
+      if (name === "alpha.webp") {
+        if (dpr === 3) {
+          await fits(page);
+          assert.equal(await dialog.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+        }
+        for (const target of [dialog.locator("h2"), dialog.locator("output"), dialog.locator("footer .button-primary")]) {
+          const sample = await contrast(target);
+          assert.equal(sample.computedTheme, dpr === 1 ? "light" : "dark");
+          assert(sample.ratio >= 4.5, JSON.stringify(sample));
+        }
+      }
+      assert.equal(await dialog.locator("input[type=range]").count(), 0);
+      assert.equal(await frame.locator(".crop-handle:visible").count(), 8);
+      const corner = (await handle.boundingBox())!;
+      assert(corner.width >= (dpr === 3 ? 44 : 28) && corner.height >= (dpr === 3 ? 44 : 28));
+      const before = (await frame.boundingBox())!;
+      const preview = () => dialog.locator(".crop-tools canvas").evaluate(c => (c as HTMLCanvasElement).toDataURL());
+      const initial = await preview();
+      const start = { x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 };
+      const end = { x: start.x + 18, y: start.y + 18 };
+      if (dpr === 3) {
+        const session = await page.context().newCDPSession(page);
+        await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [end] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await session.detach();
+      } else {
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(end.x, end.y, { steps: 6 });
+        await page.mouse.up();
+      }
+      await page.waitForFunction(width => document.querySelector(".crop-frame")!.getBoundingClientRect().width < width - 15, before.width);
+      const resized = (await frame.boundingBox())!;
+      assert(Math.abs(resized.width - resized.height) < .1 && Math.abs(before.x + before.width - resized.x - resized.width) < .2);
+      assert.notEqual(await preview(), initial);
+      await dialog.getByRole("button", { name: "Reset crop" }).click();
+      assert.equal(await preview(), initial);
+      await canvas.press("-");
+      await canvas.press("-");
+      await canvas.press("+");
+      await canvas.press("-");
       await canvas.scrollIntoViewIfNeeded();
       const rect = (await canvas.boundingBox())!;
       const x = rect.x + rect.width / 2;
@@ -1452,7 +1500,10 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
       });
       assert.equal(check[0], check[1]);
       assert.equal(check[2], "2px");
-      if (!name.endsWith("jpeg")) assert.equal(check[3], 0);
+      if (!name.startsWith("opaque")) assert.equal(check[3], 0);
+      if (name === "alpha.webp" && process.env.P2_SCREENSHOTS) {
+        await dialog.screenshot({ path: process.env.P2_SCREENSHOTS + "/crop-" + dpr + ".png", scale: "css" });
+      }
       const complete = page.waitForResponse(response => response.url().endsWith("/oss/uploads/complete"));
       await dialog.locator("footer .button-primary").click();
       await complete;
@@ -1460,7 +1511,7 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
       assert(written);
       const { data, info } = await sharp(written).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       assert.deepEqual([info.width, info.height], [128, 128]);
-      if (!name.endsWith("jpeg")) {
+      if (!name.startsWith("opaque")) {
         assert.equal(data[4 * (64 * 128 + 64) + 3], 0);
         assert(data.some((alpha, k) => k % 4 === 3 && alpha > 120 && alpha < 136));
       }
@@ -1480,7 +1531,7 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
     await input.setInputFiles({ name: "same.png", mimeType: "image/png", buffer: png });
     await dialog.locator("footer .button-primary").click();
     await field.getByText("Uploaded to this site").waitFor();
-    assert.equal(receipts, 4);
+    assert.equal(receipts, 6);
     assert.equal(await field.getByRole("alert").count(), 0);
   } finally { await close(); }
 });

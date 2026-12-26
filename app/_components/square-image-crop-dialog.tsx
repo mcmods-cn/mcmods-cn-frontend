@@ -4,14 +4,16 @@ import { AspectImageCropDialog } from "./aspect-image-crop-dialog";
 
 export type SquareCropOutput = { files: Map<number, File>; previewUrl: string };
 
-export function SquareImageCropDialog({ file, minimumSize, outputSizes, onCancel, onConfirm }: {
+export function SquareImageCropDialog({ file, allowGif, minimumSize, outputSizes, onCancel, onConfirm }: {
   file?: File;
+  allowGif?: boolean;
   minimumSize: number;
   outputSizes: number[];
   onCancel: () => void;
   onConfirm: (output: SquareCropOutput) => void;
 }) {
   return <AspectImageCropDialog
+    allowGif={allowGif}
     aspectHeight={1}
     aspectWidth={1}
     file={file}

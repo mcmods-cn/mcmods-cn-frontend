@@ -55,7 +55,9 @@ test("FP012 content-language selections survive a UI language switch and save th
     assert.deepEqual(saves, [{ primaryLocale: "fr-FR", secondaryLocale: "ja-JP" }]);
     await page.setViewportSize({ width: 390, height: 844 });
     const navigation = page.getByRole("navigation").filter({ has: page.getByRole("link", { name: "用户设置", exact: true }) });
-    await navigation.waitFor();
+    // ResizeObserver mounts the paging controls when the desktop row becomes
+    // scrollable. Measure the phone track after those controls take their space.
+    await navigation.getByRole("button").first().waitFor();
     assert.equal(await navigation.locator('a[aria-current="page"]').innerText(), "用户设置");
     const layout = await navigation.locator(".section-track").evaluate(nav => ({
       width: nav.clientWidth,
@@ -72,7 +74,7 @@ test("FP012 content-language selections survive a UI language switch and save th
         return range.getClientRects().length === 1;
       }),
     }));
-    assert(layout.pageFits && layout.content > layout.width && layout.selectedInView && layout.singleLine);
+    assert(layout.pageFits && layout.content > layout.width && layout.selectedInView && layout.singleLine, JSON.stringify(layout));
   } finally { await browser.close(); }
 });
 

@@ -2,6 +2,7 @@
 
 import { Children, type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { IconButton } from "./icon-button";
+import { useSlidingIndicator } from "./use-sliding-indicator";
 
 type Props = {
   label: string;
@@ -15,7 +16,9 @@ type Props = {
 // navigation, including keyboard focus, touch scrolling and new tabs.
 export function SectionNav({ label, previous, next, active, children }: Props) {
   const track = useRef<HTMLDivElement>(null);
+  useSlidingIndicator(track, active, Children.count(children));
   const [edges, setEdges] = useState({ start: true, end: true });
+  const overflow = !edges.start || !edges.end;
 
   function measure() {
     const row = track.current;
@@ -31,21 +34,23 @@ export function SectionNav({ label, previous, next, active, children }: Props) {
     function align() {
       if (!row?.clientWidth) return;
       const selected = row.querySelector<HTMLElement>('[aria-current="page"], [aria-pressed="true"]');
-      if (selected) row.scrollLeft = selected.offsetLeft - 4;
+      if (selected && (selected.offsetLeft < row.scrollLeft + 4 ||
+        selected.offsetLeft + selected.offsetWidth > row.scrollLeft + row.clientWidth - 4)) {
+        row.scrollLeft = selected.offsetLeft - 4;
+      }
       measure();
     }
     align();
     const observer = new ResizeObserver(align);
     observer.observe(row);
     return () => observer.disconnect();
-  }, [active, label]);
+  }, [active, label, overflow]);
 
   function step(direction: number) {
     const row = track.current;
     if (row) row.scrollLeft += direction * row.clientWidth;
   }
 
-  const overflow = !edges.start || !edges.end;
   return <nav aria-label={label} className="section-nav">
     {overflow && <IconButton icon="left" label={previous} disabled={edges.start} onClick={() => step(-1)} />}
     <div ref={track} className="section-track" style={{ "--item-count": Children.count(children) } as CSSProperties}

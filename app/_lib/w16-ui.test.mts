@@ -53,6 +53,15 @@ test("all locales own menu, auth, admin and typed catalog labels on their routes
     };
     check("/", "nav.allMods");
     check("/", "browse.loginToSubmit");
+    for (const key of ["heroTitle", "heroDescription", "searchHint", "creators", "modpacksTitle", "pluginsTitle",
+      "serversTitle", "allServers", "resourcesTitle", "discussionTitle", "discussions", "noServers", "noPlugins", "noModpacks",
+      "noDiscussions", "viewMore", "categories.resourcePacksDesc", "categories.shadersDesc", "categories.mapsDesc",
+      "categories.datapacksDesc"]) check("/", "home." + key);
+    for (const key of ["servers.online", "servers.offline", "servers.players", "servers.tags.survival", "interaction.copyAddress",
+      "interaction.copied", "mods.card.siteDownloads", "mods.card.favorites", "mods.card.updated"]) check("/", key);
+    for (const key of ["editorFlow.cropTitle", "editorFlow.cropShrink", "editorFlow.cropGrow", "editorFlow.cropCenter",
+      "editorFlow.cropReset", "editorFlow.cropPreview", "editorFlow.cropBudget", "resourceEditor.cropDescription",
+      "resourceEditor.cropHint", "resourceEditor.cropTooSmall", "resourceEditor.cropFailed"]) check("/mods/new", key);
     check("/admin", "adminUI.backHome");
     for (const key of ["modeLabel", "methodLabel", "passwordLogin", "emailCodeLogin"]) check("/login", "login." + key);
     for (const key of ["collectors", "directionLabel", "fieldLabel", "directions.desc", "fields.relevance"]) {
@@ -182,7 +191,7 @@ test("Chinese report types, user vocabulary and separate catalog editor payload"
   assert.deepEqual(reasons(zh), reasons(en));
   assert.doesNotMatch(JSON.stringify(en), /new news/i);
   assert.equal(readMessage(tw, "nav.plugins"), "外掛");
-  assert.match(readMessage(tw, "home.recentTitle")!, /外掛/);
+  assert.match(readMessage(tw, "home.pluginsTitle")!, /外掛/);
   for (const key of ["visibilityUnlisted", "visibilityPrivate"]) {
     assert.equal(readMessage(tw, "skins." + key), readMessage(tw, "assetEditor." + key));
   }

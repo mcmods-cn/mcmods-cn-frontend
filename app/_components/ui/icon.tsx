@@ -1,5 +1,11 @@
 // One adapter for the owned 24-unit stroke set. Use the control's accessible name.
 const paths = {
+  layers: "m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
+  plug: "m14 4 6 6M16 6l4-4M18 8l4-4M9 7l8 8M7 9l-2 2a5.66 5.66 0 0 0 8 8l2-2M4 20l-2 2m7-11 3-3m1 7 3-3",
+  map: "m3 5 6-3 6 3 6-3v17l-6 3-6-3-6 3ZM9 2v17M15 5v17",
+  server: "M3 3h18v7H3ZM3 14h18v7H3ZM6.5 6.5h.5m-.5 11h.5",
+  arrowRight: "M4 12h16m-6-6 6 6-6 6",
+  flame: "M12 2c2 6-6 7-3 12 1-3 4-3 6-7 3 3 5 5 5 8a8 8 0 0 1-16 0C4 9 9 6 12 2Z",
   quote: "M4 11h6v5a5 5 0 0 1-5 5m-1-10V5h6v6M15 11h6v5a5 5 0 0 1-5 5m-1-10V5h6v6",
   orderedList: "M10 6h11M10 12h11M10 18h11M3 4h1v5m-1 0h2m-2 6a1.5 1.5 0 1 1 3 0l-3 4h3",
   codeBlock: "M8 3H6a2 2 0 0 0-2 2v5l-2 2 2 2v5a2 2 0 0 0 2 2h2m8-18h2a2 2 0 0 1 2 2v5l2 2-2 2v5a2 2 0 0 1-2 2h-2",

@@ -1,5 +1,48 @@
 export const maxCropBytes = 16 * 1024 * 1024;
 
+export type ImageSize = { width: number; height: number };
+export type Crop = ImageSize & { x: number; y: number };
+export const cropHandles = ["nw", "ne", "sw", "se", "n", "s", "w", "e"] as const;
+export type CropHandle = typeof cropHandles[number];
+export type CropBounds = ImageSize & { ratio: number; minWidth: number };
+
+function clamp(value: number, max: number) {
+  return Math.max(0, Math.min(value, max));
+}
+
+// All edits stay in oriented source pixels. Round only the readout and the
+// destination canvas, so repeated drags never accumulate display rounding.
+export function moveCrop(crop: Crop, image: ImageSize, dx: number, dy: number): Crop {
+  return { ...crop, x: clamp(crop.x + dx, image.width - crop.width), y: clamp(crop.y + dy, image.height - crop.height) };
+}
+
+export function centeredCrop(bounds: CropBounds, width = bounds.width, around?: Crop): Crop {
+  const { ratio, minWidth } = bounds;
+  width = Math.min(Math.max(width, minWidth), bounds.width, bounds.height * ratio);
+  const height = width / ratio;
+  const x = around ? around.x + around.width / 2 : bounds.width / 2;
+  const y = around ? around.y + around.height / 2 : bounds.height / 2;
+  return { x: clamp(x - width / 2, bounds.width - width), y: clamp(y - height / 2, bounds.height - height), width, height };
+}
+
+export function dragCrop(start: Crop, bounds: CropBounds, handle: CropHandle | "move", dx: number, dy: number): Crop {
+  if (handle === "move") return moveCrop(start, bounds, dx, dy);
+  const { ratio, minWidth } = bounds;
+  const sx = handle.includes("w") ? -1 : handle.includes("e") ? 1 : 0;
+  const sy = handle.includes("n") ? -1 : handle.includes("s") ? 1 : 0;
+  // Fix the opposite corner or the midpoint of the opposite edge. Project a
+  // corner drag onto the locked diagonal so both pointer axes contribute.
+  const ax = start.x + start.width * (1 - sx) / 2;
+  const ay = start.y + start.height * (1 - sy) / 2;
+  const available = (anchor: number, side: number, limit: number) =>
+    side < 0 ? anchor : side > 0 ? limit - anchor : 2 * Math.min(anchor, limit - anchor);
+  const delta = (sx * dx + sy * dy / ratio) / (sx * sx + sy * sy / (ratio * ratio));
+  const width = Math.min(Math.max(start.width + delta, minWidth),
+    available(ax, sx, bounds.width), available(ay, sy, bounds.height) * ratio);
+  const height = width / ratio;
+  return { x: ax - width * (1 - sx) / 2, y: ay - height * (1 - sy) / 2, width, height };
+}
+
 export function inPixelBudget(width: number, height: number) {
   return Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0 && width <= 16384 && height <= 16384 && width * height <= 32_000_000;
 }

@@ -870,6 +870,7 @@ function CreatorEditorForm({
         </fieldset>
       </form>
       <SquareImageCropDialog
+        allowGif
         file={avatarCropFile}
         minimumSize={1}
         outputSizes={[256]}

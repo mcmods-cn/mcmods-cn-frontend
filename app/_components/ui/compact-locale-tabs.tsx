@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useI18n, type Locale } from "../../_lib/i18n-provider";
 import { Select } from "./controls";
 import { IconButton } from "./icon-button";
+import { useSlidingIndicator } from "./use-sliding-indicator";
 
 export type LocaleTab = {
   code: Locale;
@@ -40,6 +41,8 @@ export function CompactLocaleTabs({ locales, value, onChange, defaultLocale, pan
   onCopyDefault, children }: Props) {
   const { t } = useI18n();
   const refs = useRef(new Map<Locale, HTMLButtonElement>());
+  const track = useRef<HTMLDivElement>(null);
+  useSlidingIndicator(track, value, locales.length);
   useLayoutEffect(() => {
     const tab = refs.current.get(value);
     if (tab) revealTab(tab);
@@ -70,7 +73,7 @@ export function CompactLocaleTabs({ locales, value, onChange, defaultLocale, pan
 
   return <>
     <div className="locale-switcher" data-admin-filter="">
-      <div className="locale-tabs" role="tablist" aria-label={label || t("common.language")}>
+      <div ref={track} className="locale-tabs" role="tablist" aria-label={label || t("common.language")}>
         {locales.map(item => {
           const selected = value === item.code;
           return <button key={item.code} id={tabId(item.code)} type="button" role="tab"

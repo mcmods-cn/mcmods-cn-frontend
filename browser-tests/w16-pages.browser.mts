@@ -409,10 +409,10 @@ test("a failed second recipe page never displays the first, and templates retry 
   } finally { pageTwo.resolve(); await close(); }
 });
 
-test("recent home entries may all come from one source and tutorial chips are translated", async () => {
+test("modpacks and plugins keep independent home sections and tutorial chips are translated", async () => {
   const limits: string[] = [];
   const { page, close } = await fixture.page(({ path, url }) => {
-    if (path === "/api/v1/mods") return { data: { items: [] } };
+    if (path === "/api/v1/mods" || path === "/api/v1/servers") return { data: { items: [] } };
     if (path === "/api/v1/community/posts") return { data: {
       items: url.searchParams.get("kind") === "tutorial" ? [{ ...post, category: "modding", authorName: "Helper", minecraftVersions: [] }] : [],
       limit: 6, hasMore: false, nextCursor: "",
@@ -420,7 +420,7 @@ test("recent home entries may all come from one source and tutorial chips are tr
     if (path === "/api/v1/modpacks" || path === "/api/v1/content-projects/plugin") {
       limits.push(url.searchParams.get("limit")!);
       const plugin = path.endsWith("plugin");
-      return { data: { items: Array.from({ length: 6 }, (_, i) => ({
+      return { data: { items: Array.from({ length: 3 }, (_, i) => ({
         siteId: (plugin ? "plug0000" : "pack0000") + i, primaryName: "Old " + i, secondaryName: "", minecraftVersions: [], loaders: [],
         defaultLocale: "en-US", localizations: [{ locale: "en-US", name: "New " + i, summary: "" }],
         publishedAt: plugin ? "2026-12-1" + (9 - i) + "T12:00:00Z" : "2025-01-01T00:00:00Z",
@@ -430,10 +430,14 @@ test("recent home entries may all come from one source and tutorial chips are tr
   }, mobile);
   try {
     await page.goto(fixture.origin);
-    await page.locator('main a[href="/plugins/plug00005"]').waitFor();
-    assert.deepEqual(limits, ["6", "6"]);
-    assert.equal(await page.locator('main a[href^="/plugins/plug"]').count(), 6);
-    assert.equal(await page.locator('main a[href^="/modpacks/pack"]').count(), 0);
+    await page.locator('main a[href="/plugins/plug00002"]').waitFor();
+    await page.locator('main a[href="/modpacks/pack00002"]').waitFor();
+    assert.deepEqual(limits, ["3", "3"]);
+    for (const type of ["plugins", "modpacks"]) {
+      const region = page.getByRole("region", { name: "Latest " + type });
+      assert.equal(await region.locator(`a[href^="/${type}/"]`).count(), 3);
+      assert.equal(await region.getByRole("link").count(), 4);
+    }
     const label = readMessage((await loadLocaleDictionary("en-US")).default, "communityPosts.categories.tutorial.modding")!;
     await page.getByText(label, { exact: true }).waitFor();
     await fit(page);

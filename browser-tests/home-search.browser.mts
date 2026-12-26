@@ -67,14 +67,15 @@ test("the homepage renders settled sections immediately and retries only failed 
     const { page } = browser;
     await page.goto(fixture.origin);
     const hot = page.getByRole("region", { name: "Popular mods" });
-    const recent = page.getByRole("region", { name: "Latest modpacks and plugins" });
+    const recent = page.getByRole("region", { name: "Latest plugins" });
     await hot.getByText(/no popular resources/i).waitFor();
     await recent.getByRole("status").waitFor();
-    assert.equal(await recent.getByText(/no newly submitted resources/i).count(), 0);
+    await page.getByRole("region", { name: "Latest modpacks" }).getByText(/no modpacks/i).waitFor();
+    assert.equal(await recent.getByText(/no plugins/i).count(), 0);
     assert.equal(await page.getByRole("region", { name: "Latest news" }).getAttribute("aria-busy"), "true");
     const readsBeforeRetry = hotReads;
     await recent.getByRole("button", { name: "Retry" }).click();
-    await recent.getByText(/no newly submitted resources/i).waitFor();
+    await recent.getByText(/no plugins/i).waitFor();
     assert.equal(pluginReads, 2);
     assert.equal(hotReads, readsBeforeRetry);
     delayedNews.resolve(empty);
