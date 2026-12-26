@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Page } from "playwright";
 import { ProductionBrowserFixture, type APIReply } from "./fixture.mts";
+import { selectIncompleteTarget } from "./translation-fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
 before(() => fixture.start());
@@ -279,7 +280,7 @@ test("translation manager preserves missing entries on unusable AI output and ac
   try {
     const {page}=browser;
     await panel(page,"i18n","system");
-    await page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Français/ }).click();
+    await selectIncompleteTarget(page, "fr-FR");
     await page.locator('input[name="translationSearch"]').fill("apiErrors.invalidLanguageTag");
     const button=page.getByRole("button",{name:"Complete with AI",exact:true});
     await button.click();

@@ -3860,7 +3860,7 @@ export const ownMessages = {
     transferRecipientUsernameOrEmail: "ユーザー名またはメール",
     transferRecipientPublicId: "ユーザーの公開 ID",
     transferRecipientPublicIdPlaceholder: "公開ユーザー ID を正確に入力",
-    transferRecipientPublicIdHint: "送金先のプロフィールに表示された公開 ID を使用してください。",
+    transferRecipientPublicIdHint: "送金先のプロフィールに表示されている英数字 9 文字の公開 ID を入力してください。",
     transferRecipientAmbiguous: "複数のアカウントが一致します。「ユーザーの公開 ID」を選択し、送金先のプロフィールに表示された ID を入力してください。",
     transferRecipientPlaceholder: "ユーザー名またはメールを入力",
     transferCurrency: "通貨",

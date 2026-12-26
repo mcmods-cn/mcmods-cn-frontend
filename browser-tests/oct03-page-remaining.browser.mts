@@ -726,9 +726,13 @@ test("custom template changes retain body-only translations and retry only the p
     assert.deepEqual(writes.map(write => write.localizations), [[{ ...primary, name: "Named tools" }, other]]);
     assert.equal(writes[0].baseRevisionId, template.publishedRevisionId);
     await dialog.waitFor({ state: "detached" });
+    assert.equal(postSaveReads, 1);
     const retry = page.getByRole("button", { name: "Retry", exact: true });
     await retry.click();
     await retry.waitFor({ state: "detached" });
+    // Retry disappears as soon as loading starts. The settings control only
+    // returns after the successful template read has reached the workspace.
+    await page.getByRole("button", { name: "Settings", exact: true }).waitFor();
     assert.equal(postSaveReads, 2);
     assert.equal(writes.length, 1);
   } finally { await browser.close(); }

@@ -335,6 +335,12 @@ for (const pack of [true, false]) test("F06 Authoring accepts an unlisted mod in
 test("F10 Admin home link respects drafts, has a rail tooltip and works in the mobile drawer", async () => {
   const { page, close } = await fixture.page(api, { role: "admin" });
   try {
+    // As in the motion tests, keep the stream open during the hover. Repeated
+    // immediate EOFs insert a reconnect banner that moves the link off the pointer.
+    await page.route("**/api/v1/realtime/events", async route => {
+      if (route.request().method() === "OPTIONS") return route.fallback();
+      await page.waitForEvent("close", { timeout: 0 });
+    });
     await page.goto(fixture.origin + "/admin?panel=general-settings");
     const home = page.locator(".admin-tools").getByRole("link", { name: "Back to Home" });
     await home.waitFor();
@@ -355,9 +361,16 @@ test("F10 Admin home link respects drafts, has a rail tooltip and works in the m
     assert.equal(await field.inputValue(), "Unsaved draft");
     await field.fill(saved);
     await page.getByRole("button", { name: "Collapse sidebar" }).click();
-    await home.hover();
+    // The expanded text link and its replacement have the same accessible
+    // name. Only the compact icon link owns the hover tooltip.
+    const railHome = page.locator('.admin-console[data-compact="true"] .admin-tools a.icon-button')
+      .and(home);
+    await railHome.waitFor();
+    assert.equal(await railHome.getAttribute("href"), "/");
+    await railHome.hover();
+    assert.ok(await railHome.evaluate(link => link.matches(":hover")));
     await page.getByRole("tooltip", { name: "Back to Home" }).waitFor();
-    await home.click();
+    await railHome.click();
     await page.waitForURL(fixture.origin + "/");
   } finally { await close(); }
   const mobile = await fixture.page(api, { role: "admin", locale: "zh-CN", ...phone });

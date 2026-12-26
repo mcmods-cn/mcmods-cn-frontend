@@ -122,16 +122,16 @@ test("touch navigation and account use independent focus-contained, scrollable d
   } finally { await close(); }
 });
 
-test("all six partial locales switch on a phone and keep the login task in the chosen language", { timeout: 45000 }, async () => {
+test("switching languages on a phone loads only the login bundle and keeps the login task translated", { timeout: 45000 }, async () => {
   const { page, close } = await fixture.page(guest, mobile);
   try {
     await page.goto(fixture.origin + "/login");
     const settings = page.locator("header summary");
-    for (const locale of ["de-DE", "es-ES", "fr-FR", "ja-JP", "ru-RU", "zh-TW"] as const) {
-      const own = (await loadLocaleDictionary(locale)).ownMessages!;
+    for (const locale of ["de-DE", "es-ES", "fr-FR", "ja-JP", "ru-RU", "zh-TW", "zh-CN"] as const) {
+      const own = (await loadLocaleDictionary(locale)).ownMessages;
       if (!await page.locator("header details").evaluate(el => el.hasAttribute("open"))) await settings.tap();
       const language = page.locator("header details select");
-      assert.match(await language.locator('option[value="' + locale + '"]').innerText(), /\d+\s*%/);
+      assert.match(await language.locator('option[value="' + locale + '"]').innerText(), /\b100\s*%/);
       const reply = page.waitForResponse(r => r.url().endsWith("/api/ui-messages/" + locale + "/login"));
       await language.selectOption(locale);
       const messages = await (await reply).json();

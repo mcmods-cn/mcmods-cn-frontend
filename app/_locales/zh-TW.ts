@@ -3860,7 +3860,7 @@ export const ownMessages = {
     transferRecipientUsernameOrEmail: "使用者名稱或電子郵件",
     transferRecipientPublicId: "使用者公開 ID",
     transferRecipientPublicIdPlaceholder: "完整輸入使用者公開 ID",
-    transferRecipientPublicIdHint: "請使用收款人個人頁面顯示的公開 ID。",
+    transferRecipientPublicIdHint: "請輸入收款人個人頁面上的 9 碼公開 ID，由英文字母和數字組成。",
     transferRecipientAmbiguous: "符合多個帳號。請選擇「使用者公開 ID」，並輸入收款人個人頁面顯示的 ID。",
     transferRecipientPlaceholder: "輸入使用者名稱或電子郵件",
     transferCurrency: "幣別",

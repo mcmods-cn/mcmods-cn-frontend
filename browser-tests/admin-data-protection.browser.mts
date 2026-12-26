@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Page } from "playwright";
 import { ProductionBrowserFixture } from "./fixture.mts";
+import { selectIncompleteTarget } from "./translation-fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
 before(async () => { await fixture.start(); });
@@ -145,7 +146,7 @@ test("missing translations retain the focused row and explicitly translated iden
     const { page } = browser;
     await panel(page, "i18n", "system");
     const query = page.locator('input[name="translationSearch"]');
-    await page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Deutsch/ }).click();
+    await selectIncompleteTarget(page, "de-DE");
     await query.fill("mods.detail.downloads.loader");
     const loader = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "mods.detail.downloads.loader", exact: true }) });
     await loader.waitFor();
@@ -383,7 +384,7 @@ test("OCT02 a late local AI completion cannot overwrite manual translations", { 
   });
   try {
     await panel(browser.page, "i18n", "system");
-    await browser.page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Français/ }).click();
+    await selectIncompleteTarget(browser.page, "fr-FR");
     await browser.page.locator('input[name="translationSearch"]').fill("apiErrors.invalidLanguageTag");
     await browser.page.getByRole("button", { name: "Complete with AI", exact: true }).click();
     await started.promise;
@@ -670,7 +671,7 @@ test("an uncertain AI creation reuses its key without reading the task list", { 
   try {
     const { page } = browser;
     await panel(page, "i18n", "system");
-    await page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Français/ }).click();
+    await selectIncompleteTarget(page, "fr-FR");
     await page.locator('input[name="translationSearch"]').fill("apiErrors.invalidLanguageTag");
     const create = page.getByRole("button", { name: "Complete with AI", exact: true });
     await create.click();

@@ -5509,4 +5509,5 @@ const en = {
   },
 };
 
+export { en as ownMessages };
 export default en;

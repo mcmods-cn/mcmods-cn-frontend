@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { contrast } from "./contrast.mts";
 import type { Page } from "playwright";
 import { ProductionBrowserFixture } from "./fixture.mts";
+import { selectIncompleteTarget } from "./translation-fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
 before(async () => fixture.start());
@@ -719,7 +720,7 @@ test("M-1081 M-1378 local translation writes are debounced and candidate scope i
       };
     });
     await go(page, "i18n");
-    await page.getByRole("tablist", { name: "Target language" }).getByRole("tab", { name: /^Deutsch/ }).click();
+    await selectIncompleteTarget(page, "de-DE", 101);
     const scope = page.getByLabel("Translation scope");
     assert.equal(await scope.inputValue(), "page");
     await page.getByRole("checkbox", { name: "Only missing translations" }).check();

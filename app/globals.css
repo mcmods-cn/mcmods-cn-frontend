@@ -325,7 +325,7 @@
   }
   @media (width < 40rem) {
     .home-search select.field { flex-grow: 1; }
-    .home-search > div { flex-grow: 6; }
+    .home-search > div { flex: 6 1 20rem; }
     .home-search button { width: 2.75rem; padding-inline: 0; }
   }
   .catalog-icon { display: grid; place-items: center; background: var(--panel-subtle); border-radius: var(--radius-card); overflow: hidden; flex: none; }

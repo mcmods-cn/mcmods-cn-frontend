@@ -141,8 +141,8 @@ export function AdminSidebar({ user, panel, compact, setCompact, select, confirm
     <div className="admin-brand">
       <Link {...homeLink} aria-label={brand.siteName}>
         <BrandLogo src={brand.logoUrl} />
-        <span className={compact ? "min-w-0 truncate lg:hidden" : "min-w-0 truncate"}>
-          <span className="block text-xs text-[var(--muted)]">{brand.siteName}</span>
+        <span className={compact ? "min-w-0 lg:hidden" : "min-w-0"}>
+          <span className="block truncate text-xs text-[var(--muted)]">{brand.siteName}</span>
           <strong>{t("admin.title")}</strong>
         </span>
       </Link>

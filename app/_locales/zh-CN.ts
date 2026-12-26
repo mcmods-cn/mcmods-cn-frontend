@@ -5508,4 +5508,5 @@ const zhCN = {
   },
 };
 
+export { zhCN as ownMessages };
 export default zhCN;

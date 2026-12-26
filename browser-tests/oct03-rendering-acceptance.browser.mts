@@ -44,10 +44,14 @@ declare global {
     oct03ReleaseCover: (index: number) => void;
     oct03MarkerImagesLoaded: number;
     oct03OpaqueProbeReads: number;
+    oct03CanvasLocked: boolean;
   }
 }
 
-const fixture = new ProductionBrowserFixture();
+// Linux's headless shell can generate a runaway stream of synthetic mouse
+// movement while locked, even on a blank canvas. Use the full pinned Chromium
+// installed by CI for native rendering. Explicit browser channels still win.
+const fixture = new ProductionBrowserFixture({ channel: process.platform === "linux" ? "chromium" : undefined });
 const reports: Array<{ name: string; ids: string[]; status: string; samples?: unknown; error?: string }> = [];
 const diagnostics: Record<string, unknown> = {};
 const stages: Record<string, Array<{ stage: string; elapsedMs: number }>> = {};
@@ -597,8 +601,15 @@ test("FS014 FS016 production first-person survives rebuild, blur stops movement 
       await browser.page.waitForFunction(() => window.oct03RenderObservation.contexts[0].liveTextures > 5);
       assert.equal(await browser.page.locator("canvas").first().evaluate(canvas => canvas.style.cursor), "crosshair");
       assert.equal((await snapshot(browser.page)).contexts.length, 1);
+      // The DOM property can change before the event that activates Three.js controls.
+      await browser.page.evaluate(() => {
+        window.oct03CanvasLocked = false;
+        document.addEventListener("pointerlockchange", () => {
+          window.oct03CanvasLocked = document.pointerLockElement instanceof HTMLCanvasElement;
+        });
+      });
       await browser.page.locator("canvas").first().click({ position: { x: 200, y: 200 } });
-      await browser.page.waitForFunction(() => document.pointerLockElement instanceof HTMLCanvasElement);
+      await browser.page.waitForFunction(() => window.oct03CanvasLocked && document.pointerLockElement instanceof HTMLCanvasElement);
       const beforeMovement = (await snapshot(browser.page)).contexts[0].viewMatrix;
       assert.equal(beforeMovement.length, 16);
       await browser.page.keyboard.down("w");
@@ -612,6 +623,7 @@ test("FS014 FS016 production first-person survives rebuild, blur stops movement 
       assert.deepEqual((await snapshot(browser.page)).contexts[0].viewMatrix, stopped, "Held W must no longer move the real camera after blur");
       await browser.page.keyboard.up("w");
       await browser.page.evaluate(() => document.exitPointerLock());
+      await browser.page.waitForFunction(() => !window.oct03CanvasLocked && document.pointerLockElement === null);
       await frames(browser.page);
       const samples = await snapshot(browser.page);
       assert.equal(samples.contexts.length, 1);

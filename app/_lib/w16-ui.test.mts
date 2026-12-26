@@ -16,9 +16,12 @@ import { translationProgress } from "./translation-progress.mts";
 import type { UILocale } from "./ui-locale.mts";
 
 test("all eight dictionaries fit first-load budgets and own every core workflow", async t => {
+  const { ownMessages: reference } = await loadLocaleDictionary("zh-CN");
   for (const locale of Object.keys(translationProgress) as UILocale[]) {
     const { default: messages, ownMessages } = await loadLocaleDictionary(locale);
-    const coverage = translationCoverage(messages, ownMessages ?? messages);
+    const coverage = translationCoverage(reference, ownMessages);
+    assert.equal(coverage.percent, 100, locale);
+    assert.deepEqual(coverage.missing, [], locale);
     assert.equal(translationProgress[locale], coverage.percent, locale);
     for (const { name, total, missing } of coverage.flows) {
       assert(total > 0);
@@ -46,7 +49,7 @@ test("all locales own menu, auth, admin and typed catalog labels on their routes
   for (const locale of Object.keys(translationProgress) as UILocale[]) {
     const { default: messages, ownMessages } = await loadLocaleDictionary(locale);
     const check = (path: string, key: string) => {
-      const value = readMessage(ownMessages ?? messages, key);
+      const value = readMessage(ownMessages, key);
       assert(value?.trim(), locale + " / " + key);
       assert.equal(readMessage(projectMessages(messages, bundleForPath(path)), key), value, path + " / " + key);
       return value;

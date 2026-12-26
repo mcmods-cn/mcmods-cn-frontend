@@ -23,7 +23,7 @@ export function translationCoverage(reference: Messages, own: Messages) {
   const available = new Set(keys(own));
   const missing = all.filter(key => !available.has(key));
   return {
-    total: all.length, translated: all.length - missing.length,
+    total: all.length, translated: all.length - missing.length, missing,
     percent: Math.floor((all.length - missing.length) * 100 / all.length),
     flows: Object.entries(coreFlows).map(([name, pattern]) => ({
       name, total: all.filter(key => pattern.test(key)).length,

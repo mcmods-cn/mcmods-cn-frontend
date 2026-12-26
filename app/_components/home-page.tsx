@@ -188,7 +188,7 @@ function DiscoveryHeader() {
       </div>
       <nav aria-label={t("home.categoryTitle")} className="mt-3 grid grid-cols-3 gap-1 border-t border-[var(--line)] pt-3 lg:mt-5 lg:grid-cols-9 lg:pt-5">
         {shortcuts.map(({ name, href, icon }) => <Link prefetch={false} href={href} key={href}
-          className="interactive-card flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-lg px-1 py-2 text-center text-sm font-semibold hover:bg-[var(--panel-subtle)]">
+          className="interactive-card flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-lg py-2 text-center text-sm font-semibold text-balance hyphens-auto hover:bg-[var(--panel-subtle)]">
           <Icon name={icon} size={20} className="text-[var(--accent)]" />{t(name === "authors" ? "home.creators" : "nav." + name)}
         </Link>)}
       </nav>
