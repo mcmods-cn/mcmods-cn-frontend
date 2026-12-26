@@ -21,34 +21,43 @@ async function loadDictionary(name: string, own = false): Promise<Messages> {
 }
 
 test("explicitly translated technical terms retain their provenance even if fallback text is identical", async () => {
-  const explicit = flatten(await loadDictionary("de", true));
-  const effective = flatten(await loadDictionary("de"));
+  const german = await loadDictionary("de", true);
+  const explicit = flatten(german);
   assert.equal(explicit["mods.detail.downloads.loader"], "Loader");
   assert.equal(explicit["common.copyFailed"], "Kopieren fehlgeschlagen. Kopiere den Text von Hand.");
-  assert.equal(explicit["apiErrors.invalidLanguageTag"], undefined);
-  assert.equal(effective["apiErrors.invalidLanguageTag"], flatten(await loadDictionary("en-US"))["apiErrors.invalidLanguageTag"]);
+  const english = await loadDictionary("en-US");
+  const subset = { mods: german.mods, common: german.common };
+  const effective = flatten(messagesWithFallback(english, subset));
+  assert.equal(flatten(subset)["apiErrors.invalidLanguageTag"], undefined);
+  assert.equal(effective["apiErrors.invalidLanguageTag"], flatten(english)["apiErrors.invalidLanguageTag"]);
+  assert.equal(effective["mods.detail.downloads.loader"], explicit["mods.detail.downloads.loader"]);
+  assert.equal(effective["common.copyFailed"], explicit["common.copyFailed"]);
   const zhCN = await loadDictionary("zh-CN");
   const partial = messagesWithFallback(zhCN, { apiErrors: { HTTP_400: "請檢查輸入內容。" } });
   assert.equal(flatten(partial)["apiErrors.invalidLanguageTag"], flatten(zhCN)["apiErrors.invalidLanguageTag"]);
   assert.equal(flatten(partial)["apiErrors.HTTP_400"], "請檢查輸入內容。");
 });
 
-test("Traditional Chinese and Japanese explicitly provide the full reference dictionary", async () => {
+test("Traditional Chinese, Japanese, French and German explicitly provide the full reference dictionary", async () => {
   const reference = flatten(await loadDictionary("en-US"));
   for (const [name, languageTagError] of [
     ["zh-TW", "請為兩項內容語言填寫有效的 BCP-47 語言標籤。"],
     ["ja", "両方のコンテンツ言語に有効な BCP-47 言語タグを入力してください。"],
+    ["fr", "Saisissez une balise BCP-47 valide pour chacune des deux langues préférées."],
+    ["de", "Gib für beide bevorzugten Sprachen gültige BCP-47-Sprachcodes ein."],
   ]) {
     const own = flatten(await loadDictionary(name, true));
     assert.deepEqual(Object.keys(own).sort(), Object.keys(reference).sort(), `${name}: explicit keys`);
     assert.deepEqual(own, flatten(await loadDictionary(name)), `${name}: effective messages`);
     assert.equal(own["apiErrors.invalidLanguageTag"], languageTagError);
+    assert.deepEqual(own["login.emailCodeSent"].match(/\d+/g), reference["login.emailCodeSent"].match(/\d+/g),
+      `${name}: verification code lifetime`);
   }
 });
 
 function placeholders(message: string) {
   // This project's runtime uses simple {name} substitutions, not ICU syntax.
-  return [...new Set([...message.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]))].sort();
+  return [...message.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]).sort();
 }
 
 test("locale source files parse and have no silently overwritten object keys", async () => {
