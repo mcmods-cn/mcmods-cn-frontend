@@ -25,6 +25,7 @@ export const ownMessages = {
     deleteConfirm: "Diese Bewertung löschen?"
   },
   nav: {
+    allMods: "Alle Mods",
     mods: "Mods",
     modsTags: "Mod-Tags",
     recipeTypes: "Rezepttypen",
@@ -56,6 +57,8 @@ export const ownMessages = {
     externalWiki: "Externes Wiki"
   },
   login: {
+    modeLabel: "Anmelden oder registrieren",
+    methodLabel: "Anmeldemethode",
     refreshRequired: "Die Konfiguration wurde geändert. Lade die Seite neu.",
     title: "Anmelden",
     subtitle: "Melde dich für deine persönlichen Funktionen an. Als Administrator kannst du die Verwaltung öffnen.",
@@ -119,6 +122,7 @@ export const ownMessages = {
     expiresAt: "Läuft ab"
   },
   creators: {
+    create: "Autor oder Team hinzufügen",
     addMemberRole: "Weitere Rolle hinzufügen",
     quickCreateDescription: "Erstelle den Autor in einem neuen Tab. Das Ergebnis erscheint hier.",
     createdPending: "Zur Prüfung eingereicht. Nach Freigabe auswählbar.",
@@ -140,6 +144,10 @@ export const ownMessages = {
     HTTP_503: "Dienst vorübergehend nicht verfügbar."
   },
   communityPosts: {
+    tutorial: { create: "Anleitung veröffentlichen" },
+    issue: { create: "Fehler melden oder Funktion vorschlagen" },
+    news: { create: "Neuigkeit veröffentlichen" },
+    discussion: { create: "Frage stellen" },
     categories: {
       tutorial: {
         general: "Allgemein",
@@ -336,7 +344,6 @@ export const ownMessages = {
     adminAccess: "Adminzugriff",
     level: "Stufe {level}",
     unread: "Nachrichten, {count} ungelesen",
-    expandNav: "Menü für {section} öffnen",
     filterSections: "Bereich suchen…",
     defaultLocale: "Standardsprache",
     complete: "Vollständig",
@@ -371,7 +378,6 @@ export const ownMessages = {
     searchCategory: "Suchkategorie",
     searchPlaceholder: "Suchbegriffe",
     searchAction: "Suchen",
-    quickSubmit: "Mod einreichen",
     hotTitle: "Beliebte Mods",
     recentTitle: "Neue Modpacks und Plugins",
     categoryTitle: "Kategorien durchsuchen",
@@ -417,7 +423,54 @@ export const ownMessages = {
     compatibleOnly: "Nur passende Profile",
     title: "Skin-Bibliothek", subtitle: "Community-Skins und Umhänge durchsuchen, sammeln und Spielerprofilen zuweisen.", upload: "Aussehen hochladen", kindSkin: "Skin", kindCape: "Umhang", playerProfiles: "Spielerprofile", wardrobe: "Meine Garderobe", launcherLogin: "Drittanbieter-Launcher-Anmeldung", saveProfile: "Profil speichern", deleteProfile: "Profil löschen", visibilityPublic: "Öffentlich", visibilityUnlisted: "Nicht gelistet", visibilityPrivate: "Privat", copyAddress: "Kopieren", copied: "Kopiert" },
   assetEditor: { back: "Zurück zu den Details", skinTitle: "Skin bearbeiten", blueprintTitle: "Bauplan bearbeiten", submit: "Änderungen einreichen", name: "Name", introduction: "Beschreibung", tags: "Tags", visibility: "Sichtbarkeit", visibilityPublic: "Öffentlich", visibilityUnlisted: "Nicht gelistet", visibilityPrivate: "Privat", armModel: "Armmodell", modelClassic: "Klassisch", modelSlim: "Schmal", reason: "Änderungsübersicht", loginRequired: "Bitte vor dem Bearbeiten anmelden.", submitted: "Eingereicht. Prüfpflichtige Sprachversionen werden nach der Freigabe veröffentlicht.", saveFailed: "Änderungen konnten nicht gespeichert werden.", loadFailed: "Editor-Daten konnten nicht geladen werden.", defaultReason: "Lokalisierte Inhalte bearbeitet" },
+  adminUI: { backHome: "Zur Startseite" },
+  browse: { loginToSubmit: "Zum Einreichen anmelden", noProjectFilter: "Kein Projektfilter ausgewählt." },
+  catalogEditor: { tagCreate: "Tag erstellen", recipeTypeCreate: "Rezepttyp erstellen" },
+  servers: { addServer: "Server hinzufügen" },
+  modpacks: { title: "Minecraft-Modpacks" },
+  largeProjects: {
+    kicker: "Minecraft-Ressourcenprojekte",
+    types: {
+      mod: "Mods",
+      modpack: "Modpacks",
+      plugin: "Plugins",
+      addon: "Erweiterungen",
+      shader_pack: "Shader",
+      resource_pack: "Ressourcenpakete",
+      map: "Karten",
+      datapack: "Datenpakete",
+    },
+    create: {
+      mod: "Mod hinzufügen",
+      modpack: "Modpack hinzufügen",
+      plugin: "Plugin hinzufügen",
+      addon: "Erweiterung hinzufügen",
+      shader_pack: "Shader hinzufügen",
+      resource_pack: "Ressourcenpaket hinzufügen",
+      map: "Karte hinzufügen",
+      datapack: "Datenpaket hinzufügen",
+    },
+  },
+  catalogSort: {
+    collectors: "Sammler",
+    fieldLabel: "Sortieren nach",
+    directionLabel: "Sortierrichtung",
+    directions: { desc: "Absteigend", asc: "Aufsteigend" },
+    fields: {
+      published: "Veröffentlicht",
+      updated: "Aktualisiert",
+      heat: "Beliebtheit",
+      views: "Aufrufe",
+      relevance: "Relevanz",
+      downloads: "Downloads",
+      favorites: "Favoriten",
+      rating: "Bewertung",
+      comments: "Kommentare",
+      name: "Name",
+    },
+  },
   mods: {
+    title: "Minecraft-Mods",
     comments: {
       deleteConfirm: "Diesen Kommentar löschen? Die Antworten bleiben im Verlauf erhalten."
     },

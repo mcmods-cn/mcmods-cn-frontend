@@ -1,5 +1,6 @@
 const en = {
   adminUI: {
+    backHome: "Back to Home",
     sourceOnly: "Only the current language will be published. Other drafts will stay here.",
     templateFields: "Keep the variables in braces.",
     from: "From",
@@ -778,6 +779,7 @@ const en = {
     protocolError: "Invalid review status",
   },
   catalogSort: {
+    collectors: "Collectors",
     fieldLabel: "Sort by",
     directionLabel: "Sort direction",
     fields: {
@@ -1026,6 +1028,7 @@ const en = {
     },
   },
   nav: {
+    allMods: "All Mods",
     mods: "Mods",
     modsTags: "Mod tags",
     recipeTypes: "Recipe methods",
@@ -1101,7 +1104,6 @@ const en = {
     searchPlaceholder: "Keywords",
     heroTitle: "Minecraft library",
     searchAction: "Search",
-    quickSubmit: "Submit a mod",
     quickPlayground: "Markdown playground",
     siteActivity: "Site activity",
     projectCount: "Collected projects",
@@ -1913,6 +1915,8 @@ const en = {
     chooseMethod: "Choose how to add this project. Third-party imports fill the same fields as the manual form and can be reviewed before submission.",
   },
   browse: {
+    noProjectFilter: "No project filter selected.",
+    loginToSubmit: "Log In to Submit",
     layerUp: "Layer up",
     layerDown: "Layer down",
     markRead: "Mark as read",
@@ -1932,7 +1936,6 @@ const en = {
     title: "Minecraft Mods",
     total: "{count} mods currently indexed",
     description: "Find, filter, and learn about mods for different Minecraft versions and loaders.",
-    submit: "Add a mod",
     searchPlaceholder: "Name, author, mod ID or keyword…",
     search: "Search",
     filterButton: "Filters ({count})",
@@ -2558,7 +2561,6 @@ const en = {
     adminAccess: "Admin access",
     level: "Level {level}",
     unread: "Message center, {count} unread",
-    expandNav: "Open {section} menu",
     filterSections: "Find a section…",
     defaultLocale: "Default language",
     complete: "Complete",
@@ -2629,7 +2631,6 @@ const en = {
   },
   communityPosts: {
     eyebrow: "Community content",
-    loginToCreate: "Sign in to publish",
     search: "Search titles or content",
     empty: "No matching content yet.",
     translate: "Translate to my primary language",
@@ -3542,6 +3543,8 @@ const en = {
     },
   },
   login: {
+    modeLabel: "Log in or register",
+    methodLabel: "Login method",
     refreshRequired: "Site configuration changed. Refresh this page.",
     invalidCredentials: "Incorrect account or password.",
     invalidCode: "The code is invalid or expired.",
@@ -3594,7 +3597,6 @@ const en = {
     title: "Minecraft Modpacks",
     total: "{count} modpacks",
     description: "Browse modpacks, their mod lists, compatibility, downloads, galleries, and related community content.",
-    submit: "Add modpack",
     searchPlaceholder: "Modpack, author or description…",
     filters: {
       containedMods: "Included mods",
@@ -5112,7 +5114,17 @@ const en = {
     },
   },
   largeProjects: {
-    kicker: "Minecraft project library",
+    kicker: "Minecraft Resource Projects",
+    create: {
+      mod: "Add Mod",
+      modpack: "Add Modpack",
+      plugin: "Add Plugin",
+      addon: "Add Addon",
+      shader_pack: "Add Shader",
+      resource_pack: "Add Resource Pack",
+      map: "Add Map",
+      datapack: "Add Datapack",
+    },
     types: { mod: "Mods", modpack: "Modpacks", plugin: "Plugins", map: "Maps", resource_pack: "Resource packs", shader_pack: "Shader packs", datapack: "Data packs", addon: "Add-on resources" },
     descriptions: {
       plugin: "Browse server and hybrid-platform plugins with multilingual introductions, downloads, gallery and community content.",
@@ -5123,7 +5135,6 @@ const en = {
       addon: "Browse add-ons linked to mods, modpacks, plugins, maps and other large projects.",
     },
     catalog: {
-      create: "Submit project",
       searchPlaceholder: "Search name, introduction or project ID",
       total: "{count} projects",
       resultOne: "{count} project found",

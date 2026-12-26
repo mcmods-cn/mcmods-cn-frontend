@@ -10,7 +10,7 @@ import { type CatalogSortDirection, type CatalogSortField } from "../_lib/catalo
 import { useI18n } from "../_lib/i18n-provider";
 import { loadSkins, SkinKind, SkinModel, skinTextureURL, SkinTexture } from "../_lib/skin-api";
 import { SkinPreview2D } from "./skin-preview";
-import { CatalogHero, CatalogSortControl } from "./catalog-list-ui";
+import { CatalogHero, CatalogLoginLink, CatalogSortControl } from "./catalog-list-ui";
 
 const pageSize = 36;
 const skinSortFields: CatalogSortField[] = ["published", "updated", "heat", "views", "downloads", "name"];
@@ -38,7 +38,11 @@ function SkinLibraryContent({ location }: { location: ReturnType<typeof useLibra
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <CatalogHero
-        actions={<>{token ? <Link className="button-secondary focus-ring" href="/user?section=players">{t("skins.manageProfiles")}</Link> : null}{(!user || hasPermission(user, "skin.library.upload")) && <Link className="button-primary focus-ring" href={token ? "/skins/upload" : "/login?next=/skins/upload"}>{t("skins.upload")}</Link>}</>}
+        actions={user ? <>
+          <Link className="button-secondary" href="/user?section=players">{t("skins.manageProfiles")}</Link>
+          {hasPermission(user, "skin.library.upload") &&
+            <Link className="button-primary" href="/skins/upload">{t("skins.upload")}</Link>}
+        </> : <CatalogLoginLink nextPath="/skins/upload" />}
         description={t("skins.subtitle")}
         kicker={t("skins.kicker")}
         title={t("skins.title")}
@@ -56,7 +60,7 @@ function SkinLibraryContent({ location }: { location: ReturnType<typeof useLibra
               <option value="default">{t("skins.modelDefault")}</option>
               <option value="slim">{t("skins.modelSlim")}</option>
             </select>
-            <CatalogSortControl  direction={sortDirection} field={sort} fields={skinSortFields} labels={{ downloads: t("interaction.adopters") }} onDirectionChange={order => change({ order })} onFieldChange={sort => change({ sort })} />
+            <CatalogSortControl direction={sortDirection} field={sort} fields={skinSortFields} labels={{ downloads: t("catalogSort.collectors") }} onDirectionChange={order => change({ order })} onFieldChange={sort => change({ sort })} />
             <button className="button-primary focus-ring px-6" type="submit">{t("home.searchAction")}</button>
             </fieldset>
           </form>

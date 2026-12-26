@@ -209,7 +209,7 @@ test("M-1092 M-746 M-805 addon view changes retain parent facets, import URL is 
     await view.click();
     await page.waitForURL(/view=/);
     assert.equal(parents, 1);
-    await page.getByRole("button", { name: /Submit project/ }).click();
+    await page.getByRole("button", { name: "Add Addon", exact: true }).click();
     const dialog = page.getByRole("dialog");
     const provider = dialog.getByRole("button", { name: /Modrinth/ });
     await provider.waitFor();

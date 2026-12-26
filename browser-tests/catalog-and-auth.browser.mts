@@ -1,0 +1,307 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import type { Page } from "playwright";
+import { contrast } from "./contrast.mts";
+import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
+
+const fixture = new ProductionBrowserFixture();
+const brand = { siteName: "MCMods", logoUrl: "" };
+const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const api: APIHandler = ({ path }) => {
+  if (path === "/api/v1/site/config") return { data: brand };
+  if (/^\/api\/v1\/(mods|modpacks|servers|creators|skins|blueprints|tags|recipe-types|community\/posts|community\/post-categories|content-projects\/[a-z_]+)$/.test(path))
+    return { data: { items: [], total: 0, limit: 20, hasMore: false, nextCursor: "", categories: [] } };
+  if (path.endsWith("/facets/parents")) return { data: { items: [], selectedItems: [], nextCursor: "", hasMore: false } };
+  if (path.endsWith("/mod-imports/providers")) return { data: {} };
+  if (path.endsWith("/creator-roles") || path.endsWith("/users/me/drafts")) return { data: { items: [] } };
+  if (path.endsWith("/location")) return { data: { isMainlandChina: false } };
+  if (path.endsWith("/stickers")) return { data: { packs: [] } };
+};
+before(() => fixture.start(api));
+after(() => fixture.close());
+
+async function fits(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.equal(overflow, 0, page.url());
+}
+
+const projects = [
+  ["mods", "新增模组", "Add Mod"], ["modpacks", "新增整合包", "Add Modpack"],
+  ["plugins", "新增插件", "Add Plugin"], ["addons", "新增附属资源", "Add Addon"],
+  ["shaders", "新增光影", "Add Shader"], ["resource-packs", "新增材质包", "Add Resource Pack"],
+  ["maps", "新增地图", "Add Map"], ["datapacks", "新增数据包", "Add Datapack"],
+];
+
+for (const locale of ["zh-CN", "en-US"]) {
+  const zh = locale === "zh-CN";
+  test("Guest catalog actions and sort geometry " + locale, { timeout: 60_000 }, async () => {
+    const { page, close } = await fixture.page(api, { role: "guest", locale, colorScheme: zh ? "dark" : "light" });
+    try {
+      const other = ["servers", "authors", "blueprints", "skins", "tutorials", "issues", "discussions", "news", "mods-tag", "recipe-types"];
+      for (const section of [...projects.map(([slug]) => slug), ...other]) {
+        await page.goto(fixture.origin + "/" + section);
+        const guest = page.locator("main").getByRole("link", { name: zh ? "登录后提交" : "Log In to Submit", exact: true });
+        await guest.waitFor();
+        const next = ["skins", "blueprints"].includes(section) ? "/upload"
+          : ["mods-tag", "recipe-types"].includes(section) ? "?editor=create" : "/new";
+        const url = new URL((await guest.getAttribute("href"))!, page.url());
+        assert.equal(url.pathname, "/login");
+        assert.equal(url.searchParams.get("next"), "/" + section + next);
+        if (next === "?editor=create") continue;
+        if (!other.includes(section)) {
+          const eyebrow = page.locator("main header p:has(+ h1)");
+          assert.equal(await eyebrow.textContent(), zh ? "Minecraft 资源项目" : "Minecraft Resource Projects");
+        }
+        for (const width of [1440, 768, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          await fits(page);
+          const boxes = await page.locator(".catalog-sort select").evaluateAll(fields =>
+            fields.map(field => {
+              const { x, y, width, height } = field.getBoundingClientRect();
+              const style = getComputedStyle(field);
+              const ctx = document.createElement("canvas").getContext("2d")!;
+              ctx.font = [style.fontWeight, style.fontSize, style.fontFamily].join(" ");
+              const space = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+              const clipped = [...(field as HTMLSelectElement).options].filter(o => ctx.measureText(o.text).width > space).map(o => o.text);
+              return { x, y, width, height, clipped };
+            }));
+          const detail = JSON.stringify({ locale, section, width, boxes });
+          assert.equal(boxes.length, 2, detail);
+          for (const box of boxes) {
+            assert.equal(box.height, width >= 768 ? 40 : 44, detail);
+            assert.deepEqual(box.clipped, [], detail);
+          }
+          assert.equal(boxes[0].y, boxes[1].y, detail);
+          assert.equal(boxes[1].x - boxes[0].x - boxes[0].width, 8, detail);
+          if (width >= 768) {
+            for (const el of await page.locator(".catalog-controls h2, .catalog-views").all()) {
+              const rect = (await el.boundingBox())!;
+              assert.ok(Math.abs(rect.y + rect.height / 2 - boxes[0].y - 20) <= 1, detail);
+            }
+          }
+        }
+      }
+    } finally { await close(); }
+  });
+
+  test("Signed-in authors get the project-specific import dialog " + locale, { timeout: 45_000 }, async () => {
+    const { page, close } = await fixture.page(api, { role: "creator", locale, ...(zh ? phone : {}) });
+    try {
+      for (const [section, chinese, english] of projects) {
+        await page.goto(fixture.origin + "/" + section);
+        const action = page.locator("main header").getByRole("button", { name: zh ? chinese : english, exact: true });
+        await action.click();
+        await page.locator("#project-submission-title").waitFor();
+        await fits(page);
+        await page.keyboard.press("Escape");
+        await page.locator("#project-submission-title").waitFor({ state: "detached" });
+        assert.ok(await action.evaluate(el => document.activeElement === el), section);
+      }
+    } finally { await close(); }
+  });
+
+  test("Auth tabs, keyboard, navigation history and theme " + locale, async () => {
+    const { page, close } = await fixture.page(api, { locale, role: "guest", ...(zh ? phone : {}),
+      colorScheme: zh ? "dark" : "light", reducedMotion: zh ? "reduce" : "no-preference" });
+    try {
+      await page.goto(fixture.origin + "/login?next=%2Fmodpacks%2Fnew");
+      const logo = page.locator('main svg[viewBox="0 0 1024 1024"]');
+      assert.deepEqual(await logo.locator("path").evaluateAll(paths => paths.map(p => getComputedStyle(p).fill)),
+        ["rgb(123, 183, 54)", zh ? "rgb(230, 236, 233)" : "rgb(29, 32, 36)", "rgb(123, 183, 54)"]);
+      assert.equal(await page.locator('link[rel="icon"]').last().getAttribute("href"), "/favicon.svg");
+      const lists = page.getByRole("tablist");
+      const modes = lists.first().getByRole("tab");
+      const methods = lists.last().getByRole("tab");
+      assert.equal(await lists.count(), 2);
+      assert.equal(await modes.locator("svg").count(), 2);
+      for (const list of await lists.all()) {
+        assert.equal(await list.locator('[tabindex="0"][aria-selected="true"]').count(), 1);
+        for (const tab of await list.getByRole("tab").all()) {
+          assert.ok((await contrast(tab)).ratio >= 4.5);
+          assert.ok(await tab.evaluate(el => {
+            const panel = document.getElementById(el.getAttribute("aria-controls")!);
+            return panel?.getAttribute("role") === "tabpanel" && panel.getAttribute("aria-labelledby") === el.id
+              && panel.hidden === (el.getAttribute("aria-selected") === "false");
+          }));
+        }
+      }
+      const bar = await lists.last().evaluate(el => {
+        const indicator = getComputedStyle(el, "::before");
+        return [getComputedStyle(el).borderBottomWidth, indicator.height, indicator.transitionDuration];
+      });
+      assert.deepEqual(bar, ["1px", "2px", zh ? "0s" : "0.16s"]);
+      const start = await lists.first().boundingBox();
+      const submit = await page.locator('main form button[type="submit"]').boundingBox();
+      await page.locator("#auth-password").fill("temporary");
+      await methods.first().press("ArrowRight");
+      await page.locator("#auth-code").waitFor();
+      assert.deepEqual(await page.locator('main form button[type="submit"]').boundingBox(), submit);
+      assert.equal(await methods.last().getAttribute("aria-selected"), "true");
+      assert.ok(await methods.last().evaluate(n => document.activeElement === n));
+      assert.equal(new URL(page.url()).searchParams.get("method"), "emailCode");
+      await page.locator("#auth-code").fill("123456");
+      await modes.first().press("End");
+      await page.locator('[autocomplete="new-password"]').waitFor();
+      assert.equal(await lists.count(), 1);
+      assert.equal(await page.locator("#auth-code").inputValue(), "");
+      assert.deepEqual(await lists.first().boundingBox(), start);
+      assert.equal(new URL(page.url()).searchParams.get("next"), "/modpacks/new");
+      await fits(page);
+      await page.goBack();
+      await lists.nth(1).getByRole("tab", { selected: true, name: zh ? "邮箱验证码" : "Email code" }).waitFor();
+      await page.goForward();
+      await page.reload();
+      await page.locator('[autocomplete="new-password"]').waitFor();
+      await modes.last().press("Home");
+      await page.locator('[autocomplete="current-password"]').waitFor();
+      assert.equal(await page.locator("#auth-password").inputValue(), "");
+      await methods.first().press("ArrowLeft");
+      await page.locator("#auth-code").waitFor();
+      await methods.last().press("Home");
+      await page.locator("#auth-password").waitFor();
+      await fits(page);
+    } finally { await close(); }
+  });
+}
+
+test("The Mods menu opens on hover, pins on click and links directly to all mods", async () => {
+  const { page, close } = await fixture.page(api, { role: "guest" });
+  try {
+    await page.goto(fixture.origin + "/modpacks");
+    const trigger = page.locator(".desktop-nav").getByRole("button", { name: "Mods", exact: true });
+    assert.equal(await trigger.locator("svg").count(), 1);
+    assert.deepEqual(await trigger.evaluate(el => {
+      const css = getComputedStyle(el);
+      return [css.height, css.fontSize, css.fontWeight, css.lineHeight];
+    }), ["44px", "14px", "700", "20px"]);
+    await trigger.hover();
+    const all = page.getByRole("menuitem", { name: "All Mods" });
+    await all.waitFor();
+    await trigger.click();
+    assert.ok(await all.evaluate(el => el === document.activeElement));
+    await trigger.click();
+    await all.waitFor({ state: "hidden" });
+    await trigger.press("ArrowDown");
+    await all.waitFor();
+    await all.click();
+    await page.waitForURL(fixture.origin + "/mods");
+    await trigger.hover();
+    await page.locator('[role="menuitem"][href="/mods"][aria-current="page"]').waitFor();
+    await page.keyboard.press("Escape");
+    await all.waitFor({ state: "hidden" });
+    for (const file of ["/icon.svg", "/logo.svg", "/favicon.svg", "/favicon.ico"]) {
+      const response = await page.request.get(fixture.origin + file);
+      assert.equal(response.status(), 200, file);
+      assert.match(response.headers()["content-type"], /image\/svg\+xml/);
+      assert.match(await response.text(), /viewBox="0 0 1024 1024"/);
+    }
+  } finally { await close(); }
+});
+
+test("Verified email opens registration once without including credentials in history", async () => {
+  const registrationToken = "v".repeat(32);
+  const { page, close } = await fixture.page(request => request.path === "/api/v1/auth/email-login"
+    ? { status: 409, code: "REGISTRATION_REQUIRED", error: "Register first", details: { registrationToken, expiresInSeconds: 600 } }
+    : api(request), { role: "guest" });
+  try {
+    await page.goto(fixture.origin + "/login?method=emailCode&next=%2Fmods%2Fnew");
+    const email = page.locator('main input[type="email"]');
+    await email.fill("new@example.test");
+    await page.locator("#auth-code").fill("123456");
+    await page.locator('main form button[type="submit"]').click();
+    const register = page.getByRole("tab", { name: "Register", selected: true });
+    await register.waitFor();
+    assert.equal(await email.inputValue(), "new@example.test");
+    assert.equal(await page.locator("#auth-code").count(), 0);
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { mode: "register", next: "/mods/new" });
+    await page.goBack();
+    await page.locator("#auth-code").waitFor();
+    assert.equal(await page.locator("#auth-code").inputValue(), "");
+    await page.goForward();
+    await register.waitFor();
+    await page.locator("#auth-code").waitFor();
+    assert.ok(!page.url().includes(registrationToken));
+  } finally { await close(); }
+});
+
+test("Home search and catalog filters never offer unlisted IDs", async () => {
+  const { page, close } = await fixture.page(api, { locale: "zh-CN", role: "guest", ...phone });
+  try {
+    await page.goto(fixture.origin + "/");
+    await page.locator("#home-category").selectOption("/modpacks");
+    await page.locator("#home-search").fill("stone");
+    await page.locator("#home-search").press("Enter");
+    await page.waitForURL("**/modpacks?q=stone");
+    const manual = page.getByText("没有我寻找的模组？");
+    for (const path of ["modpacks", "servers"]) {
+      if (path === "servers") await page.goto(fixture.origin + "/servers");
+      await page.locator('.catalog-controls button[aria-haspopup="dialog"]').tap();
+      await page.getByRole("button", { name: "选择模组", exact: true }).tap();
+      const picker = page.getByRole("dialog", { name: "选择模组", exact: true });
+      await picker.getByText("没有找到符合条件的模组。").waitFor();
+      assert.equal(await manual.count(), 0);
+      assert.doesNotMatch(await picker.innerText(), /尚未收录/);
+      await fits(page);
+      await page.keyboard.press("Escape");
+      await picker.waitFor({ state: "hidden" });
+      await page.keyboard.press("Escape");
+    }
+  } finally { await close(); }
+});
+
+for (const pack of [true, false]) test("Authoring accepts an unlisted mod in " + (pack ? "a modpack" : "a relationship"), async () => {
+  const { page, close } = await fixture.page(api, { locale: "zh-CN", role: "creator" });
+  try {
+    await page.goto(fixture.origin + (pack ? "/modpacks/new" : "/mods/new"));
+    if (pack) await page.getByRole("button", { name: /选择.*Mod/ }).click();
+    else {
+      await page.getByRole("button", { name: /添加条件组/ }).click();
+      await page.getByRole("button", { name: /选择网站已有模组/ }).first().click();
+    }
+    const picker = page.getByRole("dialog", { name: "选择模组" });
+    await picker.getByRole("button", { name: "没有我寻找的模组？" }).click();
+    await picker.getByPlaceholder("MODID", { exact: true }).fill("local_unlisted");
+    await picker.getByRole("button", { name: "加入已选" }).click();
+    await picker.getByRole("button", { name: "插入", exact: true }).click();
+    await page.locator("main").getByText("local_unlisted", { exact: true }).first().waitFor();
+  } finally { await close(); }
+});
+
+test("Admin home link respects drafts, has a rail tooltip and works in the mobile drawer", async () => {
+  const { page, close } = await fixture.page(api, { role: "admin" });
+  try {
+    await page.goto(fixture.origin + "/admin?panel=general-settings");
+    const home = page.locator(".admin-tools").getByRole("link", { name: "Back to Home" });
+    await home.waitFor();
+    assert.equal(await home.getAttribute("href"), "/");
+    const action = (await home.boundingBox())!;
+    assert.ok(action.height >= 36);
+    for (const control of await page.locator(".admin-tools button").all()) {
+      const box = (await control.boundingBox())!;
+      assert.equal(box.y + box.height / 2, action.y + action.height / 2);
+    }
+    const field = page.getByLabel("Site name", { exact: true });
+    const saved = await field.inputValue();
+    await field.fill("Unsaved draft");
+    const warning = page.waitForEvent("dialog").then(d => d.dismiss());
+    await home.click();
+    await warning;
+    assert.equal(await field.inputValue(), "Unsaved draft");
+    await field.fill(saved);
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    await home.hover();
+    await page.getByRole("tooltip", { name: "Back to Home" }).waitFor();
+    await home.click();
+    await page.waitForURL(fixture.origin + "/");
+  } finally { await close(); }
+  const mobile = await fixture.page(api, { role: "admin", locale: "zh-CN", ...phone });
+  try {
+    await mobile.page.goto(fixture.origin + "/admin");
+    await mobile.page.locator(".admin-brand button").tap();
+    const home = mobile.page.getByRole("dialog").getByRole("link", { name: "返回主页" });
+    assert.ok((await home.boundingBox())!.height >= 44);
+    await fits(mobile.page);
+    await home.tap();
+    await mobile.page.waitForURL(fixture.origin + "/");
+  } finally { await mobile.close(); }
+});

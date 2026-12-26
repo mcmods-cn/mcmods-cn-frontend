@@ -12,7 +12,7 @@ import { CreatorSummary, creatorHref } from "../_lib/community-api";
 import { useCursorCollection } from "./use-cursor-collection";
 import { loadCreatorPage, mergeCreatorPageItems } from "../_lib/creator-pagination.mts";
 import { useI18n } from "../_lib/i18n-provider";
-import { CatalogHero, CatalogSortControl } from "./catalog-list-ui";
+import { CatalogHero, CatalogLoginLink, CatalogSortControl } from "./catalog-list-ui";
 
 import { markLibraryCard, useLibraryLocation, useLibraryPosition } from "./use-library-location";
 
@@ -72,13 +72,9 @@ function CreatorCatalogSession({ ready, token }: { ready: boolean; token: string
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <CatalogHero
-        actions={
-          token ? (
-            <Link className="button-primary focus-ring" href="/authors/new">
-              + {t("creators.create")}
-            </Link>
-          ) : null
-        }
+        actions={user
+          ? <Link className="button-primary" href="/authors/new">{t("creators.create")}</Link>
+          : <CatalogLoginLink nextPath="/authors/new" />}
         description={t("creators.description")}
         kicker={t("creators.kicker")}
         title={t("creators.title")}

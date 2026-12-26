@@ -31,6 +31,7 @@ type ModResourcePickerDialogProps = {
 };
 
 type ModResourceSelectionFieldProps = {
+  allowUnresolved?: boolean;
   token?: string;
   value: readonly CatalogResourceRef[];
   multiple?: boolean;
@@ -50,7 +51,7 @@ export function ModResourcePickerDialog({
   multiple = true,
   excludeSiteId = "",
   projectTypes = ["mod"],
-  allowUnresolved = true,
+  allowUnresolved = false,
   editableBy,
   labels,
   onClose,
@@ -118,7 +119,7 @@ export function ModResourcePickerDialog({
   const onlyMods = projectTypes.length === 1 && projectTypes[0] === "mod";
   const defaultLabels: ResourcePickerLabels = {
     title: t(onlyMods ? "mods.submission.relationshipPicker.title" : "interaction.pickProjects"),
-    description: t(onlyMods ? "mods.submission.relationshipPicker.description" : "interaction.pickHelp"),
+    description: allowUnresolved ? t(onlyMods ? "mods.submission.relationshipPicker.description" : "interaction.pickHelp") : undefined,
     searchPlaceholder: t(onlyMods ? "mods.submission.relationshipPicker.search" : "interaction.findProject"),
     empty: t(onlyMods ? "mods.submission.relationshipPicker.empty" : "interaction.noResults"),
     selected: t("mods.submission.relationshipPicker.selected"),
@@ -157,6 +158,7 @@ export function ModResourcePickerDialog({
 }
 
 export function ModResourceSelectionField({
+  allowUnresolved = false,
   token = "",
   value,
   multiple = true,
@@ -180,6 +182,7 @@ export function ModResourceSelectionField({
         {buttonLabel ?? t(onlyMods ? "mods.submission.relationshipPicker.title" : "interaction.pickProjects")}
       </button>
       <ModResourcePickerDialog
+        allowUnresolved={allowUnresolved}
         excludeSiteId={excludeSiteId}
         projectTypes={projectTypes}
         multiple={multiple}

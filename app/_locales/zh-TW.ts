@@ -35,6 +35,8 @@ export const ownMessages = {
     deleteConfirm: "確定要刪除這次評分嗎？"
   },
   login: {
+    modeLabel: "登入或註冊",
+    methodLabel: "登入方式",
     refreshRequired: "網站設定已更新，請重新整理。",
     title: "登入網站帳號",
     subtitle: "登入後即可使用個人功能，管理員也可進入後台。",
@@ -98,6 +100,7 @@ export const ownMessages = {
     expiresAt: "到期時間"
   },
   creators: {
+    create: "新增作者或團隊",
     addMemberRole: "再新增一個職務",
     quickCreateDescription: "在新分頁建立作者，結果會傳回這裡。",
     createdPending: "已送審，通過後即可選擇。",
@@ -119,6 +122,10 @@ export const ownMessages = {
     HTTP_503: "服務暫時無法使用。"
   },
   communityPosts: {
+    tutorial: { create: "發佈教學" },
+    issue: { create: "回報問題或提出建議" },
+    news: { create: "發佈新聞" },
+    discussion: { create: "提出問題" },
     categories: {
       tutorial: {
         general: "一般",
@@ -312,6 +319,7 @@ export const ownMessages = {
     notice: "通知",
     home: "首頁", login: "登入", register: "註冊", logout: "登出", admin: "後台", save: "儲存", delete: "刪除", language: "語言" },
   nav: {
+    allMods: "全部模組",
     mods: "模組",
     modsTags: "模組標籤",
     recipeTypes: "配方類型",
@@ -347,7 +355,6 @@ export const ownMessages = {
     adminAccess: "後台權限",
     level: "等級 {level}",
     unread: "訊息中心，{count} 則未讀",
-    expandNav: "展開{section}選單",
     filterSections: "搜尋欄目…",
     defaultLocale: "預設語言",
     complete: "已填寫",
@@ -382,7 +389,6 @@ export const ownMessages = {
     searchCategory: "搜尋分類",
     searchPlaceholder: "關鍵字",
     searchAction: "搜尋",
-    quickSubmit: "提交模組",
     hotTitle: "熱門模組",
     recentTitle: "最新整合包與" + pluginTerm,
     categoryTitle: "瀏覽分類",
@@ -428,7 +434,54 @@ export const ownMessages = {
     compatibleOnly: "只顯示相容的檔案",
     title: "造型庫", subtitle: "瀏覽、收藏並套用社群皮膚與披風，也可透過第三方啟動器登入玩家檔案。", upload: "上傳造型", kindSkin: "皮膚", kindCape: "披風", playerProfiles: "玩家檔案", wardrobe: "我的衣櫃", launcherLogin: "第三方啟動器登入", saveProfile: "儲存檔案", deleteProfile: "刪除玩家檔案", visibilityPublic: "公開", visibilityUnlisted: unlistedTerm, visibilityPrivate: privateTerm, copyAddress: "複製", copied: "已複製" },
   assetEditor: { back: "返回詳情", skinTitle: "編輯皮膚", blueprintTitle: "編輯藍圖", submit: "提交編輯", name: "名稱", introduction: "介紹", tags: "標籤", visibility: "可見性", visibilityPublic: "公開", visibilityUnlisted: unlistedTerm, visibilityPrivate: privateTerm, armModel: "手臂模型", modelClassic: "經典", modelSlim: "纖細", reason: "修改說明", loginRequired: "請先登入後再編輯。", submitted: "已提交；需要審核的語言版本會在審核通過後發佈。", saveFailed: "儲存失敗。", loadFailed: "讀取編輯資料失敗。", defaultReason: "編輯本地化內容" },
+  adminUI: { backHome: "返回首頁" },
+  browse: { loginToSubmit: "登入後提交", noProjectFilter: "尚未選擇專案篩選條件。" },
+  catalogEditor: { tagCreate: "新增標籤", recipeTypeCreate: "新增合成方式" },
+  servers: { addServer: "新增伺服器" },
+  modpacks: { title: "Minecraft 整合包" },
+  largeProjects: {
+    kicker: "Minecraft 資源專案",
+    types: {
+      mod: "模組",
+      modpack: "整合包",
+      plugin: pluginTerm,
+      addon: "附加元件",
+      shader_pack: "光影",
+      resource_pack: "資源包",
+      map: "地圖",
+      datapack: "資料包",
+    },
+    create: {
+      mod: "新增模組",
+      modpack: "新增整合包",
+      plugin: "新增外掛",
+      addon: "新增附加元件",
+      shader_pack: "新增光影",
+      resource_pack: "新增資源包",
+      map: "新增地圖",
+      datapack: "新增資料包",
+    },
+  },
+  catalogSort: {
+    collectors: "收錄人數",
+    fieldLabel: "排序依據",
+    directionLabel: "排序方向",
+    directions: { desc: "遞減", asc: "遞增" },
+    fields: {
+      published: "發佈時間",
+      updated: "更新時間",
+      heat: "熱門程度",
+      views: "瀏覽次數",
+      relevance: "相關度",
+      downloads: "下載次數",
+      favorites: "收藏次數",
+      rating: "評分",
+      comments: "留言數",
+      name: "名稱",
+    },
+  },
   mods: {
+    title: "Minecraft 模組",
     comments: {
       deleteConfirm: "確定要刪除這則留言嗎？回覆將保留在討論串中。"
     },

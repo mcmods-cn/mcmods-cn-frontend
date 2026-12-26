@@ -920,7 +920,7 @@ test("M-361 mod catalog refuses a manual create flow for edit-only users and res
   }, mobile);
   try {
     await page.goto(fixture.origin + "/mods");
-    const open = page.getByRole("button", { name: "Add a mod" });
+    const open = page.getByRole("button", { name: "Add Mod", exact: true });
     await open.click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText(/administrator for project.create/).waitFor();

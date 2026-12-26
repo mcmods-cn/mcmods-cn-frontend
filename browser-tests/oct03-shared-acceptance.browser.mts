@@ -29,7 +29,7 @@ async function changeLanguage(page: Page, locale: "zh-CN" | "en-US") {
     // Observe a real client state transition before changing the SSR-rendered
     // selector, so an action before React hydration cannot be mistaken for a
     // language-sync failure.
-    await languagePage.getByRole("button", { name: /^(Register|注册)$/, exact: true }).click();
+    await languagePage.getByRole("tab", { name: /^(Register|注册)$/, exact: true }).click();
     await languagePage.getByRole("textbox", { name: /^(Username|用户名)$/ }).waitFor();
     await languagePage.waitForFunction(locale => document.documentElement.lang === locale, currentLocale);
     await languagePage.getByRole("combobox", { name: /^(Language|语言)$/, exact: true }).selectOption(locale);
@@ -544,7 +544,7 @@ test("OCT03 FS032 registration separates interface language from content prefere
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/login`);
-    await page.getByRole("button", { name: "Register", exact: true }).click();
+    await page.getByRole("tab", { name: "Register", exact: true }).click();
     await page.getByRole("textbox", { name: "Username", exact: true }).fill("synthetic_language");
     await page.getByRole("textbox", { name: "Email", exact: true }).fill("language@example.invalid");
     await page.locator('input[inputmode="numeric"]').fill("123456");

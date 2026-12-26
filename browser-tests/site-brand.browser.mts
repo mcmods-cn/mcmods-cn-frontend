@@ -135,6 +135,8 @@ test("TEST024 real GeneralSettings uses scoped upload, preserves failures, refre
     await save.click();
     await actual.getByText("General site settings saved.", { exact: true }).waitFor();
     await actual.waitForFunction(() => document.title === "Admin | Second Brand");
+    await actual.locator(`.admin-brand img[src="${logoURL}"]`).waitFor();
+    await actual.locator(`link[rel="icon"][href="${logoURL}"]`).waitFor({ state: "attached" });
     assert.deepEqual(brand, { siteName: "Second Brand", logoUrl: logoURL });
     assert.deepEqual(saved, [{ siteName: "Second Brand", logoUrl: logoURL }, { siteName: "Second Brand", logoUrl: logoURL }]);
     await actual.getByRole("button", { name: "Remove logo", exact: true }).click();
@@ -142,6 +144,8 @@ test("TEST024 real GeneralSettings uses scoped upload, preserves failures, refre
     await save.click();
     await actual.getByText("General site settings saved.", { exact: true }).waitFor();
     assert.equal(brand.logoUrl, "");
+    await actual.locator('.admin-brand svg[viewBox="0 0 1024 1024"]').waitFor();
+    await actual.locator('link[rel="icon"][href="/favicon.svg"]').waitFor({ state: "attached" });
     assert.equal(await actual.getByRole("button", { name: "Remove logo", exact: true }).count(), 0);
   } catch (error) {
     console.error("Owned TEST024 asset events", assetEvents);
@@ -217,7 +221,8 @@ test("the public header keeps the newest brand when a previous config read finis
     oldReply.resolve();
     await (await staleResponse).finished();
     await actual.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-    assert.equal(await header.textContent(), "MCurrent name");
+    assert.equal(await header.textContent(), "Current name");
+    assert.equal(await header.locator("svg path").count(), 3);
   } finally {
     oldReply.resolve();
     await browser.close();

@@ -25,6 +25,7 @@ export const ownMessages = {
     deleteConfirm: "Удалить эту оценку?"
   },
   nav: {
+    allMods: "Все моды",
     mods: "Моды",
     modsTags: "Теги модов",
     recipeTypes: "Типы рецептов",
@@ -56,6 +57,8 @@ export const ownMessages = {
     externalWiki: "Внешняя вики"
   },
   login: {
+    modeLabel: "Вход или регистрация",
+    methodLabel: "Способ входа",
     refreshRequired: "Настройки изменились. Обновите страницу.",
     title: "Вход на сайт",
     subtitle: "Войдите в свой аккаунт. Администраторам также доступна панель управления.",
@@ -119,6 +122,7 @@ export const ownMessages = {
     expiresAt: "Истекает"
   },
   creators: {
+    create: "Добавить автора или команду",
     addMemberRole: "Добавить роль",
     quickCreateDescription: "Создайте автора в новой вкладке. Результат появится здесь.",
     createdPending: "На проверке. Выбор доступен после одобрения.",
@@ -140,6 +144,10 @@ export const ownMessages = {
     HTTP_503: "Сервис временно недоступен."
   },
   communityPosts: {
+    tutorial: { create: "Опубликовать руководство" },
+    issue: { create: "Сообщить об ошибке или предложить функцию" },
+    news: { create: "Опубликовать новость" },
+    discussion: { create: "Задать вопрос" },
     categories: {
       tutorial: {
         general: "Общее",
@@ -336,7 +344,6 @@ export const ownMessages = {
     adminAccess: "Доступ к управлению",
     level: "Уровень {level}",
     unread: "Сообщения, непрочитанных {count}",
-    expandNav: "Открыть меню «{section}»",
     filterSections: "Найти раздел…",
     defaultLocale: "Основной язык",
     complete: "Заполнено",
@@ -371,7 +378,6 @@ export const ownMessages = {
     searchCategory: "Категория поиска",
     searchPlaceholder: "Ключевые слова",
     searchAction: "Найти",
-    quickSubmit: "Добавить мод",
     hotTitle: "Популярные моды",
     recentTitle: "Новые сборки и плагины",
     categoryTitle: "Категории",
@@ -417,7 +423,54 @@ export const ownMessages = {
     compatibleOnly: "Только подходящие профили",
     title: "Библиотека скинов", subtitle: "Просматривайте и назначайте скины и плащи сообщества своим игровым профилям.", upload: "Загрузить внешний вид", kindSkin: "Скин", kindCape: "Плащ", playerProfiles: "Профили игроков", wardrobe: "Мой гардероб", launcherLogin: "Вход через сторонний лаунчер", saveProfile: "Сохранить профиль", deleteProfile: "Удалить профиль", visibilityPublic: "Публичный", visibilityUnlisted: "По ссылке", visibilityPrivate: "Приватный", copyAddress: "Копировать", copied: "Скопировано" },
   assetEditor: { back: "Назад к подробностям", skinTitle: "Редактировать скин", blueprintTitle: "Редактировать чертёж", submit: "Отправить изменения", name: "Название", introduction: "Описание", tags: "Теги", visibility: "Видимость", visibilityPublic: "Публичный", visibilityUnlisted: "По ссылке", visibilityPrivate: "Приватный", armModel: "Модель рук", modelClassic: "Классическая", modelSlim: "Тонкая", reason: "Описание изменений", loginRequired: "Войдите перед редактированием.", submitted: "Изменения отправлены. Языковые версии, требующие проверки, будут опубликованы после одобрения.", saveFailed: "Не удалось сохранить изменения.", loadFailed: "Не удалось загрузить данные редактора.", defaultReason: "Изменение локализованного содержимого" },
+  adminUI: { backHome: "На главную" },
+  browse: { loginToSubmit: "Войти для отправки", noProjectFilter: "Фильтр проектов не выбран." },
+  catalogEditor: { tagCreate: "Создать метку", recipeTypeCreate: "Создать тип рецепта" },
+  servers: { addServer: "Добавить сервер" },
+  modpacks: { title: "Сборки модов Minecraft" },
+  largeProjects: {
+    kicker: "Проекты ресурсов Minecraft",
+    types: {
+      mod: "Моды",
+      modpack: "Сборки",
+      plugin: "Плагины",
+      addon: "Дополнения",
+      shader_pack: "Шейдеры",
+      resource_pack: "Наборы ресурсов",
+      map: "Карты",
+      datapack: "Пакеты данных",
+    },
+    create: {
+      mod: "Добавить мод",
+      modpack: "Добавить сборку модов",
+      plugin: "Добавить плагин",
+      addon: "Добавить дополнение",
+      shader_pack: "Добавить шейдер",
+      resource_pack: "Добавить набор ресурсов",
+      map: "Добавить карту",
+      datapack: "Добавить пакет данных",
+    },
+  },
+  catalogSort: {
+    collectors: "Коллекционеры",
+    fieldLabel: "Сортировать по",
+    directionLabel: "Порядок",
+    directions: { desc: "По убыванию", asc: "По возрастанию" },
+    fields: {
+      published: "Публикация",
+      updated: "Обновление",
+      heat: "Популярность",
+      views: "Просмотры",
+      relevance: "Релевантность",
+      downloads: "Загрузки",
+      favorites: "Избранное",
+      rating: "Оценка",
+      comments: "Комментарии",
+      name: "Название",
+    },
+  },
   mods: {
+    title: "Моды Minecraft",
     comments: {
       deleteConfirm: "Удалить этот комментарий? Ответы останутся в ветке."
     },

@@ -1,6 +1,5 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { AuthUser } from "../_lib/auth";
@@ -10,9 +9,10 @@ import { adminURL } from "./admin-navigation";
 import { useSiteBrand } from "./site-brand-provider";
 import { useTheme } from "./theme-provider";
 import { Dialog } from "./ui/dialog";
+import { BrandLogo } from "./ui/brand-logo";
 import { Input } from "./ui/controls";
 import { Icon, type IconName } from "./ui/icon";
-import { IconButton } from "./ui/icon-button";
+import { IconButton, IconLink } from "./ui/icon-button";
 
 const groupIcons = {
   workbench: "grid", reviews: "review", automation: "refresh", "site-affairs": "globe",
@@ -33,7 +33,7 @@ type Props = {
 
 export function AdminSidebar({ user, panel, compact, setCompact, select, confirmExit, logout }: Props) {
   const { t } = useI18n();
-  const { toggleTheme } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const brand = useSiteBrand();
   const [drawer, setDrawer] = useState(false);
   const [search, setSearch] = useState("");
@@ -50,6 +50,13 @@ export function AdminSidebar({ user, panel, compact, setCompact, select, confirm
       (!term || [id, t(group.title), t(adminPanels[id].title)].some(text => text.toLowerCase().includes(term)))),
   })).filter(group => group.panels.length);
   const rail = compact && !drawer;
+  const homeLink = {
+    href: "/",
+    onNavigate(event: { preventDefault(): void }) {
+      if (!confirmExit()) event.preventDefault();
+      else setDrawer(false);
+    },
+  };
   useEffect(() => {
     const desktop = matchMedia("(min-width: 1024px)");
     const close = () => { if (desktop.matches) setDrawer(false); };
@@ -121,7 +128,9 @@ export function AdminSidebar({ user, panel, compact, setCompact, select, confirm
       })}
     </nav>
     <div className="admin-tools">
-      <IconButton icon="sun" label={t("common.toggleTheme")} onClick={toggleTheme} />
+      {rail ? <IconLink {...homeLink} icon="home" label={t("adminUI.backHome")} />
+        : <Link {...homeLink} className="admin-home target-link"><Icon name="home" size={16} />{t("adminUI.backHome")}</Link>}
+      <IconButton icon={theme === "dark" ? "sun" : "moon"} label={t("common.toggleTheme")} onClick={toggleTheme} />
       <IconButton icon="logout" label={t("common.logout")} onClick={logout} />
       {!drawer && <IconButton icon={compact ? "right" : "left"} label={t(compact ? "adminUI.expand" : "adminUI.collapse")}
         onClick={() => { setSearch(""); setCompact(!compact); }} />}
@@ -130,10 +139,9 @@ export function AdminSidebar({ user, panel, compact, setCompact, select, confirm
 
   return <aside className="admin-sidebar">
     <div className="admin-brand">
-      <Link href="/" aria-label={brand.siteName} onNavigate={event => { if (!confirmExit()) event.preventDefault(); }}>
-        {brand.logoUrl ? <img alt="" width={36} height={36} className="size-9 rounded-lg object-contain" src={brand.logoUrl} />
-          : <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--accent)] font-bold text-[var(--on-accent)]">M</span>}
-        <span className={compact ? "lg:hidden" : undefined}>
+      <Link {...homeLink} aria-label={brand.siteName}>
+        <BrandLogo src={brand.logoUrl} />
+        <span className={compact ? "min-w-0 truncate lg:hidden" : "min-w-0 truncate"}>
           <span className="block text-xs text-[var(--muted)]">{brand.siteName}</span>
           <strong>{t("admin.title")}</strong>
         </span>

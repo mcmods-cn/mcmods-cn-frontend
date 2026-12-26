@@ -49,7 +49,7 @@ import {
   CatalogSortControl,
 } from "./catalog-list-ui";
 import { CatalogMinecraftVersionFilter } from "./catalog-minecraft-version-filter";
-import { ProjectSubmissionModal } from "./project-submission-modal";
+import { ProjectSubmissionAction } from "./project-submission-modal";
 
 type CatalogFilters = ReturnType<typeof parseFilters>;
 const sortFields: CatalogSortField[] = ["published", "updated", "heat", "views", "relevance", "name"];
@@ -95,7 +95,6 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
   const [backendTotal, setBackendTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
-  const [submissionOpen, setSubmissionOpen] = useState(false);
   const [parentFacetItems, setParentFacetItems] = useState<SimpleProjectParentFacet[]>([]);
   const [parentFacetsCursor, setParentFacetsCursor] = useState("");
   const [parentFacetsHasMore, setParentFacetsHasMore] = useState(false);
@@ -269,11 +268,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <CatalogHero
-        actions={
-          <button className="button-primary focus-ring" type="button" onClick={() => setSubmissionOpen(true)}>
-            + {t("largeProjects.catalog.create")}
-          </button>
-        }
+        actions={<ProjectSubmissionAction projectType={projectType} />}
         description={t(`largeProjects.descriptions.${projectType}`)}
         kicker={t("largeProjects.kicker")}
         title={t(`largeProjects.types.${projectType}`)}
@@ -382,11 +377,6 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
           {notice}
         </div>
       ) : null}
-      <ProjectSubmissionModal
-        open={submissionOpen}
-        projectType={projectType}
-        onClose={() => setSubmissionOpen(false)}
-      />
     </main>
   );
 }

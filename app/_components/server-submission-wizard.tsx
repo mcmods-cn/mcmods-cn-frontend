@@ -523,6 +523,7 @@ export function ServerSubmissionWizard({
                   <h4 className="font-bold">{t("interaction.declarations")}</h4>
                   {inlineError("mods")}
                   <ModResourceSelectionField
+                    allowUnresolved
                     buttonLabel={t("servers.wizard.selectMods")}
                     emptyLabel={t("servers.wizard.noSelectedMods")}
                     token={token}

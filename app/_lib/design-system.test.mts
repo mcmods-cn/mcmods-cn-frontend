@@ -15,8 +15,9 @@ function luminance(hex: string) {
 for (const scope of [":root", ".dark"]) {
   test(`design system ${scope} surfaces maintain readable text, focus and control boundaries`, () => {
     const block = css.split(scope + " {")[1].split("}")[0];
-    const colors = new Map(Array.from(block.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6});/g),
+    const colors = new Map(Array.from(block.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6});/gi),
       ([, name, hex]) => [name, luminance(hex)]));
+    colors.set("brand-green", luminance("#7BB736"));
     function check(text: string, background: string, minimum = 4.5) {
       const a = colors.get(text), b = colors.get(background);
       assert(a !== undefined && b !== undefined, `${text} or ${background} is missing`);
@@ -24,7 +25,8 @@ for (const scope of [":root", ".dark"]) {
       assert(ratio >= minimum, `${text} on ${background} measures ${ratio} below ${minimum}`);
     }
     for (const surface of ["background", "panel", "panel-subtle", "floating"]) {
-      for (const name of ["foreground", "muted", "accent", "blue", "violet", "red", "warning"]) check(name, surface);
+      for (const name of ["brand-logo-ink", "foreground", "muted", "accent", "blue", "violet", "red", "warning"]) check(name, surface);
+      if (scope === ".dark") check("brand-green", surface, 3);
       for (const name of ["focus", "control-line"]) check(name, surface, 3);
     }
     for (const tone of ["accent", "warning", "red"]) check(tone, tone + "-soft");

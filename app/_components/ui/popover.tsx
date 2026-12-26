@@ -46,7 +46,7 @@ export function usePopover({ enabled = true, openOnFocus = false }: { enabled?: 
   }, [open, close]);
 
   return {
-    id, open, pin, toggle, close,
+    id, open, pinned: state === "pinned", pin, toggle, close,
     rootProps: {
       ref: root,
       onPointerEnter(event: PointerEvent<HTMLDivElement>) {

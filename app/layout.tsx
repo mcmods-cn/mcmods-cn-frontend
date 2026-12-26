@@ -1,3 +1,4 @@
+import { safeSiteLogoURL } from "./_lib/site-logo-url.mts";
 import { pageMetadata } from "./_lib/page-metadata";
 import { cache } from "react";
 import type { Metadata, Viewport } from "next";
@@ -26,8 +27,13 @@ export const viewport: Viewport = { colorScheme: "light dark", viewportFit: "cov
 const requestBrand = cache(() => loadPublicBrand(serverAPIURL));
 
 export async function generateMetadata(): Promise<Metadata> {
-  const siteName = normalizeMetadataSiteName((await requestBrand())?.siteName);
-  return pageMetadata(siteName);
+  const brand = await requestBrand();
+  const siteName = normalizeMetadataSiteName(brand?.siteName);
+  const logo = safeSiteLogoURL(brand?.logoUrl);
+  return {
+    ...await pageMetadata(siteName),
+    icons: { icon: logo || { url: "/favicon.svg", type: "image/svg+xml", sizes: "any" } },
+  };
 }
 
 const iconfontConfig = resolveIconfontConfig(

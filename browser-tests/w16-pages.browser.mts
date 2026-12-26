@@ -53,7 +53,7 @@ async function fit(page: Page) {
   assert(widths.layout <= widths.client && widths.body <= widths.client, JSON.stringify(widths));
 }
 
-test("whole navigation items, split triggers and anchored account work at both desktop widths", async () => {
+test("whole navigation items, unified menu triggers and anchored account work at both desktop widths", async () => {
   for (const [width, height] of [[1440, 900], [1280, 800]]) {
     const { page, close } = await fixture.page(req => {
       if (req.path === "/api/v1/me/unread-summary") return { data: { total: 14, messages: 11, notifications: 3 } };
@@ -97,6 +97,7 @@ test("touch navigation and account use independent focus-contained, scrollable d
     assert.equal(page.url(), start);
     assert.equal(await dialog.locator('a[href="/site-affairs/about"]').count(), 1);
     assert.equal(await dialog.locator('a[href="/recipe-types"]').count(), 1);
+    assert.equal(await dialog.locator('a[href="/mods"]').count(), 1);
     assert.equal(await dialog.locator('a[href="/mods-tag"]').count(), 1);
     await dialog.locator("input").fill("recipe");
     await dialog.locator('a[href="/recipe-types"]').waitFor();
@@ -165,10 +166,10 @@ test("login errors receive focus, changing purpose clears secrets and ignores la
     assert.equal(await page.getByText(text("strengthWeak")).count(), 0);
     await form.locator('[type="submit"]').click();
     await form.locator('[role="alert"]:focus').waitFor();
-    await page.getByRole("button", { name: readMessage(en, "common.register"), exact: true }).first().click();
+    await page.getByRole("tab", { name: readMessage(en, "common.register"), exact: true }).click();
     assert.equal(await form.locator('[autocomplete="new-password"]').inputValue(), "");
     assert.equal(await form.locator('[role="alert"]').count(), 0);
-    await form.locator('[autocomplete="username"]:focus').waitFor();
+    assert.equal(await page.getByRole("tab", { selected: true }).evaluate(el => el === document.activeElement), true);
     assert.match(await form.innerText(), /Los Angeles|Los_Angeles|Pacific/);
     await fit(page);
     const email = form.locator('input[type="email"]');

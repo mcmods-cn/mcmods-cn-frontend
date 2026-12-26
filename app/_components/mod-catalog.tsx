@@ -38,7 +38,7 @@ import {
 import { useI18n } from "../_lib/i18n-provider";
 import { FavoriteAction, useFavoriteStatus } from "./favorite-status";
 import { FavoritePickerModal } from "./favorite-picker-modal";
-import { ProjectSubmissionModal } from "./project-submission-modal";
+import { ProjectSubmissionAction } from "./project-submission-modal";
 import {
   CatalogChips,
   CatalogResultCount,
@@ -73,7 +73,6 @@ export function ModCatalog({ projectType = "mod" }: { projectType?: CatalogProje
   const { token, user, loginRevision, ready, error } = useAuthSnapshot();
   const { t } = useI18n();
   const resultsTopRef = useRef<HTMLElement | null>(null);
-  const [submissionOpen, setSubmissionOpen] = useState(false);
   const isModpack = projectType === "modpack";
   const preferenceStorageKey = `mcmods-${projectType}-catalog-preferences`;
   const controls = useCatalogControls<CatalogSortField>({
@@ -90,7 +89,14 @@ export function ModCatalog({ projectType = "mod" }: { projectType?: CatalogProje
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <CatalogHero
-        actions={<>{!isModpack ? <><Link className="button-secondary focus-ring" href="/mods-tag">{t("globalCatalog.tags.short")}</Link><Link className="button-secondary focus-ring" href="/recipe-types">{t("globalCatalog.recipeTypes.short")}</Link></> : null}<button className="button-primary focus-ring" type="button" onClick={() => setSubmissionOpen(true)}>{t(isModpack ? "modpacks.submit" : "mods.submit")}</button></>}
+        kicker={t("largeProjects.kicker")}
+        actions={<>
+          {!isModpack && <>
+            <Link className="button-secondary" href="/mods-tag">{t("globalCatalog.tags.short")}</Link>
+            <Link className="button-secondary" href="/recipe-types">{t("globalCatalog.recipeTypes.short")}</Link>
+          </>}
+          <ProjectSubmissionAction projectType={projectType} />
+        </>}
         description={t(isModpack ? "modpacks.description" : "mods.description")}
         title={t(isModpack ? "modpacks.title" : "mods.title")}
       >
@@ -106,7 +112,6 @@ export function ModCatalog({ projectType = "mod" }: { projectType?: CatalogProje
         sessionReady={ready || Boolean(error)}
         token={token}
       />
-      <ProjectSubmissionModal open={submissionOpen} projectType={projectType} onClose={() => setSubmissionOpen(false)} />
     </main>
   );
 }

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import sharp from "sharp";
+import { safeSiteLogoURL } from "./site-logo-url.mts";
 
 import {
   createSafeSiteLogo,
@@ -102,10 +103,9 @@ test("image validation rejects unsupported formats and excessive decoded dimensi
 });
 
 test("the upload and serving routes use only safe shared versioned assets and never local files", async () => {
-  const [uploadRoute, servingRoute, brandProvider] = await Promise.all([
+  const [uploadRoute, servingRoute] = await Promise.all([
     readFile(new URL("../api/site-logo/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../site-assets/[fileName]/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../_components/site-brand-provider.tsx", import.meta.url), "utf8"),
   ]);
 
   assert.match(uploadRoute, /readBoundedRequestBody\(request/);
@@ -115,10 +115,35 @@ test("the upload and serving routes use only safe shared versioned assets and ne
   assert.doesNotMatch(uploadRoute, /rasterExtension/);
   assert.match(servingRoute, /\^site-logo-\(\[a-z0-9\]\{9\}\)\\\.png\$/);
   assert.doesNotMatch(servingRoute, /png\|jpe\?g\|webp\|gif/);
-  assert.match(brandProvider, /site-logo-\[a-z0-9\]\{9\}\\\.png/);
   assert.doesNotMatch(uploadRoute + servingRoute, /node:fs|process\.cwd\(|writeFile|mkdir|readFile/);
   assert.match(servingRoute, /redirect: "manual"/);
   assert.match(servingRoute, /private, no-store/);
+});
+
+test("header and metadata accept the same configured site logo URLs", () => {
+  for (const url of ["/site-assets/site-logo-ab12cd34e.png", "https://cdn.example.test/logo.png"]) {
+    assert.equal(safeSiteLogoURL(url), url);
+  }
+  for (const invalid of [null, "", "not a URL", "data:,icon", "//cdn.example.test/logo", "/images/site.png",
+    "/site-assets/site-logo-ab12cd34e.svg", "/site-assets/site-logo-too-short.png"]) {
+    assert.equal(safeSiteLogoURL(invalid), "");
+  }
+});
+
+test("site and browser artwork keep the same MC paths, palette and adaptive M face", async () => {
+  const load = (file: string) => readFile(new URL(file, import.meta.url), "utf8");
+  const paths = (svg: string) => [...svg.matchAll(/<path [^>]*fill="([^"]+)" d="([^"]+)"/g)].map(m => m.slice(1));
+  const inline = paths(await load("../_components/ui/brand-logo.tsx"));
+  assert.deepEqual(inline.map(([fill]) => fill), ["#7BB736", "var(--brand-logo-ink)", "#7BB736"]);
+  const colors = await load("../globals.css");
+  assert.match(colors, /:root\s*\{[^}]*--brand-logo-ink: #1D2024/);
+  assert.match(colors, /\.dark\s*\{[^}]*--brand-logo-ink: #E6ECE9/);
+  for (const file of ["../icon.svg", "../../public/logo.svg", "../../public/favicon.svg"]) {
+    const svg = await load(file);
+    assert.match(svg, /viewBox="0 0 1024 1024"/);
+    assert.deepEqual(paths(svg), [inline[0], ["#1D2024", inline[1][1]], inline[2]]);
+    assert.match(svg, /prefers-color-scheme: dark.*#m.*#E6ECE9/);
+  }
 });
 
 function rawAnimatedFrames(width: number, height: number, pages: number) {

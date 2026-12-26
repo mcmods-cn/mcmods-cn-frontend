@@ -8,6 +8,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
+import { useAuthSnapshot } from "../_lib/auth";
+import { loginReturnHref } from "../_lib/navigation";
 import { apiRequest } from "../_lib/api";
 import { loadCommunityPosts, communityPostCollection, communityPostCoverURL, type CommunityPostSummary } from "../_lib/community-post-api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -35,7 +37,6 @@ const categories = {
 };
 const searchCategories = [categories.mods, categories.modpacks, categories.tutorials, categories.servers];
 const quickLinks = [
-  { titleKey: "home.quickSubmit", href: "/mods/new" },
   { titleKey: "nav.tools", href: "/tools" },
   { titleKey: "nav.discussions", href: "/discussions" },
 ];
@@ -79,6 +80,10 @@ function useHomeList<T>(locale: string, load: (signal: AbortSignal, locale: stri
 
 export function HomePage() {
   const router = useRouter();
+  const { user } = useAuthSnapshot();
+  const submit = user
+    ? { titleKey: "largeProjects.create.mod", href: "/mods/new" }
+    : { titleKey: "browse.loginToSubmit", href: loginReturnHref("/mods/new", null, "") };
   const { locale, t } = useI18n();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState(categories.mods);
@@ -109,7 +114,7 @@ export function HomePage() {
           <Input id="home-search" name="q" autoComplete="off" spellCheck={false} density="touch" placeholder={t("browse.searchHint")} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
           <button className="button-primary focus-ring h-11 px-5" type="submit">{t("home.searchAction")}</button>
         </form>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{quickLinks.map((link) => <Link key={link.href} className="focus-ring target-link min-h-11 justify-center rounded px-1 text-sm font-bold text-[var(--accent)] hover:underline" href={link.href}>{t(link.titleKey)}</Link>)}</div>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{[submit, ...quickLinks].map((link) => <Link key={link.href} className="focus-ring target-link min-h-11 justify-center rounded px-1 text-sm font-bold text-[var(--accent)] hover:underline" href={link.href}>{t(link.titleKey)}</Link>)}</div>
       </div>
     </section>
 

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
+import { safeSiteLogoURL } from "../_lib/site-logo-url.mts";
 import { apiRequest } from "../_lib/api";
 
 export type SiteBrand = {
@@ -56,17 +57,6 @@ export function useSiteBrand() {
 
 function normalizeSiteBrand(value: Partial<SiteBrand>): SiteBrand {
   const siteName = typeof value.siteName === "string" && value.siteName.trim() ? value.siteName.trim() : defaultSiteBrand.siteName;
-  const logoUrl = safeHTTPURL(value.logoUrl);
+  const logoUrl = safeSiteLogoURL(value.logoUrl);
   return { siteName, logoUrl, revision: value.revision };
-}
-
-function safeHTTPURL(value: unknown) {
-  if (typeof value !== "string" || !value.trim()) return "";
-  if (/^\/site-assets\/site-logo-[a-z0-9]{9}\.png$/.test(value)) return value;
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : "";
-  } catch {
-    return "";
-  }
 }

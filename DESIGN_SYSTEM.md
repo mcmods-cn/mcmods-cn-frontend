@@ -10,6 +10,7 @@ Every page and component, including Waves 4–7, follows this contract and the [
 | --- | --- | --- | --- |
 | `--background` | #f7f8f9 | #101312 | Page |
 | `--foreground` | #171b1a | #f0f3f2 | Body, titles, icons |
+| `--brand-logo-ink` | #1D2024 | #E6ECE9 | M face of the default MC logo |
 | `--panel` | #ffffff | #171b1a | Cards and fields |
 | `--panel-subtle` | #f0f2f3 | #212725 | Inset rows and hover |
 | `--floating` | #ffffff | #242b28 | Menus, popovers, dialogs |
@@ -49,7 +50,8 @@ Use one descriptive h1 and sequential h2–h6. Use tabular numerals for metrics,
 
 - Use 4px increments, primarily 4, 8, 12, 16, 20, 24, 32 and 48. Align content to a centered 80rem shell, 16px mobile gutters and 16–32px wider gutters. Use minmax(0, 1fr) for flexible columns. Collapse grids before labels clip.
 - Radii are 8px controls, 12px cards and 16px floating layers. Reserve full rounding for badges, language pills and avatars.
-- Use mobile first, sm 640, md 768, lg 1024, xl 1280, 2xl 1536. At md and above use an anchored account card, including tap on touch tablets. Below md use the modal sheet. Full navigation starts at lg. Page by complete groups, preserve split controls and measure after locale, font or viewport changes. Match exact paths for `aria-current="page"` and segment boundaries for parent state.
+- Use mobile first, sm 640, md 768, lg 1024, xl 1280, 2xl 1536. At md and above use an anchored account card, including tap on touch tablets. Below md use the modal sheet. Full navigation starts at lg. Page by complete groups and measure after locale, font or viewport changes. A menu has one trigger containing its label and chevron. Put its landing link first in the menu. Match exact paths for `aria-current="page"` and segment boundaries for parent state.
+- Give resource catalogs a shared `CatalogHero` with a localized category above the h1. Render `CatalogLoginLink` for guests and a type-specific action for signed-in authors, preserving permission checks. Keep the two native `CatalogSortControl` selects in one row with an 8px gap, sizing to the longest options. Below sm the pair may wrap if it cannot fit. Filters only select indexed projects. Editors opt into manual IDs with `allowUnresolved`.
 
 ## Interaction and forms
 
@@ -69,6 +71,8 @@ Import the named exports below from `app/_components/ui/`. Keep platform events,
 
 | Module | Contract |
 | --- | --- |
+| `brand-logo.tsx` | `BrandLogo` takes an optional validated `src` and square `size` in pixels. Default to 36px. Supply the accessible name on the enclosing link or label. The default artwork preserves the two #7BB736 faces and uses `--brand-logo-ink` for the M. Standalone SVGs follow the browser color scheme. Use the configured site logo for page branding and metadata. |
+| `choice-tabs.tsx` | `ChoiceTabs` takes a localized `label`, two `options`, controlled `value`, `onChange`, optional `disabled` and the active content. Use `segmented` with leading icons for login and registration, then `underline` for login methods. Keep both panel IDs mounted. Left, Right, Home and End move focus and select. The host owns URL state and drafts. Slide the card or 2px underline with transform and `--reveal`, snapping to its final position under reduced motion. |
 | `controls.tsx` | `Button` defaults to type button and secondary. Use variant primary for the main CTA, text plus optional icon, type submit for forms, busy while pending. `Input`, `Select`, `Textarea` forward native attributes and accept density regular, compact or touch. Use native options. `Card` is a passive padded surface. `Badge` accepts accent, danger or warning tone, otherwise neutral. `Skeleton` is decorative, size it to the final content and put an accessible loading status on the parent. |
 | `icon.tsx`, `icon-button.tsx` | `Icon` takes a name and 16, 18 or 20px size. Use a 24×24 viewBox, round 1.75 stroke, currentColor, no fill and aria-hidden. `IconButton` requires icon and localized label and supports busy, pressed, expanded, controls, badge, tone and optional descriptive tooltip. `IconLink` adds href for navigation. Keep clear text for primary actions. |
 | `tooltip.tsx` | `Tooltip` takes label, optional description and a render function. Spread its trigger props on the focusable element. Use the top layer for hover and keyboard hints, dismiss on Escape. Never hide essential information exclusively in a tooltip. |

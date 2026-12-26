@@ -1,5 +1,6 @@
 const zhCN = {
   adminUI: {
+    backHome: "返回主页",
     sourceOnly: "仅发布当前语言的通知。其他语言的草稿会保留。",
     templateFields: "保留花括号内的变量。",
     from: "开始日期",
@@ -778,6 +779,7 @@ const zhCN = {
     protocolError: "审核状态协议错误",
   },
   catalogSort: {
+    collectors: "收录人数",
     fieldLabel: "排序字段",
     directionLabel: "排序方向",
     fields: {
@@ -1026,6 +1028,7 @@ const zhCN = {
     },
   },
   nav: {
+    allMods: "全部模组",
     mods: "模组",
     modsTags: "Tag 标签",
     recipeTypes: "合成方式",
@@ -1101,7 +1104,6 @@ const zhCN = {
     searchPlaceholder: "关键词",
     heroTitle: "Minecraft 资料库",
     searchAction: "搜索",
-    quickSubmit: "提交模组",
     quickPlayground: "Markdown 试验场",
     siteActivity: "站点动态",
     projectCount: "收录项目",
@@ -1913,6 +1915,8 @@ const zhCN = {
     chooseMethod: "请选择添加方式。第三方导入最终会填入与手动添加相同的资料字段，并允许在提交前检查和补充。",
   },
   browse: {
+    noProjectFilter: "尚未选择项目筛选条件。",
+    loginToSubmit: "登录后提交",
     layerUp: "上一层",
     layerDown: "下一层",
     markRead: "标为已读",
@@ -1932,7 +1936,6 @@ const zhCN = {
     title: "Minecraft 模组",
     total: "当前收录 {count} 个模组",
     description: "查找、筛选并了解适合不同 Minecraft 版本与加载器的模组。",
-    submit: "添加模组",
     searchPlaceholder: "名称、简称、作者、Mod ID 或关键词…",
     search: "搜索",
     filterButton: "筛选（{count}）",
@@ -2558,7 +2561,6 @@ const zhCN = {
     adminAccess: "后台权限",
     level: "等级 {level}",
     unread: "消息中心，{count} 条未读",
-    expandNav: "展开{section}菜单",
     filterSections: "查找栏目…",
     defaultLocale: "默认语言",
     complete: "已填写",
@@ -2629,7 +2631,6 @@ const zhCN = {
   },
   communityPosts: {
     eyebrow: "社区内容",
-    loginToCreate: "登录后发布",
     search: "搜索标题或正文",
     empty: "暂时没有符合条件的内容。",
     translate: "翻译为我的第一语言",
@@ -3541,6 +3542,8 @@ const zhCN = {
     },
   },
   login: {
+    modeLabel: "登录或注册",
+    methodLabel: "登录方式",
     refreshRequired: "站点配置已更新，请刷新页面。",
     invalidCredentials: "账号或密码不正确。",
     invalidCode: "验证码错误或已过期。",
@@ -3593,7 +3596,6 @@ const zhCN = {
     title: "Minecraft 整合包",
     total: "共 {count} 个整合包",
     description: "浏览整合包、查看其中的 Mod 列表、版本兼容、下载、画廊与相关社区内容。",
-    submit: "新增整合包",
     searchPlaceholder: "整合包名称、作者或介绍…",
     filters: {
       containedMods: "包含的模组",
@@ -5112,6 +5114,16 @@ const zhCN = {
   },
   largeProjects: {
     kicker: "Minecraft 资源项目",
+    create: {
+      mod: "新增模组",
+      modpack: "新增整合包",
+      plugin: "新增插件",
+      addon: "新增附属资源",
+      shader_pack: "新增光影",
+      resource_pack: "新增材质包",
+      map: "新增地图",
+      datapack: "新增数据包",
+    },
     types: { mod: "模组", modpack: "整合包", plugin: "插件", map: "地图", resource_pack: "材质包", shader_pack: "光影包", datapack: "数据包", addon: "附属资源" },
     descriptions: {
       plugin: "浏览适用于服务端及混合运行平台的插件，包含多语言介绍、下载、画廊和社区内容。",
@@ -5122,7 +5134,6 @@ const zhCN = {
       addon: "浏览附属于模组、整合包、插件、地图及其他大类资源的扩展内容。",
     },
     catalog: {
-      create: "提交项目",
       searchPlaceholder: "搜索名称、介绍或项目 ID",
       total: "共 {count} 个项目",
       resultOne: "找到 {count} 个项目",

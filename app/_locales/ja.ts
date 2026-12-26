@@ -25,6 +25,7 @@ export const ownMessages = {
     deleteConfirm: "この評価を削除しますか？"
   },
   nav: {
+    allMods: "すべてのMOD",
     mods: "MOD",
     modsTags: "MODタグ",
     recipeTypes: "レシピの種類",
@@ -56,6 +57,8 @@ export const ownMessages = {
     externalWiki: "外部Wiki"
   },
   login: {
+    modeLabel: "ログインまたは登録",
+    methodLabel: "ログイン方法",
     refreshRequired: "設定が変更されました。再読み込みしてください。",
     title: "ログイン",
     subtitle: "ログインすると個人機能を利用できます。管理権限がある場合は管理画面も開けます。",
@@ -119,6 +122,7 @@ export const ownMessages = {
     expiresAt: "有効期限"
   },
   creators: {
+    create: "作者またはチームを追加",
     addMemberRole: "役職を追加",
     quickCreateDescription: "別のタブで作成した作者の結果がここに表示されます。",
     createdPending: "審査中です。承認後に選択できます。",
@@ -140,6 +144,10 @@ export const ownMessages = {
     HTTP_503: "一時的に利用できません。"
   },
   communityPosts: {
+    tutorial: { create: "チュートリアルを投稿" },
+    issue: { create: "不具合の報告・機能の提案" },
+    news: { create: "ニュースを投稿" },
+    discussion: { create: "質問を投稿" },
     categories: {
       tutorial: {
         general: "一般",
@@ -336,7 +344,6 @@ export const ownMessages = {
     adminAccess: "管理権限",
     level: "レベル {level}",
     unread: "メッセージ、未読 {count} 件",
-    expandNav: "{section}のメニューを開く",
     filterSections: "セクションを検索…",
     defaultLocale: "既定の言語",
     complete: "入力済み",
@@ -371,7 +378,6 @@ export const ownMessages = {
     searchCategory: "検索カテゴリ",
     searchPlaceholder: "キーワード",
     searchAction: "検索",
-    quickSubmit: "Mod を投稿",
     hotTitle: "人気の Mod",
     recentTitle: "新着の Mod パックとプラグイン",
     categoryTitle: "カテゴリ一覧",
@@ -417,7 +423,54 @@ export const ownMessages = {
     compatibleOnly: "装備可能なプロフィールのみ",
     title: "スキンライブラリ", subtitle: "コミュニティのスキンとケープを閲覧・保存し、プレイヤープロフィールに適用できます。", upload: "外観をアップロード", kindSkin: "スキン", kindCape: "ケープ", playerProfiles: "プレイヤープロフィール", wardrobe: "マイワードローブ", launcherLogin: "サードパーティーランチャーログイン", saveProfile: "プロフィールを保存", deleteProfile: "プロフィールを削除", visibilityPublic: "公開", visibilityUnlisted: "限定公開", visibilityPrivate: "非公開", copyAddress: "コピー", copied: "コピー済み" },
   assetEditor: { back: "詳細に戻る", skinTitle: "スキンを編集", blueprintTitle: "ブループリントを編集", submit: "編集を送信", name: "名前", introduction: "紹介", tags: "タグ", visibility: "公開範囲", visibilityPublic: "公開", visibilityUnlisted: "限定公開", visibilityPrivate: "非公開", armModel: "腕モデル", modelClassic: "クラシック", modelSlim: "スリム", reason: "変更内容", loginRequired: "編集するにはログインしてください。", submitted: "送信しました。審査が必要な言語版は承認後に公開されます。", saveFailed: "変更を保存できませんでした。", loadFailed: "編集データを読み込めませんでした。", defaultReason: "ローカライズ内容の編集" },
+  adminUI: { backHome: "ホームに戻る" },
+  browse: { loginToSubmit: "ログインして投稿", noProjectFilter: "プロジェクトの絞り込みなし" },
+  catalogEditor: { tagCreate: "タグを追加", recipeTypeCreate: "レシピの種類を追加" },
+  servers: { addServer: "サーバーを追加" },
+  modpacks: { title: "Minecraft のMODパック" },
+  largeProjects: {
+    kicker: "Minecraft のリソースプロジェクト",
+    types: {
+      mod: "MOD",
+      modpack: "MODパック",
+      plugin: "プラグイン",
+      addon: "アドオン",
+      shader_pack: "シェーダー",
+      resource_pack: "リソースパック",
+      map: "マップ",
+      datapack: "データパック",
+    },
+    create: {
+      mod: "MODを追加",
+      modpack: "MODパックを追加",
+      plugin: "プラグインを追加",
+      addon: "アドオンを追加",
+      shader_pack: "シェーダーを追加",
+      resource_pack: "リソースパックを追加",
+      map: "マップを追加",
+      datapack: "データパックを追加",
+    },
+  },
+  catalogSort: {
+    collectors: "収集者数",
+    fieldLabel: "並べ替え",
+    directionLabel: "並び順",
+    directions: { desc: "降順", asc: "昇順" },
+    fields: {
+      published: "公開日時",
+      updated: "更新日時",
+      heat: "人気度",
+      views: "閲覧数",
+      relevance: "関連度",
+      downloads: "ダウンロード数",
+      favorites: "お気に入り数",
+      rating: "評価",
+      comments: "コメント数",
+      name: "名前",
+    },
+  },
   mods: {
+    title: "Minecraft のMOD",
     comments: {
       deleteConfirm: "このコメントを削除しますか？返信はスレッドに残ります。"
     },

@@ -506,7 +506,7 @@ test("registration measures username code points and lets the backend decide res
   try {
     const { page } = browser;
     await page.goto(fixture.origin + "/login");
-    await page.getByRole("button", { name: "Register", exact: true }).click();
+    await page.getByRole("tab", { name: "Register", exact: true }).click();
     const form = page.locator("main form");
     const username = form.getByRole("textbox", { name: "Username", exact: true });
     await form.locator('input[type=email]').fill("member@example.invalid");

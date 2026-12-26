@@ -25,6 +25,7 @@ export const ownMessages = {
     deleteConfirm: "Supprimer cette évaluation ?"
   },
   nav: {
+    allMods: "Tous les mods",
     mods: "Mods",
     modsTags: "Étiquettes de mods",
     recipeTypes: "Types de recettes",
@@ -56,6 +57,8 @@ export const ownMessages = {
     externalWiki: "Wiki externe"
   },
   login: {
+    modeLabel: "Connexion ou inscription",
+    methodLabel: "Mode de connexion",
     refreshRequired: "La configuration a changé. Actualisez la page.",
     title: "Connexion",
     subtitle: "Connectez-vous à votre espace. Les administrateurs peuvent aussi accéder à la console.",
@@ -119,6 +122,7 @@ export const ownMessages = {
     expiresAt: "Expiration"
   },
   creators: {
+    create: "Ajouter un auteur ou une équipe",
     addMemberRole: "Ajouter un rôle",
     quickCreateDescription: "Créez l’auteur dans un nouvel onglet. Le résultat apparaîtra ici.",
     createdPending: "En cours de vérification. Disponible après approbation.",
@@ -140,6 +144,10 @@ export const ownMessages = {
     HTTP_503: "Service temporairement indisponible."
   },
   communityPosts: {
+    tutorial: { create: "Publier un tutoriel" },
+    issue: { create: "Signaler un bug ou proposer une fonctionnalité" },
+    news: { create: "Publier une actualité" },
+    discussion: { create: "Poser une question" },
     categories: {
       tutorial: {
         general: "Général",
@@ -336,7 +344,6 @@ export const ownMessages = {
     adminAccess: "Accès admin",
     level: "Niveau {level}",
     unread: "Messagerie, {count} non lus",
-    expandNav: "Ouvrir le menu {section}",
     filterSections: "Rechercher une rubrique…",
     defaultLocale: "Langue par défaut",
     complete: "Complet",
@@ -371,7 +378,6 @@ export const ownMessages = {
     searchCategory: "Catégorie de recherche",
     searchPlaceholder: "Mots-clés",
     searchAction: "Rechercher",
-    quickSubmit: "Proposer un mod",
     hotTitle: "Mods populaires",
     recentTitle: "Nouveaux modpacks et plugins",
     categoryTitle: "Parcourir les catégories",
@@ -417,7 +423,54 @@ export const ownMessages = {
     compatibleOnly: "Profils compatibles uniquement",
     title: "Bibliothèque de skins", subtitle: "Parcourez et équipez des skins et capes de la communauté sur vos profils de joueur.", upload: "Importer une apparence", kindSkin: "Skin", kindCape: "Cape", playerProfiles: "Profils de joueur", wardrobe: "Ma garde-robe", launcherLogin: "Connexion via lanceur tiers", saveProfile: "Enregistrer le profil", deleteProfile: "Supprimer le profil", visibilityPublic: "Public", visibilityUnlisted: "Non répertorié", visibilityPrivate: "Privé", copyAddress: "Copier", copied: "Copié" },
   assetEditor: { back: "Retour aux détails", skinTitle: "Modifier le skin", blueprintTitle: "Modifier le plan", submit: "Soumettre les modifications", name: "Nom", introduction: "Présentation", tags: "Étiquettes", visibility: "Visibilité", visibilityPublic: "Public", visibilityUnlisted: "Non répertorié", visibilityPrivate: "Privé", armModel: "Modèle des bras", modelClassic: "Classique", modelSlim: "Fin", reason: "Résumé des modifications", loginRequired: "Connectez-vous avant de modifier.", submitted: "Modifications soumises. Les versions linguistiques soumises à validation seront publiées après approbation.", saveFailed: "Échec de l’enregistrement des modifications.", loadFailed: "Échec du chargement des données d’édition.", defaultReason: "Modification du contenu localisé" },
+  adminUI: { backHome: "Retour à l’accueil" },
+  browse: { loginToSubmit: "Se connecter pour soumettre", noProjectFilter: "Aucun filtre de projet sélectionné." },
+  catalogEditor: { tagCreate: "Créer une étiquette", recipeTypeCreate: "Créer un type de recette" },
+  servers: { addServer: "Ajouter un serveur" },
+  modpacks: { title: "Packs de mods Minecraft" },
+  largeProjects: {
+    kicker: "Projets de ressources Minecraft",
+    types: {
+      mod: "Mods",
+      modpack: "Packs de mods",
+      plugin: "Plugins",
+      addon: "Extensions",
+      shader_pack: "Shaders",
+      resource_pack: "Packs de ressources",
+      map: "Cartes",
+      datapack: "Packs de données",
+    },
+    create: {
+      mod: "Ajouter un mod",
+      modpack: "Ajouter un pack de mods",
+      plugin: "Ajouter un plugin",
+      addon: "Ajouter une extension",
+      shader_pack: "Ajouter un shader",
+      resource_pack: "Ajouter un pack de ressources",
+      map: "Ajouter une carte",
+      datapack: "Ajouter un pack de données",
+    },
+  },
+  catalogSort: {
+    collectors: "Collectionneurs",
+    fieldLabel: "Trier par",
+    directionLabel: "Ordre de tri",
+    directions: { desc: "Décroissant", asc: "Croissant" },
+    fields: {
+      published: "Publication",
+      updated: "Mise à jour",
+      heat: "Popularité",
+      views: "Vues",
+      relevance: "Pertinence",
+      downloads: "Téléchargements",
+      favorites: "Favoris",
+      rating: "Note",
+      comments: "Commentaires",
+      name: "Nom",
+    },
+  },
   mods: {
+    title: "Mods Minecraft",
     comments: {
       deleteConfirm: "Supprimer ce commentaire ? Les réponses resteront dans le fil."
     },

@@ -217,7 +217,7 @@ test("Minecraft language selection keeps keyboard focus and search within the re
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/login`);
-    await page.getByRole("button", { name: "Register", exact: true }).click();
+    await page.getByRole("tab", { name: "Register", exact: true }).click();
     const trigger = page.locator("label").filter({ has: page.getByText("Primary content language", { exact: true }) }).getByRole("button");
     await trigger.click();
     const dialog = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Select the first content language", exact: true }) });

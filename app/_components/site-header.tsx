@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
@@ -13,6 +12,7 @@ import { DesktopNavigation, isSection, navItems } from "./header-navigation";
 import { LoginReturnLink } from "./page-feedback";
 import { useSiteBrand } from "./site-brand-provider";
 import { useTheme } from "./theme-provider";
+import { BrandLogo } from "./ui/brand-logo";
 import { Button, Input, Select } from "./ui/controls";
 import { Dialog } from "./ui/dialog";
 import { Icon } from "./ui/icon";
@@ -87,10 +87,8 @@ function MobileActions() {
     desktop.addEventListener("change", dismiss);
     return () => desktop.removeEventListener("change", dismiss);
   }, []);
-  const choices = navItems.flatMap(item => [
-    ...(item.children?.some(child => child.href === item.href) ? [] : [item]),
-    ...(item.children ?? []),
-  ]).filter(item => t(item.labelKey).toLocaleLowerCase(locale).includes(filter.trim().toLocaleLowerCase(locale)));
+  const choices = navItems.flatMap(item => item.children ?? [item])
+    .filter(item => t(item.labelKey).toLocaleLowerCase(locale).includes(filter.trim().toLocaleLowerCase(locale)));
   return <>
     <button className="mobile-menu-trigger lg:hidden" type="button" aria-expanded={panel === "menu"}
       aria-controls={panel === "menu" ? id : undefined} aria-haspopup="dialog" onClick={() => { setFilter(""); setPanel("menu"); }}>
@@ -151,8 +149,7 @@ export function SiteHeader({ unread }: { unread?: UnreadSummary }) {
     <BackendStatusBanner />
     <div className="header-row" key={path + "?" + query.toString()}>
       <Link className="header-brand" href="/" aria-label={t("common.home")}>
-        {brand.logoUrl ? <Image unoptimized width={36} height={36} alt="" className="rounded-lg object-contain" src={brand.logoUrl} />
-          : <span className="brand-tile">M</span>}
+        <BrandLogo src={brand.logoUrl} />
         <span className="hidden max-w-44 truncate lg:block">{brand.siteName}</span>
       </Link>
       <MobileActions />

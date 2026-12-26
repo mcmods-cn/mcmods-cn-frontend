@@ -42,6 +42,41 @@ test("all eight dictionaries fit first-load budgets and own every core workflow"
   }
 });
 
+test("all locales own menu, auth, admin and typed catalog labels on their routes", async () => {
+  for (const locale of Object.keys(translationProgress) as UILocale[]) {
+    const { default: messages, ownMessages } = await loadLocaleDictionary(locale);
+    const check = (path: string, key: string) => {
+      const value = readMessage(ownMessages ?? messages, key);
+      assert(value?.trim(), locale + " / " + key);
+      assert.equal(readMessage(projectMessages(messages, bundleForPath(path)), key), value, path + " / " + key);
+      return value;
+    };
+    check("/", "nav.allMods");
+    check("/", "browse.loginToSubmit");
+    check("/admin", "adminUI.backHome");
+    for (const key of ["modeLabel", "methodLabel", "passwordLogin", "emailCodeLogin"]) check("/login", "login." + key);
+    for (const key of ["collectors", "directionLabel", "fieldLabel", "directions.desc", "fields.relevance"]) {
+      check("/skins", "catalogSort." + key);
+    }
+    for (const [slug, key] of Object.entries({
+      servers: "servers.addServer", authors: "creators.create", skins: "skins.upload", blueprints: "blueprints.upload",
+      tutorials: "communityPosts.tutorial.create", issues: "communityPosts.issue.create", news: "communityPosts.news.create",
+      discussions: "communityPosts.discussion.create", "mods-tag": "catalogEditor.tagCreate", "recipe-types": "catalogEditor.recipeTypeCreate",
+    })) {
+      check("/" + slug, "browse.loginToSubmit");
+      check("/" + slug, key);
+    }
+    const types = { mods: "mod", modpacks: "modpack", addons: "addon", plugins: "plugin", maps: "map",
+      datapacks: "datapack", shaders: "shader_pack", "resource-packs": "resource_pack" };
+    const actions = Object.entries(types).map(([slug, type]) => {
+      check("/" + slug, "largeProjects.kicker");
+      check("/" + slug, "browse.loginToSubmit");
+      return check("/" + slug, "largeProjects.create." + type);
+    });
+    assert.equal(new Set(actions).size, actions.length, locale);
+  }
+});
+
 test("every route projects known namespaces and keeps nested actions translated", async () => {
   const { default: messages } = await loadLocaleDictionary("en-US");
   for (const name of Object.keys(messageBundles) as MessageBundle[]) {

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { CatalogLoginLink } from "./catalog-list-ui";
 
 import { canCreateMod, useAuthSnapshot } from "../_lib/auth";
 import { ModCreateAccess } from "./mod-create-access";
@@ -20,25 +20,33 @@ import {
   type ImportableProjectType,
 } from "../_lib/project-import-source.mts";
 
-export function ProjectSubmissionModal(props: {
-  open: boolean;
-  projectType: ImportableProjectType;
-  onClose: () => void;
-}) {
-  return props.open ? <Submission key={props.projectType} {...props} /> : null;
+export function ProjectSubmissionAction({ projectType }: { projectType: ImportableProjectType }) {
+  const { user, ready, loginRevision } = useAuthSnapshot();
+  if (!user) return <CatalogLoginLink nextPath={importSourceSpecs[projectType].basePath + "/new"} />;
+  return <SubmissionButton key={projectType + ":" + loginRevision} projectType={projectType}
+    gated={projectType === "mod" && !canCreateMod(user)} disabled={!ready} />;
 }
 
-function Submission({
-  open,
-  projectType,
-  onClose,
-}: {
-  open: boolean;
+function SubmissionButton({ projectType, gated, disabled }: {
   projectType: ImportableProjectType;
+  gated: boolean;
+  disabled: boolean;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return <>
+    <Button variant="primary" disabled={disabled} onClick={() => setOpen(true)}>
+      {t(`largeProjects.create.${projectType}`)}
+    </Button>
+    {open && <Submission projectType={projectType} gated={gated} onClose={() => setOpen(false)} />}
+  </>;
+}
+
+function Submission({ projectType, gated, onClose }: {
+  projectType: ImportableProjectType;
+  gated: boolean;
   onClose: () => void;
 }) {
-  const { ready, user } = useAuthSnapshot();
-  const gated = projectType === "mod" && (!ready || !canCreateMod(user));
   const router = useRouter();
   const { t } = useI18n();
   const [method, setMethod] = useState<ImportProvider | null>(null);
@@ -56,7 +64,7 @@ function Submission({
     return !!(value?.[provider]?.enabled && value[provider].configured);
   }
   useEffect(() => {
-    if (!open || gated) return;
+    if (gated) return;
     const controller = new AbortController();
     active.current = controller;
     apiRequest<ProviderAvailability>("/api/v1/mod-imports/providers", { signal: controller.signal })
@@ -73,8 +81,7 @@ function Submission({
       controller.abort();
       active.current?.abort();
     };
-  }, [open, gated, attempt]);
-  if (!open) return null;
+  }, [gated, attempt]);
 
   function close() {
     setMethod(null);
@@ -135,17 +142,7 @@ function Submission({
           </h2>
           <IconButton icon="close" label={t("common.close")} onClick={close} />
         </header>
-        {gated ? (
-          !ready ? (
-            <p role="status">{t("common.loading")}</p>
-          ) : user ? (
-            <ModCreateAccess />
-          ) : (
-            <Link className="button-primary focus-ring m-4" href="/login?next=/mods/new">
-              {t("mods.submission.loginRequired")}
-            </Link>
-          )
-        ) : !method ? (
+        {gated ? <ModCreateAccess /> : !method ? (
           <div className="p-5">
             <p className="text-sm leading-6 text-[var(--muted)]">{t("projectSubmission.chooseMethod")}</p>
             {failed ? (
