@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
+import { messagesWithFallback } from "../_locales/messages-with-fallback.ts";
 
 type Messages = { [key: string]: string | Messages };
 const localeFiles = ["en-US", "zh-CN", "zh-TW", "de", "es", "fr", "ja", "ru"];
@@ -15,7 +16,8 @@ function flatten(messages: Messages, prefix = ""): Record<string, string> {
 
 async function loadDictionary(name: string, own = false): Promise<Messages> {
   const messages = await import(new URL(`../_locales/${name}.ts`, import.meta.url).href);
-  return (own ? messages.ownMessages ?? messages.default : messages.default) as Messages;
+  if (own) assert.ok(messages.ownMessages, `${name}: missing ownMessages export`);
+  return (own ? messages.ownMessages : messages.default) as Messages;
 }
 
 test("explicitly translated technical terms retain their provenance even if fallback text is identical", async () => {
@@ -25,7 +27,23 @@ test("explicitly translated technical terms retain their provenance even if fall
   assert.equal(explicit["common.copyFailed"], "Kopieren fehlgeschlagen. Kopiere den Text von Hand.");
   assert.equal(explicit["apiErrors.invalidLanguageTag"], undefined);
   assert.equal(effective["apiErrors.invalidLanguageTag"], flatten(await loadDictionary("en-US"))["apiErrors.invalidLanguageTag"]);
-  assert.equal(flatten(await loadDictionary("zh-TW"))["apiErrors.invalidLanguageTag"], flatten(await loadDictionary("zh-CN"))["apiErrors.invalidLanguageTag"]);
+  const zhCN = await loadDictionary("zh-CN");
+  const partial = messagesWithFallback(zhCN, { apiErrors: { HTTP_400: "請檢查輸入內容。" } });
+  assert.equal(flatten(partial)["apiErrors.invalidLanguageTag"], flatten(zhCN)["apiErrors.invalidLanguageTag"]);
+  assert.equal(flatten(partial)["apiErrors.HTTP_400"], "請檢查輸入內容。");
+});
+
+test("Traditional Chinese and Japanese explicitly provide the full reference dictionary", async () => {
+  const reference = flatten(await loadDictionary("en-US"));
+  for (const [name, languageTagError] of [
+    ["zh-TW", "請為兩項內容語言填寫有效的 BCP-47 語言標籤。"],
+    ["ja", "両方のコンテンツ言語に有効な BCP-47 言語タグを入力してください。"],
+  ]) {
+    const own = flatten(await loadDictionary(name, true));
+    assert.deepEqual(Object.keys(own).sort(), Object.keys(reference).sort(), `${name}: explicit keys`);
+    assert.deepEqual(own, flatten(await loadDictionary(name)), `${name}: effective messages`);
+    assert.equal(own["apiErrors.invalidLanguageTag"], languageTagError);
+  }
 });
 
 function placeholders(message: string) {
