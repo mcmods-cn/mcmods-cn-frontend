@@ -56,5 +56,8 @@ test("release guards reject unstable identifiers, uncoordinated ISR and mismatch
   const actions = { node: { save: {} }, edge: {}, encryptionKey: key };
   assert.throws(() => checkRendering(dynamic, actions, ""));
   checkRendering(dynamic, actions, key);
+  checkRendering({ ...dynamic, routes: { "/icon.svg": { initialRevalidateSeconds: false } } }, actions, key);
+  assert.throws(() => checkRendering({ ...dynamic, routes: { "/icon.svg": { initialRevalidateSeconds: 60 } } }, actions, key));
+  assert.throws(() => checkRendering({ ...dynamic, routes: { "/favicon.ico": { initialRevalidateSeconds: false } } }, actions, key));
   assert.throws(() => checkRendering({ ...dynamic, routes: { "/login": { initialRevalidateSeconds: 300 } } }, actions, key));
 });

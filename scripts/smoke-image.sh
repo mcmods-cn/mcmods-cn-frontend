@@ -5,8 +5,12 @@ arch=$2
 docker pull "$ref"
 test "$(docker inspect --format '{{.Architecture}}' "$ref")" = "$arch"
 test "$(docker inspect --format '{{.Config.User}}' "$ref")" = "1001:1001"
+# Exercise the raster optimizer without enabling SVG optimization or shipping a test asset.
+docker run --rm --network none --read-only --entrypoint node "$ref" -e \
+  'require("sharp")("public/favicon.svg").resize(128).png().pipe(process.stdout)' > evidence/optimizer.png
 start_frontend() {
   docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$PWD/evidence/optimizer.png,dst=/app/public/optimizer.png,readonly" \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,uid=1001,gid=1001 \
   --tmpfs /app/.next/cache:rw,nosuid,nodev,noexec,uid=1001,gid=1001 \
   -e INTERNAL_API_BASE_URL=http://127.0.0.1:18080 -e HOSTNAME=0.0.0.0 "$ref"
@@ -55,7 +59,13 @@ assert.match(html.headers.get("cache-control"), /no-store/);
 const form = new FormData();
 form.set("file", new Blob([await sharp({create:{width:32,height:32,channels:3,background:"red"}}).png().toBuffer()],{type:"image/png"}), "logo.png");
 assert.equal((await get("/api/site-logo", {method:"POST",headers:{Authorization:"SiteLogo smoke"},body:form})).status, 201);
-assert.equal((await get("/_next/image?url=%2Ffavicon.ico&w=64&q=75")).status, 200);
+const favicon = await get("/favicon.ico");
+assert.equal(favicon.status, 200);
+assert.equal(new URL(favicon.url).pathname, "/favicon.svg");
+assert.match(favicon.headers.get("content-type"), /^image\/svg\+xml/);
+const optimized = await get("/_next/image?url=%2Foptimizer.png&w=64&q=75");
+assert.equal(optimized.status, 200);
+assert.equal((await sharp(Buffer.from(await optimized.arrayBuffer())).metadata()).width, 64);
 await writeFile("/tmp/mcmods-draining", "1");
 assert.equal((await get("/api/ready")).status, 503);
 assert.equal((await get("/api/live")).status, 200);

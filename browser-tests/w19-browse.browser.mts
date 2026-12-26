@@ -60,6 +60,7 @@ for (const locale of ["en-US", "zh-CN"]) test("M-372 long bilingual catalog fits
       if (layout === "grid") {
         await page.locator("main").getByRole("button", { name: /Grid|网格|卡片/, pressed: false }).click();
         await page.waitForURL(url => url.searchParams.get("view") === layout);
+        await page.locator(".catalog-views").getByRole("button", { name: /Grid|网格|卡片/, pressed: true }).waitFor();
       }
       assert.equal(new URL(page.url()).searchParams.get("page"), "2");
       assert.equal(queries.length, initial);
@@ -113,8 +114,10 @@ for (const locale of ["en-US", "zh-CN"]) test("M-372 long bilingual catalog fits
     await search.fill("draft");
     await page.getByRole("button", { name: /Reset search and filters|重置搜索|清空搜索/ }).first().click();
     await page.waitForURL(url => !url.searchParams.has("q") && !url.searchParams.has("page"));
+    await page.getByRole("heading", { name: locale === "zh-CN" ? "共找到 83 个模组" : "83 mods found", exact: true }).waitFor();
     assert.equal(await search.inputValue(), "");
     await title.focus();
+    assert.ok(await title.evaluate(node => document.activeElement === node));
     await page.keyboard.press("Enter");
     await page.waitForURL(url => url.pathname === "/mods/sample");
   } finally { await browser.close(); }
@@ -367,6 +370,40 @@ async function assertActionTooltip(page: Page, button: Locator, expected: string
   assert.ok(await button.evaluate(el => el === document.activeElement));
 }
 
+for (const [section, endpoint] of [["mods", "mods"], ["plugins", "content-projects/plugin"]]) {
+  test("Pending catalog searches never label stale cards with the next query " + section, async () => {
+    const pending = Promise.withResolvers<APIReply>();
+    const queries: string[] = [];
+    const item = { ...record, projectType: "plugin", minecraftVersions: ["1.21"], loaders: [], categories: [],
+      features: [], parentProjects: [], localizations: [], hasGallery: false };
+    const { page, close } = await fixture.page(request => {
+      if (request.path === "/api/v1/auth/me") return guest;
+      if (request.path !== "/api/v1/" + endpoint) return related(request);
+      if (section === "plugins") assert.deepEqual(request.url.searchParams.getAll("locale"), ["en-US"]);
+      const query = request.url.searchParams.get("q") ?? "";
+      queries.push(query);
+      return query === "next" ? pending.promise : { data: { items: [item], total: 1 } };
+    }, phone);
+    try {
+      await page.goto(fixture.origin + "/" + section);
+      const card = page.locator('[data-catalog-item="sample"]');
+      await card.waitFor();
+      const input = page.locator('main input[name="q"]');
+      await input.fill("next");
+      await input.press("Enter");
+      await page.waitForURL(url => url.searchParams.get("q") === "next");
+      await page.locator('.catalog-controls h2[aria-busy="true"]').waitFor();
+      assert.equal(await card.count(), 0);
+      pending.resolve({ data: { items: [{ ...item, siteId: "new-result" }], total: 1 } });
+      await page.locator('[data-catalog-item="new-result"]').waitFor();
+      assert.match(await page.locator(".catalog-controls h2").innerText(), /next/);
+      await page.goBack();
+      await card.waitFor();
+      assert.deepEqual(queries, ["", "next", ""]);
+    } finally { pending.resolve({ data: { items: [], total: 0 } }); await close(); }
+  });
+}
+
 for (const locale of ["zh-CN", "en-US"]) {
   for (const width of [1440, 390]) test("W04 catalog text, keyboard and filter focus " + locale + " " + width, async () => {
     const mobile = width === 390;
@@ -394,7 +431,9 @@ for (const locale of ["zh-CN", "en-US"]) {
       await page.waitForURL(url => url.searchParams.get("sort") === "name");
       await page.goBack();
       await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('select[name="sort"]')?.value === "relevance");
-      const grid = page.locator(".catalog-views button").last();
+      const views = page.locator(".catalog-views");
+      const grid = views.getByRole("button", { name: /Grid|网格|卡片/ });
+      assert.equal(await grid.getAttribute("aria-pressed"), "false");
       if (!mobile) {
         const label = await grid.getAttribute("aria-label");
         assert.match(label ?? "", /Grid|网格|卡片/);
@@ -404,10 +443,19 @@ for (const locale of ["zh-CN", "en-US"]) {
       }
       await grid.click();
       await page.waitForURL(url => url.searchParams.get("view") === "grid");
+      // pushState updates the URL ahead of the useSearchParams render.
+      await views.getByRole("button", { name: /Grid|网格|卡片/, pressed: true }).waitFor();
       assert.equal(await grid.getAttribute("aria-pressed"), "true");
+      assert.equal(await views.getByRole("button", { pressed: true }).count(), 1);
+      assert.equal(await card.evaluate(el => getComputedStyle(el).flexDirection), "column");
       assert.equal(await card.locator("button.icon-button:not([aria-label])").count(), 0);
+      await page.goBack();
+      await views.getByRole("button", { name: /Grid|网格|卡片/, pressed: false }).waitFor();
+      assert.equal(await card.evaluate(el => getComputedStyle(el).display), "grid");
+      await page.goForward();
+      await views.getByRole("button", { name: /Grid|网格|卡片/, pressed: true }).waitFor();
       await page.goto(fixture.origin + "/modpacks?q=stone");
-      const heading = page.locator(".catalog-controls h2");
+      const heading = page.locator('.catalog-controls h2:not([aria-busy="true"])');
       await heading.waitFor();
       assert.match(await heading.innerText(), locale === "zh-CN" ? /整合包/ : /0 modpacks/);
       assert.match(await heading.innerText(), /stone/);

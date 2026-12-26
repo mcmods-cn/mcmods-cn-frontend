@@ -11,6 +11,7 @@ import { communityCategoryLabel } from "../_lib/community-category.mts";
 import { loadCommunityPosts, communityPostCollection, communityPostCoverURL, type CommunityPostSummary } from "../_lib/community-post-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { projectDisplayNames, type ProjectCatalogStats } from "../_lib/mod-catalog-data";
+import { pluginLoaders, simpleProjectOptionLabel } from "../_lib/simple-project-facets.mts";
 import type { BackendModList, BackendModCard } from "../_lib/mod-api";
 import type { BackendModpackCard, BackendModpackList } from "../_lib/modpack-api";
 import { largeProjectIconURL, localizedSimpleProject, simpleProjectIconURL, type SimpleProjectCard, type SimpleProjectList } from "../_lib/simple-project-api";
@@ -233,13 +234,14 @@ function Feed<T>({ load, render, empty, compact, count = 3, ...heading }: Headin
 
 function ResourceCard({ item }: { item: Resource }) {
   const { t, locale } = useI18n();
+  const loader = item.loaders?.[0];
   const format = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
   return <Link href={item.href} prefetch={false} className="surface interactive-card group flex min-w-0 flex-col gap-3 p-4 hover:border-[var(--accent)]">
     <div className="flex items-center gap-3">
       <ResourceIcon src={item.icon} name={item.name} />
       <div className="min-w-0">
         <h3 className="line-clamp-2 group-hover:text-[var(--accent)]">{item.name}</h3>
-        <Tags version={item.versions?.[0]} loader={item.loaders?.[0]} />
+        <Tags version={item.versions?.[0]} loader={loader && pluginLoaders.includes(loader) ? simpleProjectOptionLabel(loader, t) : loader} />
       </div>
     </div>
     <p className="line-clamp-2 text-sm leading-5 text-[var(--muted)]">{item.summary || t("home.resourceFallback")}</p>

@@ -7,7 +7,6 @@ import Link from "next/link";
 import { Badge } from "./ui/controls";
 import { ProjectShare } from "./project-share";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { apiRequest } from "../_lib/api";
 import { writeBrowserStorage } from "../_lib/browser-storage.mts";
 import { useAuthSnapshot } from "../_lib/auth";
 import { type CatalogSortField, normalizeCatalogSortDirection, normalizeCatalogSortField } from "../_lib/catalog-sort";
@@ -19,6 +18,7 @@ import {
   type CatalogTranslation as Translation,
   type CatalogView,
   useCatalogControls,
+  useProjectCatalogPage,
 } from "../_lib/catalog-state";
 import { BackendModList, backendModToCatalogEntry, type MinecraftVersionConfig } from "../_lib/mod-api";
 import { BackendModpackList, backendModpackToCatalogEntry, modpackCategoryOptions } from "../_lib/modpack-api";
@@ -126,11 +126,6 @@ function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady,
   const { locale, t } = useI18n();
   const [favoriteSlugs, setFavoriteSlugs] = useState(() => new Set<string>());
   const [expandedCards, setExpandedCards] = useState(() => new Set<string>());
-  const [backendMods, setBackendMods] = useState<ModCatalogEntry[]>([]);
-  const [backendTotal, setBackendTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
-  const [reload, setReload] = useState(0);
   const [favoriteTarget, setFavoriteTarget] = useState<ModCatalogEntry | null>(null);
   const { config: minecraftVersionConfig } = useMinecraftVersionConfig();
   const isModpack = projectType === "modpack";
@@ -142,6 +137,14 @@ function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady,
   } = controls;
 
   const filters = useMemo(() => parseFilters(new URLSearchParams(paramsKey), preferences, isModpack), [isModpack, paramsKey, preferences]);
+  const { data, loading, message, retry } = useProjectCatalogPage<BackendModList | BackendModpackList>({
+    endpoint: isModpack ? "/api/v1/modpacks" : "/api/v1/mods",
+    paramsKey, filters, ready: sessionReady && preferencesReady, token, replaceParams, fallback: t("mods.empty.description"),
+  });
+  const backendMods = useMemo(() => !data ? [] : isModpack
+    ? (data as BackendModpackList).items.map(backendModpackToCatalogEntry)
+    : (data as BackendModList).items.map(backendModToCatalogEntry), [data, isModpack]);
+  const backendTotal = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(backendTotal / filters.pageSize));
   const currentPage = Math.min(filters.page, totalPages);
   const pageStart = (currentPage - 1) * filters.pageSize;
@@ -158,9 +161,6 @@ function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady,
     return () => { cancelled = true; };
   }, [favoriteStorageKey, token]);
 
-  const requestQuery = new URLSearchParams(paramsKey);
-  requestQuery.delete("view");
-  const dataKey = requestQuery.toString();
   const anchor = useRef<{ item: HTMLElement; top: number } | null>(null);
   function changeView(view: CatalogView) {
     if (view === filters.view) return;
@@ -176,49 +176,6 @@ function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady,
     if (saved?.item.isConnected) window.scrollBy(0, saved.item.getBoundingClientRect().top - saved.top);
     anchor.current = null;
   }, [filters.view]);
-
-  useEffect(() => {
-    if (!sessionReady || !preferencesReady) return;
-    const controller = new AbortController();
-    let cancelled = false;
-    let correctedPage = false;
-    queueMicrotask(() => { if (!cancelled) setLoading(true); });
-    const requestParams = new URLSearchParams(dataKey);
-    requestParams.delete("page");
-    requestParams.delete("size");
-    requestParams.set("sort", filters.sort);
-    requestParams.set("order", filters.sortDirection);
-    requestParams.set("limit", String(filters.pageSize));
-    requestParams.set("offset", String((filters.page - 1) * filters.pageSize));
-    apiRequest<BackendModList | BackendModpackList>(`${isModpack ? "/api/v1/modpacks" : "/api/v1/mods"}?${requestParams}`, { signal: controller.signal }, token)
-      .then((result) => {
-        if (!cancelled) {
-          const lastPage = Math.max(1, Math.ceil(result.total / filters.pageSize));
-          if (filters.page > lastPage) {
-            correctedPage = true;
-            replaceParams({ page: lastPage }, false, true);
-            return;
-          }
-          setBackendMods(isModpack
-            ? (result as BackendModpackList).items.map(backendModpackToCatalogEntry)
-            : (result as BackendModList).items.map(backendModToCatalogEntry));
-          setBackendTotal(result.total);
-          setMessage("");
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setBackendMods([]);
-          setBackendTotal(0);
-          setMessage(error instanceof Error ? error.message : t("mods.empty.description"));
-        }
-      })
-      .finally(() => { if (!cancelled && !correctedPage) setLoading(false); });
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [sessionReady, preferencesReady, filters.page, filters.pageSize, filters.sort, filters.sortDirection, isModpack, dataKey, reload, replaceParams, t, token]);
 
   function toggleFavorite(mod: ModCatalogEntry) {
     if (token) {
@@ -265,7 +222,7 @@ function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady,
                 <button type="button" className="button-secondary lg:hidden" aria-haspopup="dialog" onClick={() => setMobileFiltersOpen(true)}>
                   {t("mods.filterButton", { count: selectedFilterCount })}
                 </button>
-                <CatalogResultCount namespace={isModpack ? "modpacks" : "mods"} query={filters.query} count={backendTotal} />
+                <CatalogResultCount namespace={isModpack ? "modpacks" : "mods"} query={filters.query} count={loading ? undefined : backendTotal} />
                 <CatalogSortControl
                   disabled={!preferencesReady}
                   direction={filters.sortDirection}
@@ -282,7 +239,7 @@ function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady,
 
             {loading ? <div role="status" className="surface mt-4 p-8 text-center text-sm text-[var(--muted)]">{t("common.loading")}</div> : null}
             {message && <div className="surface mt-4 flex items-center justify-between gap-3 p-4 text-[var(--danger)]" role="alert">
-              <p>{message}</p><IconButton icon="refresh" label={t("common.refresh")} onClick={() => setReload(value => value + 1)} />
+              <p>{message}</p><IconButton icon="refresh" label={t("common.refresh")} onClick={retry} />
             </div>}
             {favorites.notice}
             {!loading && !message && visibleMods.length > 0 ? (

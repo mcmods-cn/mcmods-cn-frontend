@@ -185,7 +185,7 @@ test("M-717 M-1322 M-1473 M-1474 M-1520 mixed project references preserve type, 
       Object.defineProperty(navigator,"clipboard",{value:{writeText:async id=>window.copied=id}});
       function Panel() {
         const [selected,update]=React.useState([]);
-        return h(React.Fragment,null,h(require("picker").ModResourceSelectionField,{value:selected,buttonLabel:"Pick project",projectTypes:["mod","modpack","plugin"],onChange:update}),
+        return h(React.Fragment,null,h(require("picker").ModResourceSelectionField,{value:selected,buttonLabel:"Pick project",allowUnresolved:true,projectTypes:["mod","modpack","plugin"],onChange:update}),
           h("output",{id:"selection"},JSON.stringify(selected.map(item=>[item.id,item.kind,item.registry]))));
       }
       root.render(h(Panel));

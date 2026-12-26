@@ -45,10 +45,12 @@ test("OCT02 failed OSS config reads cannot save defaults and offer a real retry"
 test("OCT02 failed notification-template reads offer retry and language switches preserve edits", { timeout: 30_000 }, async () => {
   let reads = 0;
   let writes = 0;
-  const browser = await fixture.page(({ path, method }) => {
+  const retry = Promise.withResolvers<void>();
+  const browser = await fixture.page(async ({ path, method }) => {
     if (path === "/api/v1/admin/config/notifications") {
       if (method === "PUT") { writes++; return { data: {} }; }
       if (++reads === 1) return { status: 503, error: "Synthetic template read failure" };
+      await retry.promise;
       return { data: { templates: [{ version: 1, code: "fixture_notice", translations: { "zh-CN": { title: "合成通知", body: "合成正文" }, "en-US": { title: "Synthetic notice", body: "Synthetic body" } } }] } };
     }
   });
@@ -59,8 +61,15 @@ test("OCT02 failed notification-template reads offer retry and language switches
     const notice = browser.page.getByRole("alertdialog");
     if (await notice.count()) await notice.getByRole("button", { name: "Close", exact: true }).click();
     await browser.page.getByRole("button", { name: "Retry", exact: true }).click();
-    const title = browser.page.locator('input').filter({ visible: true }).last();
+    // The sidebar search is already editable while the template is loading.
+    const title = browser.page.locator('input[name="targetTitle"][lang="en-US"]');
+    const source = browser.page.locator('input[name="sourceTitle"][lang="zh-CN"]');
+    assert.equal(await title.count(), 0);
+    retry.resolve();
+    assert.equal(await title.inputValue(), "Synthetic notice");
+    assert.equal(await source.inputValue(), "合成通知");
     await title.fill("Unsaved manual notice");
+    await browser.page.getByRole("status").filter({ hasText: /^Unsaved$/ }).waitFor();
     // Admin replaces SiteHeader, so change the actual preference in another
     // tab. The provider receives the browser's real cookie/storage update.
     const languagePage = await browser.page.context().newPage();
@@ -70,11 +79,12 @@ test("OCT02 failed notification-template reads offer retry and language switches
       await languagePage.waitForFunction(() => document.documentElement.lang === "zh-CN");
       await browser.page.waitForFunction(() => document.documentElement.lang === "zh-CN");
     } finally { await languagePage.close(); }
-    await browser.page.waitForFunction(() => document.documentElement.lang === "zh-CN");
+    await browser.page.getByRole("status").filter({ hasText: /^未保存$/ }).waitFor();
     assert.equal(await title.inputValue(), "Unsaved manual notice");
+    assert.equal(await source.inputValue(), "合成通知");
     assert.equal(reads, 2);
     assert.equal(writes, 0);
-  } finally { await browser.close(); }
+  } finally { retry.resolve(); await browser.close(); }
 });
 
 test("OCT02 user permission reads must succeed before an empty draft can be saved", { timeout: 30_000 }, async () => {

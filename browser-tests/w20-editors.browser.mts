@@ -1376,7 +1376,7 @@ test("W05 one introduction and one outer halo, selection and draft survive local
   } finally { await close(); }
 });
 
-for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${dpr}`, async () => {
+for (const dpr of [1, 1.5, 3]) test(`F07 W05 real WebP, PNG and JPEG crops at DPR ${dpr}`, async () => {
   const origin = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api.example.test";
   let written: Buffer | undefined;
   let receipts = 0;
@@ -1490,9 +1490,18 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
       await page.mouse.move(x + 6, y + 3, { steps: 4 });
       await page.mouse.up();
       await canvas.press("Shift+ArrowRight");
-      const [left, top, percent] = (await dialog.locator("output").innerText()).match(/\d+/g)!.map(Number);
-      const side = 320 * percent / 100;
-      assert(left > (640 - side) / 2 && top > 0 && percent < 100);
+      const selection = async () => (await dialog.locator("output").innerText()).match(/\d+/g)!.map(Number);
+      const [left, top, percent, movedSide] = await selection();
+      assert(left > (640 - movedSide) / 2 && top > 0 && percent < 100);
+      // Leave this resize in the exported image. The opposite corner must stay fixed.
+      const se = (await frame.locator('[data-handle="se"]').boundingBox())!;
+      await page.mouse.move(se.x + se.width / 2, se.y + se.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(se.x + se.width / 2 - 16, se.y + se.height / 2 - 16, { steps: 4 });
+      await page.mouse.up();
+      const [finalX, finalY, , side, height] = await selection();
+      assert.deepEqual([finalX, finalY, height], [left, top, side]);
+      assert(side < movedSide, name);
       const check = await canvas.evaluate(element => {
         const c = element as HTMLCanvasElement;
         return [c.width, Math.round(c.clientWidth * devicePixelRatio), getComputedStyle(c.parentElement!).outlineWidth,
@@ -1509,6 +1518,7 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
       await complete;
       await field.getByText("Uploaded to this site").waitFor();
       assert(written);
+      assert.equal((await sharp(written).metadata()).format, "png");
       const { data, info } = await sharp(written).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       assert.deepEqual([info.width, info.height], [128, 128]);
       if (!name.startsWith("opaque")) {
@@ -1518,6 +1528,9 @@ for (const dpr of [1, 1.5, 3]) test(`W05 real WebP, PNG and JPEG crops at DPR ${
       const sample = (16 * 128 + 16) * 4;
       assert(Math.abs(data[sample] - 255 * (left + 16.5 / 128 * side) / 640) < 5);
       assert(Math.abs(data[sample + 1] - 255 * (top + 16.5 / 128 * side) / 320) < 5);
+      const bottom = data[4 * (112 * 128 + 112) + 1];
+      const expected = (size: number) => 255 * (top + 112.5 / 128 * size) / 320;
+      assert(Math.abs(bottom - expected(side)) < 5 && Math.abs(bottom - expected(movedSide)) > 5, name);
     }
     for (const buffer of [Buffer.from("broken"), await source.clone().resize(64, 64).png().toBuffer()]) {
       await input.setInputFiles({ name: "same.png", mimeType: "image/png", buffer });

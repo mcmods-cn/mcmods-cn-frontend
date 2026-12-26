@@ -89,10 +89,11 @@ export function CatalogChips({ chips, reset }: { chips: CatalogFilterChip[]; res
 
 export function CatalogResultCount({ namespace, count, query }: {
   namespace: "mods" | "modpacks" | "largeProjects.catalog" | "servers";
-  count: number;
+  count: number | undefined;
   query: string;
 }) {
   const { t } = useI18n();
+  if (count === undefined) return <h2 aria-busy="true">{t("common.loading")}</h2>;
   const key = namespace === "servers"
     ? (query ? "queryLoadedResults" : "loadedResults")
     : (query ? "queryResults" : "results");

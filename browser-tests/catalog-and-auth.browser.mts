@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { contrast } from "./contrast.mts";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 
@@ -34,7 +34,7 @@ const projects = [
 
 for (const locale of ["zh-CN", "en-US"]) {
   const zh = locale === "zh-CN";
-  test("Guest catalog actions and sort geometry " + locale, { timeout: 60_000 }, async () => {
+  test("F02 F03 F05 Guest catalog actions, headings and sort geometry " + locale, { timeout: 60_000 }, async () => {
     const { page, close } = await fixture.page(api, { role: "guest", locale, colorScheme: zh ? "dark" : "light" });
     try {
       const other = ["servers", "authors", "blueprints", "skins", "tutorials", "issues", "discussions", "news", "mods-tag", "recipe-types"];
@@ -51,9 +51,12 @@ for (const locale of ["zh-CN", "en-US"]) {
         if (!other.includes(section)) {
           const eyebrow = page.locator("main header p:has(+ h1)");
           assert.equal(await eyebrow.textContent(), zh ? "Minecraft 资源项目" : "Minecraft Resource Projects");
+          const label = (await eyebrow.boundingBox())!;
+          const heading = (await page.locator("main h1").boundingBox())!;
+          assert.ok(label.height > 0 && label.y + label.height <= heading.y, section);
         }
-        for (const width of [1440, 768, 390]) {
-          await page.setViewportSize({ width, height: 900 });
+        for (const [width, height] of [[1440, 900], [1280, 800], [768, 900], [390, 844]]) {
+          await page.setViewportSize({ width, height });
           await fits(page);
           const boxes = await page.locator(".catalog-sort select").evaluateAll(fields =>
             fields.map(field => {
@@ -63,10 +66,11 @@ for (const locale of ["zh-CN", "en-US"]) {
               ctx.font = [style.fontWeight, style.fontSize, style.fontFamily].join(" ");
               const space = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
               const clipped = [...(field as HTMLSelectElement).options].filter(o => ctx.measureText(o.text).width > space).map(o => o.text);
-              return { x, y, width, height, clipped };
+              return { name: field.getAttribute("name"), x, y, width, height, clipped };
             }));
           const detail = JSON.stringify({ locale, section, width, boxes });
           assert.equal(boxes.length, 2, detail);
+          assert.deepEqual(boxes.map(box => box.name), ["sort", "order"], detail);
           for (const box of boxes) {
             assert.equal(box.height, width >= 768 ? 40 : 44, detail);
             assert.deepEqual(box.clipped, [], detail);
@@ -84,7 +88,7 @@ for (const locale of ["zh-CN", "en-US"]) {
     } finally { await close(); }
   });
 
-  test("Signed-in authors get the project-specific import dialog " + locale, { timeout: 45_000 }, async () => {
+  test("F04 Signed-in authors get the project-specific import dialog " + locale, { timeout: 45_000 }, async () => {
     const { page, close } = await fixture.page(api, { role: "creator", locale, ...(zh ? phone : {}) });
     try {
       for (const [section, chinese, english] of projects) {
@@ -100,7 +104,7 @@ for (const locale of ["zh-CN", "en-US"]) {
     } finally { await close(); }
   });
 
-  test("Auth tabs, keyboard, navigation history and theme " + locale, async () => {
+  test("F11 F12 Auth tabs, keyboard, navigation history and theme " + locale, async () => {
     const { page, close } = await fixture.page(api, { locale, role: "guest", ...(zh ? phone : {}),
       colorScheme: zh ? "dark" : "light", reducedMotion: zh ? "reduce" : "no-preference" });
     try {
@@ -114,6 +118,17 @@ for (const locale of ["zh-CN", "en-US"]) {
       const methods = lists.last().getByRole("tab");
       assert.equal(await lists.count(), 2);
       assert.equal(await modes.locator("svg").count(), 2);
+      const [modesTrack, methodsTrack] = await lists.evaluateAll(tracks => tracks.map(el => {
+        const marker = getComputedStyle(el, "::before");
+        const { x, y, width, bottom } = el.getBoundingClientRect();
+        return { x, y, width, bottom, radius: parseFloat(getComputedStyle(el).borderRadius),
+          shadow: marker.boxShadow, markerWidth: parseFloat(marker.width), raised: marker.backgroundColor !== getComputedStyle(el).backgroundColor };
+      }));
+      assert.ok(modesTrack.raised && modesTrack.radius >= 12 && modesTrack.shadow !== "none");
+      assert.ok(modesTrack.bottom < methodsTrack.y && modesTrack.x === methodsTrack.x);
+      assert.equal(methodsTrack.width, modesTrack.width);
+      assert.equal(methodsTrack.markerWidth, methodsTrack.width / 2);
+      assert.equal(methodsTrack.shadow, "none");
       for (const list of await lists.all()) {
         assert.equal(await list.locator('[tabindex="0"][aria-selected="true"]').count(), 1);
         for (const tab of await list.getByRole("tab").all()) {
@@ -164,7 +179,7 @@ for (const locale of ["zh-CN", "en-US"]) {
   });
 }
 
-test("The Mods menu opens on hover, pins on click and links directly to all mods", async () => {
+test("F01 The Mods menu opens on hover, pins on click and links directly to all mods", async () => {
   const { page, close } = await fixture.page(api, { role: "guest" });
   try {
     await page.goto(fixture.origin + "/modpacks");
@@ -174,6 +189,22 @@ test("The Mods menu opens on hover, pins on click and links directly to all mods
       const css = getComputedStyle(el);
       return [css.height, css.fontSize, css.fontWeight, css.lineHeight];
     }), ["44px", "14px", "700", "20px"]);
+    const menuGeometry = (button: Locator) => button.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      const icon = el.querySelector("svg")!.getBoundingClientRect();
+      const label = document.createRange();
+      label.selectNodeContents(el.firstChild!);
+      return { triggers: el.closest(".nav-group")!.querySelectorAll(".nav-item").length, height: box.height,
+        gap: Math.round(icon.left - label.getBoundingClientRect().right), size: icon.width,
+        centered: icon.top + icon.height / 2 === box.top + box.height / 2 };
+    });
+    const geometry = await menuGeometry(trigger);
+    assert.deepEqual(geometry, { triggers: 1, height: 44, gap: 6, size: 16, centered: true });
+    await trigger.press("End");
+    const affairs = page.locator(".desktop-nav").getByRole("button", { name: "Site affairs", exact: true });
+    await affairs.waitFor();
+    assert.deepEqual(await menuGeometry(affairs), geometry);
+    await affairs.press("Home");
     await trigger.hover();
     const all = page.getByRole("menuitem", { name: "All Mods" });
     await all.waitFor();
@@ -194,6 +225,39 @@ test("The Mods menu opens on hover, pins on click and links directly to all mods
       assert.equal(response.status(), 200, file);
       assert.match(response.headers()["content-type"], /image\/svg\+xml/);
       assert.match(await response.text(), /viewBox="0 0 1024 1024"/);
+    }
+  } finally { await close(); }
+});
+
+test("F09 Header, authentication and admin use the same three faces as the site icon in both themes", async () => {
+  const paths = [
+    "M514 59 873 285 515 522 153 286Z",
+    "M144 306 504 540V965L401 899V675L366 652V715L287 665V597L245 569V805L144 742Z",
+    "M527 540 880 305V443L660 588V753L880 606V740L527 965Z",
+  ];
+  const { page, close } = await fixture.page(api, { role: "admin" });
+  try {
+    const icon = await page.request.get(fixture.origin + "/icon.svg");
+    assert.equal(icon.status(), 200);
+    const svg = await icon.text();
+    assert.deepEqual([...svg.matchAll(/<path [^>]*d="(M[^"]+)"/g)].map(match => match[1]), paths);
+    assert.equal(svg.match(/fill="#7BB736"/g)?.length, 2);
+    assert.match(svg, /prefers-color-scheme:\s*dark[^}]*#E6ECE9/);
+    for (const [route, parent] of [["/mods", ".header-brand"], ["/login", "main"], ["/admin", ".admin-brand"]]) {
+      await page.goto(fixture.origin + route);
+      const mark = page.locator(parent + ' svg[viewBox="0 0 1024 1024"]');
+      await mark.waitFor();
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.waitForFunction(dark => document.documentElement.classList.contains("dark") === dark, colorScheme === "dark");
+        const faces = await mark.locator("path").evaluateAll(nodes => nodes.map(node => ({
+          d: node.getAttribute("d"), fill: getComputedStyle(node).fill,
+        })));
+        assert.deepEqual(faces.map(face => face.d), paths, route);
+        assert.deepEqual(faces.map(face => face.fill), [
+          "rgb(123, 183, 54)", colorScheme === "dark" ? "rgb(230, 236, 233)" : "rgb(29, 32, 36)", "rgb(123, 183, 54)",
+        ], route);
+      }
     }
   } finally { await close(); }
 });
@@ -224,12 +288,13 @@ test("Verified email opens registration once without including credentials in hi
   } finally { await close(); }
 });
 
-test("Home search and catalog filters never offer unlisted IDs", async () => {
+test("F06 Home search and catalog filters never offer unlisted IDs", async () => {
   const { page, close } = await fixture.page(api, { locale: "zh-CN", role: "guest", ...phone });
   try {
     await page.goto(fixture.origin + "/");
     await page.locator("#home-category").selectOption("/modpacks");
     await page.locator("#home-search").fill("stone");
+    assert.equal(await page.getByText("没有我寻找的模组？").count(), 0);
     await page.locator("#home-search").press("Enter");
     await page.waitForURL("**/modpacks?q=stone");
     const manual = page.getByText("没有我寻找的模组？");
@@ -249,7 +314,7 @@ test("Home search and catalog filters never offer unlisted IDs", async () => {
   } finally { await close(); }
 });
 
-for (const pack of [true, false]) test("Authoring accepts an unlisted mod in " + (pack ? "a modpack" : "a relationship"), async () => {
+for (const pack of [true, false]) test("F06 Authoring accepts an unlisted mod in " + (pack ? "a modpack" : "a relationship"), async () => {
   const { page, close } = await fixture.page(api, { locale: "zh-CN", role: "creator" });
   try {
     await page.goto(fixture.origin + (pack ? "/modpacks/new" : "/mods/new"));
@@ -267,13 +332,14 @@ for (const pack of [true, false]) test("Authoring accepts an unlisted mod in " +
   } finally { await close(); }
 });
 
-test("Admin home link respects drafts, has a rail tooltip and works in the mobile drawer", async () => {
+test("F10 Admin home link respects drafts, has a rail tooltip and works in the mobile drawer", async () => {
   const { page, close } = await fixture.page(api, { role: "admin" });
   try {
     await page.goto(fixture.origin + "/admin?panel=general-settings");
     const home = page.locator(".admin-tools").getByRole("link", { name: "Back to Home" });
     await home.waitFor();
     assert.equal(await home.getAttribute("href"), "/");
+    assert.equal(await page.locator(".admin-tools button").count(), 3);
     const action = (await home.boundingBox())!;
     assert.ok(action.height >= 36);
     for (const control of await page.locator(".admin-tools button").all()) {

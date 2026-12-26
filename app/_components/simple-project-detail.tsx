@@ -1,5 +1,6 @@
 "use client";
 
+import { simpleProjectOptionLabel } from "../_lib/simple-project-facets.mts";
 import { ProjectSections } from "./project-sections";
 import { Icon } from "./ui/icon";
 import { IconLink } from "./ui/icon-button";
@@ -130,13 +131,13 @@ function SimpleProjectDetail({ record }: { record: SimpleProjectRecord }) {
             <Detail label={t("largeProjects.fields.minecraftVersions")} value={record.minecraftVersions.join("、")} />
             <Detail
               label={t("largeProjects.fields.loaders")}
-              value={record.loaders.map((value) => t(`largeProjects.options.${value}`)).join("、")}
+              value={record.loaders.map(value => simpleProjectOptionLabel(value, t)).join("、")}
             />
             {information.map((item) => (
               <Detail
                 key={item.label}
                 label={t(item.label)}
-                value={item.values.map((value) => t(`largeProjects.options.${value}`)).join("、")}
+                value={item.values.map(value => simpleProjectOptionLabel(value, t)).join("、")}
               />
             ))}
           </div>
@@ -386,11 +387,11 @@ function ProjectSidebar({ record }: { record: SimpleProjectRecord }) {
         <div className="mt-4 grid gap-3">
           <Detail
             label={t("largeProjects.fields.categories")}
-            value={record.categories.map((value) => t(`largeProjects.options.${value}`)).join("、")}
+            value={record.categories.map(value => simpleProjectOptionLabel(value, t)).join("、")}
           />
           <Detail
             label={t("largeProjects.fields.features")}
-            value={record.features.map((value) => t(`largeProjects.options.${value}`)).join("、")}
+            value={record.features.map(value => simpleProjectOptionLabel(value, t)).join("、")}
           />
           <Detail label={t("mods.detail.license")} value={record.license} />
         </div>

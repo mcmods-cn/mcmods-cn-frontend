@@ -52,6 +52,7 @@ Use one descriptive h1 and sequential h2–h6. Use tabular numerals for metrics,
 - Radii are 8px controls, 12px cards and 16px floating layers. Reserve full rounding for badges, language pills and avatars.
 - Use mobile first, sm 640, md 768, lg 1024, xl 1280, 2xl 1536. At md and above use an anchored account card, including tap on touch tablets. Below md use the modal sheet. Full navigation starts at lg. Page by complete groups and measure after locale, font or viewport changes. A menu has one trigger containing its label and chevron. Put its landing link first in the menu. Match exact paths for `aria-current="page"` and segment boundaries for parent state.
 - Give resource catalogs a shared `CatalogHero` with a localized category above the h1. Render `CatalogLoginLink` for guests and a type-specific action for signed-in authors, preserving permission checks. Keep the two native `CatalogSortControl` selects in one row with an 8px gap, sizing to the longest options. Below sm the pair may wrap if it cannot fit. Filters only select indexed projects. Editors opt into manual IDs with `allowUnresolved`.
+- Bind project counts, cards and errors to the current request with `useProjectCatalogPage`. Mark the results heading busy while a new query loads. Wait for identity and saved preferences before fetching. Switching list and grid views preserves the current result without another request.
 
 ## Interaction and forms
 
@@ -66,6 +67,8 @@ Use one descriptive h1 and sequential h2–h6. Use tabular numerals for metrics,
 List only `transform` and `opacity` in transitions and keyframes. Never use `transition: all`, animate layout or interpolate colors or shadows. Use `--ease-ui` cubic-bezier(0.2, 0.8, 0.2, 1). Use `--micro` 140ms for hover and press, `--reveal` 160ms for tabs and anchored layers and `--dialog` 200ms for dialogs. Use the trigger edge as transform origin. Motion must be interruptible. Restrict lifts to fine-pointer hover with `.interactive-card`. Use left-origin scaleX for determinate progress. Under reduced motion remove animations, transitions, lifts, press transforms and smooth scrolling immediately. Keep state and progress legible, including a static loading indication.
 
 Use the native CSS transitions, keyframes, Pointer Events and ResizeObserver supported by the application. No animation, icon or crop package is required. The accessibility layer cancels motion for elements, pseudo-elements and backdrops when the OS preference changes.
+
+Keep Tailwind's general `transition` and `transition-all` utilities out of the compiled CSS with the source exclusion in `app/globals.css`. The production browser test checks the emitted transition properties and keyframes, including rules nested in layers and media queries.
 
 | Surface | Normal motion |
 | --- | --- |

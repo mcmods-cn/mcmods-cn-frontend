@@ -2,6 +2,9 @@
 @import "tailwindcss";
 @import "highlight.js/styles/github-dark.css" layer(base);
 
+/* Prose and code comments can otherwise generate broad Tailwind transitions. */
+@source not inline("transition transition-all");
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {

@@ -188,7 +188,9 @@ for (const locale of ["zh-CN", "en-US"]) for (const theme of ["light", "dark"] a
         });
         // Compare only settled frames. A continuously changing component or
         // any difference between equivalent states still fails the test.
-        const capture = () => target.screenshot({ animations: "disabled", caret: "hide", scale: "css" });
+        // Compare native DPR pixels. Resampling to CSS pixels can round the
+        // antialiased corners differently even when both source rasters match.
+        const capture = () => target.screenshot({ animations: "disabled", caret: "hide", scale: "device" });
         let previous = await capture();
         for (let i = 0; i < 4; i++) {
           const current = await capture();
@@ -220,9 +222,14 @@ for (const locale of ["zh-CN", "en-US"]) for (const theme of ["light", "dark"] a
         await input.fill("missing");
         await input.press("Enter");
         await page.waitForURL(url => url.searchParams.get("q") === "missing");
-        const reset = page.getByRole("button", { name: /^(Reset search and filters|重置搜索和筛选)$/ }).last();
+        // The filter toolbar has an identically named reset even before the response.
+        const emptyTitle = page.getByRole("heading", {
+          name: locale === "zh-CN" ? "没有找到符合当前条件的模组" : "No mods match the current filters", exact: true,
+        });
+        const reset = emptyTitle.locator("..").getByRole("button", { name: /^(Reset search and filters|重置搜索和筛选)$/ });
         await reset.waitFor();
         assert.equal(await card.count(), 0);
+        assert.match(await page.locator(".catalog-controls h2").innerText(), /missing/);
         await assertViewport(page);
         await reachable(reset);
         const pixels = await screenshot(reset.locator(".."));
@@ -231,6 +238,8 @@ for (const locale of ["zh-CN", "en-US"]) for (const theme of ["light", "dark"] a
         await reset.tap();
         await page.waitForURL(url => url.pathname === "/mods" && !url.searchParams.has("q"));
         await details.waitFor();
+        assert.equal(await emptyTitle.count(), 0);
+        assert.equal(await input.inputValue(), "");
         assert.equal(await page.locator("[data-catalog-item]").count(), 1);
         await assertViewport(page);
         await tabReachable(details);
@@ -241,6 +250,7 @@ for (const locale of ["zh-CN", "en-US"]) for (const theme of ["light", "dark"] a
       await page.locator("main form input").first().fill("railway");
       await page.locator("main form input").first().press("Enter");
       await page.waitForURL(url => url.searchParams.get("q") === "railway");
+      await page.locator(".catalog-controls h2").filter({ hasText: "railway" }).waitFor();
       await reachable(details);
       await tabReachable(details);
       assert((await screenshot(card)).equals(queriedPixels), "Result card changed on returning to the original query");

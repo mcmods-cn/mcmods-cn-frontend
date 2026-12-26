@@ -21,7 +21,7 @@ const catalog: APIHandler = ({ path, url }) => {
       primaryName, siteId: "demo-" + index, updatedAt: timestamp, defaultLocale: "en-US",
       localizations: [{ locale: "en-US", name: primaryName, summary: "Manage shared routes on your Paper server." }],
       summary: "Explore the mountains and connect your villages with new railway stations and freight routes.",
-      compatibilities: [{ loader: "Fabric", versions: ["1.21.1"] }], loaders: ["Paper"], minecraftVersions: ["1.21"],
+      compatibilities: [{ loader: "Fabric", versions: ["1.21.1"] }], loaders: ["paper"], minecraftVersions: ["1.21"],
       stats: { downloads: 1302, favorites: 20 },
     })) } };
   }
@@ -36,7 +36,7 @@ const catalog: APIHandler = ({ path, url }) => {
 };
 
 for (const { code: locale } of supportedUILocales) {
-  test("Independent discovery feeds, localized metadata and viewport clearance " + locale, async () => {
+  test("F08 Independent discovery feeds, localized metadata and viewport clearance " + locale, async () => {
     const messages = (await loadLocaleDictionary(locale)).default;
     const t = (key: string) => readMessage(messages, key)!;
     const primary = locale === "zh-CN" || locale === "en-US";
@@ -60,9 +60,17 @@ for (const { code: locale } of supportedUILocales) {
         assert.equal(submit.y, (await search.getByRole("searchbox").boundingBox())!.y);
         assert.equal((await search.getByRole("button").locator("svg").boundingBox())!.width, 18);
         await main.getByRole("link", { name: t("browse.loginToSubmit"), exact: true }).waitFor();
+        for (const [key, slug, count] of [
+          ["hotTitle", "mods", 6], ["modpacksTitle", "modpacks", 3], ["pluginsTitle", "plugins", 3], ["serversTitle", "servers", 3],
+        ] as const) {
+          const feed = region(key);
+          assert.equal(await feed.getByRole("heading", { level: 2 }).count(), 1, key);
+          assert.equal(await feed.locator("h3").count(), count, key);
+          assert.equal(await feed.locator('a[href^="/' + slug + '/"]').count(), count, key);
+        }
         assert.match(await region("modpacksTitle").innerText(), /Sunrise/);
         assert.doesNotMatch(await region("modpacksTitle").innerText(), /Waypoints/);
-        assert.match(await region("pluginsTitle").innerText(), /Paper/);
+        assert.equal(await region("pluginsTitle").getByText("Paper", { exact: true }).count(), 3);
         assert.doesNotMatch(await region("pluginsTitle").innerText(), /Sunrise/);
         assert.match(await region("serversTitle").innerText(), /26 \/ 80/);
         assert.equal(await region("serversTitle").locator('a[href="/servers"]').count(), 1);
@@ -115,7 +123,7 @@ test("Copy resolves the public server address once and keeps manual copying avai
 });
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
-  test("Home, account, menus, tooltips and the admin rail honor " + reducedMotion, async () => {
+  test("F12 Home, account, menus, tooltips and the admin rail honor " + reducedMotion, async () => {
     const reduced = reducedMotion === "reduce";
     const { page, close } = await fixture.page(catalog, { reducedMotion, viewport: { width: 1440, height: 900 } });
     try {
@@ -128,6 +136,25 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       await page.goto(fixture.origin);
       const card = page.locator('main a[href="/mods/demo-0"]');
       await card.hover();
+      // Inspect the production cascade, including media queries and pseudo-elements.
+      const violations = await page.evaluate(() => {
+        const failures: string[] = [];
+        const inspect = (rules: CSSRuleList) => {
+          for (const rule of rules) {
+            if (rule instanceof CSSStyleRule && rule.style.transitionProperty &&
+                !rule.style.transitionProperty.split(",").every(p => ["none", "opacity", "transform"].includes(p.trim()))) {
+              failures.push(rule.selectorText + " " + rule.style.transitionProperty);
+            }
+            if (rule instanceof CSSKeyframeRule && [...rule.style].some(p => !["opacity", "transform"].includes(p))) {
+              failures.push(rule.cssText);
+            }
+            if (rule instanceof CSSGroupingRule || rule instanceof CSSKeyframesRule) inspect(rule.cssRules);
+          }
+        };
+        for (const sheet of document.styleSheets) inspect(sheet.cssRules);
+        return failures;
+      });
+      assert.deepEqual(violations, []);
       const matrix = await card.evaluate(async node => {
         await Promise.all(node.getAnimations().map(animation => animation.finished));
         return getComputedStyle(node).transform;

@@ -481,18 +481,29 @@ test("FS016 real production renderer releases three consecutive 100k builds", { 
     const browser = await scopedPage(provider("oct03-render-repeated", 100000), context.signal);
     try {
       await observeNativeRendering(browser.page);
+      // The first untextured draw can precede texture upload by several frames
+      // on software WebGL. It cannot establish readiness or prove a rebuild.
+      const waitForScene = async (cycle: number, afterSequence = 0) => {
+        await waitDraw(browser.page, cycle, 100000, afterSequence, { requireTexture: true });
+        await frames(browser.page);
+      };
       const started = performance.now();
       await browser.page.goto(`${fixture.origin}/blueprints/oct03-render-repeated`, { waitUntil: "domcontentloaded" });
-      await waitDraw(browser.page, 0, 100000);
+      await waitForScene(0);
       const buildSamplesMs = [performance.now() - started];
       const initial = (await snapshot(browser.page)).contexts[0];
       const reads = () => browser.page.evaluate(() => performance.getEntriesByType("resource").filter(e => e.name.endsWith("/render")).length);
       const initialReads = await reads();
       assert.equal(initialReads, 1);
-      await browser.page.getByRole("button", { name: "Cull hidden faces", exact: true }).click();
-      await waitDraw(browser.page, 0, 100000, initial.instancedDraws);
+      const culling = browser.page.getByRole("button", { name: "Cull hidden faces", exact: true });
+      assert.equal(await culling.getAttribute("aria-pressed"), "true");
+      await culling.click();
+      await waitForScene(0, initial.instancedDraws);
+      assert.equal(await culling.getAttribute("aria-pressed"), "false");
       assert.equal(await reads(), initialReads, "culling reuses decoded input");
-      assert.equal((await snapshot(browser.page)).contexts.length, 1);
+      const toggled = await snapshot(browser.page);
+      assert.equal(toggled.contexts.length, 1);
+      assert.ok(toggled.contexts[0].bufferUploadBytes > initial.bufferUploadBytes, "culling must rebuild the scene in the original context");
       // Exercise real mount/dispose cycles independently of the display toggle.
       for (let cycle = 1; cycle <= 2; cycle++) {
         const rebuilt = performance.now();
@@ -501,7 +512,7 @@ test("FS016 real production renderer releases three consecutive 100k builds", { 
         await browser.page.locator("canvas").waitFor({ state: "detached" });
         assertReleased((await snapshot(browser.page)).contexts[cycle - 1]);
         await browser.page.goBack();
-        await waitDraw(browser.page, cycle, 100000);
+        await waitForScene(cycle);
         buildSamplesMs.push(performance.now() - rebuilt);
         assertReleased((await snapshot(browser.page)).contexts[cycle - 1]);
       }
