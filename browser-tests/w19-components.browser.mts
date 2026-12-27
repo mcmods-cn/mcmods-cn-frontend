@@ -60,7 +60,7 @@ test("M-371 M-1523 advancement parent paths adapt to a phone and linked desktop 
 
 const resourceFiles = {
   "../_lib/recipe-image": "app/_lib/recipe-image.ts",
-  ...icons, resources: "app/_components/mod-resource-components.tsx", canonical: "app/_components/canonical-recipe-card.tsx",
+  ...icons, resources: "app/_components/mod-resource-components.tsx", "../_lib/mod-definition.mts": "app/_lib/mod-definition.mts", canonical: "app/_components/canonical-recipe-card.tsx",
   "../_lib/api-normalizers.ts": "app/_lib/api-normalizers.ts", "./api-normalizers.ts": "app/_lib/api-normalizers.ts",
   "../_lib/loot-table-model": "app/_lib/loot-table-model.ts", "../_lib/navigation": "app/_lib/navigation.ts",
   "../_lib/content-language": "app/_lib/content-language.ts", "./ui-locale.mts": "app/_lib/ui-locale.mts",
@@ -130,10 +130,13 @@ test("M-1177 M-1525 M-666 M-1408 imported property groups, schema JSON, icon par
         dimensions:"coordinateScale",biomes:"temperature",enchantments:"minimumLevel",mob_effects:"colorRGB",fluids:"density",advancements:"maximumCriteriaRequired",key_mappings:"defaultKey"};
       const ids=Array.from({length:31},(_,i)=>"ore:item_"+i);
       const data={possibleItemIds:ids,resourceSources:{"ore:item_30":{detailUrl:"/mods/one/resources/last",names:{en_us:"Last item"}}}};
-      const entryType={groups:[{code:"details",names:{"en-US":"Data"},fields:[{code:"entries",names:{"en-US":"Entries"}}]}]};
+      const entryType={groups:[
+        {code:"details",names:{"en-US":"Data"},fields:[{code:"entries",names:{"en-US":"Entries"},editable:false}]},
+        {code:"hidden",names:{"en-US":"Empty section"},fields:[{code:"private",names:{"en-US":"Disabled field"},enabled:false}]},
+      ]};
       root.render(h(React.Fragment,null,
         ...Object.entries(fields).map(([registry,key],i)=>h("div",{className:"registry",key:registry},h(ModResourceProperties,{registry,data:{[key]:101+i}}))),
-        h(ModResourceProperties,{entryType,data:{entries:[{count:2,values:["foo"]}]},registry:"manual"}),
+        h(ModResourceProperties,{entryType,data:{entries:[{count:2,values:["foo"]}],private:"hidden-value"},registry:"manual"}),
         ...["preview","published"].map(display=>h("section",{className:display,key:display},...(display==="preview"?[""," ","invalid","0","0.5","3"]:[0,0.5,3]).map(value=>h(require("./resource-icons").NumericResourceIcons,{kind:"health",size:16,display,value,key:value})))),
         h(ModLootTableView,{data})));
     `);
@@ -142,6 +145,7 @@ test("M-1177 M-1525 M-666 M-1408 imported property groups, schema JSON, icon par
     assert.doesNotMatch(await page.locator("#component-test").innerText(), /Error:/);
     await rows.first().waitFor();
     assert.deepEqual(await rows.allInnerTexts(), Array.from({ length: 12 }, (_, i) => String(101 + i)));
+    assert.doesNotMatch(await page.locator("#component-test").innerText(), /Empty section|Disabled field|hidden-value/);
     await page.getByText("Inspect full data").click();
     assert.deepEqual(JSON.parse(await page.locator("pre").innerText()), [{ count: 2, values: ["foo"] }]);
     assert.equal(await page.locator(".preview").innerHTML(), await page.locator(".published").innerHTML());

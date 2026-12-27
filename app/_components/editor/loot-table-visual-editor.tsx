@@ -49,11 +49,13 @@ function AdvancedSection({ title, children }: { title: string; children: ReactNo
 
 export function LootTableVisualEditor({
   definition,
+  protectedFields = [],
   token,
   onChange,
   onValidityChange,
 }: {
   definition: LootTableRecord;
+  protectedFields?: readonly string[];
   token: string;
   onChange: (definition: LootTableRecord) => void;
   onValidityChange: (editorID: string, valid: boolean) => void;
@@ -80,20 +82,20 @@ export function LootTableVisualEditor({
     </header>
 
     <div className="grid min-w-0 grid-cols-1 gap-4 border-b border-[var(--line)] p-5 md:grid-cols-2">
-      <label className="grid min-w-0 grid-cols-1 gap-2 text-sm font-bold">
+      {!protectedFields.includes("tableType") && <label className="grid min-w-0 grid-cols-1 gap-2 text-sm font-bold">
         <span>{t("resourceEditor.lootEditor.tableType")}</span>
         <input className="field font-mono" list="loot-table-types" value={stringValue(definition.tableType ?? definition.type)} onChange={(event) => setField("tableType", event.target.value.trim() || undefined)} />
         <datalist id="loot-table-types">
           {['minecraft:block', 'minecraft:chest', 'minecraft:entity', 'minecraft:fishing', 'minecraft:gift', 'minecraft:advancement_reward', 'minecraft:barter'].map((value) => <option key={value} value={value} />)}
         </datalist>
-      </label>
-      <label className="grid min-w-0 grid-cols-1 gap-2 text-sm font-bold">
+      </label>}
+      {!protectedFields.includes("randomSequence") && <label className="grid min-w-0 grid-cols-1 gap-2 text-sm font-bold">
         <span>{t("resourceEditor.lootEditor.randomSequence")}</span>
         <input className="field font-mono" placeholder="namespace:path" value={stringValue(definition.randomSequence ?? definition.random_sequence)} onChange={(event) => setField("randomSequence", event.target.value.trim() || undefined)} />
-      </label>
+      </label>}
     </div>
 
-    <div className="space-y-4 p-2 sm:p-5">
+    {!protectedFields.includes("pools") && <div className="space-y-4 p-2 sm:p-5">
       {pools.map((pool, poolIndex) => <LootPoolEditor
         key={poolKeys.keys[poolIndex]}
         pool={pool}
@@ -107,13 +109,20 @@ export function LootTableVisualEditor({
       />)}
       {!pools.length ? <div className="grid min-h-32 place-items-center rounded-lg border border-dashed border-[var(--line)] text-sm font-bold text-[var(--muted)]">{t("resourceEditor.lootEditor.noPools")}</div> : null}
       <button className="button-primary focus-ring" type="button" onClick={() => updatePools([...pools, defaultLootPool()])}>+ {t("resourceEditor.lootEditor.addPool")}</button>
-    </div>
+    </div>}
     <AdvancedSection title={t("resourceEditor.lootEditor.advancedTable")}>
       <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{t("resourceEditor.lootEditor.advancedHint")}</p>
       <AdvancedJSONEditor
         editorID="loot-table:json"
         value={definition}
-        onChange={(value) => onChange(record(value))}
+        onChange={value => {
+          const next = { ...record(value) };
+          for (const code of protectedFields) {
+            if (Object.hasOwn(definition, code)) next[code] = definition[code];
+            else delete next[code];
+          }
+          onChange(next);
+        }}
         onValidityChange={onValidityChange}
       />
     </AdvancedSection>

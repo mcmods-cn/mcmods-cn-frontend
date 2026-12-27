@@ -534,7 +534,7 @@ test("OCT03 FS029 target switches discard late permissions and failed targets ca
 
 test("OCT03 FS032 registration separates interface language from content preference and admin labels show content languages", { timeout: 30_000 }, async () => {
   let registration: Record<string, unknown> | undefined;
-  const user = { id: "target032", username: "Language fixture", email: "language@example.invalid", status: "active", roleCodes: [], emailVerified: false };
+  const user = { id: "target032", avatarUrl: "", directPermissions: [], username: "Language fixture", email: "language@example.invalid", status: "active", roleCodes: [], emailVerified: false };
   const browser = await fixture.page(({ path, method, body }) => {
     if (path === "/api/v1/auth/register" && method === "POST") { registration = JSON.parse(body) as Record<string, unknown>; return { status: 503, code: "AUTH_UNAVAILABLE", error: "Synthetic registration rejected" }; }
     if (path === "/api/v1/admin/users") return { data: { items: [user], hasMore: false, nextCursor: "" } };
@@ -889,7 +889,7 @@ test("activity monitor shows the latest filter, retries failures and omits empty
 });
 
 test("user details and account defaults load with their own read capabilities", { timeout: 25_000 }, async () => {
-  const account = { id: "u001", username: "Account fixture", email: "u@example.invalid", roleCodes: [], status: "active" };
+  const account = { id: "u001", avatarUrl: "", directPermissions: [], username: "Account fixture", email: "u@example.invalid", roleCodes: [], status: "active" };
   const reads: string[] = [];
   const browser = await fixture.page(({ path }) => {
     reads.push(path);

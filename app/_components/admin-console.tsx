@@ -31,7 +31,9 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
   const panels = drafts.scope === scope ? drafts.panels : {};
   const draft = panels[visiblePanel];
   if (!draft && drafts.scope === scope) {
-    setDrafts({ scope, panels: { ...panels, [visiblePanel]: new DraftState() } });
+    setDrafts({ scope, panels: { ...panels, [visiblePanel]: new DraftState(
+      ["mail", "nats", "auth", "users", "oss-config", "ai-providers", "reports", "anti-abuse", "mod-import-settings", "yggdrasil"].includes(visiblePanel),
+    ) } });
   }
   const address = adminURL(visiblePanel, query);
   const requestedAddress = adminURL(activePanel, query);
@@ -44,10 +46,15 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
     }
   }, [address, allowed, auth.token, authReady, visiblePanel]);
 
+  function hasDrafts() {
+    return Object.values(panels).some(item => item === draft ? item.dirty : item.retained);
+  }
+
   function leave() {
     if (draft?.dirty && !window.confirm(t(draft.sensitive ? "admin.flow.discard" : "admin.flow.leave"))) return false;
+    if (draft) draft.retained = draft.dirty && !draft.sensitive;
     setDrafts(current => ({ ...current, panels: Object.fromEntries(Object.entries(current.panels)
-      .filter(([, item]) => item.dirty && !item.sensitive)) }));
+      .filter(([, item]) => item.retained)) }));
     return true;
   }
 
@@ -61,7 +68,7 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
       }
     }
     function warn(event: BeforeUnloadEvent) {
-      if (Object.values(panels).some(item => item.dirty)) event.preventDefault();
+      if (hasDrafts()) event.preventDefault();
     }
     window.addEventListener("popstate", back, true);
     window.addEventListener("beforeunload", warn);
@@ -110,7 +117,7 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
   }, [requestedAddress, allowed, auth.token, auth.logoutStatus, authReady, router]);
 
   function confirmExit() {
-    return !Object.values(panels).some(item => item.dirty) || window.confirm(t("admin.flow.discard"));
+    return !hasDrafts() || window.confirm(t("admin.flow.discard"));
   }
 
   function logout() {
@@ -173,13 +180,7 @@ export function AdminConsole({ stickerLimits }: { stickerLimits: import("../_lib
             const entry = adminPanels[panel];
             return <Activity key={scope + panel} mode={panel === visiblePanel ? "visible" : "hidden"}>
               <AdminDraftContext.Provider value={state}>
-                <div className="min-w-0" onChangeCapture={event => {
-                  const input = event.target;
-                  if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement || input instanceof HTMLSelectElement)
-                    || input.type === "search" || input.closest("[data-admin-filter]")) return;
-                  state.change(input.type === "password" || input.type === "file" ||
-                  ["mail", "nats", "auth", "users", "oss-config", "ai-providers", "reports"].includes(panel));
-                }}>
+                <div className="min-w-0">
                   <AdminPageTitle value={t(entry.title)}>
                     {entry.render({ stickerLimits, user: auth.user, token: auth.token, access, title: t(entry.title) })}
                   </AdminPageTitle>

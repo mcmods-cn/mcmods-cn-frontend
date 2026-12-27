@@ -13,9 +13,14 @@ import { type AdminYggdrasilConfig } from "./admin-yggdrasil-panel";
 type User = {
   id: string;
   username: string;
+  publicId?: string;
+  displayName?: string;
+  avatarUrl?: string;
   email: string;
   status: string;
   roleCodes: string[];
+  roles?: Array<string | { code: string; name?: string }>;
+  directPermissions?: UserPermissionEntry[];
   createdAt?: string;
   lastLoginAt?: string;
 };

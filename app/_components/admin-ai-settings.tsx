@@ -12,6 +12,23 @@ import { useI18n } from "../_lib/i18n-provider";
 import { notifyAdminNotice } from "./admin-console-shared";
 
 type FormProps = { draft: AIConfig; setDraft: (config: AIConfig) => void };
+function AIEntryHeader({ title, enabled, onToggle, onDelete }: {
+  title: string; enabled: boolean; onToggle: (enabled: boolean) => void; onDelete: () => void;
+}) {
+  const { t } = useI18n();
+  return <header className="col-span-full flex min-w-0 items-center justify-between gap-3 border-b border-[var(--line)] pb-3">
+    <h3 className="min-w-0 wrap-anywhere text-base font-semibold">{title}</h3>
+    <div className="flex shrink-0 items-center gap-3">
+      <label className="flex items-center gap-2 text-sm font-semibold">
+        <input checked={enabled} type="checkbox" onChange={event => onToggle(event.target.checked)} />
+        {t("common.enabled")}
+      </label>
+      <IconButton icon="trash" tone="danger" label={t("common.delete") + " · " + title}
+        onClick={() => { if (window.confirm(t("editorFlow.confirmDelete") + " " + title)) onDelete(); }} />
+    </div>
+  </header>;
+}
+
 function AIProvidersForm({ draft, setDraft }: FormProps) {
   const { t } = useI18n();
   return (
@@ -26,6 +43,9 @@ function AIProvidersForm({ draft, setDraft }: FormProps) {
         <div className="grid gap-3">
           {draft.providers.map((provider, index) => (
             <div key={`ai-provider-${index}`} className="grid min-w-0 gap-3 rounded-lg border border-[var(--line)] p-3 sm:grid-cols-2">
+              <AIEntryHeader title={provider.name || provider.code || t("admin.ai.provider") + " " + (index + 1)} enabled={provider.enabled}
+                onToggle={enabled => setAIProvider(draft, setDraft, index, { enabled })}
+                onDelete={() => setDraft({ ...draft, providers: draft.providers.filter((_, row) => row !== index) })} />
               <label className="grid min-w-0 gap-1 text-sm">{t("admin.name")}
                 <input className="field" name="name" autoComplete="off" value={provider.name} onChange={event => setAIProvider(draft, setDraft, index, { name: event.target.value })} />
               </label>
@@ -47,18 +67,11 @@ function AIProvidersForm({ draft, setDraft }: FormProps) {
               <label className="grid min-w-0 gap-1 text-sm">{t("admin.description")}
                 <input className="field" name="notes" autoComplete="off" value={provider.notes} onChange={event => setAIProvider(draft, setDraft, index, { notes: event.target.value })} />
               </label>
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
-                <label className="flex items-center gap-2 text-sm"><input checked={provider.enabled} type="checkbox" onChange={event => setAIProvider(draft, setDraft, index, { enabled: event.target.checked })} />{t("common.enabled")}</label>
-                {provider.hasApiKey && <label className="flex items-center gap-2 text-sm">
+              {provider.hasApiKey && <label className="col-span-full flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={!!provider.clearApiKey} onChange={event => {
                     if (!event.target.checked || window.confirm(t("adminUI.deleteKey"))) setAIProvider(draft, setDraft, index, { clearApiKey: event.target.checked, apiKey: "" });
                   }} />{t("admin.ai.clearKey")}
                 </label>}
-                <IconButton icon="trash" tone="danger" className="justify-self-end" label={t("common.delete") + " · " + (provider.name || index + 1)}
-                onClick={() => {
-                  if (window.confirm(t("common.delete") + " " + (provider.name || index + 1) + "?")) setDraft({ ...draft, providers: draft.providers.filter((_, row) => row !== index) });
-                }} />
-              </div>
             </div>
           ))}
         </div>
@@ -82,11 +95,10 @@ function AIModelsForm({ draft, setDraft }: FormProps) {
         </div>
         <div className="grid gap-3">
           {draft.models.map((model, index) => (
-            <div key={`ai-model-${index}`} className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-[var(--line)] p-3 text-sm sm:grid-cols-2 xl:grid-cols-4 [&_label]:min-w-0">
-              <label className="flex items-center gap-2 text-sm font-semibold">
-                <input checked={model.enabled} type="checkbox" onChange={(event) => setAIModel(draft, setDraft, index, { enabled: event.target.checked })} />
-                {t("common.enabled")}
-              </label>
+            <div key={`ai-model-${index}`} className="grid min-w-0 grid-cols-1 items-end gap-3 rounded-lg border border-[var(--line)] p-3 text-sm sm:grid-cols-2 xl:grid-cols-4 [&_label]:min-w-0">
+              <AIEntryHeader title={model.displayName || model.model || t("admin.ai.model") + " " + (index + 1)} enabled={model.enabled}
+                onToggle={enabled => setAIModel(draft, setDraft, index, { enabled })}
+                onDelete={() => setDraft({ ...draft, models: draft.models.filter((_, row) => row !== index) })} />
               <label>{t("admin.ai.provider")}<select className="field" value={model.provider} onChange={(event) => setAIModel(draft, setDraft, index, { provider: event.target.value })}>
                 <option disabled value="">{t("admin.ai.selectProvider")}</option>
                 {model.provider && !availableProviders.some(provider => provider.code === model.provider) && <option value={model.provider}>{model.provider}</option>}
@@ -95,15 +107,11 @@ function AIModelsForm({ draft, setDraft }: FormProps) {
                 ))}
               </select></label>
               <label>{t("admin.ai.modelId")}<input className="field" name="model" autoComplete="off" spellCheck={false} value={model.model} onChange={(event) => setAIModel(draft, setDraft, index, { model: event.target.value })} /></label>
-              <label>{t("admin.displayName")}<input className="field" name="displayName" autoComplete="off" value={model.displayName} onChange={(event) => setAIModel(draft, setDraft, index, { displayName: event.target.value })} /></label>
+              <label className="sm:col-span-2">{t("admin.displayName")}<input className="field" name="displayName" autoComplete="off" value={model.displayName} onChange={(event) => setAIModel(draft, setDraft, index, { displayName: event.target.value })} /></label>
               <label>{t("admin.ai.contextTokens")}<input className="field" type="number" min={0} step="1" name="contextTokens" autoComplete="off" value={model.contextTokens} onChange={(event) => setAIModel(draft, setDraft, index, { contextTokens: Number(event.target.value) })} /></label>
               <label>{t("admin.ai.maxOutputTokens")}<input className="field" type="number" min={0} step="1" name="maxOutputTokens" autoComplete="off" value={model.maxOutputTokens} onChange={(event) => setAIModel(draft, setDraft, index, { maxOutputTokens: Number(event.target.value) })} /></label>
               <label>{t("admin.ai.inputPrice")} (CNY)<input className="field" type="number" min={0} step="any" name="inputPricePerMillion" autoComplete="off" value={model.inputPricePerMillion} onChange={(event) => setAIModel(draft, setDraft, index, { inputPricePerMillion: Number(event.target.value) })} /></label>
               <label>{t("admin.ai.outputPrice")} (CNY)<input className="field" type="number" min={0} step="any" name="outputPricePerMillion" autoComplete="off" value={model.outputPricePerMillion} onChange={(event) => setAIModel(draft, setDraft, index, { outputPricePerMillion: Number(event.target.value) })} /></label>
-              <IconButton icon="trash" tone="danger" className="justify-self-end" label={t("common.delete") + " · " + (model.model || index + 1)}
-                onClick={() => {
-                  if (window.confirm(t("common.delete") + " " + (model.model || index + 1) + "?")) setDraft({ ...draft, models: draft.models.filter((_, row) => row !== index) });
-                }} />
             </div>
           ))}
         </div>
@@ -122,8 +130,8 @@ function AITaskModelsForm({ draft, setDraft }: FormProps) {
       <div className="surface min-w-0 rounded-lg p-4">
         <div className="grid gap-3">
           {draft.taskModels.map((item, index) => (
-            <div key={item.taskType} className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-[var(--line)] p-3 text-sm sm:grid-cols-2 xl:grid-cols-4 [&_label]:min-w-0">
-              <div className="flex min-h-11 items-center font-semibold">{aiTaskTypeLabel(item.taskType, t)}</div>
+            <div key={item.taskType} className="grid min-w-0 grid-cols-1 items-end gap-3 rounded-lg border border-[var(--line)] p-3 text-sm sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] [&_label]:min-w-0">
+              <h3 className="col-span-full wrap-anywhere border-b border-[var(--line)] pb-3 text-base font-semibold">{aiTaskTypeLabel(item.taskType, t)}</h3>
               <label>{t("admin.ai.model")}<select className="field" value={item.modelKey} onChange={(event) => setAITaskModel(draft, setDraft, index, { modelKey: event.target.value })}>
                 <option value="">{t("admin.ai.selectModel")}</option>
                 {item.modelKey && !availableModels.some(model => `${model.provider}/${model.model}` === item.modelKey) && <option value={item.modelKey}>{item.modelKey}</option>}
@@ -133,7 +141,7 @@ function AITaskModelsForm({ draft, setDraft }: FormProps) {
                 })}
               </select></label>
               <label>{t("admin.ai.timeoutSeconds")}<input className="field" type="number" min={1} max={item.modelKey ? Math.min(600, (draft.queueTimeoutSeconds ?? 610) - 10) : 600} name="timeoutSeconds" autoComplete="off" value={item.timeoutSeconds} onChange={(event) => setAITaskModel(draft, setDraft, index, { timeoutSeconds: Number(event.target.value) })} /></label>
-              <label>{t("admin.ai.prompt")}<textarea
+              <label className="col-span-full">{t("admin.ai.prompt")}<textarea
                 className="field min-h-24 resize-y py-2"
                 value={item.prompt ?? ""}
                 placeholder={t("admin.ai.promptPlaceholder")}

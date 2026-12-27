@@ -1,4 +1,5 @@
 "use client";
+import { useAdminDirty } from "./admin-navigation";
 import { useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -7,6 +8,8 @@ import { PanelShell, cleanError, notifyAdminNotice } from "./admin-console-share
 export function ProfileSettingsPanel({ initialConfig, token }: { initialConfig: { signatureMaxBytes: number }; token: string }) {
   const { t } = useI18n();
   const [signatureMaxBytes, setSignatureMaxBytes] = useState(initialConfig.signatureMaxBytes || 256);
+  const [baseline, setBaseline] = useState(signatureMaxBytes);
+  useAdminDirty(signatureMaxBytes !== baseline);
   const [saving, setSaving] = useState(false);
 
   async function save() {
@@ -18,6 +21,7 @@ export function ProfileSettingsPanel({ initialConfig, token }: { initialConfig: 
         token,
       );
       setSignatureMaxBytes(result.signatureMaxBytes);
+      setBaseline(result.signatureMaxBytes);
       notifyAdminNotice(t("admin.profileSettings.saved"));
     } catch (error) {
       notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");

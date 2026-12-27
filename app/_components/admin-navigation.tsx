@@ -1,10 +1,11 @@
 "use client";
 
 import { supportedLocales, type Locale } from "../_lib/i18n-provider";
-import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { type FormEvent, createContext, useContext, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 const fields: Record<string, readonly string[]> = {
   overview: ["metric"],
+  users: ["status"],
   "notification-templates": ["template", "source", "lang"],
   "site-about": ["lang"],
   "site-changelogs": ["lang"],
@@ -78,29 +79,24 @@ export function useAdminLanguage(fallback: Locale, key = "lang") {
 
 export class DraftState {
   private listeners = new Set<() => void>();
-  private changed = false;
+  private editors = new Set<symbol>();
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   };
-  get dirty() { return this.changed; }
-  private set dirty(value: boolean) {
-    if (value === this.changed) return;
-    this.changed = value;
-    this.listeners.forEach(listener => listener());
-  }
-  sensitive = false;
-  private managed = false;
+  get dirty() { return this.editors.size > 0; }
+  // Activity disconnects layout effects while a confirmed draft is hidden.
+  // Keep that navigation decision separate from mounted editor registrations.
+  retained = false;
+  constructor(readonly sensitive = false) {}
 
-  change(sensitive: boolean) {
-    if (!this.managed) this.dirty = true;
-    this.sensitive ||= sensitive;
-  }
-
-  track(dirty: boolean) {
-    this.managed = true;
-    this.dirty = dirty;
-    return () => { this.managed = false; };
+  track() {
+    const editor = Symbol();
+    this.editors.add(editor);
+    if (this.editors.size === 1) this.listeners.forEach(listener => listener());
+    return () => {
+      if (this.editors.delete(editor) && !this.dirty) this.listeners.forEach(listener => listener());
+    };
   }
 }
 export const AdminPageTitle = createContext("");
@@ -111,10 +107,36 @@ export function AdminPanelHeading({ children, className }: { children: string; c
 
 export const AdminDraftContext = createContext<DraftState | null>(null);
 
-// Editors with non-input actions or a server receipt report their own baseline.
+// Only editors own drafts. Queries, pagination and other view state never register.
 export function useAdminDirty(dirty: boolean) {
   const state = useContext(AdminDraftContext);
   useLayoutEffect(() => {
-    return state?.track(dirty);
+    if (dirty) return state?.track();
   }, [state, dirty]);
+}
+
+// For explicitly opted-in native forms, compare named fields with their reset
+// values. Never copy credentials or other form data into navigation state.
+export function useAdminFormDraft() {
+  const [dirty, setDirty] = useState(false);
+  useAdminDirty(dirty);
+  return {
+    onReset: () => setDirty(false),
+    onChange(event: FormEvent<HTMLFormElement>) {
+      if (event.currentTarget.closest("dialog:not([open])")) return;
+      setDirty(Array.from(event.currentTarget.elements).some(field => {
+        if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement)
+          || !field.name || field.type === "search" || field.closest("[data-admin-filter]")) return false;
+        if (field instanceof HTMLSelectElement) {
+          if (field.dataset.initialValue !== undefined) return field.value !== field.dataset.initialValue;
+          const initial = Array.from(field.options).findIndex(option => option.defaultSelected);
+          return field.selectedIndex !== Math.max(0, initial);
+        }
+        if (field instanceof HTMLInputElement && (field.type === "checkbox" || field.type === "radio")) {
+          return field.checked !== field.defaultChecked;
+        }
+        return field.value !== field.defaultValue;
+      }));
+    },
+  };
 }

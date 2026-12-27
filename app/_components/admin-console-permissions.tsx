@@ -904,6 +904,8 @@ function UserRolePanel({
 }) {
   const { t } = useI18n();
   const [chosenUser, setChosenUser] = useState<User | null>(() => users[0] ?? null);
+  // User searches refresh independently of the permission editor.
+  if (!chosenUser && users[0]) setChosenUser(users[0]);
   const selectedUser = users.find((user) => user.id === chosenUser?.id) ?? chosenUser;
   const userId = selectedUser?.id;
   const identity = `${token}:${userId ?? ""}`;
@@ -999,6 +1001,7 @@ function UserRolePanel({
       if (!result.ok || !validVersion(result.version)) throw new Error(t("admin.permissionVersionMissing"));
       if (requestedSelectionVersion === selectionVersion.current) {
         setCommitted(true);
+        setPending(false);
         setOriginal(draft);
         setDetails(null);
         setLoadedIdentity(undefined);

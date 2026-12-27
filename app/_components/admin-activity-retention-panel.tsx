@@ -1,6 +1,6 @@
 "use client";
 
-import { AdminPanelHeading } from "./admin-navigation";
+import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import { deletableCleanupActions, parseActivityCleanupObjects } from "../_lib/activity-cleanup-filter.mts";
@@ -54,7 +54,8 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
   const actions = selectedActions.filter((action) => allowedActions.includes(action));
   const filterKey = JSON.stringify([selectedUsers.map((item) => item.id), objectsText, selectedObjectTypes, actions, from, to]);
   const currentPreview = !expired && previewKey === filterKey ? preview : null;
-  const dirty = JSON.stringify(config) !== JSON.stringify(data?.config);
+  const dirty = !!config && !!data && JSON.stringify(config) !== JSON.stringify(data.config);
+  useAdminDirty(dirty);
   useEffect(() => {
     if (!expires || !preview) return;
     const timer = window.setTimeout(() => { setExpired(true); setConfirmation(""); }, Math.max(0, expires - Date.now()));
@@ -62,6 +63,7 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
   }, [expires, preview]);
 
   useEffect(() => {
+    if (data) return;
     let cancelled = false;
     apiRequest<RetentionResponse>("/api/v1/admin/activity-logs/retention", {}, token)
       .then((value) => { if (!cancelled) {
@@ -71,7 +73,7 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
       } })
       .catch((error) => { if (!cancelled) setMessage(error instanceof Error ? error.message : translation.current("admin.activityRetention.loadFailed")); });
     return () => { cancelled = true; };
-  }, [token]);
+  }, [token, data]);
 
   useEffect(() => {
     const query = userQuery.trim();
@@ -105,6 +107,7 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
     try {
       const { version: expectedVersion, ...fields } = config;
       const saved = await apiRequest<RetentionConfig>("/api/v1/admin/activity-logs/retention", { method: "PUT", body: JSON.stringify({ ...fields, expectedVersion }) }, token);
+      setLatest(undefined);
       setConfig(saved);
       setData((current) => current && { ...current, config: saved });
       setSelectedActions((current) => deletableCleanupActions(current, saved));

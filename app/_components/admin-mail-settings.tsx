@@ -1,4 +1,5 @@
 "use client";
+import { useAdminDirty } from "./admin-navigation";
 import { FormEvent, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -13,11 +14,14 @@ export function MailPanelV2({ config: initialConfig, token }: { config: MailConf
   const [config, setConfig] = useState(initialConfig);
   const { t } = useI18n();
   const [destination, setDestination] = useState({ host: initialConfig.host, port: String(initialConfig.port), username: initialConfig.username });
+  const [draft, setDraft] = useState(initialConfig);
   const [password, setPassword] = useState("");
   const [clearPassword, setClearPassword] = useState(false);
   const [serverDecision, setServerDecision] = useState(false);
   const saveInFlight = useRef(false);
   const needsDecision = serverDecision || config.hasPassword && !sameMailDestination(destination, config);
+  useAdminDirty(!sameMailDestination(destination, config) || !!password || clearPassword ||
+    draft.enabled !== config.enabled || draft.useTLS !== config.useTLS || draft.from !== config.from);
   const missingDecision = needsDecision && !password.trim() && !clearPassword;
 
   function changeDestination(field: keyof typeof destination, value: string) {
@@ -54,6 +58,7 @@ export function MailPanelV2({ config: initialConfig, token }: { config: MailConf
     try {
       const saved = await apiRequest<MailConfig>("/api/v1/admin/config/mail", { method: "PUT", body: JSON.stringify(payload) }, token);
       setConfig(saved);
+      setDraft(saved);
       setDestination({ host: saved.host, port: String(saved.port), username: saved.username });
       setPassword("");
       setClearPassword(false);
@@ -89,7 +94,7 @@ export function MailPanelV2({ config: initialConfig, token }: { config: MailConf
         <form onSubmit={saveMail}>
           <fieldset className="grid min-w-0 gap-3" disabled={saving}>
           <label className="flex items-center gap-2 text-sm font-semibold">
-            <input defaultChecked={config.enabled} name="enabled" type="checkbox" />
+            <input checked={draft.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} name="enabled" type="checkbox" />
             {t("common.enabled")}
           </label>
           <label className="text-sm font-semibold">
@@ -103,7 +108,7 @@ export function MailPanelV2({ config: initialConfig, token }: { config: MailConf
             </label>
             <label className="text-sm font-semibold">
               {t("admin.sender")}
-              <input className="field mt-2" defaultValue={config.from} name="from" />
+              <input className="field mt-2" value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} name="from" />
             </label>
           </div>
           <label className="text-sm font-semibold">
@@ -120,7 +125,7 @@ export function MailPanelV2({ config: initialConfig, token }: { config: MailConf
           </label>}
           {needsDecision && <p role="status" className="text-sm">{t("admin.mailPasswordDecision")}</p>}
           <label className="flex items-center gap-2 text-sm font-semibold">
-            <input defaultChecked={config.useTLS} name="useTLS" type="checkbox" />
+            <input checked={draft.useTLS} onChange={event => setDraft({ ...draft, useTLS: event.target.checked })} name="useTLS" type="checkbox" />
             TLS / STARTTLS
           </label>
           <button className="button-primary focus-ring" disabled={saving || missingDecision} type="submit">

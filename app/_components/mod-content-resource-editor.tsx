@@ -33,7 +33,7 @@ import {
   hasUnfinishedOSSUploadTasks,
   type OSSUploadBatchTask,
 } from "../_lib/oss-upload-batch.mts";
-import { changeDefinition, initialDefinition } from "../_lib/mod-definition.mts";
+import { changeDefinition, initialDefinition, projectDefinition, visibleEntryGroups } from "../_lib/mod-definition.mts";
 import {
   matchesResourceDraft,
   resourceConflict,
@@ -102,7 +102,7 @@ function ModContentResourceEditorSession({
   const [template, setTemplate] = useState<ModContentTemplate>();
   const [entryTypeCode, setEntryTypeCode] = useState("default");
   const [canonicalId, setCanonicalId] = useState("");
-  const [{ patch: definition, base: baselineDefinition, effective: effectiveDefinition }, setDefinitionState] =
+  const [{ patch, base: baselineDefinition, effective }, setDefinitionState] =
     useState(() => initialDefinition({}));
   const [activeVersionId, setActiveVersionId] = useState(versionId);
   const [rootSection, setRootSection] = useState<ModContentSection>();
@@ -219,12 +219,11 @@ function ModContentResourceEditorSession({
             )
           : [];
         if (resource && resourceDetail && resourceVersion) {
-          const storedDefinition = resourceDetail.definition || {};
+          const types = effectiveTemplate?.definition.entryTypes ?? resourceDetail.schemaDefinition?.entryTypes;
+          const retainedCode = resourceDetail.entryTypeCode || inferredEntryTypeCode(types, resource.kindCode);
+          const storedDefinition = projectDefinition(resourceDetail.definition || {}, types?.find(type => type.code === retainedCode), "display");
           setKindCode(resource.kindCode);
-          setEntryTypeCode(
-            resourceDetail.entryTypeCode ||
-              inferredEntryTypeCode(effectiveTemplate?.definition.entryTypes, resource.kindCode),
-          );
+          setEntryTypeCode(retainedCode);
           setCanonicalId(resource.canonicalId);
           setDefinitionState(initialDefinition(storedDefinition));
           setDefaultLocale(normalizeContentLanguage(resourceDetail.defaultLocale) || initialLocale);
@@ -270,9 +269,7 @@ function ModContentResourceEditorSession({
           setPublished({
             canonicalId: resource.canonicalId,
             kindCode: resource.kindCode,
-            entryTypeCode:
-              resourceDetail.entryTypeCode ||
-              inferredEntryTypeCode(effectiveTemplate?.definition.entryTypes, resource.kindCode),
+            entryTypeCode: retainedCode,
             definition: storedDefinition,
             defaultLocale: normalizeContentLanguage(resourceDetail.defaultLocale) || initialLocale,
             iconPair: { small: resourceDetail.iconSmallFilePublicId || "", large: manualIconId },
@@ -352,6 +349,10 @@ function ModContentResourceEditorSession({
   }, [template, mode, published]);
   const selectedEntryType = entryTypes.find((item) => item.code === entryTypeCode);
   const effectiveEntryTypeCode = entryTypeCode;
+  const definition = useMemo(() => projectDefinition(patch, selectedEntryType, "write"), [patch, selectedEntryType]);
+  const effectiveDefinition = useMemo(() => projectDefinition(effective, selectedEntryType, "display"), [effective, selectedEntryType]);
+  const protectedFields = useMemo(() => selectedEntryType?.groups.flatMap(group => group.fields)
+    .filter(field => field.enabled === false || field.editable === false).map(field => field.code) ?? [], [selectedEntryType]);
   const templateKindCodes = template?.definition.resourceKinds || [];
   const definitionGroups = useMemo(
     () => (selectedEntryType ? groupsForEntryType(selectedEntryType, locale) : []),
@@ -474,8 +475,17 @@ function ModContentResourceEditorSession({
       t(mode === "create" ? "modContent.sectionActions.addTitle" : "modContent.resourceEdit.title"),
     token,
     value: comparison?.payload ?? draftValue,
-    onRestore: (payload) => {
+    onRestore: (stored) => {
       if (!published) return;
+      const typeFor = (code: string) => template?.definition.entryTypes?.find(type => type.code === code);
+      const payload = {
+        ...stored,
+        definition: projectDefinition(stored.definition, typeFor(stored.entryTypeCode), "write"),
+        baseline: stored.baseline && {
+          ...stored.baseline,
+          definition: projectDefinition(stored.baseline.definition, typeFor(stored.baseline.entryTypeCode), "display"),
+        },
+      };
       const restored = restoreResource(payload, published);
       if (restored.incomplete) setError(t("editorFlow.iconPair"));
       setReason(payload.reason);
@@ -1074,6 +1084,7 @@ function ModContentResourceEditorSession({
 
       {kindCode === "minecraft.loot_table" ? (
         <LootTableVisualEditor
+          protectedFields={protectedFields}
           definition={effectiveDefinition}
           token={token}
           onChange={handleStructuredDefinitionChange}
@@ -1322,12 +1333,12 @@ function migrateEntryTypeDefinition(
   nextType: ModContentEntryType,
 ) {
   const currentFields = new Map(
-    currentType.groups.flatMap((group) => group.fields).map((field) => [field.code, field]),
+    visibleEntryGroups(currentType).flatMap((group) => group.fields).map((field) => [field.code, field]),
   );
   const result: Record<string, unknown> = {};
-  for (const nextField of nextType.groups.flatMap((group) => group.fields)) {
+  for (const nextField of visibleEntryGroups(nextType).flatMap((group) => group.fields)) {
     const currentField = currentFields.get(nextField.code);
-    if (!currentField || entryFieldStorageSignature(currentField) !== entryFieldStorageSignature(nextField)) continue;
+    if (!currentField || nextField.editable === false || entryFieldStorageSignature(currentField) !== entryFieldStorageSignature(nextField)) continue;
     if (
       Object.prototype.hasOwnProperty.call(source, nextField.code) &&
       source[nextField.code] !== null &&
@@ -1344,7 +1355,7 @@ function entryFieldStorageSignature(field: ModContentEntryField) {
 }
 
 function groupsForEntryType(entryType: ModContentEntryType, locale: string): DefinitionGroup[] {
-  return entryType.groups.map((group) => ({
+  return visibleEntryGroups(entryType).map((group) => ({
     title: localizedSchemaName(group.names, locale, group.code),
     titleKey: `entry-type:${entryType.code}:${group.code}`,
     description: localizedSchemaName(group.descriptions || {}, locale, ""),

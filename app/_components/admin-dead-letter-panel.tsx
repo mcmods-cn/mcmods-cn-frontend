@@ -113,7 +113,7 @@ export function AdminDeadLetterPanel({ token, canReplay }: { token: string; canR
         <h3 className="font-bold">{t("admin.nats.deadLetters")}</h3>
         <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.nats.deadLettersDescription")}</p>
       </div>
-      <form className="mt-4 grid gap-3 md:grid-cols-[180px_1fr_1fr_auto]" onSubmit={applyFilters}>
+      <form className="mt-4 grid items-end gap-3 md:grid-cols-[180px_1fr_1fr_auto]" onSubmit={applyFilters}>
         <label className="text-sm font-semibold">
           {t("admin.nats.deadLettersStatus")}
           <select className="field mt-2" value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DeadLetterStatus })}>

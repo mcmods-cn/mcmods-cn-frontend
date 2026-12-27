@@ -2,6 +2,7 @@
 
 import { SectionNav } from "./ui/section-nav";
 import Link from "next/link";
+import { Icon } from "./ui/icon";
 import { useSearchParams } from "next/navigation";
 import { Activity, useCallback, useState } from "react";
 import { retryAuthentication, useAuthSnapshot } from "../_lib/auth";
@@ -48,6 +49,8 @@ function UserHomeSession() {
   const notifications = useNotificationSettings(token, visited.includes("settings"));
   const profile = settings.data;
   const overview = metrics.data;
+  const previewClass = "button-secondary focus-ring min-h-9 shrink-0 gap-1.5 px-2.5 py-1 text-xs";
+  const previewLabel = <><Icon name="eye" size={16} /><span className="max-sm:sr-only">{t("user.previewAsVisitor")}</span></>;
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
@@ -73,21 +76,18 @@ function UserHomeSession() {
               {profile?.profileBackgroundUrl ? (
                 <div className="absolute inset-0 rounded-xl bg-[var(--background)] opacity-80" aria-hidden="true" />
               ) : null}
-              <div className="relative z-10 flex items-center gap-4">
-                <UserAvatar avatarUrl={profile?.avatarUrl ?? user.avatarUrl} className="rounded-lg" onlineStatus={profile?.onlineStatus ?? "hidden"} size={80} username={user.username} />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[var(--accent)]">{t("user.title")}</p>
-                  <h1 className="truncate text-2xl font-bold">{user.username}</h1>
-                  <p className="mt-2 text-sm text-[var(--muted)]">ID {profile?.publicId || user.id}</p>
+              <div className="relative z-10 flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-4">
+                  <UserAvatar avatarUrl={profile?.avatarUrl ?? user.avatarUrl} className="rounded-lg" onlineStatus={profile?.onlineStatus ?? "hidden"} size={80} username={user.username} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[var(--accent)]">{t("user.title")}</p>
+                    <h1 className="truncate text-2xl font-bold">{user.username}</h1>
+                    <p className="mt-2 wrap-anywhere text-sm tabular-nums text-[var(--muted)]">ID {profile?.publicId || user.id}</p>
+                  </div>
                 </div>
-              </div>
-              <div className="relative z-10 mt-4 flex flex-wrap gap-2">
-                <Link className="button-secondary focus-ring" href="/tools/playground">
-                  {t("user.openPlayground")}
-                </Link>
-                {profile?.publicId ? <Link className="button-secondary focus-ring" href={`/user/${encodeURIComponent(profile.publicId)}?preview=1`}>
-                  {t("user.previewAsVisitor")}
-                </Link> : <button className="button-secondary focus-ring" disabled type="button">{t("user.previewAsVisitor")}</button>}
+                {profile?.publicId ? <Link className={previewClass} href={`/user/${encodeURIComponent(profile.publicId)}?preview=1`}>
+                  {previewLabel}
+                </Link> : <button className={previewClass} disabled type="button">{previewLabel}</button>}
               </div>
               <div className="relative z-10 mt-3 grid grid-cols-2 border-t border-[var(--line)] pt-2 tabular-nums sm:grid-cols-4">
                 <AccountMetric href={profile?.publicId ? `/user/${encodeURIComponent(profile.publicId)}/following` : undefined} label={t("user.myFollowing")} value={overview ? formatTokenCount(overview.following, locale) : "-"} />

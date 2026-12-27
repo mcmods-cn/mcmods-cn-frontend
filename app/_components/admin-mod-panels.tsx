@@ -1,16 +1,16 @@
 "use client";
 
 import { IconButton } from "./ui/icon-button";
-import { AdminPanelHeading } from "./admin-navigation";
+import { Badge } from "./ui/controls";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { MinecraftVersionConfig } from "../_lib/mod-api";
-import { cacheMinecraftVersionConfig, loadMinecraftVersionConfig } from "../_lib/minecraft-version-api";
+import { cacheMinecraftVersionConfig } from "../_lib/minecraft-version-api";
 import { minecraftLoaderCodeKey } from "../_lib/minecraft-version-selection.mts";
 import { useI18n } from "../_lib/i18n-provider";
 import { MinecraftVersionPicker } from "./minecraft-version-picker";
-import { navigateAdmin, useAdminDirty, useAdminQuery } from "./admin-navigation";
+import { AdminPanelHeading, navigateAdmin, useAdminDirty, useAdminQuery } from "./admin-navigation";
 import { contentReviewHistoryHref, reviewChanges } from "../_lib/admin-review-preview.mts";
 import { AdminReviewPreview, CatalogReviewPreview } from "./admin-review-preview";
 import { formatBytes } from "../_lib/oss-upload";
@@ -71,21 +71,34 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
   const [syncing, setSyncing] = useState(false);
   const [baseline, setBaseline] = useState<MinecraftVersionConfig | null>(null);
   const [prior, setPrior] = useState<MinecraftVersionConfig>();
-  const dirty = JSON.stringify(config) !== JSON.stringify(baseline);
-  useAdminDirty(dirty || !!versionCode || !!loaderCode);
+  const [attempt, setAttempt] = useState(0);
+  const dirty = !!config && !!baseline && JSON.stringify(config) !== JSON.stringify(baseline);
+  useAdminDirty(dirty || !!versionCode.trim() || !!loaderCode.trim());
   const differences = prior && baseline ? reviewChanges({ versions: prior.versions, loaders: prior.loaders }, {
     versions: baseline.versions, loaders: baseline.loaders,
   }) : [];
 
   useEffect(() => {
-    let cancelled = false;
-    loadMinecraftVersionConfig({ refresh: true })
-      .then((result) => { if (!cancelled) { setConfig(current => current ?? result); setBaseline(current => current ?? result); } })
-      .catch((error) => { if (!cancelled) setMessage(error instanceof Error ? error.message : t("admin.minecraftVersions.loadFailed")); });
-    return () => { cancelled = true; };
-  }, [t]);
+    if (baseline) return;
+    const controller = new AbortController();
+    apiRequest<MinecraftVersionConfig>("/api/v1/admin/config/minecraft-versions", { signal: controller.signal, cache: "no-store" }, token)
+      .then(result => {
+        if (controller.signal.aborted) return;
+        setConfig(result);
+        setBaseline(result);
+        setMessage("");
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : t("admin.minecraftVersions.loadFailed"));
+      });
+    return () => controller.abort();
+  }, [attempt, baseline, t, token]);
 
-  if (!config) return <section className="surface p-5"><p className="font-bold text-[var(--muted)]">{message || t("common.loading")}</p></section>;
+  if (!config) return <section className="surface p-5">
+    {message ? <div role="alert" className="flex flex-wrap items-center gap-3">{message}
+      <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setMessage(""); setAttempt(value => value + 1); }} />
+    </div> : <p role="status">{t("common.loading")}</p>}
+  </section>;
 
   function addVersion() {
     const code = versionCode.trim();
@@ -118,7 +131,7 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
     setSaving(true);
     setMessage("");
     try {
-      const saved = await apiRequest<MinecraftVersionConfig>("/api/v1/admin/config/minecraft-versions", { method: "PUT", body: JSON.stringify(config) }, token);
+      const saved = await apiRequest<MinecraftVersionConfig>("/api/v1/admin/config/minecraft-versions", { method: "PUT", body: JSON.stringify({ versions: config!.versions, loaders: config!.loaders }) }, token);
       cacheMinecraftVersionConfig(saved);
       setConfig(saved);
       setBaseline(saved);
@@ -174,22 +187,29 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
       }}>{t("admin.flow.restore")}</button>
     </details>}
     <fieldset className="grid min-w-0 gap-5" disabled={!canWrite || saving || syncing}>
-    <section className="surface p-5"><h3 className="text-lg font-black">{t("admin.minecraftVersions.versionList")}</h3><div className="mt-3 flex flex-wrap gap-2"><label>{t("admin.code")}<input name="versionCode" autoComplete="off" spellCheck={false} className="field max-w-xs" value={versionCode} placeholder="1.21.1…" onChange={(event) => setVersionCode(event.target.value)} /></label><label>{t("adminUI.type")}<select name="versionType" className="field w-auto" value={versionType} onChange={(event) => setVersionType(event.target.value as typeof versionType)}>{(["release", "snapshot", "april_fools", "legacy"] as const).map((type) => <option key={type} value={type}>{t(`admin.minecraftVersions.types.${type}`)}</option>)}</select></label><button className="button-secondary focus-ring" type="button" onClick={addVersion}>+ {t("common.create")}</button></div><div className="focus-scroll mt-4 flex max-h-80 flex-wrap gap-2 overflow-auto">{config.versions.map((version) => <span key={version.code} className="inline-flex items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm font-bold">{version.code}<small className="text-[var(--muted)]">{t(`admin.minecraftVersions.types.${version.type}`)}</small><IconButton icon="trash" tone="danger" label={t("common.delete") + " · " + version.code} onClick={() => removeVersion(version.code)} /></span>)}</div></section>
-    <section className="surface p-5">
+    <section className="surface min-w-0 p-5"><h3 className="text-lg font-black">{t("admin.minecraftVersions.versionList")}</h3><div className="mt-3 flex flex-wrap items-end gap-2"><label>{t("admin.code")}<input name="versionCode" autoComplete="off" spellCheck={false} className="field max-w-xs" value={versionCode} placeholder="1.21.1…" onChange={(event) => setVersionCode(event.target.value)} /></label><label>{t("adminUI.type")}<select name="versionType" className="field w-auto" value={versionType} onChange={(event) => setVersionType(event.target.value as typeof versionType)}>{(["release", "snapshot", "april_fools", "legacy"] as const).map((type) => <option key={type} value={type}>{t(`admin.minecraftVersions.types.${type}`)}</option>)}</select></label><button className="button-secondary focus-ring" type="button" onClick={addVersion}>+ {t("common.create")}</button></div><div className="focus-scroll mt-4 flex max-h-80 flex-wrap gap-2 overflow-auto">{config.versions.map((version) => <span key={version.code} className="inline-flex items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm font-bold">{version.code}<small className="text-[var(--muted)]">{t(`admin.minecraftVersions.types.${version.type}`)}</small><IconButton icon="trash" tone="danger" label={t("common.delete") + " · " + version.code} onClick={() => window.confirm(t("editorFlow.confirmDelete") + " " + version.code) && removeVersion(version.code)} /></span>)}</div></section>
+    <section className="surface min-w-0 p-5">
       <h3 className="text-lg font-black">{t("admin.minecraftVersions.loaderList")}</h3>
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3 flex flex-wrap items-end gap-2">
         <label>{t("admin.code")}<input name="loaderCode" autoComplete="off" spellCheck={false} className="field max-w-sm" value={loaderCode} placeholder="Forge…" onChange={(event) => setLoaderCode(event.target.value)} /></label>
         <button className="button-secondary focus-ring" type="button" onClick={addLoader}>+ {t("common.create")}</button>
       </div>
-      <div className="mt-5 grid gap-4">
+      <div className="mt-5 grid min-w-0 grid-cols-1 gap-4">
         {config.loaders.map((loader) => {
-          const syncStatus = config.loaderSyncs?.find((item) => item.code.toLowerCase() === loader.code.toLowerCase());
+          const key = minecraftLoaderCodeKey(loader.code);
+          const syncStatus = config.loaderSyncs?.find(item => minecraftLoaderCodeKey(item.code) === key);
+          // New automatic loaders have no receipt until their first save.
+          const status = syncStatus?.status ?? (["fabric", "forge", "neoforge", "liteloader"].includes(key) ? "pending" : "manual");
           const syncSourceURLs = syncStatus ? loaderSyncSourceURLs(syncStatus) : [];
           return <article key={loader.code} className="rounded-lg border border-[var(--line)] p-4">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-end gap-2">
               <label>{t("admin.displayName")}<input name="loaderName" autoComplete="off" className="field max-w-xs font-bold" value={loader.name} onChange={(event) => updateLoader(loader.code, (item) => ({ ...item, name: event.target.value }))} /></label>
-              <code className="text-xs text-[var(--muted)]">{loader.code}</code>
-              {syncStatus ? <span className={`rounded-full border px-2 py-1 text-xs font-bold ${syncStatus.status === "synced" ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--red)] text-[var(--red)]"}`}>{t(`admin.minecraftVersions.syncStatus.${syncStatus.status}`)}</span> : <span className="rounded-full border border-[var(--line)] px-2 py-1 text-xs font-bold text-[var(--muted)]">{t("admin.minecraftVersions.syncStatus.manual")}</span>}
+              <div className="flex min-h-10 min-w-0 flex-wrap items-center gap-2">
+                <code className="wrap-anywhere text-xs text-[var(--muted)]">{loader.code}</code>
+                <Badge tone={status === "synced" ? "accent" : status === "failed" ? "danger" : status === "pending" ? "warning" : undefined}>
+                  {t(`admin.minecraftVersions.syncStatus.${status}`)}
+                </Badge>
+              </div>
               <button className="button-secondary focus-ring ml-auto" type="button" onClick={() => updateLoader(loader.code, (item) => ({ ...item, versions: config.versions.map((version) => version.code) }))}>{t("admin.minecraftVersions.selectAll")}</button>
               <button className="button-secondary focus-ring" type="button" onClick={() => updateLoader(loader.code, (item) => ({ ...item, versions: [] }))}>{t("admin.minecraftVersions.clear")}</button>
               <IconButton icon="trash" label={t("common.delete")} tone="danger" onClick={() => window.confirm(t("editorFlow.confirmDelete")) && setConfig((current) => current ? { ...current, loaders: current.loaders.filter((item) => item.code !== loader.code) } : current)} />

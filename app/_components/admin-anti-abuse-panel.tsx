@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminDirty, useAdminFormDraft } from "./admin-navigation";
 import { IconButton } from "./ui/icon-button";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -18,6 +19,11 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
   const [overview, setOverview] = useState<Overview | null>(null);
   const [settings, setSettings] = useState<RiskConfiguration | null>(null);
   const [base, setBase] = useState<RiskConfiguration>();
+  useAdminDirty(!!base && !!settings && JSON.stringify(settings) !== JSON.stringify(base));
+  const restrictionDraft = useAdminFormDraft();
+  const [restrictionRevision, setRestrictionRevision] = useState(0);
+  const botDraft = useAdminFormDraft();
+  const trustDraft = useAdminFormDraft();
   const [latest, setLatest] = useState<RiskConfiguration>();
   const [restrictionOptions, setRestrictionOptions] = useState<RestrictionPage>();
   const [trustId, setTrustId] = useState("");
@@ -76,7 +82,7 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
     try { await work(); }
     catch (error) {
       if (error instanceof ApiError && error.code === "ANTI_ABUSE_CONFIG_CHANGED") setLatest((error.details as { current: RiskConfiguration }).current);
-      if (error instanceof ApiError && error.code === "RISK_STATE_CHANGED") setTrust(undefined);
+      if (error instanceof ApiError && error.code === "RISK_STATE_CHANGED") { setTrust(undefined); trustDraft.onReset(); }
       if (error instanceof ApiError && error.code === "EVENT_REVIEW_CHANGED") await load("events");
       setMessage(apiErrorMessage(error, translation.current, translation.current("antiAbuse.operationFailed")));
     }
@@ -117,7 +123,9 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
     const values = new FormData(form);
     await runMutation(async () => {
       await apiRequest("/api/v1/admin/anti-abuse/restrictions", { method: "POST", body: JSON.stringify(restrictionInput(values)) }, token);
-      form.reset(); await load("restrictions");
+      form.reset();
+      setRestrictionRevision(current => current + 1);
+      await load("restrictions");
     });
   }
 
@@ -160,6 +168,7 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
         expectedRevision: trust.revision, trustLevel: values.get("trustLevel"),
         riskScore: Number(values.get("riskScore")), manuallyTrusted: values.get("manuallyTrusted") === "on",
       }) }, token);
+      trustDraft.onReset();
       setTrust(result.current);
       setMessage(translation.current("antiAbuse.trustUpdated"));
     });
@@ -235,14 +244,14 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
       {events.map(item => <RiskEventRow key={item.id} item={item} busy={busy} review={canWrite ? reviewEvent : undefined} />)}
     </section>
     {canWrite && <section className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2">
-      <form className="surface min-w-0 rounded-xl p-5" onSubmit={createRestriction}>
-        <RestrictionFields busy={busy} options={restrictionOptions} />
+      <form className="surface min-w-0 rounded-xl p-5" {...restrictionDraft} onSubmit={createRestriction}>
+        <RestrictionFields key={restrictionRevision} busy={busy} options={restrictionOptions} />
       </form>
-      <form className="surface min-w-0 rounded-xl p-5" onSubmit={createBotRule}>
+      <form className="surface min-w-0 rounded-xl p-5" {...botDraft} onSubmit={createBotRule}>
         <BotRuleFields busy={busy} />
       </form>
-      <form className="surface min-w-0 rounded-xl p-5" onSubmit={updateUserState}>
-        <TrustFields busy={busy} id={trustId} onId={id => { setTrustId(id); setTrust(undefined); }} trust={trust} />
+      <form className="surface min-w-0 rounded-xl p-5" {...trustDraft} onSubmit={updateUserState}>
+        <TrustFields busy={busy} id={trustId} onId={id => { trustDraft.onReset(); setTrustId(id); setTrust(undefined); }} trust={trust} />
       </form>
     </section>}
     <section className="surface rounded-xl p-5">
@@ -296,7 +305,7 @@ function RestrictionFields({ busy, options }: { busy: boolean; options?: Restric
   return <fieldset className="grid min-w-0 gap-3" disabled={busy}>
     <h2 className="text-xl font-black">{t("antiAbuse.manualRestriction")}</h2>
     <label>{t("antiAbuse.userId")}<input className="field" name="userId" required /></label>
-    <select className="field" aria-label={t("antiAbuse.manualRestriction")} name="mode" value={mode} onChange={e => setMode(e.target.value)}>
+    <select className="field" aria-label={t("antiAbuse.manualRestriction")} name="mode" data-initial-value="cooldown" value={mode} onChange={e => setMode(e.target.value)}>
       {Object.keys(options?.modes ?? {}).map(code => <option key={code} value={code}>{t("antiAbuse.restrictionModes." + code)}</option>)}
     </select>
     {!rule?.global && <label>{t("antiAbuse.actions")}

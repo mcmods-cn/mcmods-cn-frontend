@@ -1,4 +1,5 @@
 "use client";
+import { useAdminDirty } from "./admin-navigation";
 import { IconButton } from "./ui/icon-button";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
@@ -36,6 +37,7 @@ export function ModImportConfigPanel({ token, canWrite }: { token: string; canWr
   const { t } = useI18n();
   const [base, setBase] = useState<ModImportConfig>();
   const [draft, setDraft] = useState<ModImportConfig>();
+  useAdminDirty(!!base && !!draft && JSON.stringify(draft) !== JSON.stringify(base));
   const [latest, setLatest] = useState<ModImportConfig>();
   const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState("");

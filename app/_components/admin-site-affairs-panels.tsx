@@ -348,7 +348,8 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
   const localePanel = useId();
   const [address, navigate] = useAdminLanguage(currentLocale);
   const [locale, setLocale] = useState<string>(address);
-  const [date, setDate] = useState(today());
+  const [newEntryDate, setNewEntryDate] = useState(today);
+  const [date, setDate] = useState(newEntryDate);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [publish, setPublish] = useState(false);
@@ -369,7 +370,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
     currentDraft: { bodyMarkdown: body, publish, title }, currentLocale: locale, drafts: localeDrafts,
     nextLocale: locale, translations: editingItem?.translations ?? {},
   }).drafts;
-  const dirty = Object.keys(pendingDrafts).length > 0 || date !== (editingItem?.changeDate.slice(0, 10) ?? today());
+  const dirty = Object.keys(pendingDrafts).length > 0 || date !== (editingItem?.changeDate.slice(0, 10) ?? newEntryDate);
   useAdminDirty(dirty || Object.keys(stored).length > 0);
   const pageRequest = useRef<{ generation: number; controller?: AbortController }>({ generation: 0 });
   const load = useCallback(
@@ -424,7 +425,9 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
     setEditingItem(item); setLocale(language); updateAdminQuery({ lang: language }, true);
     setLocaleDrafts(entry?.drafts ?? {});
     setBaseUpdatedAt(item?.updatedAt ?? "");
-    setDate(entry?.date ?? item?.changeDate.slice(0, 10) ?? today());
+    const initialDate = item?.changeDate.slice(0, 10) ?? (entry ? newEntryDate : today());
+    if (!item) setNewEntryDate(initialDate);
+    setDate(entry?.date ?? initialDate);
     setPublish(value.publish); setTitle(value.title); setBody(value.bodyMarkdown);
     setPreview(false); setMessage(""); setConflict(false); setRemote(undefined);
   }
@@ -520,7 +523,9 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
         setEditingItem(undefined); setBaseUpdatedAt("");
         setStored(previous => { const next = { ...previous }; delete next.new; return next; });
         updateAdminQuery({ lang: fresh?.locale ?? locale }, true);
-        setLocale(fresh?.locale ?? locale); setLocaleDrafts(fresh?.drafts ?? {}); setDate(fresh?.date ?? today());
+        const initialDate = fresh ? newEntryDate : today();
+        setNewEntryDate(initialDate);
+        setLocale(fresh?.locale ?? locale); setLocaleDrafts(fresh?.drafts ?? {}); setDate(fresh?.date ?? initialDate);
         setTitle(initial.title); setBody(initial.bodyMarkdown); setPublish(initial.publish);
       }
       setCursor("");
@@ -615,7 +620,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
           onSubmit={save}
         >
           <fieldset disabled={saving} className="contents">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-end gap-2">
             <input
               className="field w-auto"
               required

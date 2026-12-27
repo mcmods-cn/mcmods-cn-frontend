@@ -17,7 +17,7 @@ test("Minecraft version readers can inspect settings, while writers can save and
     let config = { versions: [{ code: "1.20.1", type: "release" }], loaders: [{ code: "Fabric", name: "Fabric", versions: ["1.20.1"] }] };
     const browser = await fixture.page(({ path, method, body }) => {
       if (path === "/api/v1/auth/me") return { data: actor(["admin.config.read", ...(canWrite ? ["admin.config.write"] : [])]) };
-      if (path === "/api/v1/minecraft/versions") return { data: config };
+      if (path === "/api/v1/admin/config/minecraft-versions" && method === "GET") return { data: config };
       if (path === "/api/v1/admin/config/minecraft-versions" && method === "PUT") {
         config = JSON.parse(body);
         writes.push({ method, body: config });

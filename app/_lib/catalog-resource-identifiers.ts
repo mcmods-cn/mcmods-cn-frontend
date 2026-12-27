@@ -7,11 +7,9 @@ export function namespaceFromIdentifier(identifier: string) {
 // kind codes. Normalize that persisted schema boundary before catalog queries.
 export function normalizeCatalogResourceKind(value: string) {
   const normalized = value.trim().toLowerCase();
-  if (normalized === "enchantment") return "minecraft.enchantment";
-  if (normalized === "item") return "minecraft.item";
-  if (normalized === "block") return "minecraft.block";
-  if (normalized === "entity" || normalized === "entity_type") return "minecraft.entity_type";
-  return normalized;
+  if (normalized === "entity") return "minecraft.entity_type";
+  const canonical = "minecraft." + normalized;
+  return registryFamilies.has(canonical) ? canonical : normalized;
 }
 
 const registryFamilies = new Map<string, string>([

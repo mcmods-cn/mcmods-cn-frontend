@@ -283,7 +283,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
             </div>
             <div className="mt-4 grid gap-3">
               {currencyRewards.map(([code, amount]) => (
-                <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]" key={code}>
+                <div className="grid items-end gap-3 md:grid-cols-[1fr_1fr_auto]" key={code}>
                   <select aria-label={t("admin.currency") + " · " + code}
                     className="field"
                     value={code}

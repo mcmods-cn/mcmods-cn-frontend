@@ -1,5 +1,7 @@
 "use client";
 
+import { projectDefinition } from "../_lib/mod-definition.mts";
+
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -346,7 +348,7 @@ function ResourcePresentation({
   canonicalId,
   children,
   current,
-  definition,
+  definition: storedDefinition,
   entryTypeCode,
   kindCode,
   name,
@@ -421,6 +423,7 @@ function ResourcePresentation({
     );
   }, [modelAssetPaths, revisionId, token]);
   const schemaEntryType = schemaDefinition?.entryTypes?.find((entryType) => entryType.code === entryTypeCode);
+  const definition = useMemo(() => projectDefinition(storedDefinition, schemaEntryType, "display"), [storedDefinition, schemaEntryType]);
   const defaultBlockState = useMemo(() => objectValue(definition.defaultState), [definition]);
   const canShow3D = Boolean(entryDetail?.modelAvailable && modelSource);
 

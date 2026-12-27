@@ -37,7 +37,7 @@ export function UserAvatar({
 }: {
   username: string;
   avatarUrl?: string;
-  onlineStatus: OnlineStatus;
+  onlineStatus?: OnlineStatus;
   size?: number;
   className?: string;
 }) {
@@ -52,11 +52,11 @@ export function UserAvatar({
         // eslint-disable-next-line @next/next/no-img-element
         <img width={64} height={64} alt="" className="h-full w-full rounded-[inherit] object-cover" src={avatarUrl} onError={() => setFailedUrl(avatarUrl)} />
       ) : Array.from(username)[0]?.toUpperCase()}
-      <OnlineStatusDot
+      {onlineStatus && <OnlineStatusDot
         className="absolute bottom-0 right-0"
         status={onlineStatus}
         style={{ height: dotSize, width: dotSize } as CSSProperties}
-      />
+      />}
     </span>
   );
 }

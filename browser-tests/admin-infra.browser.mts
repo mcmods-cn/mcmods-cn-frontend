@@ -42,6 +42,8 @@ const data: APIHandler = ({ path }) => {
   if (path.endsWith("/ai/config")) return { data: ai };
   if (path.endsWith("/role-tracks")) return { data: [{ code: "levels", name: "成长组", roles: ["L1", "L2"] }] };
   if (path.endsWith("/levels/config")) return { data: { version: 1, roleTrackCode: "levels", levelThresholds: [20, 50] } };
+  if (path === "/api/v1/users/tester01/card") return { data: { id: "tester01", avatarUrl: "" } };
+  if (path === "/api/v1/admin/users/tester01/permissions") return { data: { directPermissions: [] } };
   if (path.endsWith("/admin/users")) return { data: { items: [{ id: "tester01", username: "审计人员", roleCodes: [], status: "active", createdAt: stamp }] } };
   if (path.endsWith("/admin/dashboard")) return { data: { cards: [], overview: {
     onlineUsers: 34, monthlyActiveUsers: 7213, totalUsers: 8213, totalProjects: 3214, approvedProjects: 556, pendingReviews: 80,

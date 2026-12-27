@@ -1223,6 +1223,11 @@ test("M-724 M-1399 M-1398 switching restores typed ranges, reports either bad bo
                         names: { "en-US": "Parts" },
                         fields: [{ code: "power", names: { "en-US": "Power" }, type: "range", editable: true }],
                       },
+                      {
+                        code: "hidden",
+                        names: { "en-US": "Hidden group" },
+                        fields: [{ code: "hiddenValue", names: { "en-US": "Disabled name" }, type: "text", enabled: false }],
+                      },
                     ],
                   },
                   { code: "other", enabled: true, names: { "en-US": "Other" }, groups: [] },
@@ -1237,7 +1242,7 @@ test("M-724 M-1399 M-1398 switching restores typed ranges, reports either bad bo
         saved = JSON.parse(req.body);
         return { data: { reviewStatus: "pending", publicId: "resource01", changeRequestId: "request002" } };
       }
-      return { data: { ...item, details: [{ ...item.details[0], entryTypeCode: "active" }] } };
+      return { data: { ...item, details: [{ ...item.details[0], entryTypeCode: "active", definition: { hiddenValue: "historical" } }] } };
     }
     if (req.path.endsWith("/users/me/drafts/complete") && req.method === "POST") return { data: { completed: true } };
     return common(req);
@@ -1248,6 +1253,7 @@ test("M-724 M-1399 M-1398 switching restores typed ranges, reports either bad bo
     const max = page.getByRole("spinbutton", { name: "Power Maximum" });
     const submit = page.locator('main form button[type="submit"]').first();
     await min.fill("4");
+    assert.doesNotMatch(await page.locator("main").innerText(), /Disabled name|Hidden group|historical/);
     await page.getByText(/Enter both bounds/).waitFor();
     await page.getByRole("button", { name: /Go to the first/ }).click();
     assert(await max.evaluate((el) => el === document.activeElement));
@@ -1271,7 +1277,7 @@ test("M-724 M-1399 M-1398 switching restores typed ranges, reports either bad bo
     await fits(page);
     await submit.click();
     await page.getByText(/Review request ID.*request002/).waitFor();
-    assert.deepEqual(saved?.definition.power, [4, 8]);
+    assert.deepEqual(saved?.definition, { power: [4, 8] });
     assert.equal(await page.locator("main form").count(), 0);
     await page.getByRole("button", { name: "Copy to a new draft" }).waitFor();
     await fits(page);

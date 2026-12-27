@@ -53,11 +53,14 @@ export function GeneralSettingsPanel({ initialConfig, token }: { initialConfig: 
     setSaving(true);
     setMessage("");
     try {
-      await apiRequest("/api/v1/admin/config/general", {
+      const result = await apiRequest<typeof initialConfig>("/api/v1/admin/config/general", {
         method: "PUT",
         body: JSON.stringify({ siteName: siteName.trim(), logoUrl }),
       }, token);
-      setSaved({ siteName: siteName.trim(), logoUrl });
+      const snapshot = { siteName: result.siteName?.trim() ?? siteName.trim(), logoUrl: result.logoUrl ?? logoUrl };
+      setSiteName(snapshot.siteName);
+      setLogoUrl(snapshot.logoUrl);
+      setSaved(snapshot);
       window.dispatchEvent(new Event("mcmods-site-brand-change"));
       setMessage(t("admin.generalSettings.saved"));
     } catch (error) {
@@ -77,7 +80,7 @@ export function GeneralSettingsPanel({ initialConfig, token }: { initialConfig: 
         <h3 className="text-sm font-semibold">{t("admin.generalSettings.siteLogo")}</h3>
         <div className="mt-3 flex flex-wrap items-center gap-4">
           <BrandLogo src={safeSiteLogoURL(logoUrl)} size={80} />
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-end gap-2">
             <label className="button-secondary cursor-pointer">
               <span>{uploading ? t("tools.playground.uploading") : t("admin.generalSettings.uploadLogo")}</span>
               <input className="sr-only" disabled={uploading || saving} type="file" accept="image/png,image/jpeg,image/webp,image/gif"

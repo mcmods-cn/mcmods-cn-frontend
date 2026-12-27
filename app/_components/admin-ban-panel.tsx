@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useAdminFormDraft } from "./admin-navigation";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { datetimeLocalToRFC3339 } from "../_lib/ban-end-time";
@@ -52,6 +53,7 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
   const [message, setMessage] = useState("");
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
+  const createDraft = useAdminFormDraft();
   const [receipt, setReceipt] = useState("");
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const banReasons = useBanReasons(token, locale, canCreate);
@@ -164,7 +166,7 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
       {message ? <Notice text={message} /> : null}
       {canCreate && <form
         className="mt-5 surface grid grid-cols-1 items-start gap-3 p-4 md:grid-cols-2"
-        onSubmit={create}
+        {...createDraft} onSubmit={create}
       >
         <fieldset disabled={busy} className="contents">
         <label>{t("adminUI.banUser")}

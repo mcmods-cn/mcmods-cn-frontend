@@ -174,13 +174,13 @@ export function MinecraftVersionPicker({
               </div>
               {multiple && selectedValues.length ? <div className="mt-3 flex max-h-28 flex-wrap gap-2 overflow-y-auto overscroll-contain pr-1">{compressedSelected.map((item) => <button key={`${item.group}:${item.label}`} className="rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-sm font-bold" disabled={disabledSet.has(item.codes[0])} type="button" onClick={() => item.codes.length > 1 ? chooseGroup(item.codes) : choose(item.codes[0])}>{item.label} {disabledSet.has(item.codes[0]) ? t("interaction.locked") : "×"}</button>)}</div> : null}
             </header>
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-              <div className="grid gap-6">
+            <div className="focus-scroll min-h-0 flex-1 scroll-pt-32 overflow-y-auto overscroll-contain px-4 pt-0 pb-4 sm:scroll-pt-20 sm:px-5 sm:pb-5">
+              <div className="grid grid-cols-1">
                 {groups.map(([group, versions]) => {
                   const all = selectableGroups.find(([key]) => key === group)?.[1] ?? versions;
                   const mutable = (items: typeof versions) => items.map(item => item.code).filter(code => !disabledSet.has(code));
                   return (
-                  <section key={group}>
+                  <section key={group} className="min-w-0 pb-6 last:pb-0">
                     <div className="sticky top-0 z-10 flex min-h-11 flex-wrap items-center gap-3 border-b border-[var(--line)] bg-[var(--panel)] py-2 text-sm font-black text-[var(--muted)]">
                       <span>{groupLabel(group, t)} ({versions.length}/{all.length})</span>
                       {multiple && <>
