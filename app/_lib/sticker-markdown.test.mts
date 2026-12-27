@@ -17,7 +17,7 @@ test("renders text tokens but leaves code and links untouched", () => {
   };
   replaceStickerTokensInTree(tree, (packCode, stickerCode) => packCode === "animals" && stickerCode === "happy"
     ? { imageURL: "/happy.png", name: "Happy" }
-    : undefined);
+    : undefined, "Unavailable");
 
   const paragraph = tree.children[0];
   assert.equal(paragraph.type, "paragraph");

@@ -11,6 +11,7 @@ export type AntiAbuseChallenge = {
   provider: "proof" | "turnstile";
   prompt?: string;
   siteKey?: string;
+  action?: string;
   expiresAt: string;
 };
 

@@ -531,7 +531,7 @@ function CreatorEditorForm({
             </div>
             <div className="flex flex-wrap gap-2">
               <DraftAutosaveStatus
-                retry={autoDraft.retry}
+                delay={autoDraft.delay} retry={autoDraft.retry}
                 error={autoDraft.error}
                 savedAt={autoDraft.savedAt}
                 status={autoDraft.status}

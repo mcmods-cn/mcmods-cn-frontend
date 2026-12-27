@@ -21,7 +21,8 @@ function rasterFormat(bytes: Buffer) {
   if (bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP") return "webp";
 }
 
-export async function readBoundedRequestBody(request: Pick<Request, "headers" | "body">, maximumBytes = maximumLogoRequestBytes) {
+export async function readBoundedRequestBody(request: Pick<Request, "headers" | "body">, maximumBytes = maximumLogoRequestBytes, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0) {
     throw new TypeError("maximumBytes must be a non-negative safe integer");
   }
@@ -38,11 +39,14 @@ export async function readBoundedRequestBody(request: Pick<Request, "headers" | 
 
   if (!request.body) return Buffer.alloc(0);
   const reader = request.body.getReader();
+  const abort = () => { void reader.cancel(signal?.reason).catch(() => undefined); };
+  signal?.addEventListener("abort", abort, { once: true });
   const chunks: Buffer[] = [];
   let total = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
+      signal?.throwIfAborted();
       if (done) break;
       total += value.byteLength;
       if (total > maximumBytes) {
@@ -52,6 +56,7 @@ export async function readBoundedRequestBody(request: Pick<Request, "headers" | 
       chunks.push(Buffer.from(value));
     }
   } finally {
+    signal?.removeEventListener("abort", abort);
     reader.releaseLock();
   }
   return Buffer.concat(chunks, total);

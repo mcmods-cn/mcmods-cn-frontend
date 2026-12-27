@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "postbuild": "node scripts/prepare-standalone.mjs",
     "start": "node scripts/start-standalone.mjs",
     "test": "node --test",
     "test:browser": "node --test --test-concurrency=1 browser-tests/*.browser.mts",

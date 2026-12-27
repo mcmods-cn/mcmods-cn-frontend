@@ -1,10 +1,11 @@
 "use client";
 
-import plantumlEncoder from "plantuml-encoder";
+import { useSearchParams } from "next/navigation";
+import { updateLocation } from "../_lib/page-location.mts";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useI18n } from "../_lib/i18n-provider";
-import { PLANTUML_PROXY_PATH } from "../_lib/markdown-config";
+import { plantUmlPreview } from "../_lib/plantuml-preview.mts";
 import { useToolPreview } from "./use-tool-preview";
 import { useSiteMarkdownConfig } from "../_lib/site-markdown-config";
 
@@ -16,16 +17,12 @@ export function ToolsPlantUML() {
   const [previous, setPrevious] = useState<string>();
   const [failed, setFailed] = useState("");
   const [source, setSource] = useState(() => t("tools.plantuml.defaultSource"));
-  const [viewMode, setViewMode] = useState<ViewMode>("edit");
+  const viewMode: ViewMode = useSearchParams().get("view") === "preview" ? "preview" : "edit";
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const preview = useToolPreview(viewMode, source, 400);
-  const previewUrl = useMemo(() => {
-    const trimmed = plantUML ? preview?.trim() : "";
-    if (!trimmed || trimmed.length > 32768) return "";
-    return `${PLANTUML_PROXY_PATH}/svg/${plantumlEncoder.encode(trimmed)}`;
-  }, [plantUML, preview]);
-  const tooLong = source.length > 32768 || previewUrl.length > 8000;
+  const previewUrl = useMemo(() => plantUML && preview ? plantUmlPreview(preview) : "", [plantUML, preview]);
+  const tooLong = source.length > 32768 || Boolean(plantUML && preview?.trim() && !previewUrl);
 
   async function copySource() {
     setCopyError(false);
@@ -52,7 +49,7 @@ export function ToolsPlantUML() {
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-[var(--accent)]">{t("tools.plantuml.kicker")}</p>
-            <h1 className="text-2xl font-bold">{t("tools.plantuml.title")}</h1>
+            <h1>{t("tools.plantuml.title")}</h1>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("tools.plantuml.description")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -77,7 +74,8 @@ export function ToolsPlantUML() {
                   viewMode === mode ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--muted)]"
                 }`}
                 type="button"
-                onClick={() => setViewMode(mode)}
+                aria-pressed={viewMode === mode}
+                onClick={() => { if (mode !== viewMode) updateLocation({ view: mode }); }}
               >
                 {t(mode === "edit" ? "tools.plantuml.edit" : "tools.plantuml.preview")}
               </button>

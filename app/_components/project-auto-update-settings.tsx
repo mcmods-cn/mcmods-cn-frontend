@@ -1,5 +1,6 @@
 "use client";
 
+import { scheduleVisible } from "../_lib/job-polling.mts";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { withAdminWriteLock } from "../_lib/checked-admin-write.mts";
 import { apiRequest } from "../_lib/api";
@@ -642,7 +643,7 @@ function RunPages({ base, token }: { base: string; token: string }) {
   useEffect(() => {
     const controller = new AbortController();
     let remaining = 20;
-    let timer: number;
+    let cancel: () => void;
     async function read() {
       setBusy(true);
       try {
@@ -660,17 +661,17 @@ function RunPages({ base, token }: { base: string; token: string }) {
           Array.from(new Map([...(cursor ? old : []), ...page.items].map((run) => [run.id, run])).values()),
         );
         if (page.items.some((run) => ["pending", "running"].includes(run.status)) && remaining-- > 0)
-          timer = window.setTimeout(read, 5000);
+          cancel = scheduleVisible(read, 5000);
       } catch (e) {
         if (!controller.signal.aborted) setError(errorMessage(e));
       } finally {
         if (!controller.signal.aborted) setBusy(false);
       }
     }
-    timer = window.setTimeout(read, 0);
+    cancel = scheduleVisible(read, 0);
     return () => {
       controller.abort();
-      window.clearTimeout(timer);
+      cancel();
     };
   }, [base, token, attempt, cursor]);
   return (

@@ -1,5 +1,6 @@
 "use client";
 
+import { useDraftWarning } from "./use-draft-warning";
 import { FullscreenDialog } from "./ui/dialog";
 import { IconButton } from "./ui/icon-button";
 import type { IconName } from "./ui/icon";
@@ -168,23 +169,7 @@ function usePlaygroundDraft(embedded: boolean, uploading: boolean, transfer: Ref
     if (!token) lastPersistedMarkdownRef.current = null;
     if (token && draft.revision !== server.revision) setDraftConflict(server);
   });
-  useEffect(() => {
-    if (embedded) return;
-    function beforeUnload(event: BeforeUnloadEvent) {
-      if (dirty.current) { event.preventDefault(); event.returnValue = true; }
-    }
-    function checkLink(event: MouseEvent) {
-      const anchor = event.target instanceof Element && event.target.closest("a[href]");
-      if (!dirty.current || !(anchor instanceof HTMLAnchorElement) || anchor.target === "_blank" || anchor.download || event.ctrlKey || event.metaKey || anchor.href.startsWith(location.href.split("#")[0] + "#")) return;
-      if (!window.confirm(t("interaction.leave"))) { event.preventDefault(); event.stopPropagation(); }
-    }
-    window.addEventListener("beforeunload", beforeUnload);
-    document.addEventListener("click", checkLink, true);
-    return () => {
-      window.removeEventListener("beforeunload", beforeUnload);
-      document.removeEventListener("click", checkLink, true);
-    };
-  }, [embedded, t]);
+  useDraftWarning(!embedded && unsaved);
   useEffect(() => {
     if (embedded || !authReady) return;
     let cancelled = false;
@@ -207,6 +192,7 @@ function usePlaygroundDraft(embedded: boolean, uploading: boolean, transfer: Ref
       const localDraft = readBrowserStorage("mcmods-markdown-playground-draft");
       queueMicrotask(() => {
         if (cancelled) return;
+        lastPersistedMarkdownRef.current = localDraft ?? markdownRef.current;
         if (localDraft !== null) {
           replaceMarkdownState(localDraft);
           lastPersistedMarkdownRef.current = localDraft;
@@ -223,6 +209,7 @@ function usePlaygroundDraft(embedded: boolean, uploading: boolean, transfer: Ref
       .then((draft) => {
         if (cancelled) return;
         draftSaveCoordinatorRef.current = createMarkdownDraftSaveCoordinator(draft.revision);
+        lastPersistedMarkdownRef.current = markdownRef.current;
         if (draft.revision > 0) {
           replaceMarkdownState(draft.content);
           lastPersistedMarkdownRef.current = draft.content;
@@ -308,7 +295,7 @@ function usePlaygroundDraft(embedded: boolean, uploading: boolean, transfer: Ref
 
   useEffect(() => {
     if (embedded) return;
-    if (!draftLoaded) return;
+    if (!draftLoaded || !dirty.current) return;
     if (draftConflict) return;
     if (saving || uploading || transfer.current || failedMarkdown.current === markdown) return;
     if (lastPersistedMarkdownRef.current === markdown) {
@@ -369,17 +356,21 @@ function usePreviewPosition(setCursorPosition: (value: [number, number]) => void
     });
     return () => observer.disconnect();
   }, []);
+  const mirror = useRef<HTMLDivElement | null>(null);
   const previewPositionFrameRef = useRef<number | null>(null);
   useEffect(() => () => {
     if (previewPositionFrameRef.current !== null) window.cancelAnimationFrame(previewPositionFrameRef.current);
+    mirror.current?.remove();
+    mirror.current = null;
   }, []);
   function revealPreviewAtCursor(editor: HTMLTextAreaElement, pointerViewportY?: number) {
     setCursorPosition([editor.selectionStart, editor.selectionEnd]);
     const preview = previewRef.current;
-    if (!preview?.getClientRects().length) return;
+    if (!preview) return;
     if (previewPositionFrameRef.current !== null) window.cancelAnimationFrame(previewPositionFrameRef.current);
     previewPositionFrameRef.current = window.requestAnimationFrame(() => {
       previewPositionFrameRef.current = null;
+      if (!preview.getClientRects().length) return;
       const text = editor.value;
       if (sourceIndex.current?.text !== text) sourceIndex.current = { text, starts: markdownLineStarts(text) };
       const sourceLine = markdownLineAtOffset(sourceIndex.current.starts, editor.selectionStart);
@@ -387,37 +378,54 @@ function usePreviewPosition(setCursorPosition: (value: [number, number]) => void
       const target = previewTargetForLine(entries, sourceLine);
       if (!target) return;
 
-      const editorRect = editor.getBoundingClientRect();
-      const targetRect = target.element.getBoundingClientRect();
-      const targetLineCount = Math.max(1, target.end - target.start + 1);
-      const targetLineProgress = Math.min(1, Math.max(0, (sourceLine - target.start + 0.5) / targetLineCount));
-      const targetViewportY = targetRect.top + targetRect.height * targetLineProgress;
-      const desiredViewportY = Number.isFinite(pointerViewportY)
-        ? Math.min(editorRect.bottom, Math.max(editorRect.top, pointerViewportY as number))
-        : measureCaret(editor, editorRect);
-      const top = preview.scrollTop + targetViewportY - desiredViewportY;
-      preview.scrollTo({ top: Math.max(0, top) });
+      const sync = (caret?: () => number) => {
+        if (!editor.isConnected || !target.element.isConnected) return;
+        const rect = editor.getBoundingClientRect();
+        const targetRect = target.element.getBoundingClientRect();
+        const lines = Math.max(1, target.end - target.start + 1);
+        const progress = Math.min(1, Math.max(0, (sourceLine - target.start + 0.5) / lines));
+        const y = Math.max(rect.top, Math.min(rect.bottom, caret ? rect.top + caret() : pointerViewportY!));
+        const top = preview.scrollTop + targetRect.top + targetRect.height * progress - y;
+        preview.scrollTo({ top: Math.max(0, top) });
+      };
+      if (typeof pointerViewportY === "number" && Number.isFinite(pointerViewportY)) sync();
+      else {
+        const readCaret = prepareCaret(editor, mirror.current ??= document.createElement("div"));
+        // Let the browser lay out the contained mirror once before reading it.
+        previewPositionFrameRef.current = requestAnimationFrame(() => sync(readCaret));
+      }
     });
   }
 
   return { previewRef, revealPreviewAtCursor };
 }
 
-function measureCaret(editor: HTMLTextAreaElement, rect: DOMRect) {
+function prepareCaret(editor: HTMLTextAreaElement, mirror: HTMLDivElement) {
   const style = getComputedStyle(editor);
-  const mirror = document.createElement("div");
-  for (const name of ["font", "letter-spacing", "word-spacing", "line-height", "white-space", "overflow-wrap", "word-break", "tab-size", "padding", "text-indent", "direction"]) {
-    mirror.style.setProperty(name, style.getPropertyValue(name));
+  const width = editor.clientWidth + "px";
+  const text = editor.value;
+  const start = editor.selectionStart;
+  const lineEnd = text.indexOf("\n", start);
+  const prefix = text.slice(0, lineEnd < 0 ? text.length : lineEnd);
+  const metrics = ["font", "letter-spacing", "word-spacing", "line-height", "white-space", "overflow-wrap", "word-break", "tab-size", "padding", "text-indent", "direction"];
+  const signature = width + metrics.map(name => style.getPropertyValue(name)).join(";");
+  if (mirror.dataset.metrics !== signature) {
+    for (const name of metrics) mirror.style.setProperty(name, style.getPropertyValue(name));
+    Object.assign(mirror.style, { position: "fixed", top: "0", left: "0", visibility: "hidden", contain: "layout style paint", boxSizing: "border-box", width });
+    mirror.dataset.metrics = signature;
   }
-  Object.assign(mirror.style, { position: "fixed", visibility: "hidden", boxSizing: "border-box", width: editor.clientWidth + "px" });
-  const caret = document.createElement("span");
-  caret.textContent = editor.value.slice(editor.selectionStart) || "\u200b";
-  mirror.append(editor.value.slice(0, editor.selectionStart), caret);
-  document.body.append(mirror);
-  const top = caret.getClientRects()[0]?.top ?? mirror.getBoundingClientRect().top;
-  const y = rect.top + editor.clientTop + top - mirror.getBoundingClientRect().top + (parseFloat(style.lineHeight) || 24) / 2 - editor.scrollTop;
-  mirror.remove();
-  return Math.max(rect.top, Math.min(rect.bottom, y));
+  if (!mirror.isConnected) document.body.append(mirror);
+  // Adjacent keyboard selections on the same line reuse a single text node.
+  const content = prefix + "\u200b";
+  if (mirror.textContent !== content) mirror.textContent = content;
+  const height = parseFloat(style.lineHeight) || 24;
+  return () => {
+    const range = document.createRange();
+    range.setStart(mirror.firstChild!, start);
+    range.collapse(true);
+    const top = range.getClientRects()[0]?.top ?? 0;
+    return editor.clientTop + top + height / 2 - editor.scrollTop;
+  };
 }
 
 type Commit = (next: string | ((previous: string) => string)) => void;

@@ -1,5 +1,7 @@
 "use client";
 
+import { retryAt } from "../_lib/use-deadline";
+import { scheduleVisible } from "../_lib/job-polling.mts";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   createFavoriteModpackExport,
@@ -271,8 +273,9 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
     if (!open || !polledTaskID || !["pending", "processing"].includes(polledTaskStatus || "")) return;
     let cancelled = false;
     const controller = new AbortController();
-    let timer = 0;
+    let cancel: () => void;
     const refresh = async () => {
+      let delay = 2500;
       try {
         const status = await loadExportStatus(token, polledTaskID, controller.signal);
         if (status.status === polledTaskStatus && status.reportVersion === detail?.task.reportVersion) {
@@ -282,16 +285,17 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
         const next = await loadFavoriteModpackExport(token, polledTaskID, controller.signal);
         if (!cancelled) { setDetail(next); setPollError(undefined); }
       } catch (reason) {
+        delay = Math.max(delay, retryAt(reason) - Date.now());
         if (!cancelled) setPollError({ id: polledTaskID, message: reason instanceof Error ? reason.message : String(reason) });
       } finally {
-        if (!cancelled) timer = window.setTimeout(refresh, 2500);
+        if (!cancelled) cancel = scheduleVisible(refresh, delay);
       }
     };
-    timer = window.setTimeout(refresh, 1500);
+    cancel = scheduleVisible(refresh, 1500);
     return () => {
       cancelled = true;
       controller.abort();
-      window.clearTimeout(timer);
+      cancel();
     };
   }, [polledTaskID, polledTaskStatus, detail?.task.reportVersion, open, token]);
 

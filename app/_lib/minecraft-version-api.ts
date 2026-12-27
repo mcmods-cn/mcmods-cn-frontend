@@ -41,3 +41,52 @@ export function loadMinecraftVersionConfig(options: { refresh?: boolean } = {}) 
   latestConfig = request;
   return request;
 }
+
+type VersionListener = (config?: MinecraftVersionConfig) => void;
+const listeners = new Set<VersionListener>();
+let stale = false;
+let lastInvalidation: string | null = null;
+let refreshing = false;
+let timer = 0;
+
+function refreshVisible() {
+  if (document.hidden || refreshing || !listeners.size) return;
+  refreshing = true;
+  const refresh = stale;
+  stale = false;
+  void loadMinecraftVersionConfig({ refresh }).then(
+    config => listeners.forEach(listener => listener(config)),
+    () => listeners.forEach(listener => listener()),
+  ).finally(() => {
+    refreshing = false;
+    if (stale) refreshVisible();
+  });
+}
+function invalidate(event: StorageEvent) {
+  if (event.key !== "mcmods-versions" || (event.newValue && event.newValue === lastInvalidation)) return;
+  lastInvalidation = event.newValue;
+  stale = true;
+  refreshVisible();
+}
+
+export function subscribeMinecraftVersions(force: boolean, listener: VersionListener) {
+  listeners.add(listener);
+  if (listeners.size === 1) {
+    window.addEventListener("storage", invalidate);
+    window.addEventListener("focus", refreshVisible);
+    window.addEventListener("mcmods-versions", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
+    timer = window.setInterval(refreshVisible, ttl);
+  }
+  if (force && !refreshing) stale = true;
+  refreshVisible();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size) return;
+    window.removeEventListener("storage", invalidate);
+    window.removeEventListener("focus", refreshVisible);
+    window.removeEventListener("mcmods-versions", refreshVisible);
+    document.removeEventListener("visibilitychange", refreshVisible);
+    window.clearInterval(timer);
+  };
+}

@@ -182,6 +182,9 @@ export type ShopItem = {
 };
 
 export type EconomyOverview = {
+  balancePage?: import("./collection-pages.mts").CollectionWindow;
+  pendingPage?: import("./collection-pages.mts").CollectionWindow;
+  inventoryPage?: import("./collection-pages.mts").CollectionWindow;
   balances: Array<Pick<Currency, "publicId" | "code" | "name" | "icon"> & { balance: number }>;
   experience: number;
   level: number;

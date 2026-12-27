@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { collectWindows, type CollectionWindow } from "../_lib/collection-pages.mts";
+import { FormEvent, ReactNode, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { captureAuthenticatedSession, hasPermission, type AuthUser } from "../_lib/auth";
 import { discardDamagedPayment, inspectEconomyIntent, beginEconomyIntent, economyIntentRequest, pendingEconomyIntent, settleEconomyIntent, type EconomyIntent } from "../_lib/economy-intent.mts";
@@ -17,7 +18,7 @@ import { useI18n } from "../_lib/i18n-provider";
 import { CatalogResourceIconValue } from "./catalog-resource-icon";
 import { uploadUserFileToOSS } from "../_lib/oss-upload";
 import { notifySite } from "../_lib/site-notice";
-import { prependTransactions, taskProgress, transferEstimate } from "../_lib/economy-display.mts";
+import { mergeTransactionHead, taskProgress, transferEstimate } from "../_lib/economy-display.mts";
 import { ModResourcePickerDialog, type ProjectResourceType } from "./editor/mod-resource-picker";
 
 type ProfileSettingsResult = {
@@ -93,13 +94,28 @@ export function UserEconomyPanel({
   const backgroundUseInFlight = useRef(false);
   const backgroundPreviewRequest = useRef<AbortController | null>(null);
 
+  const reconcileOnResume = useRef(false);
+  const resume = useEffectEvent(() => {
+    setBusy(activeOperation.current);
+    setUsingBackground(backgroundUseInFlight.current);
+    setRefreshingBackground(false);
+    refreshRecord();
+    if (reconcileOnResume.current) {
+      reconcileOnResume.current = false;
+      void refreshProfileBackground();
+    }
+  });
   useEffect(() => {
     mounted.current = true;
+    const timer = window.setTimeout(resume, 0);
     return () => {
+      clearTimeout(timer);
       mounted.current = false;
+      reconcileOnResume.current = !!backgroundPreviewRequest.current || backgroundUseInFlight.current || activeOperation.current === "use";
       currentLoad.current?.abort();
       currentTransfer.current?.abort();
       backgroundPreviewRequest.current?.abort();
+      backgroundPreviewRequest.current = null;
     };
   }, []);
 
@@ -114,6 +130,22 @@ export function UserEconomyPanel({
       if (!sections.includes(section)) return;
       try {
         const value = await apiRequest<T>(path, { signal }, token);
+        if (section === "overview") {
+          const overview = value as EconomyOverview;
+          const more = (field: string) => (offset: number, limit: number) => apiRequest<EconomyOverview>(
+            path + "?" + field + "Offset=" + offset + "&" + field + "Limit=" + limit, { signal }, token);
+          const [balances, inventory, pending] = await Promise.all([
+            collectWindows(overview, p => p.balances ?? [], p => p.balancePage, more("balance"), signal),
+            collectWindows(overview, p => p.inventory ?? [], p => p.inventoryPage, more("inventory"), signal),
+            collectWindows(overview, p => Object.entries(p.pendingCurrency ?? {}), p => p.pendingPage, more("pending"), signal),
+          ]);
+          Object.assign(overview, { balances, inventory, pendingCurrency: Object.fromEntries(pending) });
+        } else if (section === "currencies" || section === "shop") {
+          type Items = CollectionWindow & { items: unknown[] };
+          const page = value as Items;
+          page.items = await collectWindows(page, p => p.items, p => p, (offset, limit) => apiRequest<Items>(
+            path + "?offset=" + offset + "&limit=" + limit, { signal }, token), signal);
+        }
         if (!signal.aborted) apply(value);
       } catch { if (!signal.aborted) failed.push(section); }
     }
@@ -154,7 +186,7 @@ export function UserEconomyPanel({
 
   function endOperation() {
     activeOperation.current = "";
-    if (mounted.current) setBusy("");
+    setBusy("");
   }
 
   async function checkIn() {
@@ -260,8 +292,10 @@ export function UserEconomyPanel({
     } catch {
       if (!controller.signal.aborted) setBackgroundRefreshFailed(true);
     } finally {
-      backgroundPreviewRequest.current = null;
-      if (!controller.signal.aborted) setRefreshingBackground(false);
+      if (backgroundPreviewRequest.current === controller) {
+        backgroundPreviewRequest.current = null;
+        setRefreshingBackground(false);
+      }
     }
   }
 
@@ -281,7 +315,7 @@ export function UserEconomyPanel({
     } finally {
       currentTransfer.current = null;
       backgroundUseInFlight.current = false;
-      if (mounted.current) setUsingBackground(false);
+      setUsingBackground(false);
     }
   }
 
@@ -693,10 +727,10 @@ function usePaymentIntent(user: AuthUser, token: string) {
     const request = economyIntentRequest(payment);
     let receipt: Receipt | undefined;
     try {
-      receipt = await withVerifiedSession(token, session, async () => {
-        if (retryKey) await apiRequest("/api/v1/users/me/economy", { signal: session.signal }, token);
+      receipt = await withVerifiedSession(token, session, async (_, signal) => {
+        if (retryKey) await apiRequest("/api/v1/users/me/economy", { signal }, token);
         session.signal.throwIfAborted();
-        return apiRequest<Receipt>(request.path, { ...request.options, signal: session.signal }, token);
+        return apiRequest<Receipt>(request.path, { ...request.options, signal }, token);
       });
     } catch (error) {
       // An archived receipt confirms the original commit. A later denial, e.g.
@@ -744,7 +778,8 @@ function useTransactionHistory<T extends CurrencyTransaction | ExperienceTransac
         if (!previous?.items.length) return result;
         if (cursor) return { ...result, items: [...previous.items, ...result.items] };
         if (!result.nextCursor) return result;
-        return { items: prependTransactions(result.items, previous.items, transactionIdentity), nextCursor: previous.nextCursor };
+        const merged = mergeTransactionHead(result.items, previous.items, transactionIdentity);
+        return merged.overlap ? { items: merged.items, nextCursor: previous.nextCursor } : result;
       });
     } catch {
       if (!signal.aborted) setFailedCursor(cursor);

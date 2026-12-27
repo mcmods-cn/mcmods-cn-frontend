@@ -16,16 +16,18 @@ type PageFeedbackProps = {
 };
 
 export function PageFeedback({ title, description, action, progress, compact = false, tone = "default" }: PageFeedbackProps) {
+  const Wrapper = compact ? "div" : "main";
+  const Heading = compact ? "h2" : "h1";
   return (
-    <div className={`grid place-items-center bg-[var(--background)] px-4 text-[var(--foreground)] ${compact ? "min-h-64 py-8" : "min-h-[65vh] py-12"}`}>
+    <Wrapper className={`grid place-items-center bg-[var(--background)] px-4 text-[var(--foreground)] ${compact ? "min-h-64 py-8" : "min-h-[65vh] py-12"}`}>
       <section className={`surface w-full max-w-lg rounded-xl border p-6 text-center ${tone === "danger" ? "border-[var(--red)]" : "border-[var(--line)]"}`}>
-        <h1 aria-live="polite" className={`text-xl font-black ${tone === "danger" ? "text-[var(--red)]" : ""}`}>{title}</h1>
+        <Heading aria-live="polite" className={`font-bold ${tone === "danger" ? "text-[var(--red)]" : ""}`}>{title}</Heading>
         {description ? <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{description}</p> : null}
         {progress !== undefined && <progress className="mt-5 h-2 w-full accent-[var(--accent)]" aria-label={title} max={100}
           value={Number.isFinite(progress) ? Math.min(100, Math.max(0, progress)) : undefined} />}
         {action ? <div className="mt-5 flex justify-center">{action}</div> : null}
       </section>
-    </div>
+    </Wrapper>
   );
 }
 
@@ -66,7 +68,7 @@ export function InvalidPageQuery({ cleanHref, projectHref }: { cleanHref?: strin
   return <PageFeedback tone="danger" title={t(cleanHref ? "apiErrors.HTTP_400" : "changelog.invalidTarget")}
     action={<nav className="flex flex-wrap gap-3">
       {cleanHref && <Link className="button-secondary focus-ring" href={cleanHref}>{t("common.clear")}</Link>}
-      {projectHref ? <Link className="button-primary focus-ring" href={projectHref}>{t("minecraftVersionPicker.title")}</Link>
+      {projectHref ? <Link className="button-primary focus-ring" href={projectHref}>{t("common.viewProject")}</Link>
         : ["mods", "modpacks", "plugins", "maps", "addons", "datapacks", "shaders", "resource-packs", "servers"].map(path =>
           <Link className="button-secondary focus-ring" key={path} href={"/" + path}>{t("nav." + (path === "resource-packs" ? "resourcePacks" : path))}</Link>)}
     </nav>} />;

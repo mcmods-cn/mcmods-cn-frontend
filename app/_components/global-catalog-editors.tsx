@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useState } from "react";
-import { useAuthSnapshot } from "../_lib/auth";
+import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import { catalogReturnURL } from "../_lib/global-catalog-route.mts";
-import { CatalogFrame, ErrorBox, Loading, errorText } from "./global-catalog-frame";
+import { CatalogFrame, ErrorBox, Loading } from "./global-catalog-frame";
 import type { RecipeEditorLabels } from "./editor/recipe-editor";
 import type { RecipeTemplateEditorLabels } from "./editor/recipe-template-editor";
 import { LoginRequiredState } from "./page-feedback";
@@ -19,10 +19,11 @@ export function CatalogRecipeTemplateEditorRoute({ recipeTypePublicId, templateP
   const { ready, token, user } = useAuthSnapshot();
   const router = useRouter();
   const nextPath = catalogReturnURL(useSearchParams());
-  const { initialValue, loading, error, retry } = useScopedRecipeEditorRecord(templatePublicId, recipeTypePublicId, ready && user ? token : "", loadRecipeTemplate, t("catalogEditor.loadFailed"));
+  const { initialValue, loading, error, retry } = useScopedRecipeEditorRecord(templatePublicId, recipeTypePublicId, ready && hasPermission(user, "content.write") ? token : "", loadRecipeTemplate, t("catalogEditor.loadFailed"));
   const title = t(templatePublicId ? "catalogEditor.templateEdit" : "catalogEditor.templateCreate");
   if (!ready) return <CatalogFrame active="recipes" description={recipeTypePublicId} title={title}><Loading /></CatalogFrame>;
   if (!user) return <CatalogFrame active="recipes" description={recipeTypePublicId} title={title}><LoginRequiredState compact nextPath={nextPath} description={t("catalogEditor.loginRequired")} /></CatalogFrame>;
+  if (!hasPermission(user, "content.write")) return <CatalogFrame active="recipes" title={title} description={recipeTypePublicId}><ErrorBox text={t("editorFlow.writeDenied")} /></CatalogFrame>;
   if (loading) return <CatalogFrame active="recipes" description={recipeTypePublicId} title={title}><Loading /></CatalogFrame>;
   if (error || templatePublicId && !initialValue) return <CatalogFrame active="recipes" description={recipeTypePublicId} title={title}><ErrorBox text={error || t("catalogEditor.loadFailed")} /><button className="button-secondary focus-ring" type="button" onClick={retry}>{t("common.retry")}</button></CatalogFrame>;
   return <CatalogFrame active="recipes" description={t("catalogEditor.templateDescription")} title={title}>
@@ -47,11 +48,12 @@ export function CatalogRecipeEditorRoute({ recipeTypePublicId: requestedType, re
   const router = useRouter();
   const closeOnComplete = useSearchParams().get("closeOnComplete") === "1";
   const nextPath = catalogReturnURL(useSearchParams());
-  const { initialValue, loading, error, retry } = useScopedRecipeEditorRecord(recipePublicId, requestedType, ready && user ? token : "", loadRecipe, t("catalogEditor.loadFailed"));
+  const { initialValue, loading, error, retry } = useScopedRecipeEditorRecord(recipePublicId, requestedType, ready && hasPermission(user, "content.write") ? token : "", loadRecipe, t("catalogEditor.loadFailed"));
   const recipeTypePublicId = initialValue?.recipeTypePublicId || requestedType;
   const title = t(recipePublicId ? "catalogEditor.recipeEdit" : "catalogEditor.recipeCreate");
   if (!ready) return <CatalogFrame active="recipes" description={recipeTypePublicId} title={title}><Loading /></CatalogFrame>;
   if (!user) return <CatalogFrame active="recipes" description={recipeTypePublicId} title={title}><LoginRequiredState compact nextPath={nextPath} description={t("catalogEditor.loginRequired")} /></CatalogFrame>;
+  if (!hasPermission(user, "content.write")) return <CatalogFrame active="recipes" title={title} description={recipeTypePublicId}><ErrorBox text={t("editorFlow.writeDenied")} /></CatalogFrame>;
   if (loading) return <CatalogFrame active="recipes" description={recipeTypePublicId} title={title}><Loading /></CatalogFrame>;
   if (error || recipePublicId && !initialValue) return <CatalogFrame active="recipes" description={recipeTypePublicId} title={title}><ErrorBox text={error || t("catalogEditor.loadFailed")} /><button className="button-secondary focus-ring" type="button" onClick={retry}>{t("common.retry")}</button></CatalogFrame>;
   const seed = initialValue ?? { recipeTypePublicId, templatePublicId: "", applicableVersionIds: [], canonicalSourceId: "", definition: {}, bindings: {}, defaultLocale: locale };
@@ -110,7 +112,7 @@ function useScopedRecipeEditorRecord<T extends { recipeTypePublicId: string }>(
       setInitialValue(valid ? value : undefined);
       setError(valid ? "" : failureMessage());
     }).catch((reason: unknown) => {
-      if (!cancelled && !(reason instanceof DOMException && reason.name === "AbortError")) setError(errorText(reason));
+      if (!cancelled && !(reason instanceof DOMException && reason.name === "AbortError")) setError(failureMessage());
     }).finally(() => {
       if (!cancelled) setLoading(false);
     });

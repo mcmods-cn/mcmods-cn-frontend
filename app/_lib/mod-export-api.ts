@@ -1,3 +1,4 @@
+import { firstRecipeQuery, resolveRecipeLayouts, type RecipeQuery } from "./export-recipe-page.mts";
 import { readExporterManifest, isAllNamespacesExport } from "./exporter-manifest-preflight.mts";
 import { withVerifiedSession } from "./verified-session-write";
 import type { captureAuthenticatedSession } from "./auth";
@@ -58,6 +59,11 @@ async function submitImportJob(path: string, payload: object, token: string, sig
 }
 
 export type ModExportEntryDetail = {
+  recipeQuery: RecipeQuery;
+  recipesHasMore?: boolean;
+  recipesNextCursor?: string;
+  usesHasMore?: boolean;
+  usesNextCursor?: string;
   publicId: string;
   data: Record<string, unknown>;
   entryTypeCode: string;
@@ -358,9 +364,29 @@ export function minecraftLocale(locale: string) {
   return aliases[normalized] ?? normalized;
 }
 
-export function getModExportEntryDetail(revisionId: string, registry: string, publicId: string, objectId: string, locale: string, token: string, signal?: AbortSignal) {
-  const search = new URLSearchParams({ registry, objectId, locale });
+export async function getModExportEntryDetail(
+  revisionId: string, registry: string, publicId: string, objectId: string, locale: string,
+  token: string, signal?: AbortSignal, paging: RecipeQuery = firstRecipeQuery,
+) {
+  const search = new URLSearchParams({ registry, objectId, locale, includeLayouts: "1" });
   if (publicId) search.set("publicId", publicId);
-  search.set("includeLayouts", "1");
-  return apiRequest<ModExportEntryDetail>(`/api/v1/export-revisions/${encodeURIComponent(revisionId)}/entry-detail?${search}`, { signal }, token);
+  let query = paging;
+  // A maximum of five reductions reaches one recipe and one alternative.
+  for (let attempt = 0; attempt <= 5; attempt++) {
+    signal?.throwIfAborted();
+    for (const [key, value] of Object.entries(query)) if (value !== undefined) search.set(key, String(value));
+    try {
+      const page = await apiRequest<Omit<ModExportEntryDetail, "recipeQuery">>(`/api/v1/export-revisions/${encodeURIComponent(revisionId)}/entry-detail?${search}`, { signal }, token);
+      return resolveRecipeLayouts(page, query);
+    } catch (error) {
+      if (attempt === 5 || !(error instanceof ApiError) || error.status !== 422 || !["RECIPE_EXPANSION_LIMIT", "PAGE_TOO_LARGE"].includes(error.code)) throw error;
+      // Preserve the recipe set while expanding alternatives. A later recipe
+      // page also keeps its original limit so the cursor remains valid.
+      const recipeLimit = query.alternativeOffset || query.recipesCursor || query.usesCursor ? query.recipeLimit : Math.ceil(query.recipeLimit / 2);
+      const alternativeLimit = Math.ceil(query.alternativeLimit / 2);
+      if (query.alternativeLimit === alternativeLimit && query.recipeLimit === recipeLimit) throw error;
+      query = { ...query, recipeLimit, alternativeLimit };
+    }
+  }
+  throw new Error("Recipe expansion budget exhausted");
 }

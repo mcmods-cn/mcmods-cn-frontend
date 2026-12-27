@@ -1,5 +1,7 @@
 "use client";
 
+import { readFailure, type ReadFailure } from "../_lib/api-error.mts";
+import { ReadError } from "./read-failure";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -66,10 +68,11 @@ export function CatalogResourceCatalog({ basePath = "/admin/global-resources" }:
 
 function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publicId: string }) {
   const { locale, t } = useI18n();
-  const { token, user } = useAuthSnapshot();
+  const { token, user, ready } = useAuthSnapshot();
+  const [detailAttempt, setDetailAttempt] = useState(0);
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof loadCatalogResource>>>();
   const [resolvedLocalization, setResolvedLocalization] = useState<LocalizationVersion<LocalizedContentFields>>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ReadFailure>();
   const canViewBindings = hasPermission(user, "global_resource.binding.view");
   const search = useSearchParams();
   const listQuery = new URLSearchParams(search.toString());
@@ -79,7 +82,7 @@ function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publi
     key: string;
     items: GlobalResourceBinding[];
     total: number;
-    error?: string;
+    error?: ReadFailure;
   }>();
   const [attempt, setAttempt] = useState(0);
   const [copyStatus, setCopyStatus] = useState("");
@@ -93,19 +96,20 @@ function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publi
   const bindingTotal = current?.total || 0;
   const bindings = current?.items ?? [];
   useEffect(() => {
+    if (!ready) return;
     const controller = new AbortController();
     loadCatalogResource(publicId, token, controller.signal)
       .then((value) => {
         if (!controller.signal.aborted) {
           setDetail(value);
-          setError("");
+          setError(undefined);
         }
       })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setError(errorText(reason));
+        if (!controller.signal.aborted) setError(readFailure(reason));
       });
     return () => controller.abort();
-  }, [publicId, token]);
+  }, [ready, publicId, token, detailAttempt]);
   useEffect(() => {
     if (!token || !canViewBindings) return;
     const controller = new AbortController();
@@ -119,14 +123,15 @@ function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publi
         if (!controller.signal.aborted) setBindingPage({ ...value, key });
       })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setBindingPage({ items: [], total: 0, error: errorText(reason), key });
+        if (!controller.signal.aborted) setBindingPage({ items: [], total: 0, error: readFailure(reason), key });
       });
     return () => controller.abort();
   }, [bindingOffset, bindingQuery, bindingStatus, canViewBindings, publicId, token, key]);
   if (!detail)
     return (
       <CatalogResourceFrame>
-        <div className="grid min-h-72 place-items-center">{error || t("common.loading")}</div>
+        <Link href={back} className="target-link text-[var(--accent)]">{t("common.back")}</Link>
+        {error ? <ReadError error={error} retry={() => { setError(undefined); setDetailAttempt(n => n + 1); }} /> : <div role="status" className="grid min-h-72 place-items-center">{t("common.loading")}</div>}
       </CatalogResourceFrame>
     );
   const fallback = resolveAvailableLocalization(detail.localizations, locale, "", detail.defaultLocale);
@@ -202,18 +207,7 @@ function CatalogResourceDetail({ basePath, publicId }: { basePath: string; publi
           </section>
           {canViewBindings ? (
             <section className="mt-7">
-              {bindingError ? (
-                <p role="alert" className="text-[var(--red)]">
-                  {bindingError}{" "}
-                  <button
-                    type="button"
-                    className="button-secondary focus-ring"
-                    onClick={() => setAttempt((n) => n + 1)}
-                  >
-                    {t("common.retry")}
-                  </button>
-                </p>
-              ) : null}
+              {bindingError && <ReadError error={bindingError} retry={() => setAttempt(n => n + 1)} />}
               <div className="flex flex-wrap items-end justify-between gap-2">
                 <div>
                   <h2 className="text-xl font-black">{t("resourceEditor.bindingsTitle")}</h2>
@@ -392,7 +386,7 @@ function CatalogResourceList({ basePath, token, canCreate }: { basePath: string;
   const [result, setResult] = useState<CatalogResourcePage>({ items: [], total: 0, limit: pageSize, offset: 0 });
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ReadFailure>();
 
   useEffect(() => {
     let cancelled = false;
@@ -413,13 +407,21 @@ function CatalogResourceList({ basePath, token, canCreate }: { basePath: string;
     )
       .then((value) => {
         if (!cancelled) {
+          const last = Math.max(1, Math.ceil(value.total / pageSize));
+          if (page > last || searchParams.getAll("page").length > 1 || (searchParams.has("page") && searchParams.get("page") !== String(page))) {
+            const next = new URLSearchParams(searchParams);
+            if (Math.min(page, last) === 1) next.delete("page");
+            else next.set("page", String(Math.min(page, last)));
+            router.replace(basePath + (next.size ? "?" + next : ""), { scroll: false });
+            return;
+          }
           setResult(value);
-          setError("");
+          setError(undefined);
         }
       })
       .catch((reason: unknown) => {
         if (!cancelled && !(reason instanceof DOMException && reason.name === "AbortError"))
-          setError(errorText(reason));
+          setError(readFailure(reason));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -428,7 +430,7 @@ function CatalogResourceList({ basePath, token, canCreate }: { basePath: string;
       cancelled = true;
       controller.abort();
     };
-  }, [page, searchParams, token, attempt]);
+  }, [page, basePath, router, searchParams, token, attempt]);
   useEffect(() => {
     if (!loading && location.hash.startsWith("#resource-"))
       document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: "center" });
@@ -519,22 +521,7 @@ function CatalogResourceList({ basePath, token, canCreate }: { basePath: string;
           </button>
         </form>
       </div>
-      {error ? (
-        <p className="mt-4 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]" role="alert">
-          {error}{" "}
-          <button
-            type="button"
-            className="focus-ring underline"
-            onClick={() => {
-              setError("");
-              setLoading(true);
-              setAttempt((n) => n + 1);
-            }}
-          >
-            {t("common.retry")}
-          </button>
-        </p>
-      ) : null}
+      {error && <ReadError error={error} retry={() => { setError(undefined); setLoading(true); setAttempt(n => n + 1); }} />}
       {loading ? (
         <div className="grid min-h-72 place-items-center font-bold text-[var(--muted)]">{t("common.loading")}</div>
       ) : result.items.length ? (
@@ -659,29 +646,19 @@ function Pagination({
     return `${basePath}?${next}`;
   };
   return (
-    <nav className="mt-7 flex items-center justify-center gap-3">
-      <Link
-        className={`button-secondary focus-ring ${page <= 1 ? "pointer-events-none opacity-40" : ""}`}
-        href={href(Math.max(1, page - 1))}
-      >
-        {t("globalCatalog.previous")}
-      </Link>
-      <span className="text-sm font-bold text-[var(--muted)]">
-        {page} / {pages}
-      </span>
-      <Link
-        className={`button-secondary focus-ring ${page >= pages ? "pointer-events-none opacity-40" : ""}`}
-        href={href(Math.min(pages, page + 1))}
-      >
-        {t("globalCatalog.next")}
-      </Link>
+    <nav aria-label={t("common.pagination")} className="mt-7 flex flex-wrap items-center justify-center gap-3 tabular-nums">
+      {page <= 1 ? <button type="button" className="button-secondary" disabled>{t("globalCatalog.previous")}</button>
+        : <Link className="button-secondary" href={href(page - 1)}>{t("globalCatalog.previous")}</Link>}
+      <span aria-current="page">{page} / {pages}</span>
+      {page >= pages ? <button type="button" className="button-secondary" disabled>{t("globalCatalog.next")}</button>
+        : <Link className="button-secondary" href={href(page + 1)}>{t("globalCatalog.next")}</Link>}
     </nav>
   );
 }
 
 function positivePage(value: string | null) {
-  const parsed = Number.parseInt(value || "1", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  const parsed = value && /^[1-9]\d*$/.test(value) ? Number(value) : 1;
+  return Number.isSafeInteger(parsed) && (parsed - 1) * pageSize <= 2147483647 ? parsed : 1;
 }
 
 function resourceStatus(value: string | null): "active" | "archived" {
@@ -690,8 +667,4 @@ function resourceStatus(value: string | null): "active" | "archived" {
 
 function bindingFilter(value: string | null): "" | "true" | "false" {
   return value === "true" || value === "false" ? value : "";
-}
-
-function errorText(reason: unknown) {
-  return reason instanceof Error ? reason.message : String(reason);
 }

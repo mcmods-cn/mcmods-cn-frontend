@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { prependTransactions, taskProgress, transferEstimate } from "./economy-display.mts";
+import { mergeTransactionHead, taskProgress, transferEstimate } from "./economy-display.mts";
 import { statisticsCache } from "./statistics-cache.mts";
 
 test("transfer validation keeps empty input invalid and rounds fees up with precise arithmetic", () => {
@@ -23,9 +23,9 @@ test("task completion uses actual progress rather than rounded percentages", () 
 });
 
 test("only the overlapping sequence of transactions is collapsed on refresh", () => {
-  assert.deepEqual(prependTransactions([5, 4, 4], [4, 4, 3, 2], String), [5, 4, 4, 3, 2]);
-  assert.deepEqual(prependTransactions([5, 4, 3], [5, 4, 3, 2], String), [5, 4, 3, 2]);
-  assert.deepEqual(prependTransactions([7, 6], [5, 4, 3], String), [7, 6, 5, 4, 3]);
+  assert.deepEqual(mergeTransactionHead([5, 4, 4], [4, 4, 3, 2], String).items, [5, 4, 4, 3, 2]);
+  assert.deepEqual(mergeTransactionHead([5, 4, 3], [5, 4, 3, 2], String).items, [5, 4, 3, 2]);
+  assert.deepEqual(mergeTransactionHead([7, 6], [5, 4, 3], String), { items: [7, 6], overlap: 0 });
 });
 
 test("statistics share only the current account's latest overview and expire each range at 60 seconds", () => {

@@ -12,7 +12,9 @@ export function DraftAutosaveStatus({
   status,
   restoreChoice,
   retry,
+  delay = 0,
 }: {
+  delay?: number;
   retry?: () => void;
   error?: string;
   savedAt?: string;
@@ -55,8 +57,8 @@ export function DraftAutosaveStatus({
           {error}
         </details>
         {retry && (
-          <button className="button-secondary focus-ring" type="button" onClick={retry}>
-            {t("common.retry")}
+          <button className="button-secondary focus-ring" type="button" disabled={!!delay} onClick={retry}>
+            {delay ? t("common.retryIn", { seconds: delay }) : t("common.retry")}
           </button>
         )}
       </div>

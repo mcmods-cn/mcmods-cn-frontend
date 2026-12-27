@@ -170,3 +170,9 @@ export function ossSaveDiagnostic(error: unknown, t: ErrorTranslator): OSSDiagno
   ].filter(Boolean).join(" ");
   return { text, uncertain, field, stage, reason };
 }
+
+export function readFailure(cause: unknown) {
+  const delay = cause instanceof ApiError ? cause.retryAfter : 0;
+  return { cause, deadline: delay ? Date.now() + delay * 1000 : 0 };
+}
+export type ReadFailure = ReturnType<typeof readFailure>;

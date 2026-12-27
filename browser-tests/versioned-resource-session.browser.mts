@@ -115,3 +115,50 @@ test("the current published resource and recipe are still available to guests", 
     await browser.close();
   }
 });
+
+test("F06 expanded recipes retry smaller windows, resolve layout references and keep both cursors independent", async () => {
+  const queries: URLSearchParams[] = [];
+  const { page, close } = await fixture.page(request => {
+    if (request.path === detailPath) return { data: resourceDetail(false) };
+    if (request.path !== entryPath) return publicEndpoints(request);
+    const params = request.url.searchParams;
+    queries.push(params);
+    if (queries.length === 1) return { status: 422, error: "reduce", code: "RECIPE_EXPANSION_LIMIT" };
+    const offset = Number(params.get("alternativeOffset"));
+    const produced = params.get("recipesCursor");
+    const used = params.get("usesCursor");
+    const layout = { layout_kind: "shaped", canvas: { width: 100, height: 80 }, slots: [
+      { role: "input", rect: { x: 3, y: 3, width: 16, height: 16 }, nextAlternativeOffset: offset ? undefined : 8,
+        alternatives: [{ id: offset ? "example:two" : "example:one", amount: 1, names: { en_us: "Option" } }] },
+    ] };
+    const first = { entityId: "recipe001", recipeId: "example:one", type: "craft", layout };
+    return { data: {
+      recipes: [produced ? { ...first, entityId: "recipe002", recipeId: "example:produced" } : first],
+      uses: [used ? { ...first, entityId: "recipe003", recipeId: "example:used" }
+        : produced ? first : { entityId: "recipe001", type: "craft", layoutRef: "recipe001", recipeId: "example:one" }],
+      recipesHasMore: !produced, recipesNextCursor: produced ? "" : "next-production",
+      usesHasMore: !used, usesNextCursor: used ? "" : "next-usage",
+      modelAvailable: false, modelAssetPaths: [],
+    } };
+  }, { role: "guest" });
+  try {
+    await page.goto(fixture.origin + pagePath);
+    const uses = page.getByRole("navigation", { name: "Used in recipes", exact: true });
+    const outputs = page.getByRole("navigation", { name: "Recipes", exact: true });
+    const more = uses.getByRole("button", { name: "Load more ingredient options" });
+    await more.click();
+    await more.waitFor({ state: "detached" });
+    assert.equal(queries[0].get("recipeLimit"), "20");
+    assert.equal(queries[1].get("recipeLimit"), "10");
+    assert.equal(queries[2].get("alternativeOffset"), "8");
+    await outputs.getByRole("button", { name: "Next", exact: true }).click();
+    await outputs.getByRole("button", { name: "Previous" }).waitFor();
+    await uses.getByRole("button", { name: "Next", exact: true }).click();
+    await uses.getByRole("button", { name: "Previous" }).waitFor();
+    assert.equal(queries[3].get("recipesCursor"), "next-production");
+    assert.equal(queries[3].get("usesCursor"), null);
+    assert.equal(queries[4].get("usesCursor"), "next-usage");
+    assert.equal(queries[4].get("recipesCursor"), null);
+    assert.equal(queries.length, 5);
+  } finally { await close(); }
+});

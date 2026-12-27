@@ -177,3 +177,35 @@ for (const explicitDeny of [false, true]) test(`Global resource ordinary read av
     assert.equal(bindingReads, 0);
   } finally { await browser.close(); }
 });
+
+test("F06 a resource failure retries independently and returns to a bounded, filtered pager", async () => {
+  let details = 0;
+  const offsets: string[] = [];
+  const { page, close } = await fixture.page(request => {
+    const { path, url } = request;
+    if (path === "/api/v1/catalog/resources/numeric123") return ++details === 1 ? { status: 503, error: "private failure" } : { data: document };
+    if (path.endsWith("/bindings")) return { data: { items: [], total: 0, limit: 50, offset: 0 } };
+    if (path === "/api/v1/admin/global-resources") {
+      offsets.push(url.searchParams.get("offset") || "0");
+      return { data: { items: [{ publicId: "numeric123", id: "audit:manual", kind: "minecraft.item", registry: "items", name: "Example" }],
+        limit: 36, total: 37, offset: Number(offsets.at(-1)) } };
+    }
+    return common(request);
+  });
+  try {
+    const base = "/admin/global-resources?namespace=audit&page=99";
+    await page.goto(fixture.origin + base + "&publicId=numeric123");
+    const back = page.locator('a[href*="#resource-numeric123"]');
+    assert.equal(await back.getAttribute("href"), base + "#resource-numeric123");
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("heading", { name: localization.name, exact: true }).waitFor();
+    assert.equal(details, 2);
+    await back.click();
+    await page.waitForURL(url => url.searchParams.get("page") === "2");
+    assert.equal(new URL(page.url()).searchParams.get("namespace"), "audit");
+    const pager = page.locator("nav").filter({ hasText: "2 / 2" });
+    await pager.locator("button:disabled").waitFor();
+    assert.equal(await pager.locator("a").count(), 1);
+    assert.equal(offsets.at(-1), "36");
+  } finally { await close(); }
+});

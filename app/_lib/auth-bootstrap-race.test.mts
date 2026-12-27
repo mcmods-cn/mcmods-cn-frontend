@@ -697,3 +697,41 @@ test("M-361 project creation uses effective grants, even without a role name, an
     assert.equal(f.auth.canCreateMod(actor), false);
   } finally { f.cleanup(); }
 });
+
+test("invalid login contracts cannot partially replace an existing actor", async () => {
+  const f = await fixture();
+  try {
+    f.auth.saveAuth({ user: user("existing") });
+    f.mount(1);
+    const verified = f.auth.captureAuthenticatedSession("cookie-session", "existing");
+    const broadcast = f.storage.get("mcmods-auth-sync");
+    for (const bad of [{}, { user: { ...user("broken"), id: "" } },
+      { user: { ...user("broken"), roleCodes: [null] } },
+      { user: user("broken"), token: "invalid" }, { user: user("broken"), sessionMarker: "short" }]) {
+      assert.throws(() => f.auth.saveAuth(bad as { user: User }));
+      assert.equal(f.states[0].value.user?.id, "existing");
+      assert.equal(f.storage.get("mcmods-auth-sync"), broadcast);
+      assert(verified.isCurrent());
+    }
+  } finally { f.cleanup(); }
+});
+
+test("a failed ACL refresh keeps identity while disabling grants until a focused retry", async () => {
+  const f = await fixture();
+  try {
+    const editor = { ...user("editor"), permissionRules: [{ code: "project.create", priority: 1, allow: true }] };
+    f.auth.saveAuth({ user: editor });
+    f.mount(1);
+    f.fakeWindow.dispatchEvent(new Event("mcmods-permissions-changed"));
+    assert(!f.auth.canCreateMod(f.states[0].value.user));
+    f.pending.shift()!(Response.json({}, { status: 503 }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.states[0].value.user?.id, editor.id);
+    assert(!f.auth.canCreateMod(f.states[0].value.user));
+    f.fakeWindow.dispatchEvent(new Event("focus"));
+    assert.equal(f.pending.length, 1);
+    f.pending.shift()!(response({ ...editor, rbacVersion: 2 }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert(f.auth.canCreateMod(f.states[0].value.user));
+  } finally { f.cleanup(); }
+});

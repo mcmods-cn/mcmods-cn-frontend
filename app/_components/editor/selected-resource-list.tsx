@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { catalogResourceIconURL } from "../../_lib/editor-api";
+import { useEffect, useMemo, useState } from "react";
+import { catalogResourceIconURL, loadCatalogResourcePresentations } from "../../_lib/editor-api";
 import { localizedCatalogResourceName } from "../../_lib/content-language";
 import type { CatalogResourceRef } from "../../_lib/editor-types";
 import { useI18n } from "../../_lib/i18n-provider";
@@ -23,18 +23,36 @@ export function SelectedResourceList({
   readOnly?: boolean;
   labels?: SelectedResourceListLabels;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const [index, setIndex] = useState(0);
+  const page = Math.min(index, Math.max(0, Math.ceil(items.length / 50) - 1));
+  const visible = useMemo(() => items.slice(page * 50, page * 50 + 50), [items, page]);
+  const [resolved, setResolved] = useState<{ page: typeof visible; names: Map<string, CatalogResourceRef> }>();
+  useEffect(() => {
+    const pending = visible.filter(row => row.id === row.publicId && !Object.keys(row.names ?? {}).length && !row.unresolved);
+    if (!pending.length) return;
+    const controller = new AbortController();
+    loadCatalogResourcePresentations(pending, locale, "", controller.signal).then(result => {
+      if (!controller.signal.aborted) setResolved({ page: visible, names: new Map(result.items.map(row => [row.requestedPublicId ?? row.publicId, row])) });
+    }).catch(() => { /* Original IDs remain selectable. */ });
+    return () => controller.abort();
+  }, [locale, visible]);
   if (!items.length) {
     return <p className="rounded-lg border border-dashed border-[var(--line)] p-7 text-center text-sm text-[var(--muted)]">{labels.empty ?? t("common.select")}</p>;
   }
   return <div className="divide-y divide-[var(--line)] overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]">
-    {items.map((resource) => <div className="flex items-center gap-3 p-3" key={resource.publicId}>
+    {visible.map((resource) => <div className="flex items-center gap-3 p-3" key={resource.publicId}>
       <div className="min-w-0 flex-1">
-        <CatalogResourceIdentity labels={labels} resource={resource} />
+        <CatalogResourceIdentity labels={labels} resource={(resolved?.page === visible && resolved.names.get(resource.publicId)) || resource} />
         <CopyId id={resource.rawIdentifier || resource.id} />
       </div>
       {!readOnly && onRemove ? <button className="button-secondary focus-ring shrink-0 px-3 py-2 text-sm text-[var(--red)]" type="button" onClick={() => onRemove(resource)}>{labels.remove ?? t("common.delete")}</button> : null}
     </div>)}
+    {items.length > 50 && <nav aria-label={t("common.pagination")} className="flex flex-wrap items-center gap-3 p-3">
+      <button type="button" className="button-secondary" disabled={!page} onClick={() => setIndex(page - 1)}>{t("common.previous")}</button>
+      {page + 1} / {Math.ceil(items.length / 50)}
+      <button type="button" className="button-secondary" disabled={(page + 1) * 50 >= items.length} onClick={() => setIndex(page + 1)}>{t("common.next")}</button>
+    </nav>}
   </div>;
 }
 

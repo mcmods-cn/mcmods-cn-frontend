@@ -19,7 +19,11 @@ export type CatalogTagEditorDocument = {
   reviewStatus: ReviewStatus;
   localizations: CatalogEditorLocalization[];
   members: CatalogResourceRef[];
-  membersBaseline:string;
+  membersBaseline: string;
+  memberCount: number;
+  maxEditableMembers?: number;
+  hasMore: boolean;
+  nextCursor: string;
 };
 
 export type CatalogRecipeTypeEditorDocument = {
@@ -74,18 +78,25 @@ type RawEditResult = Partial<EditResult> & {
 const tagsPath = "/api/v1/tags";
 const recipeTypesPath = "/api/v1/recipe-types";
 
-export async function loadCatalogTagForEditing(publicId: string, token: string, locale = "",signal?:AbortSignal) {
-  const query = locale ? `?locale=${encodeURIComponent(locale)}` : "";
-  const path=tagsPath+"/"+encodeURIComponent(publicId);
-  const [value,edit]=await Promise.all([
-    apiRequest<unknown>(path+query,{signal},token),
-    apiRequest<{memberResourcePublicIds:string[];membersBaseline:string}>(path+"/edit",{signal},token),
+export async function loadPublicTag(publicId: string, token: string, locale: string, signal?: AbortSignal, cursor = "") {
+  const query = new URLSearchParams({ locale, ...(cursor ? { cursor } : {}) });
+  const value = await apiRequest<unknown>(tagsPath + "/" + encodeURIComponent(publicId) + "?" + query, { signal }, token);
+  const result = normalizeTagDocument(value);
+  if (!result.publicId || (result.hasMore && (!result.nextCursor || result.nextCursor === cursor))) throw new Error("Invalid tag page");
+  return result;
+}
+
+export async function loadCatalogTagForEditing(publicId: string, token: string, locale = "", signal?: AbortSignal) {
+  const [document, edit] = await Promise.all([
+    loadPublicTag(publicId, token, locale, signal),
+    apiRequest<{ memberResourcePublicIds: string[]; membersBaseline: string; maxMembers?: number }>(
+      tagsPath + "/" + encodeURIComponent(publicId) + "/edit", { signal }, token),
   ]);
-  if(!Array.isArray(edit.memberResourcePublicIds) || !edit.membersBaseline) throw new Error("Invalid tag member baseline");
-  const document=normalizeTagDocument(value);
-  const known=new Map(document.members.map(item=>[item.publicId,item]));
-  return {...document,membersBaseline:edit.membersBaseline,members:edit.memberResourcePublicIds.map(id=>known.get(id) ??
-    {publicId:id,id,kind:"minecraft.item",registry:document.registry,names:{}})};
+  if (!Array.isArray(edit.memberResourcePublicIds) || !edit.membersBaseline) throw new Error("Invalid tag member baseline");
+  const known = new Map(document.members.map(item => [item.publicId, item]));
+  return { ...document, maxEditableMembers: edit.maxMembers ?? document.maxEditableMembers,
+    membersBaseline: edit.membersBaseline, members: edit.memberResourcePublicIds.map(id => known.get(id) ??
+      { publicId: id, id, kind: kindFromRegistry(document.registry), registry: document.registry, names: {} }) };
 }
 
 export async function createCatalogTag(payload: CatalogTagMutation, token: string) {
@@ -140,7 +151,12 @@ function normalizeTagDocument(value: unknown): CatalogTagEditorDocument {
     publishedRevisionId: text(source.publishedRevisionId) || undefined,
     reviewStatus: parsePublishedReviewStatus(source.reviewStatus),
     localizations: parseLocalizedContentVersions(source.localizations),
-    members: normalizeResources(source.members),membersBaseline:text(source.membersBaseline),
+    members: normalizeResources(source.members),
+    membersBaseline: text(source.membersBaseline),
+    memberCount: number(source.memberCount) || (Array.isArray(source.members) ? source.members.length : 0),
+    maxEditableMembers: number(source.maxEditableMembers) || undefined,
+    hasMore: source.hasMore === true,
+    nextCursor: text(source.nextCursor),
   };
 }
 
@@ -179,6 +195,7 @@ function normalizeResources(value: unknown): CatalogResourceRef[] {
       iconUrl: text(source.iconUrl) || undefined,
       detailUrl: text(source.detailUrl) || undefined,
       source: record(source.source) as CatalogResourceRef["source"],
+      versionCount: number(source.versionCount),
       versions: normalizeResourceVersions(source.versions),
     };
   }).filter((entry) => entry.publicId && entry.id);

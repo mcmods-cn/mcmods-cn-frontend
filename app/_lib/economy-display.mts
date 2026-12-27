@@ -14,11 +14,11 @@ export function taskProgress(progress: number, target: number) {
 
 // Transactions are append-only and sorted newest first. Compare contiguous
 // rows, not a set of IDs, since identical-looking purchases can be distinct.
-export function prependTransactions<T>(head: T[], previous: T[], identity: (item: T) => string) {
+export function mergeTransactionHead<T>(head: T[], previous: T[], identity: (item: T) => string) {
   const before = previous.map(identity);
   const after = head.map(identity);
   for (let size = Math.min(before.length, after.length); size > 0; size--) {
-    if (after.slice(-size).every((item, i) => item === before[i])) return [...head, ...previous.slice(size)];
+    if (after.slice(-size).every((item, i) => item === before[i])) return { items: [...head, ...previous.slice(size)], overlap: size };
   }
-  return [...head, ...previous];
+  return { items: head, overlap: 0 };
 }

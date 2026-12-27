@@ -1,5 +1,9 @@
 "use client";
 
+import { mergeRecipeAlternatives, nextAlternativeOffset, type RecipeQuery, type RecipeSide } from "../_lib/export-recipe-page.mts";
+import { readFailure, type ReadFailure } from "../_lib/api-error.mts";
+import { ReadError } from "./read-failure";
+import { resourcePath } from "../_lib/navigation";
 import { projectDefinition } from "../_lib/mod-definition.mts";
 
 import Image from "next/image";
@@ -83,7 +87,7 @@ function ModContentResourceDetailSession({
 
   useEffect(() => {
     const controller = new AbortController();
-    loadModContentResource(siteId, resourceId, token, controller.signal)
+    loadModContentResource(siteId, resourceId, token, controller.signal, versionId)
       .then((value) => {
         if (controller.signal.aborted) return;
         setDetail(value);
@@ -93,7 +97,7 @@ function ModContentResourceDetailSession({
         if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
       });
     return () => controller.abort();
-  }, [attempt, capabilityRequestKey, resourceId, siteId, token]);
+  }, [attempt, capabilityRequestKey, resourceId, siteId, token, versionId]);
 
   const versions = detail?.versions ?? [];
   const currentIndex = versionId
@@ -124,7 +128,7 @@ function ModContentResourceDetailSession({
     return (
       <main className="grid min-h-[65vh] place-items-center p-6">
         <div role="status">
-          {error || t("common.loading")}
+          <h1>{error ? t("common.loadFailed") : t("common.loading")}</h1>
           {error ? (
             <button
               className="button-secondary focus-ring ml-3"
@@ -194,7 +198,7 @@ function ModContentResourceDetailSession({
                   ? origin
                   : detail.details.find((item) => item.versionPublicId === version.publicId)?.sectionPublicId;
               const href = new URL(
-                version.detailUrl || `/mods/${encodeURIComponent(siteId)}/resources/${encodeURIComponent(resourceId)}`,
+                resourcePath(version.detailUrl) || `/mods/${encodeURIComponent(siteId)}/resources/${encodeURIComponent(resourceId)}`,
                 "https://local.invalid",
               );
               href.searchParams.set("version", version.publicId);
@@ -455,20 +459,9 @@ function ResourcePresentation({
             )}
           </div>
         )}
-        {entryDetail?.recipes.length ? (
-          <ModRecipeGallery
-            title={t("mods.exportImport.entry.recipes")}
-            recipes={entryDetail.recipes}
-            revisionId={revisionId}
-          />
-        ) : null}
-        {entryDetail?.uses.length ? (
-          <ModRecipeGallery
-            title={t("mods.exportImport.entry.uses")}
-            recipes={entryDetail.uses}
-            revisionId={revisionId}
-          />
-        ) : null}
+        {entryDetail && (["recipes", "uses"] as const).map(side => entryDetail[side].length > 0 &&
+          <RecipePages key={requestKey + side} side={side} initial={entryDetail} revisionId={revisionId}
+            read={(query, signal) => getModExportEntryDetail(revisionId, registry, resourceId, canonicalId, minecraftLocale(locale), token, signal, query)} />)}
       </div>
       <aside className="order-1 lg:sticky lg:top-5 lg:order-2 lg:self-start">
         {imageURL || canShow3D ? (
@@ -603,4 +596,67 @@ function resolveVersionLocalization(values: ModContentLocalization[], locale: st
     if (match) return match;
   }
   return values[0];
+}
+
+type RecipeRequest = { cursors: string[]; offset: number };
+
+function RecipePages({ initial, side, read, revisionId }: {
+  initial: ModExportEntryDetail;
+  side: RecipeSide;
+  read: (query: RecipeQuery, signal: AbortSignal) => Promise<ModExportEntryDetail>;
+  revisionId: string;
+}) {
+  const { t } = useI18n();
+  const [page, setPage] = useState({ data: initial, cursors: [""] });
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<{ request: RecipeRequest; error: ReadFailure }>();
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!active.current) queueMicrotask(() => { if (!active.current) setBusy(false); });
+    return () => { active.current?.abort(); active.current = null; };
+  }, []);
+  const { data, cursors } = page;
+  const rows = data[side];
+  const next = side === "recipes" ? data.recipesNextCursor : data.usesNextCursor;
+  const alternatives = nextAlternativeOffset(rows, data.recipeQuery.alternativeOffset);
+  const title = t(side === "recipes" ? "mods.exportImport.entry.recipes" : "mods.exportImport.entry.uses");
+
+  async function load(request: RecipeRequest) {
+    if (active.current) return;
+    const controller = active.current = new AbortController();
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      const cursor = request.cursors.at(-1) ?? "";
+      const result = await read({
+        ...data.recipeQuery,
+        [side === "recipes" ? "recipesCursor" : "usesCursor"]: cursor,
+        alternativeOffset: request.offset,
+      }, controller.signal);
+      if (controller.signal.aborted) return;
+      const continuation = side === "recipes" ? result.recipesNextCursor : result.usesNextCursor;
+      if (!result[side].length || (continuation && request.cursors.includes(continuation))) throw new Error("Invalid recipe continuation");
+      const items = request.offset ? mergeRecipeAlternatives(rows, result[side], request.offset) : result[side];
+      setPage({ data: { ...result, [side]: items }, cursors: request.cursors });
+    } catch (cause) {
+      if (!controller.signal.aborted) setFailure({ request, error: readFailure(cause) });
+    } finally {
+      if (active.current === controller) { active.current = null; setBusy(false); }
+    }
+  }
+
+  return <div aria-busy={busy}>
+    <ModRecipeGallery title={title} recipes={rows} revisionId={revisionId} />
+    {failure ? <ReadError error={failure.error} retry={() => void load(failure.request)} /> :
+      (alternatives || next || cursors.length > 1) && <nav aria-label={title} className="mt-4 flex flex-wrap items-center gap-3">
+        {alternatives && <button type="button" className="button-secondary" disabled={busy}
+          onClick={() => void load({ cursors, offset: alternatives })}>{t("common.loadAlternatives")}</button>}
+        {cursors.length > 1 && <button type="button" className="button-secondary" disabled={busy}
+          onClick={() => void load({ cursors: cursors.slice(0, -1), offset: 0 })}>{t("common.previous")}</button>}
+        {(next || cursors.length > 1) && <span className="tabular-nums" aria-current="page">{cursors.length}</span>}
+        {next && <button type="button" className="button-secondary" disabled={busy}
+          onClick={() => void load({ cursors: [...cursors, next], offset: 0 })}>{t("common.next")}</button>}
+        {busy && <span role="status">{t("common.loading")}</span>}
+      </nav>}
+  </div>;
 }

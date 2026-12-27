@@ -58,7 +58,10 @@ export type SkinServiceInfo = {
   name?: string;
   yggdrasilApiRoot?: string;
   profileLimit?: number;
+  textureUploadSupported?: boolean;
   textureUploadEnabled?: boolean;
+  maxUploadBytes?: number;
+  maxPixels?: number;
   registrationEnabled?: boolean;
   launcher?: {
     enabled?: boolean;
@@ -123,8 +126,8 @@ export type SavePlayerProfileInput = {
 
 type ItemsResponse<T> = { items: T[] } | T[];
 
-export function loadSkinService(token?: string) {
-  return apiRequest<SkinServiceInfo>("/api/v1/skin-service", {}, token);
+export function loadSkinService(token?: string, signal?: AbortSignal) {
+  return apiRequest<SkinServiceInfo>("/api/v1/skin-service", { signal }, token);
 }
 
 export function loadSkins(query: SkinQuery, token?: string, signal?: AbortSignal) {
@@ -162,13 +165,13 @@ export function deleteSkin(publicId: string, token: string) {
   return apiRequest<{ deleted?: boolean }>(`/api/v1/skins/${encodeURIComponent(publicId)}`, { method: "DELETE" }, token);
 }
 
-export function loadWardrobe(token: string, query: SkinWardrobeQuery = {}) {
+export function loadWardrobe(token: string, query: SkinWardrobeQuery = {}, signal?: AbortSignal) {
   const params = new URLSearchParams();
   if (query.kind) params.set("kind", query.kind);
   if (query.model) params.set("model", query.model);
   params.set("limit", String(query.limit ?? 100));
   if (query.cursor) params.set("cursor", query.cursor);
-  return apiRequest<SkinWardrobePage>(`/api/v1/users/me/skin-wardrobe?${params}`, {}, token);
+  return apiRequest<SkinWardrobePage>(`/api/v1/users/me/skin-wardrobe?${params}`, { signal }, token);
 }
 
 export function addToWardrobe(publicId: string, token: string) {
@@ -233,8 +236,8 @@ export function deleteLauncherCredential(token: string) {
   return apiRequest<{ enabled?: boolean }>("/api/v1/users/me/launcher-credential", { method: "DELETE" }, token);
 }
 
-export async function loadLauncherSessions(token: string) {
-  const response = await apiRequest<ItemsResponse<LauncherSession>>("/api/v1/users/me/launcher-sessions", {}, token);
+export async function loadLauncherSessions(token: string, signal?: AbortSignal) {
+  const response = await apiRequest<ItemsResponse<LauncherSession>>("/api/v1/users/me/launcher-sessions", { signal }, token);
   return normalizeItems(response);
 }
 

@@ -137,7 +137,7 @@ function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady,
   } = controls;
 
   const filters = useMemo(() => parseFilters(new URLSearchParams(paramsKey), preferences, isModpack), [isModpack, paramsKey, preferences]);
-  const { data, loading, message, retry } = useProjectCatalogPage<BackendModList | BackendModpackList>({
+  const { data, loading, message, retry, delay } = useProjectCatalogPage<BackendModList | BackendModpackList>({
     endpoint: isModpack ? "/api/v1/modpacks" : "/api/v1/mods",
     paramsKey, filters, ready: sessionReady && preferencesReady, token, replaceParams, fallback: t("mods.empty.description"),
   });
@@ -239,7 +239,7 @@ function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady,
 
             {loading ? <div role="status" className="surface mt-4 p-8 text-center text-sm text-[var(--muted)]">{t("common.loading")}</div> : null}
             {message && <div className="surface mt-4 flex items-center justify-between gap-3 p-4 text-[var(--danger)]" role="alert">
-              <p>{message}</p><IconButton icon="refresh" label={t("common.refresh")} onClick={retry} />
+              <p>{message}</p><IconButton icon="refresh" label={t("common.refresh")} disabled={!!delay} onClick={retry} />
             </div>}
             {favorites.notice}
             {!loading && !message && visibleMods.length > 0 ? (

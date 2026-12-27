@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { collectWindows } from "../_lib/collection-pages.mts";
 import { IconButton } from "./ui/icon-button";
 import { ServerAddress } from "./server-address";
 import Link from "next/link";
@@ -63,8 +64,13 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
   const loadMods = useCallback(async (signal: AbortSignal) => {
     const current = await readDetail(signal);
     if (current.id !== serverId || current.reviewStatus !== "approved") throw new Error(t("servers.detail.loadFailed"));
-    return current.mods;
-  }, [readDetail, serverId, t]);
+    return collectWindows(current, page => page.mods, page => page.modPage, async (offset, limit) => {
+      const next = await apiRequest<ServerDetailRecord>("/api/v1/servers/" + encodeURIComponent(serverId)
+        + "?modOffset=" + offset + "&modLimit=" + limit, { signal }, token);
+      if (next.id !== serverId || next.reviewStatus !== "approved" || next.profileVersion !== current.profileVersion) throw new Error(t("servers.detail.loadFailed"));
+      return next;
+    }, signal);
+  }, [readDetail, serverId, t, token]);
   const { state, retry } = useProjectDetailQuery(auth, serverId, load);
   const published = state.status === "ready" && state.data.reviewStatus === "approved";
 
@@ -90,6 +96,7 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
   const record = state.data;
   const canEdit = Boolean(token && record.canEdit);
   const modCount = "modCount" in record ? record.modCount : record.mods.length;
+  const moreMods = "modCount" in record ? record.moreMods : record.modPage?.hasMore;
 
   return (
     <main className="min-h-screen bg-[var(--background)] [overflow-wrap:anywhere]">
@@ -153,7 +160,7 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
                   <p className="mt-1 text-sm text-[var(--muted)]">{t(record.modListComplete ? "servers.detail.modListComplete" : "servers.detail.modListInferred")}</p>
                 </div>
               </div>
-              {record.mods.length ? <ProjectModList mods={record.mods} total={modCount} loadAll={loadMods} searchText={serverModText}>
+              {record.mods.length ? <ProjectModList mods={record.mods} total={modCount} hasMore={moreMods} loadAll={loadMods} searchText={serverModText}>
                 {mod => {
                   const content = (
                     <>

@@ -4,7 +4,7 @@ import { durationLabel } from "../_lib/localized-units.mts";
 import Link from "next/link";
 import { useCursorCollection } from "./use-cursor-collection";
 import { SectionStatus } from "./section-status";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { deleteUserDraft, draftResumeURL, loadUserDrafts, type UserDraftList, type UserDraftCategory, type UserDraftSummary } from "../_lib/draft-api";
 import { draftProjectURL } from "../_lib/draft-project-link.mts";
 import { useI18n } from "../_lib/i18n-provider";
@@ -32,7 +32,9 @@ export function UserDraftsPanel({ token }: { token: string }) {
 
 function DraftGroup({ token, category }: { token: string; category: UserDraftCategory }) {
   const { locale, t } = useI18n();
-  const [message, setMessage] = useState("");
+  const pending = useRef(new Set<string>());
+  const [busy, setBusy] = useState(new Set<string>());
+  const [failed, setFailed] = useState(new Set<string>());
   const [removed, setRemoved] = useState(new Set<string>());
   const { page, refresh, loading, error, loadingMore, loadMore } = useCursorCollection<UserDraftSummary, UserDraftList>({
     scope: JSON.stringify([token, category]),
@@ -45,12 +47,18 @@ function DraftGroup({ token, category }: { token: string; category: UserDraftCat
   const retentionSeconds = page?.retentionSeconds ?? 0;
 
   async function removeDraft(draft: UserDraftSummary) {
-    if (!window.confirm(t("drafts.deleteConfirm", { title: draft.title || t("drafts.untitled") }))) return;
+    if (pending.current.has(draft.id) || !window.confirm(t("drafts.deleteConfirm", { title: draft.title || t("drafts.untitled") }))) return;
+    pending.current.add(draft.id);
+    setBusy(new Set(pending.current));
+    setFailed(previous => { const next = new Set(previous); next.delete(draft.id); return next; });
     try {
       await deleteUserDraft(draft.id, token);
       setRemoved(current => new Set(current).add(draft.id));
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : t("drafts.deleteFailed"));
+    } catch {
+      setFailed(previous => new Set(previous).add(draft.id));
+    } finally {
+      pending.current.delete(draft.id);
+      setBusy(new Set(pending.current));
     }
   }
 
@@ -62,7 +70,6 @@ function DraftGroup({ token, category }: { token: string; category: UserDraftCat
       </div>
       <button className="button-secondary focus-ring" disabled={loading} type="button" onClick={() => void refresh()}>{t("user.refresh")}</button>
     </div>
-    {message ? <p className="mt-4 rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]">{message}</p> : null}
     <SectionStatus loading={loading} error={error} retry={page ? loadMore : refresh} />
     {page && (projects.length ? (
       <div className="mt-5 space-y-4">
@@ -90,12 +97,13 @@ function DraftGroup({ token, category }: { token: string; category: UserDraftCat
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 sm:justify-end">
-                {draft.status === "draft" ? (
+                {draft.status === "draft" && draftResumeURL(draft) ? (
                   <Link className="button-primary focus-ring" href={draftResumeURL(draft)}>{t("drafts.continueEditing")}</Link>
-                ) : draft.targetUrl ? (
+                ) : draftProjectURL(draft) ? (
                   <Link className="button-secondary focus-ring" href={draftProjectURL(draft)}>{t("drafts.viewProject")}</Link>
                 ) : null}
-                <button className="focus-ring rounded-md px-3 py-2 text-sm font-bold text-[var(--red)]" type="button" onClick={() => void removeDraft(draft)}>{t("common.delete")}</button>
+                {failed.has(draft.id) && <p role="alert" className="text-sm text-[var(--danger)]">{t("drafts.deleteFailed")}</p>}
+                <button disabled={busy.has(draft.id)} aria-busy={busy.has(draft.id)} className="focus-ring rounded-md px-3 py-2 text-sm font-bold text-[var(--red)]" type="button" onClick={() => void removeDraft(draft)}>{t("common.delete")}</button>
               </div>
             </li>)}
           </ol>

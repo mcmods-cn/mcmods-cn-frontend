@@ -30,6 +30,7 @@ export type OSSFileRecord = {
   url?: string;
   accessUrl?: string;
   storageUrl?: string;
+  coverDisposition?: "bound" | "staged";
   blueprintId?: string;
   blueprint?: { id: string; status: string; jobId?: string; disposition?: "new" | "owned" | "public"; canEdit?: boolean; nextAction?: "edit" | "resume" | "view" };
   locked?: boolean;
@@ -51,8 +52,11 @@ export type OSSDirectUploadTicket = {
   sizeBytes: number;
   sha256: string;
   expiresAt?: string;
+  maxInputBytes?: number;
+  maxOutputBytes?: number;
   uploadRequired?: boolean;
   file?: OSSFileRecord;
+  coverDisposition?: "bound" | "staged";
   blueprintId?: string;
   blueprint?: { id: string; status: string; jobId?: string; disposition?: "new" | "owned" | "public"; canEdit?: boolean; nextAction?: "edit" | "resume" | "view" };
   multipart?: {
@@ -198,7 +202,7 @@ export async function uploadBoundFile(file: File, token: string, options: BoundU
         throw error;
       }
     }
-    saveReceipt(key, JSON.stringify(ossUploadCompletionPayload(ticket)));
+    saveReceipt(key, JSON.stringify({ ...ossUploadCompletionPayload(ticket), maxOutputBytes: ticket.maxOutputBytes }));
   }
   const receipt = pendingReceipts.get(key);
   options.onReceipt?.(() => {
@@ -210,13 +214,14 @@ export async function uploadBoundFile(file: File, token: string, options: BoundU
       write => withVerifiedSession(token, session, async () => {
         const result = await write();
         if (!result?.id) throw new Error("Missing upload receipt");
-        options.onRegistered?.(result);
-        return result;
+        const verified = normalizeUploadResult(result, ticket);
+        options.onRegistered?.(verified);
+        return verified;
       }, signal));
     saveReceipt(key);
-    return normalizeUploadResult(record, ticket);
+    return record;
   } catch (error) {
-    if (error instanceof ApiError && [400, 404, 409, 410, 422].includes(error.status)) saveReceipt(key);
+    if (error instanceof ApiError && error.code !== "OSS_PREPARING" && [400, 404, 409, 410, 422].includes(error.status)) saveReceipt(key);
     throw error;
   }
 }
@@ -246,6 +251,9 @@ export async function putFileToOSS(
   options: OSSPutOptions = {},
 ) {
   if (options.signal?.aborted) throw new DOMException("OSS upload aborted", "AbortError");
+  if (ticket.maxInputBytes !== undefined && (!Number.isSafeInteger(ticket.maxInputBytes) || file.size > ticket.maxInputBytes)) {
+    throw new ApiError("Upload exceeds ticket budget", 413, "OSS_RASTER_LIMIT");
+  }
   if (ticket.sizeBytes !== undefined && ticket.sizeBytes !== file.size) throw new Error("Upload size mismatch");
   if (ticket.multipart) {
     await putMultipartFileToOSS(ticket, file, onProgress, options);
@@ -296,10 +304,10 @@ export async function completeOSSUpload<T = OSSFileRecord>(
       signal?.throwIfAborted();
       const temporary = error instanceof TypeError || error instanceof ApiError
         && !["OSS_UPLOAD_READ_DENIED", "OSS_STORAGE_DISABLED", "OSS_STORAGE_UNAVAILABLE"].includes(error.code)
-        && error.retryAfter <= 60 && [408, 429, 500, 502, 503, 504].includes(error.status);
+        && error.retryAfter <= 60 && (error.code === "OSS_PREPARING" || [408, 429, 500, 502, 503, 504].includes(error.status));
       if (attempt >= 2 || !temporary) throw error;
       const delay = (error instanceof ApiError && error.retryAfter * 1000) || 500 * 2 ** attempt;
-      await uploadRetryDelay(error instanceof ApiError && error.code === "OSS_READ_RETRY" ? Math.max(1000, delay) : delay, signal);
+      await uploadRetryDelay(error instanceof ApiError && error.code === "OSS_PREPARING" ? Math.max(2000, delay) : error instanceof ApiError && error.code === "OSS_READ_RETRY" ? Math.max(1000, delay) : delay, signal);
     }
   }
 }
@@ -516,13 +524,18 @@ function uploadRetryDelay(milliseconds: number, signal?: AbortSignal) {
 }
 
 function normalizeUploadResult(record: OSSFileRecord, ticket: OSSDirectUploadTicket) {
+  if (ticket.maxOutputBytes !== undefined && (!Number.isSafeInteger(ticket.maxOutputBytes) || record.sizeBytes > ticket.maxOutputBytes)) {
+    throw new ApiError("Receipt exceeds ticket budget", 413, "OSS_RASTER_LIMIT");
+  }
+  const coverDisposition = record.coverDisposition ?? ticket.coverDisposition;
   return {
     ...record,
+    coverDisposition,
     // Only a reuse receipt describes the final object at the top level.
     // A normal presign points to staging, which conversion can consume.
     accessUrl: record.accessUrl || record.url || (ticket.uploadRequired === false ? ticket.accessUrl : undefined),
     storageUrl: record.storageUrl || (ticket.uploadRequired === false ? ticket.storageUrl : undefined),
-    blueprintId: record.blueprintId || ticket.blueprintId || record.blueprint?.id || ticket.blueprint?.id,
+    blueprintId: coverDisposition === "staged" ? undefined : record.blueprintId || ticket.blueprintId || record.blueprint?.id || ticket.blueprint?.id,
     blueprint: record.blueprint || ticket.blueprint,
   };
 }

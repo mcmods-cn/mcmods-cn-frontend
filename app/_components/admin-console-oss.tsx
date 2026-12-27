@@ -597,9 +597,9 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
     const session = captureAuthenticatedSession(token);
     reviewLock.current = true; setReviewing(true); setReviewReceipt(undefined); setMessage("");
     try {
-      const receipt = await withVerifiedSession(token, session, () =>
+      const receipt = await withVerifiedSession(token, session, (_, signal) =>
         apiRequest<{ id: string; scanStatus: string; status: string }>("/api/v1/admin/oss/files/" + encodeURIComponent(file.id) + "/scan",
-          { method: "PATCH", signal: session.signal, body: JSON.stringify({ status, note }) }, token));
+          { method: "PATCH", signal, body: JSON.stringify({ status, note, expectedStoredSha256: file.storedSha256 || undefined }) }, token));
       if (receipt.id !== file.id || receipt.scanStatus !== status) throw new Error(t("common.loadFailed"));
       setTickets({}); setMessage(receipt.id + " · " + receipt.scanStatus);
       setFiles(current => current.map(item => item.id === receipt.id ? { ...item, ...receipt } : item));
@@ -612,7 +612,14 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
       if (!updated) throw new Error(t("common.loadFailed"));
       setFiles(current => current.map(item => item.id === updated.id ? updated : item));
       setReviewReceipt({ ...receipt, previousStatus: file.scanStatus, note, currentStatus: updated.scanStatus, updatedAt: updated.updatedAt });
-    } catch (error) { setMessage(current => [current, cleanOSSError(error, t)].filter(Boolean).join(" · ")); }
+    } catch (error) {
+      if (!session.isCurrent()) return;
+      if (error instanceof ApiError && error.status === 409) {
+        setTickets({});
+        await load();
+      }
+      setMessage(current => [current, cleanOSSError(error, t)].filter(Boolean).join(" · "));
+    }
     finally { reviewLock.current = false; setReviewing(false); }
   }
 
@@ -659,7 +666,7 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
                   {file.converted ? <div className="mt-1 text-xs text-[var(--muted)]">{t("admin.oss.sourceFile")}: {file.sourceOriginalName}</div> : null}
                   <div className="font-mono text-xs text-[var(--muted)]">ID: {file.id}</div>
                   <div className="max-w-xl wrap-anywhere font-mono text-xs text-[var(--muted)]">{file.objectKey}</div>
-                  {file.sha256 ? <div className="max-w-xl wrap-anywhere font-mono text-xs text-[var(--muted)]">SHA-256: {file.sha256}</div> : null}
+                  {(file.storedSha256 || file.sha256) && <div className="max-w-xl wrap-anywhere font-mono text-xs text-[var(--muted)]">SHA-256 {file.storedSha256 || file.sha256}</div>}
                 </td>
                 <td className="border-b border-[var(--line)] py-2">{file.category}</td>
                 <td className="border-b border-[var(--line)] py-2">

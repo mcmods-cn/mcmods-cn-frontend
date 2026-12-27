@@ -1,5 +1,6 @@
 "use client";
 
+import { scheduleVisible } from "../_lib/job-polling.mts";
 import { IconButton, IconLink } from "./ui/icon-button";
 import Image from "next/image";
 import { useLibraryReturn } from "./use-library-location";
@@ -39,6 +40,9 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
   const [record, setRecord] = useState<BlueprintDetailRecord | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [materialBusy, setMaterialBusy] = useState(false);
+  const materialRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => materialRequest.current?.abort(), [publicId, locale, token]);
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [favoriteOpen, setFavoriteOpen] = useState(false);
   const favorites = useFavoriteStatus("blueprint", [publicId]);
@@ -87,10 +91,15 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
     return () => { cancelled = true; cancelLoad(); };
   }, [cancelLoad, load, ready]);
   useEffect(() => {
-    if (!processing) return;
-    const timer = window.setInterval(() => void load(true), 3000);
-    return () => window.clearInterval(timer);
-  }, [load, processing]);
+    if (!processing || notFound) return;
+    let stopped = false;
+    let cancel = scheduleVisible(refresh, 3000);
+    async function refresh() {
+      await load(true);
+      if (!stopped) cancel = scheduleVisible(refresh, 3000);
+    }
+    return () => { stopped = true; cancel(); };
+  }, [load, notFound, processing]);
 
   const availableFormats = useMemo(() => new Set(record?.variants.filter((item) => item.status === "ready").map((item) => normalizeBlueprintFormat(item.format)) ?? []), [record?.variants]);
 
@@ -115,9 +124,36 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
     finally { downloading.current.delete(variantId); }
   }
 
-  function exportMaterialsCSV() {
+  async function showMaterials(csv = false) {
+    if (!record || materialBusy) return;
+    const controller = materialRequest.current = new AbortController();
+    setMaterialBusy(true);
+    try {
+      let page = record;
+      const materials = [...record.materials];
+      while (page.materialsHasMore) {
+        controller.signal.throwIfAborted();
+        const offset = materials.length;
+        if (!page.materials.length || offset > 8192) throw new Error();
+        const query = new URLSearchParams({ locale: minecraftLocale(locale), materialLimit: String(page.materialLimit || 50), materialOffset: String(offset) });
+        page = await apiRequest<BlueprintDetailRecord>("/api/v1/blueprints/" + encodeURIComponent(publicId) + "?" + query, { signal: controller.signal }, token);
+        if (page.materialOffset !== offset || page.publishedRevisionId !== record.publishedRevisionId) throw new Error();
+        materials.push(...page.materials);
+      }
+      if (controller.signal.aborted) return;
+      setRecord(current => current === record ? { ...current, materials, materialsHasMore: false } : current);
+      if (csv) exportMaterialsCSV(materials);
+      else setMaterialsOpen(true);
+    } catch {
+      if (!controller.signal.aborted) notifySite(t("common.loadFailed"), t("blueprints.materials"), "danger");
+    } finally {
+      if (materialRequest.current === controller) { setMaterialBusy(false); materialRequest.current = null; }
+    }
+  }
+
+  function exportMaterialsCSV(materials: BlueprintDetailRecord["materials"]) {
     if (!record) return;
-    const rows = [[t("blueprints.materialName"), t("blueprints.materialId"), t("blueprints.materialCount")], ...record.materials.map((item) => [item.name || item.blockId, item.blockId, String(item.count)])];
+    const rows = [[t("blueprints.materialName"), t("blueprints.materialId"), t("blueprints.materialCount")], ...materials.map((item) => [item.name || item.blockId, item.blockId, String(item.count)])];
     const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
@@ -140,7 +176,7 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
 
     {record.renderAvailable ? <BlueprintViewer publicId={publicId} record={record} token={token} /> : null}
 
-    <div className="mx-auto grid max-w-7xl gap-10 px-4 py-10 lg:grid-cols-[minmax(0,1fr)_360px]"><div className="min-w-0"><section><h2 className="text-2xl font-black">{t("blueprints.introduction")}</h2><div className="mt-4 border-t border-[var(--line)] pt-5"><MarkdownRenderer markdown={record.description} emptyText={t("blueprints.noIntroduction")} /></div></section><section className="mt-10"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-black">{t("blueprints.materials")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materials.length })}</p></div><button className="button-secondary focus-ring" type="button" onClick={exportMaterialsCSV}>{t("blueprints.exportCSV")}</button></div><MaterialList items={visibleMaterials} />{record.materials.length > visibleMaterials.length ? <button className="button-secondary focus-ring mt-4 w-full" type="button" onClick={() => setMaterialsOpen(true)}>{t("blueprints.showAllMaterials", { count: record.materials.length })}</button> : null}</section></div>
+    <div className="mx-auto grid max-w-7xl gap-10 px-4 py-10 lg:grid-cols-[minmax(0,1fr)_360px]"><div className="min-w-0"><section><h2 className="text-2xl font-black">{t("blueprints.introduction")}</h2><div className="mt-4 border-t border-[var(--line)] pt-5"><MarkdownRenderer markdown={record.description} emptyText={t("blueprints.noIntroduction")} /></div></section><section className="mt-10"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-black">{t("blueprints.materials")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materialCount ?? record.materials.length })}</p></div><button className="button-secondary focus-ring" type="button" disabled={materialBusy} onClick={() => void showMaterials(true)}>{t("blueprints.exportCSV")}</button></div><MaterialList items={visibleMaterials} />{(record.materialsHasMore || record.materials.length > visibleMaterials.length) ? <button className="button-secondary focus-ring mt-4 w-full" type="button" disabled={materialBusy} onClick={() => void showMaterials()}>{t("blueprints.showAllMaterials", { count: record.materialCount ?? record.materials.length })}</button> : null}</section></div>
       <aside className="space-y-8">
         <section>
           <h2 className="text-xl font-black">{t("blueprints.downloadFormats")}</h2>
@@ -157,7 +193,7 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
       </aside></div>
     <div className="mx-auto max-w-7xl px-4 pb-10"><div className="mb-4"><ProjectFollowButton publicId={publicId} /></div><CommentSection targetKey={publicId} targetType="blueprint" /></div>
 
-    {materialsOpen ? <PickerDialog layout="form" aria-label={t("blueprints.materials")} className="max-w-5xl" onDismiss={() => setMaterialsOpen(false)}><header className="flex items-center justify-between gap-3 border-b border-[var(--line)] p-4"><div><h2 className="text-xl font-black">{t("blueprints.materials")}</h2><p className="text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materials.length })}</p></div><IconButton icon="close" label={t("common.close")} onClick={() => setMaterialsOpen(false)} /></header><div className="min-h-0 overflow-y-auto p-4"><MaterialList items={record.materials} /></div></PickerDialog> : null}
+    {materialsOpen ? <PickerDialog layout="form" aria-label={t("blueprints.materials")} className="max-w-5xl" onDismiss={() => setMaterialsOpen(false)}><header className="flex items-center justify-between gap-3 border-b border-[var(--line)] p-4"><div><h2 className="text-xl font-black">{t("blueprints.materials")}</h2><p className="text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materialCount ?? record.materials.length })}</p></div><IconButton icon="close" label={t("common.close")} onClick={() => setMaterialsOpen(false)} /></header><div className="min-h-0 overflow-y-auto p-4"><MaterialList items={record.materials} /></div></PickerDialog> : null}
     {favoriteOpen && token ? <FavoritePickerModal entityType="blueprint" entityPublicId={publicId} title={record.title} token={token} onClose={() => setFavoriteOpen(false)} onSaved={(selected) => { favorites.commit(publicId, selected); setFavoriteOpen(false); notifySite(t(selected ? "mods.notices.favorited" : "mods.notices.unfavorited"), t("blueprints.title"), "success"); }} /> : null}
   </main>;
 }
@@ -204,21 +240,21 @@ function ConversionAction({ actor, publicId, token, format, available, enabled, 
     if (!job) return;
     let cancelled = false;
     let delay = 1500;
-    let timer: number;
+    let cancel: () => void;
     async function poll() {
       await load(true);
       delay = Math.min(delay * 2, 15000);
-      if (!cancelled) timer = window.setTimeout(poll, delay);
+      if (!cancelled) cancel = scheduleVisible(poll, delay);
     }
-    timer = window.setTimeout(poll, delay);
+    cancel = scheduleVisible(poll, delay);
     const timeout = window.setTimeout(() => {
       cancelled = true;
-      clearTimeout(timer);
+      cancel();
       setMessage(t("interaction.checkConversion", { id: job.jobId }));
       setJob(null);
       try { localStorage.removeItem(key); } catch { /* Optional persistence. */ }
     }, Math.max(0, job.started + 180000 - Date.now()));
-    return () => { cancelled = true; clearTimeout(timer); clearTimeout(timeout); };
+    return () => { cancelled = true; cancel(); clearTimeout(timeout); };
   }, [available, job, key, load, t]);
 
   function track(jobId: string) {

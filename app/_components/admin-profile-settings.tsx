@@ -1,13 +1,14 @@
 "use client";
 import { useAdminDirty } from "./admin-navigation";
 import { useState } from "react";
-import { apiRequest } from "../_lib/api";
+import { ApiError, apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
 import { PanelShell, cleanError, notifyAdminNotice } from "./admin-console-shared";
 
-export function ProfileSettingsPanel({ initialConfig, token }: { initialConfig: { signatureMaxBytes: number }; token: string }) {
+export function ProfileSettingsPanel({ initialConfig, token }: { initialConfig: { signatureMaxBytes: number; revision?: number }; token: string }) {
   const { t } = useI18n();
   const [signatureMaxBytes, setSignatureMaxBytes] = useState(initialConfig.signatureMaxBytes || 256);
+  const [revision, setRevision] = useState(initialConfig.revision ?? 0);
   const [baseline, setBaseline] = useState(signatureMaxBytes);
   useAdminDirty(signatureMaxBytes !== baseline);
   const [saving, setSaving] = useState(false);
@@ -15,16 +16,24 @@ export function ProfileSettingsPanel({ initialConfig, token }: { initialConfig: 
   async function save() {
     setSaving(true);
     try {
-      const result = await apiRequest<{ signatureMaxBytes: number }>(
+      const result = await apiRequest<{ signatureMaxBytes: number; revision?: number }>(
         "/api/v1/admin/config/profile",
-        { method: "PUT", body: JSON.stringify({ signatureMaxBytes }) },
+        { method: "PUT", body: JSON.stringify({ signatureMaxBytes, expectedRevision: revision }) },
         token,
       );
       setSignatureMaxBytes(result.signatureMaxBytes);
+      setRevision(result.revision ?? 0);
       setBaseline(result.signatureMaxBytes);
       notifyAdminNotice(t("admin.profileSettings.saved"));
     } catch (error) {
-      notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
+      const current = error instanceof ApiError && error.code === "SETTINGS_CHANGED"
+        ? (error.details as { current?: typeof initialConfig })?.current : undefined;
+      if (current && Number.isSafeInteger(current.revision)) {
+        setRevision(current.revision!);
+        setBaseline(current.signatureMaxBytes);
+        if (signatureMaxBytes === baseline) setSignatureMaxBytes(current.signatureMaxBytes);
+      }
+      notifyAdminNotice(current ? t("admin.ai.configConflict") : cleanError(error), t("admin.noticeTitle"), "danger");
     } finally {
       setSaving(false);
     }

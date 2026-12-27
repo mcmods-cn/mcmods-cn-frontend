@@ -1,6 +1,9 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { ApiError } from "../_lib/api-error.mts";
+import { readFailure, type ReadFailure } from "../_lib/api-error.mts";
+import { ReadError } from "./read-failure";
 import { CatalogResultCount, CatalogSearch } from "./catalog-list-ui";
 import { Select } from "./ui/controls";
 import { IconButton } from "./ui/icon-button";
@@ -51,7 +54,8 @@ export function ServerCatalog() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ReadFailure>();
+  const checkpoint = useRef<{ scope: string; data: NonNullable<typeof result> } | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const requestGeneration = useRef(0);
   const requestedPageSize = Number(searchParams.get("size"));
@@ -81,21 +85,23 @@ export function ServerCatalog() {
       if (!cancelled) {
         setLoading(true);
         setLoadingMore(false);
-        setError("");
+        setError(undefined);
       }
     });
     const params = new URLSearchParams(paramsKey);
     restoreServerPages(params, cursor => loadServerCursorPage<ServerCatalogItem>(
       (path, signal) => apiRequest<ServerCatalogResponse>(path, { signal }, token),
       params, { sort, order: sortDirection, limit: pageSize }, cursor, controller.signal,
-    ), controller.signal)
-      .then((response) => {
-        if (!cancelled && requestGeneration.current === generation) { setLoadedScope(scope); setResult(response); }
-      })
-      .catch((reason) => {
+    ), controller.signal, data => {
+      if (cancelled || requestGeneration.current !== generation) return;
+      checkpoint.current = { scope, data };
+      setLoadedScope(scope);
+      setResult(data);
+    }, checkpoint.current?.scope === scope ? checkpoint.current.data : undefined)
+      .catch(reason => {
         if (!cancelled && requestGeneration.current === generation) {
-          setResult(null);
-          setError(reason instanceof Error ? reason.message : t("servers.loadFailed"));
+          if (reason instanceof ApiError && reason.status === 400) checkpoint.current = null;
+          setError(readFailure(reason));
         }
       })
       .finally(() => {
@@ -107,7 +113,7 @@ export function ServerCatalog() {
       moreRequest.current?.abort();
       moreRequest.current = null;
     };
-  }, [attempt, pageSize, paramsKey, ready, scope, sort, sortDirection, t, token]);
+  }, [attempt, pageSize, paramsKey, ready, scope, sort, sortDirection, token]);
 
   const focus = searchParams.get("focus");
   const restored = useRef("");
@@ -145,7 +151,7 @@ export function ServerCatalog() {
     moreRequest.current = controller;
     const generation = requestGeneration.current;
     setLoadingMore(true);
-    setError("");
+    setError(undefined);
     try {
       const response = await loadServerCursorPage<ServerCatalogItem>(
         (path, signal) => apiRequest<ServerCatalogResponse>(path, { signal }, token),
@@ -162,7 +168,7 @@ export function ServerCatalog() {
       } : { ...response, loadedPages: 1 });
     } catch (reason) {
       if (!controller.signal.aborted && requestGeneration.current === generation) {
-        setError(reason instanceof Error ? reason.message : t("servers.loadFailed"));
+        setError(readFailure(reason));
       }
     } finally {
       if (moreRequest.current === controller) { moreRequest.current = null; setLoadingMore(false); }
@@ -239,10 +245,13 @@ export function ServerCatalog() {
             </div>
 
             {error ? <div className="surface mt-4 grid gap-2 p-4" role="alert">
-              <p>{error}</p>{!activeResult && <button className="button-secondary focus-ring w-fit" type="button" disabled={loading} onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button>}
+              <ReadError error={error} retry={() => {
+                if (activeResult && activeResult.loadedPages >= Number(searchParams.get("pages") || 1)) void loadMore();
+                else setAttempt(value => value + 1);
+              }} />
             </div> : null}
-            {loading ? <div className="mt-4"><ServerListSkeleton /></div> : null}
-            {!loading && activeResult?.items.length ? (
+            {loading && !activeResult ? <div className="mt-4"><ServerListSkeleton /></div> : null}
+            {activeResult?.items.length ? (
               <div className="mt-4 grid gap-4">
                 {activeResult.items.map((server) => <ServerCard key={server.id} server={server} versions={parseCatalogValues(searchParams.get("version"))} from={serverReturnQuery(paramsKey, activeResult.loadedPages)} />)}
               </div>
@@ -255,7 +264,7 @@ export function ServerCatalog() {
                 onClear={clearFilters}
               />
             ) : null}
-            {result?.nextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={loadedScope !== scope || loading || loadingMore} type="button" onClick={() => void loadMore()}>
+            {!error && activeResult?.nextCursor ? <button className="button-secondary focus-ring mt-5 w-full" disabled={loadedScope !== scope || loading || loadingMore} type="button" onClick={() => void loadMore()}>
               {loadingMore ? t("common.loading") : t("servers.loadMore")}
             </button> : null}
           </section>
@@ -377,7 +386,7 @@ function ServerCard({ server, versions, from }: { server: ServerCatalogItem; ver
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="min-w-0 font-bold group-hover:text-[var(--accent)]"><Link prefetch={false} className="focus-ring after:absolute after:inset-0" href={`/servers/${encodeURIComponent(server.id)}${from ? "?from=" + encodeURIComponent(from) : ""}`}>{server.name}</Link></h3>
           <span className={`rounded-full px-2 py-0.5 text-xs font-black ${server.online ? "bg-[var(--success-soft)] text-[var(--success)]" : "bg-[var(--panel-subtle)] text-[var(--muted)]"}`}>
-            {t(server.online ? "servers.online" : "servers.offline")}
+            {t(server.online == null ? "common.unknownValue" : server.online ? "servers.online" : "servers.offline")}
           </span>
           {server.modded ? <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-black text-[var(--accent)]">{server.loader || t("servers.modded")}</span> : null}
         </div>
@@ -389,7 +398,7 @@ function ServerCard({ server, versions, from }: { server: ServerCatalogItem; ver
         </div>
       </div>
       <div className="grid grid-cols-2 gap-4 text-center tabular-nums sm:grid-cols-1 sm:text-right">
-        <span><strong className="block text-lg">{server.online ? `${server.playersOnline}/${server.playersMax}` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.players")}</small></span>
+        <span><strong className="block text-lg">{server.online ? `${server.playersOnline ?? "?"}/${server.playersMax ?? "?"}` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.players")}</small></span>
         <span><strong className={`block text-lg ${latencyClass(server.latencyMs)}`}>{typeof server.latencyMs === "number" ? `${server.latencyMs} ms` : "—"}</strong><small className="text-[var(--muted)]">{t("servers.latency")}</small></span>
       </div>
     </article>

@@ -9,13 +9,14 @@ import { LoginPixelScene } from "./login-pixel-scene";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AuthResult, canAccessAdmin, clearAuth, hasUnconfirmedLogout, saveAuth } from "../_lib/auth";
+import { AuthResult, canAccessAdmin, clearAuth, hasUnconfirmedLogout, reconcileAuthentication, saveAuth } from "../_lib/auth";
 import { ApiError, apiErrorMessage } from "../_lib/api-error.mts";
 import { API_BASE_URL, apiRequest } from "../_lib/api";
 import { runAuthenticationMutation } from "../_lib/authentication-mutation.mts";
 import { oauthProviders, oauthProviderStartPath } from "../_lib/oauth-navigation.mts";
 import { supportedLocales, useI18n } from "../_lib/i18n-provider";
 import { normalizeInternalPath } from "../_lib/navigation";
+import { retryAt, useDeadline } from "../_lib/use-deadline";
 import { usernameValidationKey } from "../_lib/username-validation";
 import { MinecraftLanguagePicker } from "./minecraft-language-picker";
 import { useSiteBrand } from "./site-brand-provider";
@@ -60,7 +61,8 @@ function LoginForm() {
   const brand = useSiteBrand();
   const mode = searchParams.get("mode") === "register" ? "register" : "login";
   const loginMethod = mode === "login" && searchParams.get("method") === "emailCode" ? "emailCode" : "password";
-  const view = mode === "register" ? mode : loginMethod;
+  const nextPath = searchParams.getAll("next").length === 1 ? normalizeInternalPath(searchParams.get("next")) : "";
+  const view = (mode === "register" ? mode : loginMethod) + ":" + nextPath;
   const [previousView, setPreviousView] = useState(view);
   const [account, setAccount] = useState("");
   const [username, setUsername] = useState("");
@@ -77,9 +79,18 @@ function LoginForm() {
   const preferredContentLanguage = contentChoice || locale;
   const preferredUILanguage = uiChoice || locale;
   const [registration, setRegistration] = useState<Registration>();
-  const [providers, setProviders] = useState<string[]>([]);
-  const [cooldown, setCooldown] = useState(0);
-  const [submitDelay, setSubmitDelay] = useState(0);
+  const [providers, setProviders] = useState<string[]>();
+  const [providerFailure, setProviderFailure] = useState<{ retryAt: number }>();
+  const [providerAttempt, setProviderAttempt] = useState(0);
+  const providerDelay = useDeadline(providerFailure?.retryAt);
+  const [resends, setResends] = useState<Record<string, number>>({});
+  const codeKey = mode + ":" + email.trim().toLowerCase();
+  const cooldown = useDeadline(Math.max(resends[codeKey] ?? 0, resends.all ?? 0));
+  const [submitAt, setSubmitAt] = useState(0);
+  const submitDelay = useDeadline(submitAt);
+  const submission = useRef<AbortController | null>(null);
+  const [invalid, setInvalid] = useState<{ field: string; key: string }>();
+  const describe = (field: string) => invalid?.field === field ? { "aria-invalid": true, "aria-describedby": "auth-validation" } as const : {};
   const codeRequest = useRef<AbortController | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const [sent, setSent] = useState("");
@@ -88,25 +99,18 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [sendingCode, setSendingCode] = useState(false);
   const [message, setMessage] = useState("");
-  const nextPath = normalizeInternalPath(searchParams.get("next"));
 
   useEffect(() => {
     const controller = new AbortController();
     apiRequest<{ providers: string[] }>("/api/v1/auth/oauth/providers", { signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted && Array.isArray(result.providers)) setProviders(result.providers); })
-      .catch(() => { /* Only configured providers can start sign-in. */ });
+      .then(result => {
+        if (!Array.isArray(result.providers)) throw new Error();
+        if (!controller.signal.aborted) setProviders(result.providers);
+      })
+      .catch(error => { if (!controller.signal.aborted) setProviderFailure({ retryAt: retryAt(error) }); });
     return () => controller.abort();
-  }, []);
+  }, [providerAttempt]);
 
-  const waiting = cooldown > 0 || submitDelay > 0;
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setInterval(() => {
-      setCooldown(n => Math.max(0, n - 1));
-      setSubmitDelay(n => Math.max(0, n - 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [waiting]);
   useEffect(() => {
     if (!registration) return;
     const timer = window.setTimeout(() => {
@@ -119,11 +123,13 @@ function LoginForm() {
   useLayoutEffect(() => () => {
     codeRequest.current?.abort();
     codeRequest.current = null;
+    submission.current?.abort();
+    submission.current = null;
   }, [view]);
 
   function resetCodeFields() {
     setSendingCode(false);
-    setCooldown(0);
+    setInvalid(undefined);
     setEmailCode("");
     setMessage("");
     setSent("");
@@ -140,6 +146,7 @@ function LoginForm() {
   // The one-time registration token is created only by verified email login.
   if (previousView !== view) {
     setPreviousView(view);
+    setLoading(false);
     resetCodeFields();
     setPassword("");
     setShowPassword(false);
@@ -152,10 +159,11 @@ function LoginForm() {
     if (mode === "register" && registration) form.current?.querySelector("input")?.focus();
   }, [mode, registration]);
 
-  const visibleProviders = oauthProviders.filter(item => providers.includes(item.key));
+  const visibleProviders = oauthProviders.filter(item => providers?.includes(item.key));
   useEffect(() => {
-    if (message && !loading) form.current?.querySelector<HTMLElement>('[role="alert"]')?.focus();
-  }, [message, loading]);
+    if (invalid && !loading) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    else if (message && !loading) form.current?.querySelector<HTMLElement>('[role="alert"]')?.focus();
+  }, [invalid, message, loading]);
 
   function errorText(error: unknown) {
     if (error instanceof Error && error.name === "ConfigurationChanged") return t("login.refreshRequired");
@@ -173,56 +181,63 @@ function LoginForm() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (loading || submitDelay) return;
+    if (submission.current || loading || submitDelay) return;
+    setInvalid(undefined);
     codeRequest.current?.abort();
     setSendingCode(false);
     setMessage("");
     setSent("");
     if (mode === "register") {
-      const bytes = new TextEncoder().encode(password).length;
-      if (bytes < 8 || bytes > 1024) {
-        setMessage(t("login.invalidPassword"));
-        return;
-      }
       const validation = usernameValidationKey(username);
-      if (validation) {
-        setMessage(t(validation));
-        return;
-      }
+      if (validation) return setInvalid({ field: "username", key: validation });
+      const bytes = new TextEncoder().encode(password).length;
+      if (bytes < 8 || bytes > 1024) return setInvalid({ field: "password", key: "login.invalidPassword" });
     }
+    const controller = submission.current = new AbortController();
+    const location = window.location.href;
+    const current = () => submission.current === controller && !controller.signal.aborted && location === window.location.href;
     setLoading(true);
     try {
       const result = await runAuthenticationMutation(API_BASE_URL, async ({ fetch: fetcher, assertCurrent }) => {
-        const result =
-        mode === "login"
-          ? loginMethod === "password"
-            ? await apiRequest<AuthResult>("/api/v1/auth/login", {
-                method: "POST",
-                body: JSON.stringify({ account, password, accountType: accountType || undefined }),
-              }, undefined, fetcher)
-            : await apiRequest<AuthResult>("/api/v1/auth/email-login", {
-                method: "POST",
-                body: JSON.stringify({ email, code: emailCode }),
-              }, undefined, fetcher)
-          : await apiRequest<AuthResult>("/api/v1/auth/register", {
-              method: "POST",
-              body: JSON.stringify({
-                username,
-                email,
-                ...(registration ? { registrationToken: registration.token } : { code: emailCode }),
-                password,
-                country,
-                timezone,
-                preferredContentLanguage,
-                preferredUILanguage,
-              }),
-            }, undefined, fetcher);
         assertCurrent();
-        saveAuth(result);
-        return result;
-      });
-      router.replace(destinationAfterLogin(nextPath, result.user));
+        if (!current()) throw new DOMException("Form changed", "AbortError");
+        try {
+          const result =
+          mode === "login"
+            ? loginMethod === "password"
+              ? await apiRequest<AuthResult>("/api/v1/auth/login", {
+                  method: "POST",
+                  body: JSON.stringify({ account, password, accountType: accountType || undefined }),
+                }, undefined, fetcher)
+              : await apiRequest<AuthResult>("/api/v1/auth/email-login", {
+                  method: "POST",
+                  body: JSON.stringify({ email, code: emailCode }),
+                }, undefined, fetcher)
+            : await apiRequest<AuthResult>("/api/v1/auth/register", {
+                method: "POST",
+                body: JSON.stringify({
+                  username,
+                  email,
+                  ...(registration ? { registrationToken: registration.token } : { code: emailCode }),
+                  password,
+                  country,
+                  timezone,
+                  preferredContentLanguage,
+                  preferredUILanguage,
+                }),
+              }, undefined, fetcher);
+          assertCurrent();
+          if (!current()) throw new DOMException("Form changed", "AbortError");
+          saveAuth(result);
+          return result;
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) await reconcileAuthentication();
+          throw error;
+        }
+      }, controller.signal);
+      if (current()) router.replace(destinationAfterLogin(nextPath, result.user));
     } catch (error) {
+      if (!current()) return;
       if (error instanceof ApiError) {
         if (error.code === "REGISTRATION_REQUIRED" && loginMethod === "emailCode" && mode === "login") {
           const details = error.details as { registrationToken?: string; expiresInSeconds?: number } | undefined;
@@ -233,18 +248,25 @@ function LoginForm() {
           }
         }
         if (error.code === "INVALID_CREDENTIALS") setAmbiguous(true);
-        if (error.retryAfter) setSubmitDelay(error.retryAfter);
+        if (error.retryAfter) setSubmitAt(retryAt(error));
+        if (error.code === "INVALID_EMAIL_CODE") return setInvalid({ field: "code", key: "login.invalidCode" });
+        if (error.code === "INVALID_PASSWORD_LENGTH") return setInvalid({ field: "password", key: "login.invalidPassword" });
       }
       setMessage(errorText(error));
     } finally {
-      setLoading(false);
+      if (submission.current === controller) {
+        submission.current = null;
+        setLoading(false);
+      }
     }
   }
 
   async function requestEmailCode() {
     setMessage("");
-    if (!email.includes("@")) {
-      setMessage(t("login.validEmailRequired"));
+    if (sendingCode || cooldown) return;
+    setInvalid(undefined);
+    if (!email || !form.current?.querySelector<HTMLInputElement>('input[name="email"]')?.validity.valid) {
+      setInvalid({ field: "email", key: "login.validEmailRequired" });
       return;
     }
     codeRequest.current?.abort();
@@ -258,11 +280,15 @@ function LoginForm() {
         body: JSON.stringify({ email, purpose: mode === "register" ? "register" : "login" }),
       });
       if (controller.signal.aborted) return;
-      setCooldown(result.resendAfterSeconds);
+      const deadline = Date.now() + result.resendAfterSeconds * 1000;
+      setResends(previous => ({ ...previous, [codeKey]: deadline }));
       setSent(t("login.sentFor", { seconds: result.expiresInSeconds }));
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (error instanceof ApiError) setCooldown(error.retryAfter || (error.code === "EMAIL_DELIVERY_FAILED" ? 30 : 0));
+      if (error instanceof ApiError) {
+        const deadline = retryAt(error) || (error.code === "EMAIL_DELIVERY_FAILED" ? Date.now() + 30_000 : 0);
+        setResends(previous => ({ ...previous, [error.status === 429 ? "all" : codeKey]: deadline }));
+      }
       setMessage(errorText(error));
     } finally {
       if (!controller.signal.aborted) setSendingCode(false);
@@ -270,11 +296,11 @@ function LoginForm() {
   }
 
   const codeFields = <div className="grid min-w-0 gap-4">
-    <Field label={t("login.email")} value={email} onChange={changeEmail} type="email" placeholder="name@example.com" required />
+    <Field validation={describe("email")} label={t("login.email")} value={email} onChange={changeEmail} type="email" placeholder="name@example.com" required />
     {!registration && <div className="grid gap-2">
       <label className="text-sm font-semibold" htmlFor="auth-code">{t("login.code")}</label>
       <div className="flex flex-wrap gap-2">
-        <input id="auth-code" name="code" spellCheck={false} className="field min-w-0 flex-1 basis-24" value={emailCode} autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required onChange={event => setEmailCode(event.target.value)} />
+        <input {...describe("code")} id="auth-code" name="code" spellCheck={false} className="field min-w-0 flex-1 basis-24" value={emailCode} autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required onChange={event => setEmailCode(event.target.value)} />
         <button className="button-secondary focus-ring" disabled={sendingCode || cooldown > 0} type="button" onClick={requestEmailCode}>
           {cooldown ? t("login.retryAfter", { seconds: cooldown }) : t(sendingCode ? "login.sendingCode" : "login.sendCode")}
         </button>
@@ -288,7 +314,7 @@ function LoginForm() {
   const passwordField = (
     <div className="grid gap-2">
       <label className="text-sm font-semibold" htmlFor="auth-password">{t("login.password")}</label>
-      <PasswordInput id="auth-password" name="password" required
+      <PasswordInput {...describe("password")} id="auth-password" name="password" required
         visible={showPassword} onToggle={() => setShowPassword(value => !value)}
         value={password} onChange={event => setPassword(event.target.value)}
         autoComplete={mode === "register" ? "new-password" : "current-password"} />
@@ -298,7 +324,7 @@ function LoginForm() {
 
   const registrationFields = (
     <div className="grid gap-4">
-      <Field label={t("login.username")} value={username} onChange={setUsername} required />
+      <Field validation={describe("username")} label={t("login.username")} value={username} onChange={setUsername} required />
       {codeFields}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t("login.country")} value={country} onChange={setCountry} />
@@ -342,7 +368,14 @@ function LoginForm() {
               { value: "login", label: t("common.login"), icon: "login" },
               { value: "register", label: t("common.register"), icon: "userPlus" },
             ]}>
-            <form ref={form} className={mode === "login" ? "mt-3" : "mt-5"} onSubmit={handleSubmit}
+            <form ref={form} onInput={() => setInvalid(undefined)}
+              onInvalid={event => {
+                const input = event.target as HTMLInputElement;
+                if (input !== event.currentTarget.querySelector("input:invalid")) return;
+                const field = input.name;
+                const key = field === "email" ? "login.validEmailRequired" : field === "code" ? "login.invalidCode" : "social.required";
+                setInvalid({ field, key });
+              }} className={mode === "login" ? "mt-3" : "mt-5"} onSubmit={handleSubmit}
               onFocus={event => setFieldFocused(event.target.matches("input, select, .focus-group > button"))}
               onBlur={() => setFieldFocused(false)}>
               <fieldset className="min-w-0 space-y-4" disabled={loading}>
@@ -354,7 +387,7 @@ function LoginForm() {
                     ]}>
                     <div className="mt-4 grid gap-4">
                       {loginMethod === "emailCode" ? codeFields : <>
-                        <Field label={t("login.account")} value={account} onChange={setAccount} placeholder={t("login.accountPlaceholder")} required />
+                        <Field validation={describe("username")} label={t("login.account")} value={account} onChange={setAccount} placeholder={t("login.accountPlaceholder")} required />
                         {ambiguous && <select className="field" value={accountType} aria-label={t("login.account")} onChange={e => setAccountType(e.target.value)}>
                           <option value="">{t("login.accountPlaceholder")}</option>
                           <option value="username">{t("login.username")}</option><option value="email">{t("login.email")}</option><option value="publicId">ID</option>
@@ -364,6 +397,7 @@ function LoginForm() {
                     </div>
                   </ChoiceTabs>
                 )}
+                {invalid && <p role="alert" id="auth-validation" className="text-sm text-[var(--danger)]">{t(invalid.key)}</p>}
                 {message && <div role="alert" tabIndex={-1} className="rounded-lg bg-[var(--red-soft)] px-3 py-2 text-sm text-[var(--red)]">
                   {message}
                 </div>}
@@ -374,6 +408,12 @@ function LoginForm() {
             </form>
           </ChoiceTabs>
 
+          {!providers && <div className="mt-5 flex min-h-16 flex-wrap items-center justify-center gap-2 text-sm" role={providerFailure ? "alert" : "status"}>
+            {providerFailure ? <><span>{t("oauth.unavailable")}</span>
+              <button type="button" className="button-secondary" disabled={!!providerDelay} onClick={() => { setProviderFailure(undefined); setProviderAttempt(n => n + 1); }}>
+                {providerDelay ? t("login.retryAfter", { seconds: providerDelay }) : t("common.retry")}
+              </button></> : t("common.loading")}
+          </div>}
           {visibleProviders.length > 0 && <>
           <div className="my-5 flex items-center gap-3 text-xs font-semibold text-[var(--muted)]">
             <span className="h-px flex-1 bg-[var(--line)]" />{t("login.thirdParty")}<span className="h-px flex-1 bg-[var(--line)]" />
@@ -398,12 +438,12 @@ function LoginForm() {
   );
 }
 
-function Field({ label, value, onChange, placeholder, type = "text", required = false }: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; type?: string; required?: boolean }) {
+function Field({ validation, label, value, onChange, placeholder, type = "text", required = false }: { validation?: React.AriaAttributes; label: string; value: string; onChange: (value: string) => void; placeholder?: string; type?: string; required?: boolean }) {
   const name = type === "email" ? "email" : required ? "username" : "country";
   return (
     <label className="block text-sm font-semibold">
       {label}
-      <input className="field mt-2" name={name} autoComplete={name} spellCheck={false} autoCapitalize="none" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={type} required={required} />
+      <input {...validation} className="field mt-2" name={name} autoComplete={name} spellCheck={false} autoCapitalize="none" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={type} required={required} />
     </label>
   );
 }

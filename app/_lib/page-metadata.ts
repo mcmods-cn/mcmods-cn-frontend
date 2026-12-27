@@ -87,7 +87,7 @@ function publicDetail(root: string, data: Record<string, unknown>, locale: strin
   };
 }
 
-export async function pageMetadata(siteName: string): Promise<Metadata> {
+export async function pageMetadata(brand: Promise<string>): Promise<Metadata> {
   const [{ label, locale }, request] = await Promise.all([metadataMessages(), headers()]);
   const path = request.get("x-site-path") || "/";
   const [, root, id, sub] = path.split("/");
@@ -117,6 +117,7 @@ export async function pageMetadata(siteName: string): Promise<Metadata> {
     }
   }
   if (path.endsWith("/new") || path.endsWith("/edit")) title = [label(path.endsWith("/new") ? "common.create" : "common.edit"), title].filter(Boolean).join(" · ");
+  const siteName = await brand;
   return {
     title: brandedTitle(siteName, title),
     description: summary || [title, siteName].filter(Boolean).join(" · "),

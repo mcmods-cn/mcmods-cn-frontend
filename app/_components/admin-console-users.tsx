@@ -884,9 +884,10 @@ type ReviewSettings = {
 
 function ReviewSettingsPanel({ token, canWrite }: { token: string; canWrite: boolean }) {
   const { t } = useI18n();
-  const read = usePanelRead<ReviewSettings>("/api/v1/admin/config/reviews", token);
+  type Snapshot = ReviewSettings & { revision?: number };
+  const read = usePanelRead<Snapshot>("/api/v1/admin/config/reviews", token);
   const [edits, setEdits] = useState<Partial<ReviewSettings>>({});
-  const [baseline, setBaseline] = useState<ReviewSettings>();
+  const [baseline, setBaseline] = useState<Snapshot>();
   const [saving, setSaving] = useState(false);
   const original = baseline ?? read.value;
   const settings = original && { ...original, ...edits };
@@ -896,11 +897,19 @@ function ReviewSettingsPanel({ token, canWrite }: { token: string; canWrite: boo
     if (!canWrite || !settings || saving) return;
     setSaving(true);
     try {
-      setBaseline(await apiRequest<ReviewSettings>("/api/v1/admin/config/reviews", { method: "PUT", body: JSON.stringify(settings) }, token));
+      const { revision, ...switches } = settings;
+      if (options.some(({ key }) => typeof switches[key] !== "boolean")) throw new Error(t("common.loadFailed"));
+      setBaseline(await apiRequest<Snapshot>("/api/v1/admin/config/reviews", { method: "PUT", body: JSON.stringify({ ...switches, expectedRevision: revision ?? 0 }) }, token));
       setEdits({});
       notifyAdminNotice(t("admin.reviewSettings.saved"));
     } catch (error) {
-      notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
+      const current = error instanceof ApiError && error.code === "SETTINGS_CHANGED"
+        ? (error.details as { current?: Snapshot })?.current : undefined;
+      if (current && Number.isSafeInteger(current.revision)) {
+        setBaseline(current);
+        setEdits(Object.fromEntries(changed.map(key => [key, edits[key as keyof ReviewSettings]])));
+      }
+      notifyAdminNotice(current ? t("admin.ai.configConflict") : cleanError(error), t("admin.noticeTitle"), "danger");
     } finally {
       setSaving(false);
     }
@@ -1031,7 +1040,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
     if (!batch || !Object.keys(batch.values).length) return;
     const timer = window.setTimeout(async () => {
       const saved = await setTranslationsIfUnchanged(batch.version, batch.locale, batch.values);
-      if (!saved) notifyAdminNotice(t("admin.ai.protectedEdits"));
+      if (saved !== true) notifyAdminNotice(t(saved || "admin.ai.protectedEdits"));
       else setUnsaved(current => {
         const next = { ...current };
         for (const [key, value] of Object.entries(batch.values)) {
@@ -1102,9 +1111,10 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
         notifyAdminNotice(t("admin.ai.noUsableTranslations"), t("admin.noticeTitle"), "danger");
         return;
       }
-      if (await setTranslationsIfUnchanged(editVersion, targetLocale, translations)) {
+      const saved = await setTranslationsIfUnchanged(editVersion, targetLocale, translations);
+      if (saved === true) {
         notifyAdminNotice(t("admin.ai.translationCompleted", { count: Object.keys(translations).length }));
-      } else notifyAdminNotice(t("admin.ai.protectedEdits"));
+      } else notifyAdminNotice(t(saved || "admin.ai.protectedEdits"));
     } catch (error) {
       if (controller.signal.aborted) return;
       if (requestedGeneration === completionGeneration.current) notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
@@ -1216,7 +1226,8 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
                         delete values[key];
                         return Object.keys(values).length ? { ...current, values } : undefined;
                       });
-                      if (!await resetTranslation(targetLocale, key)) notifyAdminNotice(t("admin.ai.protectedEdits"));
+                      const saved = await resetTranslation(targetLocale, key);
+                      if (saved !== true) notifyAdminNotice(t(saved || "admin.ai.protectedEdits"));
                       else setUnsaved(current => {
                         const drafts = { ...current };
                         delete drafts[`${targetLocale}:${key}`];

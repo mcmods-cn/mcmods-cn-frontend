@@ -608,7 +608,7 @@ test("M-1427 fixture identities give edit access only to the chosen project", as
 test("M-1371 M-968 M-969 OSS copy failure reuses one ticket, scan rereads the file and pending upload can stop", async () => {
   const id = "ossfile01";
   const file = { id, originalName: "evidence.png", objectKey: "synthetic/example.png", source: "admin", category: "project",
-    status: "active", scanStatus: "clean", sizeBytes: 22, createdAt: stamp, updatedAt: stamp };
+    status: "active", scanStatus: "clean", storedSha256: "b".repeat(64), sha256: "a".repeat(64), sizeBytes: 22, createdAt: stamp, updatedAt: stamp };
   const url = "https://media.example.test/download?id=owned";
   let signs = 0, reads = 0, writes = 0, completions = 0;
   const release = Promise.withResolvers<void>();
@@ -625,7 +625,7 @@ test("M-1371 M-968 M-969 OSS copy failure reuses one ticket, scan rereads the fi
     }
     if (req.path.endsWith("/oss/files/" + id + "/scan")) {
       assert.equal(req.method, "PATCH");
-      assert.deepEqual(JSON.parse(req.body), { status: "rejected", note: "Manual review" });
+      assert.deepEqual(JSON.parse(req.body), { status: "rejected", note: "Manual review", expectedStoredSha256: file.storedSha256 });
       writes++;
       file.scanStatus = "rejected";
       file.status = "quarantined";

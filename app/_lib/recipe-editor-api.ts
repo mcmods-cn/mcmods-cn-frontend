@@ -49,15 +49,22 @@ export async function loadRecipeSourceVersions(token = "", signal?: AbortSignal,
 }
 
 export async function loadRecipeTemplates(recipeTypePublicId: string, token = "", signal?: AbortSignal) {
-  const value = await apiRequest<unknown>(
-    `/api/v1/recipe-types/${encodeURIComponent(recipeTypePublicId)}/templates`,
-    { signal },
-    token || undefined,
-  );
-  const rows = arrayFromEnvelope(value, "items", "templates");
-  return rows
-    .map((row) => normalizeRecipeTemplate(row, recipeTypePublicId, false))
-    .filter((item): item is RecipeTemplateRecord => Boolean(item));
+  const items: RecipeTemplateRecord[] = [];
+  const seen = new Set<string>();
+  let cursor = "";
+  do {
+    signal?.throwIfAborted();
+    const query = new URLSearchParams({ limit: "100", ...(cursor ? { cursor } : {}) });
+    const value = await apiRequest<unknown>("/api/v1/recipe-types/" + encodeURIComponent(recipeTypePublicId) + "/templates?" + query, { signal }, token || undefined);
+    const rows = arrayFromEnvelope(value, "items", "templates");
+    items.push(...rows.map(row => normalizeRecipeTemplate(row, recipeTypePublicId, false)).filter((item): item is RecipeTemplateRecord => Boolean(item)));
+    const page = objectValue(value);
+    if (!page.hasMore) break;
+    cursor = stringValue(page.nextCursor);
+    if (!cursor || seen.has(cursor) || !rows.length) throw new Error("Invalid template continuation");
+    seen.add(cursor);
+  } while (cursor);
+  return items;
 }
 
 export async function loadRecipeTemplate(publicId: string, token = "", signal?: AbortSignal) {

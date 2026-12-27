@@ -1,5 +1,7 @@
 "use client";
 
+import { useTextureAvailability } from "./use-texture-availability";
+import { ReadError } from "./read-failure";
 import { Button } from "./ui/controls";
 import { useDefaultLocaleName } from "./default-locale-name";
 import { ApiError } from "../_lib/api";
@@ -11,7 +13,7 @@ import { createEmptyLocalizedContent, ensureLocalizedContent, updateLocalizedCon
 import { supportedLocales, useI18n, type Locale } from "../_lib/i18n-provider";
 import { localizedAssetContentPayload } from "../_lib/localized-asset-update.mts";
 import type { LocalizedContentFields, LocalizationVersion } from "../_lib/editor-types";
-import { createSkin, SkinKind, SkinModel, SkinVisibility } from "../_lib/skin-api";
+import { createSkin, SkinKind, SkinModel, SkinVisibility, type SkinServiceInfo } from "../_lib/skin-api";
 import { uploadUserFileToOSS } from "../_lib/oss-upload";
 import { notifySite } from "../_lib/site-notice";
 import { SkinPreview2D } from "./skin-preview";
@@ -28,6 +30,7 @@ function SkinUploadContent() {
   const { locale, t } = useI18n();
   const { ready, token, user } = useAuthSnapshot();
   const canUpload = hasPermission(user, "skin.library.upload");
+  const service = useTextureAvailability(token, canUpload);
   const [libraryOnly, setLibraryOnly] = useState(false);
   const [wardrobeFull, setWardrobeFull] = useState(false);
   const [candidate, setCandidate] = useState("");
@@ -76,7 +79,7 @@ function SkinUploadContent() {
     setFile(undefined);
     if (!nextFile) return;
     try {
-      const size = await validateTexture(nextFile, nextKind, t);
+      const size = await validateTexture(nextFile, nextKind, t, service.data);
       if (generation !== validationGeneration.current) return;
       setValidating(false);
       validated.current = { file: nextFile, kind: nextKind };
@@ -93,7 +96,7 @@ function SkinUploadContent() {
   }
 
   async function submit() {
-    if (!canUpload || !file || validated.current?.file !== file || validated.current.kind !== kind || !token || submitAbort.current || uploading || !defaultVersion.fields.name.trim()) return;
+    if (!service.available || !file || validated.current?.file !== file || validated.current.kind !== kind || !token || submitAbort.current || uploading || !defaultVersion.fields.name.trim()) return;
     const controller = new AbortController();
     submitAbort.current = controller;
     setUploading(true);
@@ -136,13 +139,21 @@ function SkinUploadContent() {
   if (!ready) return <PageFeedback title={t("common.loading")} />;
   if (!user || !token) return <LoginRequiredState nextPath="/skins/upload" />;
   if (!canUpload) return <PageFeedback title={t("admin.permissionDeniedTitle")} description={t("admin.permissionDeniedBody")} />;
+  if (service.loading && !service.data) return <PageFeedback title={t("common.loading")} />;
+  if (!service.available) return <PageFeedback title={t("skins.uploadUnavailable")} action={
+    <div className="flex flex-wrap items-center justify-center gap-3">
+      {service.failure ? <ReadError error={service.failure} retry={service.refresh} /> :
+        <Button busy={service.loading} onClick={service.refresh}>{t("common.retry")}</Button>}
+      <Link className="target-link" href="/skins">{t("skins.title")}</Link>
+    </div>
+  } />;
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <header className="border-b border-[var(--line)] bg-[var(--panel)]">
         <div className="mx-auto max-w-6xl px-4 py-7">
           <Link className="text-sm font-semibold text-[var(--accent)]" href="/skins">← {t("skins.title")}</Link>
-          <h1 className="mt-2 text-3xl font-semibold">{t("skins.uploadTitle")}</h1>
+          <h1 className="mt-2">{t("skins.uploadTitle")}</h1>
           <p className="mt-2 max-w-3xl text-[var(--muted)]">{t("skins.uploadSubtitle")}</p>
         </div>
       </header>
@@ -190,8 +201,9 @@ function SkinUploadContent() {
   );
 }
 
-async function validateTexture(file: File, kind: SkinKind, t: (key: string) => string) {
-  if (file.size <= 0 || file.size > 2 * 1024 * 1024) throw new Error(t("skins.invalidPng"));
+async function validateTexture(file: File, kind: SkinKind, t: (key: string) => string, limits?: SkinServiceInfo) {
+  const bytes = Math.min(2 * 1024 * 1024, limits?.maxUploadBytes ?? Infinity);
+  if (file.size <= 0 || file.size > bytes) throw new Error(t("skins.invalidPng"));
   const buffer = await file.slice(0, 24).arrayBuffer();
   const header = new DataView(buffer);
   if (buffer.byteLength < 24 || header.getUint32(0) !== 0x89504e47 || header.getUint32(4) !== 0x0d0a1a0a ||
@@ -200,7 +212,7 @@ async function validateTexture(file: File, kind: SkinKind, t: (key: string) => s
   const maxEdge = 1024;
   const supported = kind === "skin" ? sameScale(size, 64, 64) || sameScale(size, 64, 32)
     : sameScale(size, 64, 32) || (sameScale(size, 22, 17) && size.width / 22 * 64 <= maxEdge);
-  if (size.width > maxEdge || size.height > maxEdge || !supported) {
+  if (size.width > maxEdge || size.height > maxEdge || size.width * size.height > (limits?.maxPixels ?? Infinity) || !supported) {
     throw new Error(t(kind === "skin" ? "skins.invalidSkinSize" : "skins.invalidCapeSize"));
   }
   const bitmap = await createImageBitmap(file);

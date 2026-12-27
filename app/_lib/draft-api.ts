@@ -1,3 +1,4 @@
+import { contentPath } from "./navigation";
 import { apiRequest } from "./api";
 
 export type DraftWriteVersion = {
@@ -90,6 +91,8 @@ export function deleteUserDraft(id: string, token: string) {
 }
 
 export function draftResumeURL(draft: UserDraftSummary) {
-  const separator = draft.editUrl.includes("?") ? "&" : "?";
-  return `${draft.editUrl}${separator}draft=${encodeURIComponent(draft.id)}`;
+  const edit = contentPath(draft.editUrl);
+  if (!edit) return "";
+  const separator = edit.includes("?") ? "&" : "?";
+  return `${edit}${separator}draft=${encodeURIComponent(draft.id)}`;
 }

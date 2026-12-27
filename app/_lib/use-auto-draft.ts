@@ -1,5 +1,8 @@
 "use client";
 
+import { useI18n } from "./i18n-provider";
+import { useDeadline, retryAt } from "./use-deadline";
+import { useDraftWarning } from "../_components/use-draft-warning";
 import { useSearchParams } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import { captureAuthenticatedSession, useAuthSnapshot } from "./auth";
@@ -7,6 +10,7 @@ import { createDraftSaveQueue, draftEditorKey, newDraftStorageKey, type DraftSna
 import { supersedeDraftRecovery, draftRecoveryPrefix, forgetDraftRecovery, readDraftRecovery, rememberDraftRecovery } from "./auto-draft-recovery";
 import { completeUserDraft, loadUserDraft, saveUserDraft } from "./draft-api";
 
+const draftDeadlines = new Map<string, number>();
 const autosaveIntervalMilliseconds = 15_000;
 export type AutoDraftStatus = "idle" | "restoring" | "restored" | "saving" | "saved" | "error";
 export type DraftCompletion = { projectKey: string; projectTitle: string; targetUrl: string; changeRequestId?: string; reviewTargetType?: "server"; reviewTargetPublicId?: string };
@@ -30,6 +34,11 @@ export function useAutoDraft<T extends object>({
   const resumeId = useSearchParams().get("draft");
   const [status, setStatus] = useState<AutoDraftStatus>("idle");
   const [recovery, setRecovery] = useState<"waiting" | "failed" | "ready">(resumeId ? "waiting" : "ready");
+  const { t } = useI18n();
+  const [deadline, setDeadline] = useState(0);
+  const delay = useDeadline(deadline);
+  const [dirty, setDirty] = useState(false);
+  useDraftWarning(dirty);
   const [savedAt, setSavedAt] = useState("");
   const [error, setError] = useState("");
   const [restoreChoice, setRestoreChoice] = useState<DraftRestoreChoice>();
@@ -56,6 +65,8 @@ export function useAutoDraft<T extends object>({
     let writeVersion = { generation: 1, baseRevision: 0, clientSequence: 1 };
     const prefix = draftRecoveryPrefix(owner, draftKey);
     const backupKey = prefix + storageKey;
+    const blocked = () => Date.now() < (draftDeadlines.get(prefix) ?? 0);
+    queueMicrotask(() => { if (visible()) setDeadline(draftDeadlines.get(prefix) ?? 0); });
     const interrupted = readDraftRecovery<T>(prefix);
     let supersededThrough = 0;
     let current = latest.current.snapshot;
@@ -75,6 +86,7 @@ export function useAutoDraft<T extends object>({
     const queue = createDraftSaveQueue(current, {
       isCurrent: session.isCurrent,
       save: async (snapshot, keepalive) => {
+        if (blocked()) throw new Error();
         if (visible()) setStatus("saving");
         const result = await saveUserDraft({ ...snapshot, ...writeVersion, draftKey: storageKey }, sessionToken, keepalive);
         if (!Number.isSafeInteger(result.revision) || result.revision <= writeVersion.baseRevision ||
@@ -86,9 +98,13 @@ export function useAutoDraft<T extends object>({
       },
       saved: (at, snapshot) => {
         if (current.payload === snapshot.payload || !queue.dirty()) clearBackup();
-        if (visible()) { setSavedAt(at); setError(""); setStatus("saved"); }
+        draftDeadlines.delete(prefix);
+        if (visible()) { setDeadline(0); setDirty(queue.dirty()); setSavedAt(at); setError(""); setStatus("saved"); }
       },
       failed: (cause, latestSnapshot) => {
+        const until = retryAt(cause);
+        if (until) draftDeadlines.set(prefix, until);
+        if (visible() && until) setDeadline(until);
         rememberDraftRecovery(prefix, backupKey, latestSnapshot.payload);
         if (visible()) { setError(cause instanceof Error ? cause.message : String(cause)); setStatus("error"); }
       },
@@ -122,7 +138,7 @@ export function useAutoDraft<T extends object>({
     }
     const active: DraftWriter<T> = {
       retry() {
-        if (!visible() || restoring || completion || completed) return;
+        if (!visible() || restoring || completion || completed || blocked()) return;
         if (!restoreFailed) { void queue.flush(); return; }
         restoreFailed = false;
         restoring = true;
@@ -139,6 +155,7 @@ export function useAutoDraft<T extends object>({
         if (!available) return;
         current = snapshot;
         queue.update(snapshot);
+        if (initialized && !restoring && !captureRestoredRender) setDirty(queue.dirty());
         initialize();
         if (captureRestoredRender) {
           captureRestoredRender = false;
@@ -158,7 +175,7 @@ export function useAutoDraft<T extends object>({
           await completeUserDraft({ ...snapshot, ...input, ...writeVersion, draftKey: storageKey }, sessionToken, scope.signal);
           completed = true;
           clearBackup();
-          if (visible()) { setStatus("idle"); setSavedAt(""); setError(""); }
+          if (visible()) { setDirty(false); setStatus("idle"); setSavedAt(""); setError(""); }
         }).finally(() => { completion = undefined; });
         return completion;
       },
@@ -205,7 +222,7 @@ export function useAutoDraft<T extends object>({
     }
     initialize();
 
-    const tick = () => { if (available && initialized && !restoring) void queue.flush(); };
+    const tick = () => { if (!document.hidden && !blocked() && available && initialized && !restoring) void queue.flush(); };
     const unsaved = () => initialized && !completed && (queue.dirty() || queue.hasPending());
     const warnOnExit = (event: BeforeUnloadEvent) => {
       if (!unsaved() || completion) return;
@@ -215,10 +232,13 @@ export function useAutoDraft<T extends object>({
     const flushOnExit = () => {
       if (!unsaved()) return;
       rememberDraftRecovery(prefix, backupKey, current.payload);
-      if (!session.isCurrent() || completion) return;
+      if (!session.isCurrent() || completion || blocked()) return;
       void queue.flush(true);
     };
-    const hidden = () => { if (document.visibilityState === "hidden") flushOnExit(); };
+    const hidden = () => {
+      if (document.visibilityState === "hidden") flushOnExit();
+      else tick();
+    };
     const timer = window.setInterval(tick, autosaveIntervalMilliseconds);
     document.addEventListener("visibilitychange", hidden);
     window.addEventListener("beforeunload", warnOnExit);
@@ -239,5 +259,5 @@ export function useAutoDraft<T extends object>({
   const markEdited = () => writer.current?.markEdited();
   const retry = () => writer.current?.retry();
   const continuePublished = () => writer.current?.continuePublished();
-  return { completeDraft, error, savedAt, status, restoreChoice, markEdited, retry, recovery, continuePublished };
+  return { completeDraft, error: delay ? t("common.retryIn", { seconds: delay }) : error, delay, savedAt, status, restoreChoice, markEdited, retry, recovery, continuePublished };
 }

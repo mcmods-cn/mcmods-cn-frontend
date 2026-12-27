@@ -289,8 +289,8 @@ function ServerCard({ server }: { server: ServerCatalogItem }) {
     <p className="line-clamp-2 text-sm leading-5 text-[var(--muted)]">{server.shortDescription || t("servers.noSummary")}</p>
     <div className="catalog-meta mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={server.online ? "accent" : undefined}>{t(server.online ? "servers.online" : "servers.offline")}</Badge>
-        {server.online && <span>{t("servers.players")} {server.playersOnline} / {server.playersMax}</span>}
+        <Badge tone={server.online ? "accent" : undefined}>{t(server.online == null ? "common.unknownValue" : server.online ? "servers.online" : "servers.offline")}</Badge>
+        {server.online && <span>{t("servers.players")} {server.playersOnline ?? "?"} / {server.playersMax ?? "?"}</span>}
       </div>
       <ServerAddress id={server.id} address={server.address} />
     </div>

@@ -77,6 +77,11 @@ export function GeneralSettingsPanel({ initialConfig, token }: { initialConfig: 
       setLogoUrl(result.url);
     } catch (error) {
       setMessage(cleanError(error));
+      // A lost upload acknowledgement must never cause a second write.
+      try {
+        const current = await apiRequest<GeneralConfig>("/api/v1/admin/config/general", {}, token);
+        if (isGeneralConfig(current) && current.revision > saved.revision) setLatest(current);
+      } catch { /* Keep the user's unsaved values and the original error. */ }
     } finally {
       setUploading(false);
     }

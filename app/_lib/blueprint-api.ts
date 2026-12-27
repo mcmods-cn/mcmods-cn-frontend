@@ -70,6 +70,11 @@ export type BlueprintDetailRecord = BlueprintSummary & {
   renderAvailable: boolean;
   variants: BlueprintVariant[];
   materials: BlueprintMaterial[];
+  materialCount?: number;
+  materialOffset?: number;
+  materialLimit?: number;
+  materialsHasMore?: boolean;
+  publishedRevisionId?: string;
   assetRevisions: BlueprintAssetRevision[];
 };
 

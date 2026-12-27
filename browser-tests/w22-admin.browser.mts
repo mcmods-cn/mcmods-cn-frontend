@@ -734,7 +734,7 @@ test("M-1081 M-1378 local translation writes are debounced and candidate scope i
     const field = page.locator("tbody textarea");
     await field.pressSequentially("Text in progress");
     await field.fill("Übersetzter Text");
-    await page.waitForFunction(() => localStorage.getItem("mcmods-i18n-overrides:de-DE:apiErrors.invalidLanguageTag") === "Übersetzter Text");
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem("mcmods-i18n-edit-version") || "{}").values?.["de-DE"]?.["apiErrors.invalidLanguageTag"] === "Übersetzter Text");
     assert.equal(await page.locator("html").getAttribute("data-edits"), "1");
     assert.equal(await field.inputValue(), "Übersetzter Text");
   } finally { await browser.close(); }

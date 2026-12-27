@@ -1,5 +1,9 @@
 "use client";
 
+import { apiErrorMessage, readFailure, type ReadFailure } from "../_lib/api-error.mts";
+import { ReadError } from "./read-failure";
+import { useSearchParams } from "next/navigation";
+import { pageNumber, readCursorPage, updateLocation } from "../_lib/page-location.mts";
 import Link from "next/link";
 import { apiRequest } from "../_lib/api";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -15,35 +19,43 @@ import { resolveCommentWatchMute } from "../_lib/comment-watch-mute.mts";
 
 export function UserCommentWatchesPanel({ token }: { token: string }) {
   const { locale, t } = useI18n();
-  const [sort, setSort] = useState("activity");
-  const [filter, setFilter] = useState("all");
-  const [cursors, setCursors] = useState([""]);
+  const params = useSearchParams();
+  const sort = ["created", "unread"].find(v => v === params.get("watchSort")) ?? "activity";
+  const filter = ["unread", "unavailable", "muted"].find(v => v === params.get("watchFilter")) ?? "all";
+  const number = pageNumber(params.get("watchPage"));
+  const cursors = useRef({ scope: "", chain: [""] });
   const [revision, setRevision] = useState(0);
-  const [page, setPage] = useState<{ key: string; items: CommentWatchListItem[]; nextCursor: string; error?: string }>();
+  const [page, setPage] = useState<{ key: string; items: CommentWatchListItem[]; nextCursor: string; error?: ReadFailure }>();
   const [actionError, setActionError] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [pending, setPending] = useState(new Set<string>());
   const inFlight = useRef(new Set<string>());
   const anchor = useRef<{ ids: string[]; top: number } | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const cursor = cursors[cursors.length - 1];
-  const key = JSON.stringify([filter, sort, cursor, revision]);
+  const key = JSON.stringify([filter, sort, number, revision]);
   const current = page?.key === key ? page : undefined;
+  const locationKey = JSON.stringify([filter, sort, number]);
+  const [priorLocation, setPriorLocation] = useState(locationKey);
+  if (priorLocation !== locationKey) {
+    setPriorLocation(locationKey);
+    setSelected([]);
+    setActionError("");
+  }
 
   useEffect(() => {
     const controller = new AbortController();
-    loadMyCommentWatches(token, { sort, filter, cursor }, controller.signal).then(result => {
+    const scope = JSON.stringify([filter, sort, token, revision]);
+    if (cursors.current.scope !== scope) cursors.current = { scope, chain: [""] };
+    readCursorPage(cursors.current.chain, number, controller.signal, (cursor, signal) =>
+      loadMyCommentWatches(token, { sort, filter, cursor }, signal)).then(({ page: result, number: actual }) => {
       if (controller.signal.aborted) return;
-      if (!result.items.length && cursor && anchor.current) {
-        setCursors(previous => previous.slice(0, -1));
-        return;
-      }
+      if (actual !== number) { updateLocation({ watchPage: actual }, true); return; }
       setPage({ ...result, key });
     }).catch(error => {
-      if (!controller.signal.aborted) setPage({ key, items: [], nextCursor: "", error: error instanceof Error ? error.message : t("commentWatches.loadFailed") });
+      if (!controller.signal.aborted) setPage({ key, items: [], nextCursor: "", error: readFailure(error) });
     });
     return () => controller.abort();
-  }, [cursor, filter, key, sort, t, token]);
+  }, [number, revision, filter, key, sort, token]);
 
   useLayoutEffect(() => {
     if (!current || !anchor.current) return;
@@ -69,7 +81,7 @@ export function UserCommentWatchesPanel({ token }: { token: string }) {
       setSelected(previous => previous.filter(id => !ids.includes(id)));
       setRevision(value => value + 1);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("commentWatches.actionFailed"));
+      setActionError(apiErrorMessage(error, t, t("commentWatches.actionFailed")));
     } finally {
       ids.forEach(id => inFlight.current.delete(id));
       setPending(new Set(inFlight.current));
@@ -84,13 +96,13 @@ export function UserCommentWatchesPanel({ token }: { token: string }) {
           <p className="mt-1 text-sm text-[var(--muted)]">{t("commentWatches.description")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <select disabled={!!pending.size} className="field" aria-label={t("commentWatches.filter")} value={filter} onChange={(event) => { setSelected([]); setCursors([""]); setFilter(event.target.value); }}>
+          <select disabled={!!pending.size} className="field" aria-label={t("commentWatches.filter")} value={filter} onChange={(event) => { setSelected([]); updateLocation({ watchPage: null, watchFilter: event.target.value }); }}>
             <option value="all">{t("commentWatches.all")}</option>
             <option value="unread">{t("commentWatches.unread")}</option>
             <option value="unavailable">{t("social.unavailableWatches")}</option>
             <option value="muted">{t("commentWatches.muted")}</option>
           </select>
-          <select disabled={!!pending.size} className="field" aria-label={t("commentWatches.sort")} value={sort} onChange={(event) => { setSelected([]); setCursors([""]); setSort(event.target.value); }}>
+          <select disabled={!!pending.size} className="field" aria-label={t("commentWatches.sort")} value={sort} onChange={(event) => { setSelected([]); updateLocation({ watchPage: null, watchSort: event.target.value }); }}>
             <option value="activity">{t("commentWatches.sortActivity")}</option>
             <option value="created">{t("commentWatches.sortCreated")}</option>
             <option value="unread">{t("commentWatches.sortUnread")}</option>
@@ -98,7 +110,7 @@ export function UserCommentWatchesPanel({ token }: { token: string }) {
         </div>
       </div>
       {actionError ? <p className="mt-4 text-sm font-bold" role="alert">{actionError}</p> : null}
-      {current?.error ? <p className="mt-4 text-sm font-bold" role="alert">{current.error} <button className="button-secondary focus-ring" type="button" onClick={() => setRevision(value => value + 1)}>{t("common.retry")}</button></p> : null}
+      {current?.error && <ReadError error={current.error} retry={() => setRevision(value => value + 1)} />}
       {!!selected.length && <button type="button" className="button-secondary focus-ring mt-3" disabled={!!pending.size || !current} onClick={() => void updateWatch(selected, () =>
         apiRequest("/api/v1/users/me/comment-watches/cancel", { method: "POST", body: JSON.stringify({ watchIds: selected }) }, token))}>{t("social.cancelSelected")} ({selected.length})</button>}
       <div ref={list} className="mt-5 grid grid-cols-1 gap-3 [overflow-wrap:anywhere]">
@@ -155,9 +167,9 @@ export function UserCommentWatchesPanel({ token }: { token: string }) {
         {current && !current.error && !current.items.length ? <p className="rounded-lg border border-dashed border-[var(--line)] p-8 text-center text-sm font-bold text-[var(--muted)]">{t("commentWatches.empty")}</p> : null}
         {!current ? <p className="p-6 text-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
       </div>
-      {(cursors.length > 1 || current?.nextCursor) ? <div className="mt-4 flex justify-end gap-2">
-        <button className="button-secondary focus-ring" disabled={!!pending.size || cursors.length === 1} type="button" onClick={() => { setSelected([]); setCursors(history => history.slice(0, -1)); }}>{t("common.previous")}</button>
-        <button className="button-secondary focus-ring" disabled={!!pending.size || !current?.nextCursor} type="button" onClick={() => { setSelected([]); if (current?.nextCursor) setCursors(history => [...history, current.nextCursor]); }}>{t("common.next")}</button>
+      {(number > 1 || current?.nextCursor) ? <div className="mt-4 flex justify-end gap-2">
+        <button className="button-secondary focus-ring" disabled={!!pending.size || number === 1} type="button" onClick={() => { setSelected([]); updateLocation({ watchPage: number - 1 }); }}>{t("common.previous")}</button>
+        <button className="button-secondary focus-ring" disabled={!!pending.size || number >= 50 || !current?.nextCursor} type="button" onClick={() => { setSelected([]); if (current?.nextCursor) updateLocation({ watchPage: number + 1 }); }}>{t("common.next")}</button>
       </div> : null}
     </section>
   );

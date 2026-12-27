@@ -5,7 +5,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { NumericResourceIcons } from "./resource-icons";
 import Link from "next/link";
-import { useAuthSnapshot } from "../_lib/auth";
+import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { localizedCatalogResourceName } from "../_lib/content-language";
 import {
   formatLootNumber,
@@ -18,7 +18,7 @@ import {
   lootTablePools,
   lootTableReferenceIDs,
 } from "../_lib/loot-table-model";
-import { normalizeInternalPath } from "../_lib/navigation";
+import { resourcePath } from "../_lib/navigation";
 import { catalogDirectAssetURL } from "../_lib/global-catalog-api";
 import { minecraftLocale, modExportAssetURL } from "../_lib/mod-export-api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -528,7 +528,7 @@ export function ModRecipeGallery({
 function RecipeLayoutCard({ recipe, revisionId }: { recipe: Record<string, unknown>; revisionId: string }) {
   const { locale, t } = useI18n();
   const { user } = useAuthSnapshot();
-  const layout = record(recipe.jeiLayout);
+  const layout = record(recipe.layout ?? recipe.jeiLayout);
   const background = typeof layout.background === "string" ? layout.background : "";
   const canvas = record(layout.canvas);
   const displayScale = 2;
@@ -568,7 +568,7 @@ function RecipeLayoutCard({ recipe, revisionId }: { recipe: Record<string, unkno
       {slots.map((value, index) => <ModRecipeSlot key={index} locale={locale} scale={displayScale} showVisual={!containsIngredients} slot={value} />)}
     </div>
     : <div className="grid min-h-32 place-items-center p-4 text-sm text-slate-700">{String(recipe.type || "Recipe")}</div>;
-  const editHref = user && recipePublicID
+  const editHref = hasPermission(user, "content.write") && recipePublicID
     ? `/recipe-types?editor=recipe-edit&recipePublicId=${encodeURIComponent(recipePublicID)}`
     : "";
   return <UnifiedRecipeCard
@@ -645,7 +645,7 @@ function ModRecipeSlot({
     >{content}</Link>;
   }
   if (itemId) {
-    const href = normalizeInternalPath(item.detailUrl)
+    const href = resourcePath(item.detailUrl)
       || canonicalImportedResourceHref(
         sourceSiteId,
         stringValue(item.sourceVersionPublicId),
@@ -667,7 +667,7 @@ function modRecipeMaterialHref(slot: Record<string, unknown>, item: Record<strin
   const itemId = stringValue(item.id) || stringValue(item.rawResourceId) || stringValue(item.item) || stringValue(item.resource_location);
   const sourceSiteId = stringValue(item.sourceModSiteId);
   if (!itemId) return undefined;
-  return normalizeInternalPath(item.detailUrl)
+  return resourcePath(item.detailUrl)
     || canonicalImportedResourceHref(
       sourceSiteId,
       stringValue(item.sourceVersionPublicId),
@@ -686,7 +686,7 @@ function canonicalImportedResourceHref(
 }
 
 function resourceSourceHref(source: Record<string, unknown>) {
-  return normalizeInternalPath(source.detailUrl)
+  return resourcePath(source.detailUrl)
     || canonicalImportedResourceHref(
       stringValue(source.sourceModSiteId),
       stringValue(source.sourceVersionPublicId),

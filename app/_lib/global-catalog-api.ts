@@ -17,6 +17,7 @@ export type GlobalResource = {
   modSiteId: string;
   iconPath: string;
   iconUrl?: string;
+  versionCount?: number;
   versions: CatalogResourceVersion[];
   detailUrl?: string;
 };
@@ -26,6 +27,8 @@ export type GlobalTag = {
   registry: string;
   canonicalId: string;
   name?: string;
+  names: Record<string, string>;
+  defaultLocale?: string;
   memberCount: number;
   locale?: string;
   previews: GlobalResource[];
@@ -98,7 +101,7 @@ export function loadGlobalTags(query: URLSearchParams, token = "", signal?: Abor
   query = new URLSearchParams(query);
   query.set("includeTotal", "1");
   return apiRequest<{
-    items: Array<{ publicId: string; registry: string; canonicalId: string; memberCount: number; name?: string; locale?: string; previews?: Array<Record<string, unknown>> }>;
+    items: Array<{ publicId: string; registry: string; canonicalId: string; memberCount: number; name?: string; names?: Record<string, string>; defaultLocale?: string; locale?: string; previews?: Array<Record<string, unknown>> }>;
     total?: number;
     limit: number;
     offset: number;
@@ -110,6 +113,8 @@ export function loadGlobalTags(query: URLSearchParams, token = "", signal?: Abor
       registry: tag.registry,
       canonicalId: tag.canonicalId,
       name: tag.name,
+      names: stringRecord(tag.names),
+      defaultLocale: tag.defaultLocale,
       locale: tag.locale,
       memberCount: tag.memberCount,
       previews: (tag.previews ?? []).map(normalizeGlobalResource).filter((item) => item.publicId && item.id),
@@ -118,6 +123,14 @@ export function loadGlobalTags(query: URLSearchParams, token = "", signal?: Abor
 }
 
 export { apiImageURL as catalogDirectAssetURL } from "./api-image-url.mts";
+
+export async function loadResourceVersions(publicId: string, locale: string, token: string, signal: AbortSignal) {
+  const query = new URLSearchParams(catalogQueryLocales(locale));
+  const result = await apiRequest<{ versions: unknown }>("/api/v1/catalog/resources/" + encodeURIComponent(publicId) + "/versions?" + query, { signal }, token);
+  const versions = normalizeResourceVersions(result.versions);
+  if (!versions.length) throw new Error("Missing versions");
+  return versions;
+}
 
 function normalizeGlobalResource(value: Record<string, unknown>): GlobalResource {
   return {

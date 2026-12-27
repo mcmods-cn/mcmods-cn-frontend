@@ -1,5 +1,6 @@
 "use client";
 
+import { anchorFrame } from "../_lib/anchor-frame";
 import Link from "next/link";
 import { CSSProperties, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -119,11 +120,13 @@ function UserCardAvatarSession({
     const flip = height > below && above > below;
     const available = Math.min(bottom - y, Math.max(100, flip ? above : below));
     const top = flip ? rect.top - Math.min(height, available) - 8 : rect.bottom + 8;
-    Object.assign(panel.style, {
+    const position = {
       width: width + "px", maxHeight: available + "px",
       left: Math.max(x, Math.min(rect.left, x + (viewport?.width ?? window.innerWidth) - 24 - width)) + "px",
       top: Math.max(y, Math.min(top, bottom - Math.min(height, available))) + "px",
-    });
+    };
+    if (Object.entries(position).every(([key, value]) => panel.style.getPropertyValue(key === "maxHeight" ? "max-height" : key) === value)) return;
+    return () => { Object.assign(panel.style, position); };
   }
 
   function show(delay = 0) {
@@ -163,7 +166,7 @@ function UserCardAvatarSession({
       const target = event.target as Node;
       if (!triggerRef.current?.parentElement?.contains(target)) dismiss();
     };
-    const reposition = () => placeCard();
+    const reposition = anchorFrame(placeCard);
     const observer = new ResizeObserver(reposition);
     if (cardRef.current) observer.observe(cardRef.current);
     reposition();
@@ -173,6 +176,7 @@ function UserCardAvatarSession({
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", reposition, true);
     return () => {
+      reposition.cancel();
       observer.disconnect();
       window.visualViewport?.removeEventListener("resize", reposition);
       window.visualViewport?.removeEventListener("scroll", reposition);

@@ -8,7 +8,7 @@ const provider = await readFile(new URL("../_components/site-brand-provider.tsx"
 
 test("root metadata composes page titles with the current site brand", () => {
   assert.match(layout, /export async function generateMetadata/);
-  assert.match(layout, /pageMetadata\(siteName\)/);
+  assert.match(layout, /pageMetadata\(brandRequest\.then/);
   assert.deepEqual(brandedTitle("Site"), { default: "Site", template: "%s | Site" });
   assert.deepEqual(brandedTitle("Site", "Article"), { default: "Article | Site", template: "%s | Site" });
   assert.match(layout, /cache\(\(\) => loadPublicBrand/);

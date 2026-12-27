@@ -37,13 +37,14 @@ function cancel(job) {
 
 async function network(job, message) {
   try {
-    const base = await apiBase(job.controller.signal);
+    const signal = AbortSignal.any([job.controller.signal, AbortSignal.timeout(30_000)]);
+    const base = await apiBase(signal);
     if (!paths.some(path => message.url === base + path)) throw new DOMException("Unsupported authentication write", "ConfigurationChanged");
     if (message.method !== "POST" || typeof message.body !== "string" || new TextEncoder().encode(message.body).byteLength > maxBytes) throw new Error("Unsupported authentication write");
     const headers = new Headers(message.headers);
     for (const [name, value] of headers) if (!allowedHeaders.has(name) || value.length > 16_384) throw new Error("Unsupported authentication header");
     if (job.controller.signal.aborted) throw cancelled();
-    const response = await fetch(message.url, { method: "POST", headers, body: message.body, credentials: message.credentials === "omit" ? "omit" : "include", redirect: "error", signal: job.controller.signal });
+    const response = await fetch(message.url, { method: "POST", headers, body: message.body, credentials: message.credentials === "omit" ? "omit" : "include", redirect: "error", signal });
     const reader = response.body?.getReader();
     const chunks = [];
     let size = 0;

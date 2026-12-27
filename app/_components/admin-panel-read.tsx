@@ -28,6 +28,21 @@ export function usePanelRead<T>(path: string, token?: string, normalize?: (value
     setState(current => ({ path, token, value: current.path === path && current.token === token ? current.value : undefined }));
     try {
       const data = await apiRequest<T>(path, { signal: controller.signal }, token);
+      if (path === "/api/v1/admin/permissions") {
+        type Page = { roles: unknown[]; permissionVersion?: number; hasMore?: boolean; nextCursor?: string; limit?: number };
+        const first = data as Page;
+        let page = first;
+        const seen = new Set<string>();
+        while (page.hasMore) {
+          if (!page.nextCursor || seen.has(page.nextCursor)) throw new Error("Invalid role continuation");
+          seen.add(page.nextCursor);
+          const query = new URLSearchParams({ cursor: page.nextCursor, limit: String(first.limit || 50) });
+          if (first.permissionVersion) query.set("permissionVersion", String(first.permissionVersion));
+          page = await apiRequest<Page>(path + "?" + query, { signal: controller.signal }, token);
+          if (page.permissionVersion !== first.permissionVersion) throw new Error("Role dictionary changed");
+          first.roles.push(...page.roles);
+        }
+      }
       if (data == null) throw new Error("Missing panel data");
       const value = normalize ? normalize(data) : data;
       if (!controller.signal.aborted) setState({ path, token, value });

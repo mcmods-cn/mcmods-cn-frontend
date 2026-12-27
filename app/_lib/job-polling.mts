@@ -13,6 +13,7 @@ export async function waitForPolledJob<T extends { status: string }>(
   let unchanged = 0;
   for (;;) {
     if (signal?.aborted) throw new DOMException("Polling aborted", "AbortError");
+    if (typeof document !== "undefined" && document.hidden) await waitForVisibility(signal);
     let job: T;
     try {
       job = await load(signal);
@@ -27,9 +28,8 @@ export async function waitForPolledJob<T extends { status: string }>(
     const stamp = JSON.stringify(job);
     unchanged = stamp === previous ? Math.min(5, unchanged + 1) : 0;
     previous = stamp;
-    const hidden = typeof document !== "undefined" && document.hidden;
-    const base = hidden ? 30_000 : Math.min(20_000, intervalMilliseconds * 2 ** unchanged);
-    await delay(Math.round(base * (unchanged || hidden ? 1 + Math.random() * .2 : 1)), signal);
+    const base = Math.min(20_000, intervalMilliseconds * 2 ** unchanged);
+    await delay(Math.round(base * (unchanged ? 1 + Math.random() * .2 : 1)), signal);
   }
 }
 
@@ -56,4 +56,31 @@ function abortablePollingDelay(milliseconds: number, signal?: AbortSignal, wake 
     if (wake && typeof document !== "undefined") document.addEventListener("visibilitychange", visible);
     signal?.addEventListener("abort", abort, { once: true });
   });
+}
+
+export function waitForVisibility(signal?: AbortSignal) {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  if (typeof document === "undefined" || !document.hidden) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const check = () => {
+      if (!signal?.aborted && document.hidden) return;
+      document.removeEventListener("visibilitychange", check);
+      signal?.removeEventListener("abort", check);
+      if (signal?.aborted) reject(signal.reason);
+      else resolve();
+    };
+    signal?.addEventListener("abort", check, { once: true });
+    document.addEventListener("visibilitychange", check);
+  });
+}
+
+// A single one-shot wakeup. An elapsed delay while hidden is consumed once.
+export function scheduleVisible(callback: () => void, delay: number) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => {
+    void waitForVisibility(controller.signal).then(() => {
+      if (!controller.signal.aborted) callback();
+    }, () => undefined);
+  }, delay);
+  return () => { clearTimeout(timer); controller.abort(); };
 }

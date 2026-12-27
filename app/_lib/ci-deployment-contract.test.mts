@@ -30,7 +30,7 @@ test("frontend CI and container delivery are executable contracts", async () => 
 
 test("container releases forward every documented optional public build input", async () => {
   const [release, dockerfile] = await Promise.all([read(".github/workflows/release-container.yml"), read("Dockerfile")]);
-  const names = ["NEXT_PUBLIC_ICONFONT_SYMBOL_URL", "NEXT_PUBLIC_ICONFONT_SYMBOL_INTEGRITY", "NEXT_PUBLIC_CSP_CONNECT_ORIGINS", "NEXT_PUBLIC_CSP_IMAGE_ORIGINS", "NEXT_PUBLIC_CSP_MEDIA_ORIGINS", "NEXT_PUBLIC_CSP_FONT_ORIGINS"];
+  const names = ["NEXT_PUBLIC_DRAWIO_ORIGIN", "NEXT_PUBLIC_ICONFONT_SYMBOL_URL", "NEXT_PUBLIC_ICONFONT_SYMBOL_INTEGRITY", "NEXT_PUBLIC_CSP_CONNECT_ORIGINS", "NEXT_PUBLIC_CSP_IMAGE_ORIGINS", "NEXT_PUBLIC_CSP_MEDIA_ORIGINS", "NEXT_PUBLIC_CSP_FONT_ORIGINS"];
   for (const name of names) {
     assert.ok(release.includes(`${name}: \u0024{{ vars.${name} }}`), `${name} needs a release variable`);
     assert.ok(release.includes(`--build-arg ${name}="\u0024${name}"`), `${name} needs a build argument`);

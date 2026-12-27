@@ -1,4 +1,4 @@
-import plantumlEncoder from "plantuml-encoder";
+import { plantUmlPreview } from "./plantuml-preview.mts";
 import type { Element, ElementContent, Root as HastRoot, Text } from "hast";
 import { visit } from "unist-util-visit";
 import type { MarkdownRendererConfig } from "../_lib/markdown-config.ts";
@@ -434,8 +434,8 @@ function applyImageSize(node: Element) {
   node.properties = {
     ...node.properties,
     alt: alt.replace(/\s*=\s*(\d+)?x(\d+)?\s*$/, ""),
-    width: match[1] ? Number(match[1]) : undefined,
-    height: match[2] ? Number(match[2]) : undefined,
+    width: match[1] ? Math.min(4096, Math.max(1, Number(match[1]))) : undefined,
+    height: match[2] ? Math.min(4096, Math.max(1, Number(match[2]))) : undefined,
   };
 }
 
@@ -455,6 +455,9 @@ function applyPlantUML(node: Element, server: string) {
   const className = code.properties?.className;
   const classes = Array.isArray(className) ? className.map(String) : [];
   if (!classes.includes("language-plantuml")) return;
+  const source = restoreMarkdownMarkerLiterals(textContent(code)).replace(/\n$/, "");
+  const src = plantUmlPreview(source, server);
+  if (!src) return;
   node.tagName = "figure";
   node.properties = { className: ["plantuml-preview"] };
   node.children = [
@@ -463,7 +466,8 @@ function applyPlantUML(node: Element, server: string) {
       tagName: "img",
       properties: {
         alt: "PlantUML",
-        src: `${server}/svg/${plantumlEncoder.encode(restoreMarkdownMarkerLiterals(textContent(code)))}`,
+        src,
+        dataPlantSource: source,
       },
       children: [],
     },

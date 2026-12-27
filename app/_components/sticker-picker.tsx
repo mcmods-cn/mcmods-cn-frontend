@@ -22,7 +22,7 @@ export function StickerPicker({ inputRef, value, onInsert, disabled = false }: S
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState("");
   const [query, setQuery] = useState("");
-  const catalog = useSectionData(useCallback(() => loadStickerCatalog(locale), [locale]), open && !disabled);
+  const catalog = useSectionData(useCallback((signal: AbortSignal) => loadStickerCatalog(locale, signal), [locale]), open && !disabled);
   const packs = catalog.data?.packs ?? [];
   const selectedPack = packs.find(pack => pack.code === chosen)?.code ?? packs[0]?.code ?? "";
   useEffect(() => {

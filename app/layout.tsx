@@ -27,11 +27,13 @@ export const viewport: Viewport = { colorScheme: "light dark", viewportFit: "cov
 const requestBrand = cache(() => loadPublicBrand(serverAPIURL));
 
 export async function generateMetadata(): Promise<Metadata> {
-  const brand = await requestBrand();
-  const siteName = normalizeMetadataSiteName(brand?.siteName);
+  const brandRequest = requestBrand();
+  const [brand, metadata] = await Promise.all([
+    brandRequest, pageMetadata(brandRequest.then(value => normalizeMetadataSiteName(value?.siteName))),
+  ]);
   const logo = safeSiteLogoURL(brand?.logoUrl);
   return {
-    ...await pageMetadata(siteName),
+    ...metadata,
     icons: { icon: logo || { url: "/favicon.svg", type: "image/svg+xml", sizes: "any" } },
   };
 }
@@ -46,11 +48,11 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [cookieStore, brand] = await Promise.all([cookies(), requestBrand()]);
+  const brandRequest = requestBrand();
+  const [cookieStore, request] = await Promise.all([cookies(), headers()]);
   const initialLocale = normalizeUILocale(cookieStore.get(uiLocaleCookieName)?.value) ?? defaultUILocale;
-  const request = await headers();
   const bundle = bundleForPath(request.get("x-site-path") ?? "/", request.get("x-site-editor") === "1");
-  const dictionary = await loadLocaleDictionary(initialLocale);
+  const [dictionary, brand] = await Promise.all([loadLocaleDictionary(initialLocale), brandRequest]);
   const initialMessages = projectMessages(dictionary.default, bundle);
   return (
     <html lang={initialLocale} dir="ltr" className="h-full" suppressHydrationWarning>

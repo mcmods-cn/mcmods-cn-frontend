@@ -8,6 +8,6 @@ export async function GET(_request: Request, context: { params: Promise<{ locale
   if (!code || code !== locale || !Object.hasOwn(messageBundles, bundle)) return new Response(null, { status: 404 });
   const dictionary = await loadLocaleDictionary(code);
   return Response.json(projectMessages(dictionary.default, bundle as MessageBundle), {
-    headers: { "Cache-Control": "public, max-age=0, must-revalidate", "X-Content-Type-Options": "nosniff" },
+    headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
   });
 }

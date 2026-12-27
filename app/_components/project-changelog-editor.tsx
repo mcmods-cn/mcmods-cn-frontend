@@ -431,7 +431,7 @@ function ProjectChangelogEditorForm({
           </div>
           <div className="grid justify-items-end gap-2">
             <DraftAutosaveStatus
-              retry={autoDraft.retry}
+              delay={autoDraft.delay} retry={autoDraft.retry}
               error={autoDraft.error}
               savedAt={autoDraft.savedAt}
               status={autoDraft.status}

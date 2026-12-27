@@ -1,8 +1,9 @@
 "use client";
 
+import { PickerDialog } from "./picker-dialog";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { clearAuth, retryAuthentication, signOutCurrentBrowserSession, type AuthSnapshot, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
@@ -20,9 +21,10 @@ type SiteShellProps = {
 
 export function SiteShell({ children }: SiteShellProps) {
   const pathname = usePathname();
+  const { t } = useI18n();
   const admin = pathname === "/admin" || pathname?.startsWith("/admin/");
   const auth = useAuthSnapshot();
-  if (auth.logoutStatus && pathname !== "/login") return <AuthenticationRecovery auth={auth} />;
+  if (auth.logoutStatus && pathname !== "/login") return <main><h1 className="sr-only">{t("user.title")}</h1><AuthenticationRecovery auth={auth} /></main>;
   return (
     <>
       <AuthenticationRecovery auth={auth} />
@@ -82,20 +84,8 @@ type SiteNotice = { message: string; title?: string; tone?: "danger" | "success"
 function SiteNoticeDialog() {
   const { t } = useI18n();
   const [notice, setNotice] = useState<SiteNotice | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const messageId = useId();
-  useEffect(() => {
-    if (!notice) return;
-    const node = dialog.current;
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (!node?.open) node?.showModal();
-    return () => {
-      node?.close();
-      if (previousFocus?.isConnected) previousFocus.focus();
-    };
-  }, [notice]);
-
   useEffect(() => {
     const receive = (event: Event) => {
       const detail = event instanceof CustomEvent ? event.detail : null;
@@ -108,11 +98,11 @@ function SiteNoticeDialog() {
   if (!notice) return null;
   const danger = notice.tone === "danger";
   return (
-    <dialog ref={dialog} role="alertdialog" aria-labelledby={titleId} aria-describedby={messageId} className="surface fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-lg rounded-lg border border-[var(--line)] p-6 shadow-2xl backdrop:bg-black/45" onKeyDown={(event) => { if (event.key === "Tab") { event.preventDefault(); event.currentTarget.querySelector<HTMLButtonElement>("button")?.focus(); } }} onCancel={() => setNotice(null)} onClick={(event) => { if (event.target === event.currentTarget) setNotice(null); }}>
+    <PickerDialog layout="panel" role="alertdialog" onDismiss={() => setNotice(null)} aria-labelledby={titleId} aria-describedby={messageId} className="surface fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-lg rounded-lg border border-[var(--line)] p-6 shadow-2xl backdrop:bg-black/45">
         <h2 id={titleId} className={`text-xl font-black ${danger ? "text-[var(--red)]" : ""}`}>{notice.title || t("common.notice")}</h2>
         <p id={messageId} className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[var(--muted)]">{notice.message}</p>
         <div className="mt-6 flex justify-end"><button className="button-primary focus-ring" type="button" onClick={() => setNotice(null)}>{t("common.close")}</button></div>
-    </dialog>
+    </PickerDialog>
   );
 }
 

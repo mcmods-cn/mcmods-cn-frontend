@@ -133,7 +133,7 @@ export function SiteHeader({ unread }: { unread?: UnreadSummary }) {
   const { t } = useI18n();
   const path = usePathname();
   const query = useSearchParams();
-  const { token, user, loginRevision } = useAuthSnapshot();
+  const { token, user, loginRevision, ready, error } = useAuthSnapshot();
   const brand = useSiteBrand();
   const headerRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -155,7 +155,7 @@ export function SiteHeader({ unread }: { unread?: UnreadSummary }) {
       <MobileActions />
       <DesktopNavigation />
       <Preferences />
-      {user ? <HeaderAccount key={loginRevision} user={user} token={token} unread={unread} />
+      {!ready ? <span className="inline-flex size-11 shrink-0 items-center justify-center" role="status">{!error && <><Icon className="ui-spinner" name="loader" size={20} /><span className="sr-only">{t("common.loading")}</span></>}</span> : user ? <HeaderAccount key={loginRevision} user={user} token={token} unread={unread} />
         : <LoginReturnLink className="button-primary max-w-24 px-3 text-sm" nextPath={path || "/"} />}
     </div>
   </header>;

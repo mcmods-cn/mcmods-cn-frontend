@@ -95,12 +95,13 @@ function BlueprintUploadContent() {
       setStage("interaction.savingMetadata");
       setProgress(undefined);
       const coverFileId = cover && uploadedCover.current?.file === cover ? uploadedCover.current.fileId : "";
-      const detail = coverFileId ? await apiRequest<{ coverFileId: string }>(`/api/v1/blueprints/${encodeURIComponent(publicId)}`, { signal: controller.signal }, token) : null;
+      const detail = await apiRequest<{ coverFileId: string; publishedRevisionId?: string }>(`/api/v1/blueprints/${encodeURIComponent(publicId)}`, { signal: controller.signal }, token);
       await apiRequest(`/api/v1/blueprints/${encodeURIComponent(publicId)}`, {
         method: "PUT",
         signal: controller.signal,
         body: JSON.stringify({
-          ...(detail && detail.coverFileId !== coverFileId ? { coverFileId, expectedCoverFileId: detail.coverFileId } : {}),
+          baseRevisionId: detail.publishedRevisionId ?? "",
+          ...(coverFileId && detail.coverFileId !== coverFileId ? { coverFileId, expectedCoverFileId: detail.coverFileId } : {}),
           title: defaultVersion.fields.name.trim(),
           description: defaultVersion.fields.contentMarkdown,
           ...localizedAssetContentPayload(defaultLocale, localizations),

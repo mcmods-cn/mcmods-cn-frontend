@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { keepFocusInDialog, usePickerDialog } from "./picker-dialog-focus";
+import { PickerDialog } from "./picker-dialog";
 import { createPortal } from "react-dom";
 import { MinecraftVersionConfig } from "../_lib/mod-api";
-import { getCachedMinecraftVersionConfig, loadMinecraftVersionConfig } from "../_lib/minecraft-version-api";
+import { getCachedMinecraftVersionConfig, subscribeMinecraftVersions } from "../_lib/minecraft-version-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { toggleMinecraftVersionCodes } from "../_lib/minecraft-version-selection.mts";
 
@@ -28,24 +28,10 @@ export function useMinecraftVersionConfig(provided?: MinecraftVersionConfig) {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (provided) return;
-    let active = true;
-    const load = (refresh = false) => loadMinecraftVersionConfig({ refresh })
-      .then(result => { if (active) { setConfig(result); setError(""); } })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : String(reason)); });
-    const focus = () => { if (!document.hidden) void load(); };
-    const changed = (event: StorageEvent) => { if (event.key === "mcmods-versions") void load(true); };
-    void load(attempt > 0);
-    window.addEventListener("storage", changed);
-    window.addEventListener("focus", focus);
-    window.addEventListener("mcmods-versions", focus);
-    const timer = window.setInterval(focus, 60_000);
-    return () => {
-      active = false;
-      window.removeEventListener("storage", changed);
-      window.removeEventListener("focus", focus);
-      window.removeEventListener("mcmods-versions", focus);
-      window.clearInterval(timer);
-    };
+    return subscribeMinecraftVersions(attempt > 0, result => {
+      if (result) { setConfig(result); setError(""); }
+      else setError("unavailable");
+    });
   }, [attempt, provided]);
   return {
     config: provided ?? config,
@@ -73,7 +59,6 @@ export function MinecraftVersionPicker({
   const [showAprilFools, setShowAprilFools] = useState(false);
   const [search, setSearch] = useState("");
   const [pendingValues, setPendingValues] = useState<string[]>([]);
-  const dialogRef = usePickerDialog(open);
 
   const effectiveConfig = remote.config ?? emptyConfig;
   const disabledSet = useMemo(() => new Set(disabledCodes), [disabledCodes]);
@@ -157,8 +142,8 @@ export function MinecraftVersionPicker({
         <span aria-hidden="true" className="shrink-0 text-[var(--muted)]">...</span>
       </button>
       {open && typeof document !== "undefined" ? createPortal(
-        <dialog ref={dialogRef} aria-label={t("minecraftVersionPicker.title")} className="fixed inset-0 z-[100] m-0 grid h-dvh max-h-none w-screen max-w-none place-items-center overflow-hidden border-0 bg-black/50 p-3 text-[var(--foreground)] sm:p-6" onCancel={(event) => { event.preventDefault(); event.stopPropagation(); setOpen(false); }} onKeyDown={keepFocusInDialog} onMouseDown={() => setOpen(false)}>
-          <section className="surface flex max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-[var(--line)] shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
+        <PickerDialog aria-label={t("minecraftVersionPicker.title")} className="p-3 sm:p-6 backdrop:bg-black/55" onDismiss={() => setOpen(false)}>
+      <section className="surface flex max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-[var(--line)] shadow-2xl" >
             <header className="border-b border-[var(--line)] p-4 sm:p-5">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0 wrap-anywhere">
@@ -194,18 +179,18 @@ export function MinecraftVersionPicker({
                       {versions.map((version) => {
                         const selected = selectedValues.includes(version.code);
                         const optionDisabled = disabledSet.has(version.code);
-                        return <button key={version.code} className={`focus-ring min-h-11 rounded-md border px-3 py-2 text-left text-sm font-bold ${optionDisabled ? "cursor-not-allowed opacity-50" : selected ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] hover:border-[var(--accent)]"}`} disabled={optionDisabled} type="button" onClick={() => choose(version.code)}><span className="block truncate">{version.code}</span><small className="mt-0.5 block text-[var(--muted)]">{t(`admin.minecraftVersions.types.${version.type}`)}</small></button>;
+                        return <button key={version.code} aria-pressed={selected} className={`focus-ring min-h-11 rounded-md border px-3 py-2 text-left text-sm font-bold ${optionDisabled ? "cursor-not-allowed opacity-50" : selected ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] hover:border-[var(--accent)]"}`} disabled={optionDisabled} type="button" onClick={() => choose(version.code)}><span className="block truncate">{selected && <span aria-hidden="true">✓ </span>}{version.code}{optionDisabled && " · " + t("common.lockedValue")}</span><small className="mt-0.5 block text-[var(--muted)]">{t(`admin.minecraftVersions.types.${version.type}`)}</small></button>;
                       })}
                     </div>
                   </section>
                 ); })}
-                {remote.error ? <div role="alert"><p>{remote.error}</p><button className="button-secondary focus-ring mt-2" type="button" onClick={remote.retry}>{t("common.retry")}</button></div> : remote.loading ? <p role="status">{t("common.loading")}</p> : null}
+                {remote.error ? <div role="alert"><p>{t("common.loadFailed")}</p><button className="button-secondary focus-ring mt-2" type="button" onClick={remote.retry}>{t("common.retry")}</button></div> : remote.loading ? <p role="status">{t("common.loading")}</p> : null}
                 {!remote.loading && !remote.error && groups.length === 0 ? <p className="py-12 text-center font-bold text-[var(--muted)]">{t("minecraftVersionPicker.empty")}</p> : null}
               </div>
             </div>
             {multiple ? <footer className="flex items-center justify-between gap-3 border-t border-[var(--line)] p-4"><span className="text-sm font-bold text-[var(--muted)]">{t("minecraftVersionPicker.selected", { count: selectedValues.length })}</span><button className="button-primary focus-ring" type="button" onClick={confirmSelection}>{t("common.confirm")}</button></footer> : null}
           </section>
-        </dialog>,
+        </PickerDialog>,
         document.body,
       ) : null}
     </>

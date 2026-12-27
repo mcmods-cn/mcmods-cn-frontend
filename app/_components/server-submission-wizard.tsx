@@ -401,7 +401,7 @@ export function ServerSubmissionWizard({
             <div>
               <Heading className="text-xl font-semibold" id="server-submission-title">{t(editing ? "servers.wizard.editTitle" : "servers.wizard.title")}</Heading>
               {settings ? <p className="mt-1 text-sm text-[var(--muted)]">{t(editing ? "servers.wizard.editHint" : `servers.wizard.step${step}Hint`)}</p> : null}
-              <DraftAutosaveStatus retry={autoDraft.retry} error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
+              <DraftAutosaveStatus delay={autoDraft.delay} retry={autoDraft.retry} error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
             </div>
             <IconButton icon="close" disabled={busy} onClick={close} label={t(presentation === "page" ? "common.cancel" : "common.close")} />
           </div>
@@ -637,6 +637,7 @@ function ProbeSummary({ probe }: { probe: ServerProbeResult }) {
       </div>
       <div className="grid grid-cols-3 gap-4 text-center text-sm">
         <span><strong className="block">{probe.latencyMs} ms</strong>{t("servers.latency")}</span>
+        {probe.discoveryPartial && <span role="status">{t("servers.detail.modListInferred")}</span>}
         <span><strong className="block">{probe.playersKnown ? `${probe.playersOnline}/${probe.playersMax}` : t("interaction.unknownPlayers")}</strong>{t("servers.players")}</span>
         <span><strong className="block">{probe.detectedMinecraftVersion || probe.minecraftVersion || "?"}</strong>{t("servers.version")}</span>
       </div>

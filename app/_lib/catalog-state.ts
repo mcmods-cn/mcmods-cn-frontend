@@ -1,5 +1,8 @@
 "use client";
 
+import { apiErrorMessage, readFailure, type ReadFailure } from "./api-error.mts";
+import { useDeadline } from "./use-deadline";
+import { useI18n } from "./i18n-provider";
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
 import { usePathname, useSearchParams } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -50,7 +53,7 @@ export function useProjectCatalogPage<T extends { total: number }>({
   const url = endpoint + "?" + params;
   const [attempt, setAttempt] = useState(0);
   const request = useMemo(() => ready ? { url, token, attempt } : null, [ready, url, token, attempt]);
-  const [result, setResult] = useState<{ request: NonNullable<typeof request>; data?: T; error?: string }>();
+  const [result, setResult] = useState<{ request: NonNullable<typeof request>; data?: T; error?: ReadFailure }>();
 
   useEffect(() => {
     if (!request) return;
@@ -62,17 +65,20 @@ export function useProjectCatalogPage<T extends { total: number }>({
       if (page > lastPage) replaceParams({ page: lastPage }, false, true);
       else setResult({ request, data });
     }).catch(error => {
-      if (!signal.aborted) setResult({ request, error: error instanceof Error ? error.message : "" });
+      if (!signal.aborted) setResult({ request, error: readFailure(error) });
     });
     return () => controller.abort();
   }, [request, page, pageSize, replaceParams]);
 
   const current = result?.request === request ? result : undefined;
+  const { t } = useI18n();
+  const delay = useDeadline(current?.error?.deadline);
   return {
     data: current?.data,
     loading: !current,
-    message: current && !current.data ? current.error || fallback : "",
-    retry: () => setAttempt(value => value + 1),
+    message: current?.error ? [apiErrorMessage(current.error.cause, t, fallback), delay ? t("common.retryIn", { seconds: delay }) : ""].join(" ").trim() : "",
+    delay,
+    retry: () => !delay && setAttempt(value => value + 1),
   };
 }
 

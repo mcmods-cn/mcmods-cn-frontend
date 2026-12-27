@@ -4,7 +4,7 @@ import { IconButton } from "./ui/icon-button";
 import { useAdminDirty } from "./admin-navigation";
 import { sameLevels, saveLevels } from "../_lib/admin-level-settings";
 import { ReactNode, useRef, useEffect, useEffectEvent, useState } from "react";
-import { apiRequest } from "../_lib/api";
+import { ApiError, apiRequest } from "../_lib/api";
 import type { LevelConfig, RoleTrack } from "../_lib/community-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { PanelShell, PermissionCatalog, PermissionDefaults, Role, cleanError, notifyAdminNotice } from "./admin-console-shared";
@@ -84,12 +84,22 @@ export function PermissionSettingsPanel({ catalog, token, canWrite, canReadLevel
         const saved = await saveLevels(token, savedLevels, levelConfig, t("admin.ai.configConflict"));
         setLevelConfig(saved); setSavedLevels(saved);
       } else if (domain === "defaults" && canWrite && defaultsChanged && !duplicate) {
-        const saved = await apiRequest<PermissionDefaults>("/api/v1/admin/permission-defaults", { method: "PUT", body: JSON.stringify(defaults) }, token);
+        const saved = await apiRequest<PermissionDefaults>("/api/v1/admin/permission-defaults", { method: "PUT", body: JSON.stringify({ registeredRole: defaults.registeredRole, bannedRole: defaults.bannedRole, expectedRevision: savedDefaults.revision ?? 0 }) }, token);
         setDefaults(saved); setSavedDefaults(saved);
       } else return;
       setReceipt(current => ({ ...current, [domain]: t("admin.permissionSettings.saved") }));
     } catch (error) {
-      setReceipt(current => ({ ...current, [domain]: cleanError(error) }));
+      const current = error instanceof ApiError && error.code === "SETTINGS_CHANGED"
+        ? (error.details as { current?: PermissionDefaults })?.current : undefined;
+      if (current && Number.isSafeInteger(current.revision)) {
+        setDefaults({
+          ...current,
+          registeredRole: defaults.registeredRole === savedDefaults.registeredRole ? current.registeredRole : defaults.registeredRole,
+          bannedRole: defaults.bannedRole === savedDefaults.bannedRole ? current.bannedRole : defaults.bannedRole,
+        });
+        setSavedDefaults(current);
+      }
+      setReceipt(previous => ({ ...previous, [domain]: current ? t("admin.ai.configConflict") : cleanError(error) }));
     } finally {
       setSaving(false); lock.current = false;
     }

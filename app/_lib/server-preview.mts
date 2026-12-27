@@ -5,6 +5,7 @@ export type ServerPreview = Omit<ServerDetail, "declaredMods" | "detectedMods"> 
   reviewStatus: "approved";
   canEdit: false;
   modCount: number;
+  moreMods?: boolean;
 };
 
 // Only the anonymous metadata read can seed a page. Explicitly project the
@@ -25,6 +26,7 @@ export function serverPreview(id: string, raw: Record<string, unknown> | undefin
     createdAt, updatedAt, canEdit: false, reviewStatus: "approved",
     links: data.links.map(({ kind, label, url }) => ({ kind, label, url })),
     modCount: data.mods.length,
+    ...(data.modPage?.hasMore ? { moreMods: true } : {}),
     mods: data.mods.slice(0, projectModPageSize).map(({ id, version, source, confidence, resolved, modId, modName, modSlug, iconUrl }) =>
       ({ id, version, source, confidence, resolved, modId, modName, modSlug, iconUrl })),
   };

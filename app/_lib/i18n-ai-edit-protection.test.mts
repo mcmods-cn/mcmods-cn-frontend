@@ -5,7 +5,7 @@ import ts from "typescript";
 import { hasSameI18nPlaceholders } from "./i18n-message.mts";
 
 const moduleURL = (source: string) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-type Controls = { getTranslationEditVersion(): string; setTranslation(locale: string, key: string, text: string): Promise<boolean>; resetTranslation(locale: string, key: string): Promise<boolean>; setTranslationsIfUnchanged(version: string, locale: string, texts: Record<string, string>): Promise<boolean> };
+type Controls = { getTranslationEditVersion(): string; setTranslation(locale: string, key: string, text: string): Promise<boolean | string>; resetTranslation(locale: string, key: string): Promise<boolean | string>; setTranslationsIfUnchanged(version: string, locale: string, texts: Record<string, string>): Promise<boolean | string> };
 
 // Run the actual provider mutation callbacks. React rendering and browser
 // storage are controlled boundaries, not a provider or browser integration.
@@ -13,7 +13,7 @@ async function controls() {
   const key = `i18n-edit-test-${crypto.randomUUID()}`;
   const values = new Map<string, string>();
   Reflect.set(globalThis, key, { values });
-  const react = moduleURL(`export const use=()=>{throw Error("unexpected dictionary load")};export const useDeferredValue=value=>value;export const createContext=()=>({Provider:'fixture'});export const useCallback=(fn)=>fn;export const useContext=()=>null;export const useEffect=()=>{};export const useMemo=(fn)=>fn();export const useSyncExternalStore=(_subscribe,get)=>get();`);
+  const react = moduleURL(`export const useState=v=>[v,()=>{}];export const useTransition=()=>[false,()=>{}];export const use=()=>{throw Error("unexpected dictionary load")};export const useDeferredValue=value=>value;export const createContext=()=>({Provider:'fixture'});export const useCallback=(fn)=>fn;export const useContext=()=>null;export const useEffect=()=>{};export const useMemo=(fn)=>fn();export const useSyncExternalStore=(_subscribe,get)=>get();`);
   const storage = moduleURL(`const m=globalThis[${JSON.stringify(key)}].values;export const readBrowserStorage=(key)=>m.get(key)??null;export const writeBrowserStorage=(key,value)=>{m.set(key,value);return true;};`);
   let source = await readFile(new URL("./i18n-provider.tsx", import.meta.url), "utf8");
   source = source.replace('from "react"', `from ${JSON.stringify(react)}`).replace('from "./browser-storage.mts"', `from ${JSON.stringify(storage)}`)
@@ -38,7 +38,7 @@ test("a late AI completion cannot overwrite a manual edit or edit followed by re
     const version = fixture.controls.getTranslationEditVersion();
     await fixture.controls.setTranslation("fr-FR", "common.greeting", "Bonjour humain {name}");
     assert.equal(await fixture.controls.setTranslationsIfUnchanged(version, "fr-FR", { "common.greeting": "AI {name}" }), false);
-    assert.ok(fixture.values.get("mcmods-i18n-overrides:fr-FR:common.greeting")?.includes("Bonjour humain"));
+    assert.ok(fixture.values.get("mcmods-i18n-edit-version")?.includes("Bonjour humain"));
     await fixture.controls.resetTranslation("fr-FR", "common.greeting");
     const resetVersion = fixture.controls.getTranslationEditVersion();
     await fixture.controls.setTranslation("fr-FR", "common.greeting", "temporary");
@@ -74,7 +74,23 @@ test("parallel edits preserve independent keys and only one compare-and-write wi
     const version = editor.getTranslationEditVersion();
     const results = await Promise.all(["one", "two"].map(value => editor.setTranslationsIfUnchanged(version, "en-US", { a: value })));
     assert.equal(results.filter(Boolean).length, 1);
-    assert.equal(fixture.values.get("mcmods-i18n-overrides:fr-FR:a"), "un");
-    assert.equal(fixture.values.get("mcmods-i18n-overrides:fr-FR:b"), "deux");
+    assert.equal(JSON.parse(fixture.values.get("mcmods-i18n-edit-version")!).values["fr-FR"].a, "un");
+    assert.equal(JSON.parse(fixture.values.get("mcmods-i18n-edit-version")!).values["fr-FR"].b, "deux");
+  } finally { fixture.close(); }
+});
+
+test("a failed batch leaves the visible snapshot and the edit version unchanged", async () => {
+  const fixture = await controls();
+  try {
+    const editor = fixture.controls;
+    assert.equal(await editor.setTranslation("en-US", "a", "old"), true);
+    const version = editor.getTranslationEditVersion();
+    const snapshot = fixture.values.get("mcmods-i18n-edit-version");
+    let writes = 0;
+    window.localStorage.setItem = () => { writes++; throw new DOMException("full", "QuotaExceededError"); };
+    assert.equal(await editor.setTranslationsIfUnchanged(version, "en-US", { a: "new", b: "other", c: "last" }), "common.storageFull");
+    assert.equal(writes, 1);
+    assert.equal(editor.getTranslationEditVersion(), version);
+    assert.equal(fixture.values.get("mcmods-i18n-edit-version"), snapshot);
   } finally { fixture.close(); }
 });

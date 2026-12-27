@@ -8,7 +8,7 @@ export type StickerMarkdownItem = {
 export function replaceStickerTokensInTree(
   tree: Nodes,
   resolve: (packCode: string, stickerCode: string) => StickerMarkdownItem | undefined,
-  unavailableText = "[表情不可用]",
+  unavailableText: string,
   maxTokens = 50,
 ) {
   let tokenCount = 0;
