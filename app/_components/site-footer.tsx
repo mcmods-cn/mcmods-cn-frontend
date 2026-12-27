@@ -36,7 +36,7 @@ export function SiteFooter() {
           </Link>
           <p className="mt-3 max-w-xs text-sm leading-6 text-balance text-[var(--muted)]">{t("footer.tagline")}</p>
         </div>
-        <div className="grid grid-cols-2 gap-6 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-4 min-[368px]:[&:lang(zh)]:grid-cols-3 sm:grid-cols-3 sm:gap-6">
           {columns.map(([heading, links]) => <nav key={heading} aria-label={t(heading)}>
             <h2 className="mb-2 text-sm font-semibold">{t(heading)}</h2>
             <ul className="text-sm text-[var(--muted)]">

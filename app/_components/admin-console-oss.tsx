@@ -293,7 +293,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
       </div>
 
       {loadedToken !== token ? <div role="status" className="surface rounded-lg p-4"><p>{message || t("common.loading")}</p>{message ? <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setMessage(""); setLoadAttempt((value) => value + 1); }} /> : null}</div> : null}
-      <fieldset disabled={!canWrite || loadedToken !== token || saving} className="contents">
+      <fieldset disabled={!canWrite || loadedToken !== token || saving} className="grid min-w-0 grid-cols-1 gap-4">
       <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
         <div className="surface min-w-0 p-4 sm:p-5">
           <div className="mb-4">

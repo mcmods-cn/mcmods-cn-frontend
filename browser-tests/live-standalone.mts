@@ -3,13 +3,13 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { prepareStandalone } from "./fixture.mts";
 import { readFile } from "node:fs/promises";
-import { createServer as createHTTP, request } from "node:http";
+import { createServer as createHTTP, request, type RequestListener } from "node:http";
 import { createServer } from "node:https";
 import { connect, createServer as reservePort, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 
 // The HTTPS listener passes bytes to the actual Go API or the production Next server.
-export async function startLiveStandalone(origin: string, backend: string) {
+export async function startLiveStandalone(origin: string, backend: string, authorizeGitHub?: RequestListener) {
   const address = new URL(origin);
   assert.equal(address.protocol, "https:");
   assert.equal(address.hostname, "127.0.0.1");
@@ -27,6 +27,7 @@ export async function startLiveStandalone(origin: string, backend: string) {
   });
   const app = "http://127.0.0.1:" + port;
   const proxy = createServer(credentials, (req, res) => {
+    if (req.headers.host === "github.com" && authorizeGitHub) return authorizeGitHub(req, res);
     const base = req.url?.startsWith("/api/v1/") || req.url === "/ready" ? backend : app;
     const target = request(base + req.url, { method: req.method, headers: req.headers }, upstream => {
       res.writeHead(upstream.statusCode!, upstream.headers);
@@ -36,12 +37,13 @@ export async function startLiveStandalone(origin: string, backend: string) {
     res.on("close", () => target.destroy());
     req.pipe(target);
   });
-  // Keep production DNS and CSP validation enabled. Only the two reserved
-  // example.test TLS authorities can connect to this loopback listener.
+  // No external dial. Only the OAuth suite also handles the provider's
+  // authorization navigation, at the same local TLS listener.
   const tunnels = new Set<Socket>();
   const forward = createHTTP((_request, response) => response.writeHead(403).end());
   forward.on("connect", (req, socket, head) => {
-    if (!["api.example.test:443", "www.example.test:443"].includes(req.url ?? "")) return socket.destroy();
+    if (!["api.example.test:443", "www.example.test:443"].includes(req.url ?? "") &&
+      !(authorizeGitHub && req.url === "github.com:443")) return socket.destroy();
     const upstream = connect(Number(address.port || 443), "127.0.0.1", () => {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length) upstream.write(head);

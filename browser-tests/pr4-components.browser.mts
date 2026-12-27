@@ -327,6 +327,7 @@ test("an old profile cannot dispatch a signature or avatar link in the interval 
   try {
     const leaves=Object.fromEntries([
       ["./user-economy-panel","UserEconomyPanel"],["./user-player-profiles-panel","UserPlayerProfilesPanel"],["./content-language-preferences","ContentLanguagePreferences"],
+      ["./connected-accounts","ConnectedAccounts"],
       ["./timezone-picker","TimezonePicker"],["./user-comment-watches-panel","UserCommentWatchesPanel"],["./user-drafts-panel","UserDraftsPanel"],
       ["./user-profile-overview","UserProfileOverview"],["./user-avatar","UserAvatar"],["./user-statistics-panel","UserStatisticsPanel"],
       ["./favorite-collections-panel","FavoriteCollectionsPanel"],["./user-files-panel","UserFilesPanel"],["./project-follows-panel","ProjectFollowsPanel"],

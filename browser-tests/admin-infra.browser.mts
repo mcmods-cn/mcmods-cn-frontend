@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import type { Page } from "playwright";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 import { assertViewport, phone, reachable, tabReachable } from "./viewport.mts";
+import { checkPanel, sizes } from "./footer-oauth-checks.mts";
 
 const fixture = new ProductionBrowserFixture();
 before(() => fixture.start());
@@ -51,6 +52,26 @@ const data: APIHandler = ({ path }) => {
       pendingScans: 3, quarantinedFiles: 1, uploadsToday: 8 },
     trend: Array.from({ length: 7 }, (_, i) => ({ date: "2026-10-0" + (i + 1), newUsers: i, activeUsers: i * 8, reviewSubmissions: i + 5, views: i * 3, actions: i + 7 })) } } };
 };
+test("settings pairs align on desktop, stack on touch and revert without a navigation warning", { timeout: 60_000 }, async () => {
+  for (const touch of [false, true]) {
+    const { page, close } = await fixture.page(request => {
+      const { path } = request;
+      if (path.endsWith("/config/oss")) return { data: oss("resources") };
+      if (path.endsWith("/config/mail")) return { data: { enabled: false, host: "", port: 587, username: "", from: "", useTLS: true } };
+      return data(request);
+    }, touch ? { ...phone, locale: "ru-RU", colorScheme: "dark" } : { locale: "zh-CN" });
+    try {
+      for (const panel of ["mail", "oss-config", "nats", "general-settings", "ai-providers"] as const) {
+        await page.goto(fixture.origin + "/admin?panel=" + panel);
+        for (const viewport of sizes.filter(size => (size.width === 390) === touch)) {
+          await page.setViewportSize(viewport);
+          await checkPanel(page, panel);
+        }
+      }
+    } finally { await close(); }
+  }
+});
+
 test("M-212 a widened layout must fail even when the browser expands its viewport", async () => {
   const session = await fixture.page(data, phone);
   try {

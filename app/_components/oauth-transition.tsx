@@ -41,7 +41,7 @@ export function OAuthTransition({ provider, title, description, state = "pending
     </div>
     <div role={state === "error" ? "alert" : "status"}>
       <Heading className="text-xl font-semibold text-balance">{title}</Heading>
-      <p className="mt-2 text-sm leading-6 text-pretty text-[var(--muted)]">{description}</p>
+      <p className="mt-2 text-sm leading-6 text-balance text-[var(--muted)]">{description}</p>
     </div>
     {children}
     {onReturn
@@ -49,8 +49,8 @@ export function OAuthTransition({ provider, title, description, state = "pending
       : <Link replace className={backClass} href={back}><Icon name="left" />{t("oauth.back")}</Link>}
   </>;
   if (onReturn) return <div className="p-8 text-center wrap-anywhere">{content}</div>;
-  return <main className="px-4">
-    <section className="mx-auto my-12 w-full max-w-md rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-8 text-center wrap-anywhere shadow-sm sm:my-20">
+  return <main className="grid min-h-[calc(100dvh-var(--site-header-height,4rem))] grid-cols-1 place-items-center px-4 py-8">
+    <section className="w-full max-w-md rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-6 text-center wrap-anywhere shadow-sm sm:p-8">
       {content}
     </section>
   </main>;

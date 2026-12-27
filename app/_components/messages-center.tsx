@@ -483,9 +483,15 @@ function useMessageTimeline(initial: Mode, loadConversations: () => Promise<void
     function fit() {
       const pane = heading?.closest("section");
       if (!pane || window.innerWidth >= 1024) return;
-      pane.style.setProperty("--chat-height", Math.max(180, (viewport?.height ?? window.innerHeight) - 88) + "px");
+      const height = viewport?.height ?? window.innerHeight;
+      const header = document.querySelector(".site-header")?.getBoundingClientRect().height ?? 64;
+      pane.style.setProperty("--chat-height", Math.max(180, height - header - 24) + "px");
       const bottom = pane.getBoundingClientRect().bottom - (viewport?.offsetTop ?? 0);
-      if (bottom > (viewport?.height ?? window.innerHeight)) window.scrollBy(0, bottom - (viewport?.height ?? window.innerHeight) + 8);
+      // The footer lets a long directory scroll past the top of a newly opened
+      // thread. Bring the focused pane back below the header in either direction.
+      if (bottom > height || (bottom < height - 8 && pane.contains(document.activeElement))) {
+        window.scrollBy({ top: bottom - height + 8, behavior: "instant" });
+      }
       if (stickToEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight;
     }
     fit();

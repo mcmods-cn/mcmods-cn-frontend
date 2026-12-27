@@ -122,7 +122,7 @@ export function ConnectedAccounts({ token, owner }: { token: string; owner: stri
   // The return URL alone is never evidence of an actual binding.
   const confirmed = notice?.key !== "oauthBind.success" || rows.some(row => row.provider === notice.provider && row.bound);
   const success = notice?.success && confirmed;
-  return <section className="mt-4 min-w-0 rounded-xl border border-[var(--line)] p-4" aria-labelledby="connected-title">
+  return <section className="my-4 min-w-0 rounded-xl border border-[var(--line)] p-4" aria-labelledby="connected-title">
     <h3 className="font-semibold" id="connected-title">{t("oauthBind.title")}</h3>
     {notice && (!notice.success || (!loading && !error)) && <div role={success ? "status" : "alert"}
       className={`mt-3 flex items-start gap-2 rounded-lg p-3 text-sm ${success ? "bg-[var(--success-soft)] text-[var(--success)]" : "bg-[var(--danger-soft)] text-[var(--danger)]"}`}>

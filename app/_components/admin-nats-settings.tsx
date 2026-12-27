@@ -183,23 +183,35 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
             <button className="button-secondary focus-ring text-[var(--red)]" type="button" onClick={() => acceptLatest(false)}>{t("admin.ai.discardEdits")}</button></div>
         </>}
       </section>}
-      <section className="surface grid gap-2 rounded-lg p-4 text-sm wrap-anywhere" aria-label={t("admin.nats.fleet")}>
-        <h3 className="font-bold">{t("admin.nats.target")} · {observed?.revision || t("admin.nats.unknown")}</h3>
+      <section className="surface grid min-w-0 grid-cols-1 gap-3 p-4 text-sm wrap-anywhere" aria-label={t("admin.nats.fleet")}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 className="font-semibold">{t("admin.nats.target")}</h3>
+          <code className="min-w-0 rounded-md bg-[var(--panel-subtle)] px-2 py-1 text-xs leading-5" translate="no">
+            {observed?.revision || t("admin.nats.unknown")}
+          </code>
+        </div>
         {observed?.fleetErrorCode && <p role="alert">{observed.fleetErrorCode}</p>}
         {fleet ? <>
           <p>{t("admin.nats.counts", { expected: fleet.expected, applied: fleet.applied, pending: fleet.pending, failed: fleet.failed, missing: fleet.missing })}</p>
-          {fleet.instances?.map(instance => <div key={instance.instanceId} className="border-t border-[var(--line)] pt-2">
-            <strong>{instance.instanceId} · {instance.role}</strong> · {instance.failureCode || t("admin.nats." + (instance.state === "applied" && instance.appliedRevision !== observed?.revision ? "pending" : instance.state))}
-            {" · "}{t(instance.connected ? "admin.nats.connectedStatus" : "admin.nats.disconnectedStatus")}
-            <p>{t("admin.nats.desired")} · {instance.desiredRevision}</p>
-            <p>{t("admin.nats.applied")} · {instance.appliedRevision || "—"}</p>
+          {fleet.instances?.map(instance => <div key={instance.instanceId} className="grid min-w-0 grid-cols-1 gap-2 border-t border-[var(--line)] pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <strong className="font-semibold" translate="no">{instance.instanceId} · {instance.role}</strong>
+              <span className="text-[var(--muted)]">
+                {instance.failureCode || t("admin.nats." + (instance.state === "applied" && instance.appliedRevision !== observed?.revision ? "pending" : instance.state))}
+                {" · "}{t(instance.connected ? "admin.nats.connectedStatus" : "admin.nats.disconnectedStatus")}
+              </span>
+            </div>
+            <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-xs leading-5 text-[var(--muted)] md:grid-cols-[auto_minmax(0,1fr)]">
+              <dt>{t("admin.nats.desired")}</dt><dd className="font-mono" translate="no">{instance.desiredRevision}</dd>
+              <dt>{t("admin.nats.applied")}</dt><dd className="font-mono" translate="no">{instance.appliedRevision || "—"}</dd>
+            </dl>
           </div>)}
         </> : <p>{t("admin.nats.fleet")} · {t("admin.nats.unknown")}</p>}
-        {extended && <><h4 className="font-bold">{t("admin.nats.usage")}</h4>
+        {extended && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--line)] pt-3"><h4 className="font-semibold">{t("admin.nats.usage")}</h4>
           {usage ? [usage, usage.deadLetter].map(stream => stream && <p key={stream.name}>
             {stream.name} · {stream.capacityState} · {t("admin.nats.replicas")} {stream.replicas} · {stream.bytes} / {stream.maxBytes} B · {stream.maxAgeSeconds} s
           </p>) : t("admin.nats.unknown")}
-        </>}
+        </div>}
       </section>
       <fieldset disabled={!canWrite || !validNATSRevision(base.revision) || saving} className="grid min-w-0 grid-cols-1 gap-4 [&>section]:min-w-0 [&_label]:min-w-0">
       <section className="surface rounded-lg p-4">

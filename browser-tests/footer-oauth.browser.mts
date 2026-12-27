@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Page } from "playwright";
 import { oauthProviders } from "../app/_lib/oauth-navigation.mts";
+import { uiLocaleCodes } from "../app/_lib/ui-locale.mts";
+import { checkFooter, checkPanel, checkTransition, dirty, filings as custom, holdAuthLock, sizes } from "./footer-oauth-checks.mts";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 import { assertViewport, phone } from "./viewport.mts";
 
@@ -21,12 +22,93 @@ const userAPI: APIHandler = ({ path }) => {
   if (path === "/api/v1/users/me/notification-settings") return { data: { emailEnabled: false, projectUpdatesEnabled: false } };
 };
 
-before(() => fixture.start(loginAPI));
+// A hard navigation gets the same published revision through the server transport.
+let published = brand;
+const publicPages: APIHandler = request => {
+  const { path } = request;
+  if (path === "/api/v1/site/config") return { data: published };
+  if (path === "/api/v1/users/test048u1/profile") return { data: { id: "test048u1", username: "Test reviewer", isOwn: true,
+    followers: 0, following: 0, blocked: 0 } };
+  if (path === "/api/v1/users/test048u1/showcase") return { data: {} };
+  if (path === "/api/v1/users/test048u1/favorite-collections") return { data: { items: [], hasMore: false } };
+  if (path.endsWith("/facets/parents")) return { data: { items: [], selectedItems: [], hasMore: false } };
+  if (["mods", "modpacks", "servers", "community/posts", "content-projects/plugin", "users/test048u1/player-profiles"]
+    .some(endpoint => path === "/api/v1/" + endpoint)) return { data: { items: [], total: 0, hasMore: false } };
+  return userAPI(request) ?? loginAPI(request);
+};
+const auth = { allowRegistration: true, emailPasswordLogin: true, usernamePasswordLogin: true, userIDPasswordLogin: true,
+  emailCodeLogin: true, requireEmailVerification: false, passwordMinLength: 8, tokenTTLHours: 24 };
+const oauth = { providers: Object.fromEntries(providers.map(code => [code, { enabled: false, clientId: code, redirectUri: "", hasClientSecret: true }])) };
+before(() => fixture.start(publicPages));
 after(() => fixture.close());
 
-function dirty(page: Page) {
-  return page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
-}
+test("the public footer follows each filing save on home, mods, login and the user profile", { timeout: 60_000 }, async () => {
+  published = { ...brand, icpNumber: "" };
+  const writes: Array<typeof brand> = [];
+  const { page, close } = await fixture.page(request => {
+    const { path, method, body } = request;
+    if (path === "/api/v1/admin/config/general" && method === "PUT") {
+      const draft = JSON.parse(body);
+      writes.push(draft);
+      published = { ...draft, revision: published.revision + 1 };
+      return { data: published };
+    }
+    return publicPages(request);
+  });
+  try {
+    for (const [index, both] of [false, true, false].entries()) {
+      await page.goto(fixture.origin + "/admin?panel=general-settings");
+      const draft = { ...custom, ...(!both && { publicSecurityNumber: "", publicSecurityUrl: "" }) };
+      for (const [name, value] of Object.entries(draft)) await page.locator(`input[name="${name}"]`).fill(value);
+      assert.equal(await page.locator("footer").count(), 0);
+      assert(await dirty(page));
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.waitForFunction(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+      assert.deepEqual(writes[index], { ...brand, ...draft, revision: 8 + index });
+      await page.locator(".admin-brand a").click();
+      await checkFooter(page, both);
+      for (const route of ["/mods", "/login", "/user/test048u1"]) {
+        await page.goto(fixture.origin + route);
+        await page.locator("main").first().waitFor();
+        await checkFooter(page, both);
+        assert.equal(new URL(page.url()).pathname, route);
+      }
+    }
+    assert.equal(writes.length, 3);
+  } finally { published = brand; await close(); }
+});
+
+for (const locale of uiLocaleCodes) test("390px public pages, account and admin settings in both themes " + locale,
+  { timeout: 60_000 }, async t => {
+    published = { ...brand, ...custom };
+    t.after(() => { published = brand; });
+    for (const colorScheme of ["light", "dark"] as const) {
+      const { page, close } = await fixture.page(request => {
+        if (request.path === "/api/v1/admin/config/auth") return { data: { auth, oauth } };
+        if (request.path === identities) return { data: snapshot(["github"]) };
+        return publicPages(request);
+      }, { ...phone, locale, colorScheme });
+      try {
+        await page.goto(fixture.origin + "/user?section=settings");
+        await page.locator("#locked-github").waitFor();
+        assert(await page.locator('section[aria-labelledby="connected-title"]').evaluate(node =>
+          node.nextElementSibling!.getBoundingClientRect().top - node.getBoundingClientRect().bottom >= 16));
+        assert.equal(await page.locator("html").getAttribute("lang"), locale);
+        assert.equal(await page.locator("html").evaluate(root => root.classList.contains("dark")), colorScheme === "dark");
+        await checkFooter(page, true);
+        for (const [route, ready] of [["/", "#home-category"], ["/mods", ".catalog-sort"],
+          ["/login", ".oauth-trigger"], ["/user/test048u1", "main h1"]]) {
+          await page.goto(fixture.origin + route);
+          await page.locator(ready).first().waitFor();
+          await checkFooter(page, true);
+        }
+        for (const panel of ["general-settings", "auth"] as const) {
+          await page.goto(fixture.origin + "/admin?panel=" + panel);
+          await checkPanel(page, panel);
+        }
+      } finally { await close(); }
+    }
+  });
 
 test("SSR footer, local brand marks, keyboard tooltip and transition layout across both themes", { timeout: 60_000 }, async () => {
   for (const locale of ["zh-CN", "en-US"]) for (const colorScheme of ["light", "dark"] as const) {
@@ -49,7 +131,14 @@ test("SSR footer, local brand marks, keyboard tooltip and transition layout acro
         assert.equal(await link.getAttribute("href"), `/login/provider?provider=${code}&next=%2Ftools`);
         assert.equal((await link.boundingBox())!.width, 44);
         assert.equal((await link.boundingBox())!.height, 44);
+        const provider = code === "wechat" && locale === "zh-CN" ? "微信" : oauthProviders[index].label;
+        assert.equal(await link.getAttribute("aria-label"), locale === "zh-CN" ? `使用 ${provider} 登录` : `Sign in with ${provider}`);
+        await link.hover();
+        await page.getByRole("tooltip", { name: provider, exact: true }).waitFor();
+        await page.keyboard.press("Escape");
+        await page.getByRole("tooltip").waitFor({ state: "hidden" });
       }
+      await page.mouse.move(0, 0);
       await links.nth(1).focus();
       await page.keyboard.press("Tab");
       const google = links.nth(2);
@@ -133,9 +222,6 @@ test("general settings rejects insecure URLs and merges a conflicting filing wit
 });
 
 test("provider credentials line up and reveal, copy and reverted toggles stay clean", async () => {
-  const auth = { allowRegistration: true, emailPasswordLogin: true, usernamePasswordLogin: true, userIDPasswordLogin: true,
-    emailCodeLogin: true, requireEmailVerification: false, passwordMinLength: 8, tokenTTLHours: 24 };
-  const oauth = { providers: Object.fromEntries(providers.map(code => [code, { enabled: false, clientId: code, redirectUri: "", hasClientSecret: true }])) };
   const { page, close } = await fixture.page(({ path }) => {
     if (path === "/api/v1/admin/config/auth") return { data: { auth, oauth } };
   });
@@ -145,8 +231,10 @@ test("provider credentials line up and reveal, copy and reverted toggles stay cl
     }));
     await page.goto(fixture.origin + "/admin?panel=auth");
     await page.locator('[name="google.enabled"]').waitFor();
-    for (const width of [1440, 1280, 390]) {
-      await page.setViewportSize({ width, height: 844 });
+    await page.getByText("Argon2id", { exact: true }).waitFor();
+    assert.equal(await page.locator(".admin-workspace").getByText(/^(true|false)$/).count(), 0);
+    for (const { width, height } of sizes) {
+      await page.setViewportSize({ width, height });
       await assertViewport(page, width);
       for (const code of providers) {
         const id = (await page.locator(`[name="${code}.clientId"]`).boundingBox())!;
@@ -155,7 +243,10 @@ test("provider credentials line up and reveal, copy and reverted toggles stay cl
         assert.equal(id.height, secret.height);
         assert.equal(id.height, width === 390 ? 44 : 40);
         if (width === 390) assert(secret.y > id.y + id.height);
-        else assert.equal(id.y, secret.y);
+        else {
+          assert.equal(id.y, secret.y);
+          assert(secret.x >= id.x + id.width);
+        }
       }
     }
     const google = page.locator('section[aria-labelledby="google-title"]');
@@ -183,16 +274,10 @@ test("OAuth start preserves the safe return and shows a static progress mark wit
     await page.goto(fixture.origin + "/login?next=%2Ftools");
     // Hold the real cross-tab lock until the transition is measured. A delayed
     // network response would already have started the next document navigation.
-    const other = await page.context().newPage();
-    await other.goto(fixture.origin + "/api/live");
-    await other.evaluate(() => new Promise<void>(resolve => {
-      void navigator.locks.request("mcmods-authentication-write-v1", () => {
-        resolve();
-        return new Promise<void>(() => {});
-      });
-    }));
+    const other = await holdAuthLock(page);
     await page.getByRole("link", { name: "Sign in with Google" }).click();
     await page.getByRole("heading", { name: "Connecting to Google…" }).waitFor();
+    await checkTransition(page, "google", "Connecting to Google…", true);
     assert.equal(await page.locator("main svg[data-provider=google]").count(), 1);
     assert.equal(await page.locator("main .ui-spinner").evaluate(node => getComputedStyle(node).animationName), "none");
     await assertViewport(page);

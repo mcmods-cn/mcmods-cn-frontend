@@ -219,8 +219,15 @@ test("mobile chats keep the directory tail, per-thread drafts, visible read rece
     assert.ok(!receipts.includes("m1"));
     const first = page.getByText("Line 1", { exact: true });
     await page.getByRole("log").evaluate(el => { el.scrollTop = 0; });
+    const header = (await page.locator(".site-header").boundingBox())!;
+    const older = page.getByRole("button", { name: "Load older messages" });
+    assert.ok((await back.boundingBox())!.y >= header.y + header.height);
+    assert.ok((await older.boundingBox())!.y >= header.y + header.height);
+    const composer = (await draft.boundingBox())!;
+    assert.ok(composer.y + composer.height <= mobile.viewport.height);
+    assert.ok((await page.getByRole("contentinfo").boundingBox())!.y >= mobile.viewport.height);
     const y = (await first.boundingBox())!.y;
-    await page.getByRole("button", { name: "Load older messages" }).click();
+    await older.click();
     await page.getByText("Line 0", { exact: true }).waitFor();
     assert.ok(Math.abs((await first.boundingBox())!.y - y) < 2);
     await back.click();

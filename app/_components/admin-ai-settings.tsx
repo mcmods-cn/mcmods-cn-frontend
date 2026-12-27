@@ -157,7 +157,13 @@ function AITaskModelsForm({ draft, setDraft }: FormProps) {
 
 
 function setAIProvider(draft: AIConfig, setDraft: (config: AIConfig) => void, index: number, patch: Partial<AIProviderConfig>) {
-  setDraft({ ...draft, providers: draft.providers.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item) });
+  const providers = draft.providers.slice();
+  const next = { ...providers[index], ...patch };
+  // Match the redacted snapshot when a replacement or removal is undone.
+  if (!next.clearApiKey) delete next.clearApiKey;
+  if (next.apiKey === "") delete next.apiKey;
+  providers[index] = next;
+  setDraft({ ...draft, providers });
 }
 
 function setAIModel(draft: AIConfig, setDraft: (config: AIConfig) => void, index: number, patch: Partial<AIModelConfig>) {
@@ -277,9 +283,9 @@ export function AISettingsPanel({ section, token, canWrite }: { section: AISecti
   const merged = base && draft && latest ? mergeAIDraft(section, base, draft, latest) : undefined;
   const movedKey = merged && draft ? changedCredentialDestination(draft, merged) : undefined;
   return <div className="grid min-w-0 gap-4">
-    <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--panel)] p-2 lg:sticky lg:top-0 lg:z-10">
+    <div className="surface flex flex-wrap items-center justify-between gap-3 p-4 lg:sticky lg:top-0 lg:z-10">
       {changes.length > 0 && <span>{t("admin.ai.localDraft")} · {changes.length}</span>}
-      <p className="text-sm text-[var(--muted)]">{t(`admin.ai.${section}Desc`)}</p>
+      <p className="text-sm leading-6 text-pretty text-[var(--muted)]">{t(`admin.ai.${section}Desc`)}</p>
       <button className="button-primary focus-ring disabled:cursor-not-allowed disabled:opacity-50" disabled={!canEdit} onClick={save} type="button">{busy === "save" ? t("admin.saving") : t("admin.ai.saveConfig")}</button>
     </div>
     {validation && <p role="alert" className="wrap-anywhere">{validation}</p>}
