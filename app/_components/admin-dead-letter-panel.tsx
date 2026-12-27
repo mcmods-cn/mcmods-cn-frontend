@@ -113,10 +113,10 @@ export function AdminDeadLetterPanel({ token, canReplay }: { token: string; canR
         <h3 className="font-bold">{t("admin.nats.deadLetters")}</h3>
         <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.nats.deadLettersDescription")}</p>
       </div>
-      <form className="mt-4 grid items-end gap-3 md:grid-cols-[180px_1fr_1fr_auto]" onSubmit={applyFilters}>
+      <form className="mt-4 grid grid-cols-1 items-end gap-3 md:grid-cols-2 xl:grid-cols-[180px_minmax(0,1fr)_minmax(0,1fr)_auto]" onSubmit={applyFilters}>
         <label className="text-sm font-semibold">
           {t("admin.nats.deadLettersStatus")}
-          <select className="field mt-2" value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DeadLetterStatus })}>
+          <select className="field" value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as DeadLetterStatus })}>
             <option value="unresolved">{t("admin.nats.deadLettersUnresolved")}</option>
             <option value="replayed">{t("admin.nats.deadLettersReplayed")}</option>
             <option value="all">{t("admin.nats.deadLettersAll")}</option>
@@ -124,11 +124,11 @@ export function AdminDeadLetterPanel({ token, canReplay }: { token: string; canR
         </label>
         <label className="text-sm font-semibold">
           {t("admin.nats.deadLettersAggregateType")}
-          <input className="field mt-2" maxLength={100} value={draft.aggregateType} onChange={(event) => setDraft({ ...draft, aggregateType: event.target.value })} />
+          <input className="field" maxLength={100} value={draft.aggregateType} onChange={(event) => setDraft({ ...draft, aggregateType: event.target.value })} />
         </label>
         <label className="text-sm font-semibold">
           {t("admin.nats.deadLettersAggregateId")}
-          <input className="field mt-2" maxLength={200} value={draft.aggregateId} onChange={(event) => setDraft({ ...draft, aggregateId: event.target.value })} />
+          <input className="field" maxLength={200} value={draft.aggregateId} onChange={(event) => setDraft({ ...draft, aggregateId: event.target.value })} />
         </label>
         <button className="button-secondary focus-ring self-end" disabled={loading || replayingID !== null} type="submit">{t("common.search")}</button>
       </form>

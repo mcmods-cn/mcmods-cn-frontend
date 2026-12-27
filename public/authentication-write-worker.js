@@ -2,7 +2,9 @@
  * owns credentialed fetches and retains the queue until the caller has parsed
  * and published its result, or cancelled. No expiring lease or polling. */
 const lockName = "mcmods-authentication-write-v1";
-const paths = ["/api/v1/auth/login", "/api/v1/auth/email-login", "/api/v1/auth/register", "/api/v1/auth/logout", "/api/v1/auth/logout/if-current"];
+const paths = ["/api/v1/auth/login", "/api/v1/auth/email-login", "/api/v1/auth/register", "/api/v1/auth/logout", "/api/v1/auth/logout/if-current",
+  ...["wechat", "qq", "google", "github"].map(provider => `/api/v1/auth/oauth/${provider}/create`),
+];
 const allowedHeaders = new Set(["content-type", "authorization", "x-client-id", "x-request-id"]);
 const maxBytes = 1024 * 1024;
 const jobs = new Map();

@@ -1,5 +1,7 @@
 "use client";
 
+import { SecretField } from "./ui/password-input";
+
 import { IconButton } from "./ui/icon-button";
 import { useAdminDirty } from "./admin-navigation";
 
@@ -16,7 +18,7 @@ function AIEntryHeader({ title, enabled, onToggle, onDelete }: {
   title: string; enabled: boolean; onToggle: (enabled: boolean) => void; onDelete: () => void;
 }) {
   const { t } = useI18n();
-  return <header className="col-span-full flex min-w-0 items-center justify-between gap-3 border-b border-[var(--line)] pb-3">
+  return <header className="col-span-full flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-3">
     <h3 className="min-w-0 wrap-anywhere text-base font-semibold">{title}</h3>
     <div className="flex shrink-0 items-center gap-3">
       <label className="flex items-center gap-2 text-sm font-semibold">
@@ -42,7 +44,7 @@ function AIProvidersForm({ draft, setDraft }: FormProps) {
         </div>
         <div className="grid gap-3">
           {draft.providers.map((provider, index) => (
-            <div key={`ai-provider-${index}`} className="grid min-w-0 gap-3 rounded-lg border border-[var(--line)] p-3 sm:grid-cols-2">
+            <div key={`ai-provider-${index}`} className="grid min-w-0 grid-cols-1 items-end gap-4 rounded-xl border border-[var(--line)] p-4 md:grid-cols-2">
               <AIEntryHeader title={provider.name || provider.code || t("admin.ai.provider") + " " + (index + 1)} enabled={provider.enabled}
                 onToggle={enabled => setAIProvider(draft, setDraft, index, { enabled })}
                 onDelete={() => setDraft({ ...draft, providers: draft.providers.filter((_, row) => row !== index) })} />
@@ -61,9 +63,7 @@ function AIProvidersForm({ draft, setDraft }: FormProps) {
                   {aiProviderProtocols.map(protocol => <option key={protocol.value} value={protocol.value}>{protocol.label}</option>)}
                 </select>
               </label>
-              <label className="grid min-w-0 gap-1 text-sm">API Key
-                <input className="field" value={provider.apiKey ?? ""} placeholder={provider.hasApiKey ? t("admin.clientSecretSaved") : undefined} type="password" autoComplete="new-password" disabled={provider.clearApiKey} onChange={event => setAIProvider(draft, setDraft, index, { apiKey: event.target.value })} />
-              </label>
+              <SecretField label="API Key" name="apiKey" value={provider.apiKey ?? ""} placeholder={provider.hasApiKey ? t("admin.clientSecretSaved") : undefined} disabled={provider.clearApiKey} onChange={event => setAIProvider(draft, setDraft, index, { apiKey: event.target.value })} />
               <label className="grid min-w-0 gap-1 text-sm">{t("admin.description")}
                 <input className="field" name="notes" autoComplete="off" value={provider.notes} onChange={event => setAIProvider(draft, setDraft, index, { notes: event.target.value })} />
               </label>
@@ -157,7 +157,13 @@ function AITaskModelsForm({ draft, setDraft }: FormProps) {
 
 
 function setAIProvider(draft: AIConfig, setDraft: (config: AIConfig) => void, index: number, patch: Partial<AIProviderConfig>) {
-  setDraft({ ...draft, providers: draft.providers.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item) });
+  const providers = draft.providers.slice();
+  const next = { ...providers[index], ...patch };
+  // Match the redacted snapshot when a replacement or removal is undone.
+  if (!next.clearApiKey) delete next.clearApiKey;
+  if (next.apiKey === "") delete next.apiKey;
+  providers[index] = next;
+  setDraft({ ...draft, providers });
 }
 
 function setAIModel(draft: AIConfig, setDraft: (config: AIConfig) => void, index: number, patch: Partial<AIModelConfig>) {
@@ -277,9 +283,9 @@ export function AISettingsPanel({ section, token, canWrite }: { section: AISecti
   const merged = base && draft && latest ? mergeAIDraft(section, base, draft, latest) : undefined;
   const movedKey = merged && draft ? changedCredentialDestination(draft, merged) : undefined;
   return <div className="grid min-w-0 gap-4">
-    <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--panel)] p-2 lg:sticky lg:top-0 lg:z-10">
+    <div className="surface flex flex-wrap items-center justify-between gap-3 p-4 lg:sticky lg:top-0 lg:z-10">
       {changes.length > 0 && <span>{t("admin.ai.localDraft")} · {changes.length}</span>}
-      <p className="text-sm text-[var(--muted)]">{t(`admin.ai.${section}Desc`)}</p>
+      <p className="text-sm leading-6 text-pretty text-[var(--muted)]">{t(`admin.ai.${section}Desc`)}</p>
       <button className="button-primary focus-ring disabled:cursor-not-allowed disabled:opacity-50" disabled={!canEdit} onClick={save} type="button">{busy === "save" ? t("admin.saving") : t("admin.ai.saveConfig")}</button>
     </div>
     {validation && <p role="alert" className="wrap-anywhere">{validation}</p>}

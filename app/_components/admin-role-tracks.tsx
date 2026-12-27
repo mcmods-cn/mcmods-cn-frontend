@@ -125,7 +125,7 @@ export function RoleTracksPanel({
 
   return (
     <PanelShell title={t("admin.roleTracks.title")}>
-      <section className="grid min-h-[520px] gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
+      <section className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
         <aside className="border-r border-[var(--line)] pr-4">
           <button className="button-primary focus-ring mb-3 w-full" disabled={!canWrite || saving} type="button" onClick={newTrack}>{t("admin.roleTracks.newTrack")}</button>
           <div className="grid gap-1">
@@ -145,13 +145,13 @@ export function RoleTracksPanel({
               <button className="button-primary focus-ring" disabled={saving} type="button" onClick={() => void saveTrack()}>{t("common.save")}</button>
             </div>
           </div>
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            <label className="text-sm font-semibold">{t("admin.roleTracks.code")}<input className="field mt-2 font-mono" value={draft.code} onChange={(event) => setDraft((current) => ({ ...current, code: event.target.value }))} /></label>
-            <label className="text-sm font-semibold">{t("admin.roleTracks.name")}<input className="field mt-2" value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} /></label>
-            <label className="text-sm font-semibold md:col-span-2">{t("admin.description")}<textarea className="field mt-2 min-h-20 resize-y" value={draft.description} onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))} /></label>
+          <div className="mt-4 grid grid-cols-1 items-end gap-4 md:grid-cols-2">
+            <label className="text-sm font-semibold">{t("admin.roleTracks.code")}<input className="field font-mono" value={draft.code} onChange={(event) => setDraft((current) => ({ ...current, code: event.target.value }))} /></label>
+            <label className="text-sm font-semibold">{t("admin.roleTracks.name")}<input className="field" value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} /></label>
+            <label className="text-sm font-semibold md:col-span-2">{t("admin.description")}<textarea className="field min-h-20 resize-y" value={draft.description} onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))} /></label>
           </div>
           <div className="mt-5">
-            <div className="flex items-center justify-between gap-3"><h4 className="font-bold">{t("admin.roleTracks.orderedRoles")}</h4><button className="button-secondary focus-ring" type="button" onClick={() => setDraft((current) => ({ ...current, roles: [...current.roles, ""] }))}>{t("admin.roleTracks.addRole")}</button></div>
+            <div className="flex flex-wrap items-center justify-between gap-3"><h4 className="font-bold">{t("admin.roleTracks.orderedRoles")}</h4><button className="button-secondary focus-ring" type="button" onClick={() => setDraft((current) => ({ ...current, roles: [...current.roles, ""] }))}>{t("admin.roleTracks.addRole")}</button></div>
             <div className="mt-3 grid gap-2">
               {draft.roles.map((role, index) => (
                 <div key={`${index}-${role}`} className="grid grid-cols-[36px_minmax(0,1fr)] sm:grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--line)] py-2">
@@ -172,7 +172,7 @@ export function RoleTracksPanel({
           <div className="mt-6 border-t border-[var(--line)] pt-5">
             <h4 className="font-bold">{t("admin.roleTracks.quickAdjust")}</h4>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.roleTracks.quickAdjustDescription")}</p>
-            <div className="mt-3 grid items-end gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
+            <div className="mt-3 grid grid-cols-1 items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
               <label>{t("admin.username")}<select name="user" className="field" value={selectedUser} onChange={(event) => setChosenUser(options.find((item) => item.id === event.target.value))}><option value="">{t("admin.roleTracks.selectUser")}</option>{options.map((item) => <option key={item.id} value={item.id}>{item.username} (UID {item.id})</option>)}</select></label>
               <label>{t("admin.roleTracks.selectTrack")}<select name="track" className="field" value={selectedTrack} onChange={(event) => setSelectedTrack(event.target.value)}><option value="">{t("admin.roleTracks.selectTrack")}</option>{tracks.map((track) => <option key={track.code} value={track.code}>{track.name}</option>)}</select></label>
               <button className="button-primary focus-ring" disabled={saving || !selectedUser || !selectedTrack} type="button" onClick={() => void moveUser("upgrade")}>{t("admin.roleTracks.upgrade")}</button>

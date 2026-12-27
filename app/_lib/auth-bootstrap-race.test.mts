@@ -201,6 +201,28 @@ test("a transient 429 exposes recovery and retries only the identity read", asyn
   } finally { unmount(); f.cleanup(); }
 });
 
+test("only a rejected OAuth link password keeps the verified session, never an expired session or an unbind 401", async () => {
+  for (const [path, code, invalid, keep] of [
+    ["/api/v1/auth/oauth/google/link", "INVALID_CREDENTIALS", false, true],
+    ["/api/v1/auth/oauth/google/link", "INVALID_CREDENTIALS", true, false],
+    ["/api/v1/auth/oauth/google/link", "OAUTH_SESSION", false, false],
+    ["/api/v1/users/me/oauth-identities/google", "INVALID_CREDENTIALS", false, false],
+  ] as const) {
+    const f = await fixture();
+    const unmount = f.mount(1);
+    try {
+      f.pending.shift()!(response(user("existing")));
+      await f.auth.bootstrapAuth();
+      const attempt = f.api.apiRequest(path, { method: path.endsWith("/link") ? "POST" : "DELETE" });
+      f.pending.shift()!(Response.json({ code, error: "Rejected" }, {
+        status: 401, headers: invalid ? { "x-mcmods-auth-state": "invalid" } : {},
+      }));
+      await assert.rejects(attempt, { status: 401, code });
+      assert.equal(f.states.at(-1)!.value.user?.id, keep ? "existing" : undefined);
+    } finally { unmount(); f.cleanup(); }
+  }
+});
+
 for (const path of ["/api/v1/auth/login", "/api/v1/auth/email-login", "/api/v1/auth/register"]) {
   test(`invalid submitted credentials at ${path} preserve a current valid identity`, async () => {
     const f = await fixture();

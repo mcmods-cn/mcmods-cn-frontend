@@ -234,7 +234,7 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
           return <article key={item.id} className="surface p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h3 className="text-lg font-black">{item.name}</h3>
+                <h3 className="text-lg font-semibold wrap-anywhere">{item.name}</h3>
                 <p className="mt-1 font-mono text-sm">{item.address}</p>
                 <p className="mt-1 text-sm text-[var(--muted)]">
                   {item.submitterUsername} · {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAt))}
@@ -345,7 +345,7 @@ export function ServerSettingsPanel({ canWrite, initialConfig, token }: { canWri
     <form className="surface max-w-3xl p-5" onSubmit={e => { e.preventDefault(); if (e.currentTarget.reportValidity()) void save(); }}>
       <p className="text-sm leading-6 text-[var(--muted)]">{t("admin.serverSettings.description")}</p>
       {!canWrite ? <p className="mt-2 text-sm font-bold text-[var(--muted)]">{t("admin.ai.readOnly")}</p> : null}
-      <fieldset className="mt-5 grid min-w-0 gap-4 sm:grid-cols-2" disabled={!canWrite || busy}>
+      <fieldset className="mt-5 grid min-w-0 grid-cols-1 items-end gap-4 md:grid-cols-2" disabled={!canWrite || busy}>
         <NumberField label={t("admin.serverSettings.maxFiles")} max={20} min={1} value={settings.maxProofFiles} onChange={(maxProofFiles) => setSettings((current) => ({ ...current, maxProofFiles }))} />
         <NumberField label={t("admin.serverSettings.maxMegabytes")} max={100} min={1} value={settings.maxProofTotalBytes / 1024 / 1024} onChange={(value) => setSettings((current) => ({ ...current, maxProofTotalBytes: Math.round(value * 1024 * 1024) }))} />
         <NumberField label={t("admin.serverSettings.nameLength")} max={160} min={20} value={settings.nameMaxLength} onChange={(nameMaxLength) => setSettings((current) => ({ ...current, nameMaxLength }))} />
@@ -353,15 +353,15 @@ export function ServerSettingsPanel({ canWrite, initialConfig, token }: { canWri
         <NumberField label={t("admin.serverSettings.historyDays")} max={90} min={7} value={settings.historyDays} onChange={(historyDays) => setSettings((current) => ({ ...current, historyDays }))} />
       </fieldset>
       {message ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm font-bold" role="status">{message}</p> : null}
-      {canWrite ? <div className="mt-5 flex justify-end"><button className="button-primary focus-ring" disabled={busy} type="submit">{busy ? t("common.saving") : t("common.save")}</button></div> : null}
+      {canWrite ? <div className="mt-5 flex justify-end border-t border-[var(--line)] pt-4"><button className="button-primary focus-ring" disabled={busy} type="submit">{busy ? t("common.saving") : t("common.save")}</button></div> : null}
     </form>
   );
 }
 
 function Fact({ label, value }: { label: string; value: string }) {
-  return <div><dt className="text-xs font-bold text-[var(--muted)]">{label}</dt><dd className="mt-1 font-bold">{value || "—"}</dd></div>;
+  return <div><dt className="text-xs font-bold text-[var(--muted)]">{label}</dt><dd className="mt-1 font-semibold wrap-anywhere">{value || "—"}</dd></div>;
 }
 
 function NumberField({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
-  return <label><span className="mb-2 block text-sm font-black">{label}</span><input className="field w-full" max={max} min={min} required step={1} type="number" value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>;
+  return <label><span className="block text-sm font-medium">{label}</span><input className="field w-full" max={max} min={min} required step={1} type="number" value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>;
 }

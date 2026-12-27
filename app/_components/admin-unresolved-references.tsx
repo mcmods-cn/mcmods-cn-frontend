@@ -137,7 +137,7 @@ export function AdminUnresolvedReferences({ token }: { token: string }) {
     <header className="border-b border-[var(--line)] p-5">
       <AdminPanelHeading className="text-xl font-semibold">{t("admin.unresolved.title")}</AdminPanelHeading>
       <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("admin.unresolved.description")}</p>
-      <form className="mt-4 grid items-end gap-2 lg:grid-cols-[minmax(0,1fr)_190px_170px_auto]" onSubmit={search}>
+      <form className="mt-4 grid grid-cols-1 items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_190px_170px_auto]" onSubmit={search}>
         <label>{t("common.search")}<input name="q" autoComplete="off" className="field" maxLength={64} minLength={2} type="search" value={query} placeholder={t("admin.unresolved.search") + "…"} onChange={(event) => setQuery(event.target.value)} /></label>
 				<label>{t("adminUI.type")}<select name="type" className="field" value={type} onChange={(event) => { resetPagination(); setType(event.target.value); }}>
           <option value="">{t("admin.unresolved.allTypes")}</option>
@@ -155,7 +155,7 @@ export function AdminUnresolvedReferences({ token }: { token: string }) {
     {referenceTypesError ? <div className="m-5"><p className="rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]" role="alert">{referenceTypesError}</p><IconButton icon="refresh" label={t("common.retry")} disabled={referenceTypesLoading} onClick={() => setReferenceTypesAttempt((current) => current + 1)} /></div> : null}
     {loading ? <p className="grid min-h-52 place-items-center text-sm font-bold text-[var(--muted)]">{t("common.loading")}</p> : null}
     {!loading && !result.items.length ? <p className="grid min-h-52 place-items-center text-sm text-[var(--muted)]">{t("admin.unresolved.empty")}</p> : null}
-    {!loading && result.items.length ? <div className="overflow-x-auto">
+    {!loading && result.items.length ? <div className="focus-scroll min-w-0 overflow-x-auto">
       <table className="min-w-full text-left text-sm">
         <thead className="bg-[var(--panel-subtle)] text-xs uppercase text-[var(--muted)]">
           <tr>

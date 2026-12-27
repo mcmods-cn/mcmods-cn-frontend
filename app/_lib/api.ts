@@ -79,6 +79,15 @@ export async function backendFetch(input: RequestInfo | URL, { protectedSession,
   const generation = authenticationGeneration;
   try {
     const response = await fetcher(input, init);
+    // The link endpoint verifies the submitted site password after authenticating
+    // the session. Only that specific rejection is retryable in the same form.
+    // An explicit session invalidation header always takes priority.
+    if (protectedSession && response.status === 401 && init.method === "POST" &&
+        typeof input === "string" && input.startsWith(API_BASE_URL) &&
+        /^\/api\/v1\/auth\/oauth\/(wechat|qq|google|github)\/link$/.test(input.slice(API_BASE_URL.length))) {
+      const challenge = await response.clone().json().catch(() => undefined);
+      if (challenge?.code === "INVALID_CREDENTIALS") protectedSession = false;
+    }
     if (generation === authenticationGeneration && ![429, 503].includes(response.status)) observeAuthenticationHeaders(response, protectedSession);
     let unavailable = isUnstructuredGatewayFailure(response);
     // Startup and dependency outages return a readiness snapshot before the normal API handler.

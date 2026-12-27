@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import type { Page } from "playwright";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 import { assertViewport, phone, reachable, tabReachable } from "./viewport.mts";
+import { checkPanel, sizes } from "./footer-oauth-checks.mts";
 
 const fixture = new ProductionBrowserFixture();
 before(() => fixture.start());
@@ -51,6 +52,26 @@ const data: APIHandler = ({ path }) => {
       pendingScans: 3, quarantinedFiles: 1, uploadsToday: 8 },
     trend: Array.from({ length: 7 }, (_, i) => ({ date: "2026-10-0" + (i + 1), newUsers: i, activeUsers: i * 8, reviewSubmissions: i + 5, views: i * 3, actions: i + 7 })) } } };
 };
+test("settings pairs align on desktop, stack on touch and revert without a navigation warning", { timeout: 60_000 }, async () => {
+  for (const touch of [false, true]) {
+    const { page, close } = await fixture.page(request => {
+      const { path } = request;
+      if (path.endsWith("/config/oss")) return { data: oss("resources") };
+      if (path.endsWith("/config/mail")) return { data: { enabled: false, host: "", port: 587, username: "", from: "", useTLS: true } };
+      return data(request);
+    }, touch ? { ...phone, locale: "ru-RU", colorScheme: "dark" } : { locale: "zh-CN" });
+    try {
+      for (const panel of ["mail", "oss-config", "nats", "general-settings", "ai-providers"] as const) {
+        await page.goto(fixture.origin + "/admin?panel=" + panel);
+        for (const viewport of sizes.filter(size => (size.width === 390) === touch)) {
+          await page.setViewportSize(viewport);
+          await checkPanel(page, panel);
+        }
+      }
+    } finally { await close(); }
+  }
+});
+
 test("M-212 a widened layout must fail even when the browser expands its viewport", async () => {
   const session = await fixture.page(data, phone);
   try {
@@ -529,7 +550,7 @@ test("M-696 logo cannot be removed while an upload is pending", async () => {
   } finally { release.resolve(); await close(); }
 });
 
-test("M-1512 M-1168 OAuth lists separate selectable redirect targets and imports have a dedicated editor", async () => {
+test("M-1512 M-1168 OAuth copies the edited and default redirect targets from a single row and imports have a dedicated editor", async () => {
   const redirectUri = "https://callback.example.test/" + "token".repeat(24);
   const providers = Object.fromEntries(["wechat", "qq", "google", "github"].map(key =>
     [key, { enabled: false, clientId: "", hasClientSecret: false, redirectUri: key === "qq" ? redirectUri : "" }]));
@@ -547,9 +568,13 @@ test("M-1512 M-1168 OAuth lists separate selectable redirect targets and imports
       value: { writeText: (url: string) => Reflect.set(window, "copied", url) },
     }));
     await open(page, "system", "auth");
-    for (const url of [redirectUri, "https://api.example.test/api/v1/auth/oauth/qq/callback"]) {
-      const code = page.getByText(url, { exact: true });
-      await code.locator("..").getByRole("button").tap();
+    const input = page.locator('[name="qq.redirectUri"]');
+    assert.equal(await input.inputValue(), redirectUri);
+    const row = input.locator("../..");
+    assert.equal(await row.locator("code").count(), 0);
+    assert.equal(await row.getByRole("button").count(), 2);
+    for (const [index, url] of [redirectUri, "https://api.example.test/api/v1/auth/oauth/qq/callback"].entries()) {
+      await row.getByRole("button").nth(index).tap();
       assert.equal(await page.evaluate(() => Reflect.get(window, "copied")), url);
     }
     await assertViewport(page);

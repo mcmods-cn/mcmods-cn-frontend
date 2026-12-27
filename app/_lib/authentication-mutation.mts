@@ -1,5 +1,7 @@
 const lockName = "mcmods-authentication-write-v1";
-const paths = new Set(["/api/v1/auth/login", "/api/v1/auth/email-login", "/api/v1/auth/register", "/api/v1/auth/logout", "/api/v1/auth/logout/if-current"]);
+const paths = new Set(["/api/v1/auth/login", "/api/v1/auth/email-login", "/api/v1/auth/register", "/api/v1/auth/logout", "/api/v1/auth/logout/if-current",
+  ...["wechat", "qq", "google", "github"].map(provider => `/api/v1/auth/oauth/${provider}/create`),
+]);
 const unavailableMessage = "Sign-in could not be coordinated between browser tabs. Enable browser storage and reload, or use a browser with Web Locks or SharedWorker support. Your form has been preserved.";
 
 export type AuthenticationMutation = {

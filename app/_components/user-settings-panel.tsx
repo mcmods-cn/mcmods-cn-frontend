@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "./ui/controls";
+import { ConnectedAccounts } from "./connected-accounts";
 import { useDraftWarning } from "./use-draft-warning";
 import { useCallback, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
@@ -72,6 +73,7 @@ export function UserSettingsPanel({ profile, commit, refresh, notifications }: {
   }
   return <section className="surface min-w-0 rounded-lg p-4">
     <h2 className="text-lg font-bold">{t("user.settings")}</h2>
+    {token && user && <ConnectedAccounts token={token} owner={user.id} />}
     <ContentLanguagePreferences token={token} />
     {profile && <ProfileFields profile={profile} commit={commit} refresh={refresh} token={token} owner={user?.id} />}
     <SectionStatus {...notifications} retry={notifications.refresh} />

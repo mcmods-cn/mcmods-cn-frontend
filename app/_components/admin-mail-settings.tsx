@@ -1,4 +1,6 @@
 "use client";
+
+import { SecretField } from "./ui/password-input";
 import { useAdminDirty } from "./admin-navigation";
 import { FormEvent, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
@@ -89,48 +91,47 @@ export function MailPanelV2({ config: initialConfig, token }: { config: MailConf
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
       <ConfigBlock title={t("admin.smtpConfig")}>
         <form onSubmit={saveMail}>
-          <fieldset className="grid min-w-0 gap-3" disabled={saving}>
-          <label className="flex items-center gap-2 text-sm font-semibold">
-            <input checked={draft.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} name="enabled" type="checkbox" />
-            {t("common.enabled")}
-          </label>
-          <label className="text-sm font-semibold">
-            {t("admin.server")}
-            <input className="field mt-2" value={destination.host} onChange={event => changeDestination("host", event.target.value)} name="host" />
-          </label>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <fieldset className="grid min-w-0 grid-cols-1 items-end gap-4 md:grid-cols-2" disabled={saving}>
+            <div className="col-span-full flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-3">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input checked={draft.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} name="enabled" type="checkbox" />
+                {t("common.enabled")}
+              </label>
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input checked={draft.useTLS} onChange={event => setDraft({ ...draft, useTLS: event.target.checked })} name="useTLS" type="checkbox" />
+                TLS / STARTTLS
+              </label>
+            </div>
+            <label className="text-sm font-semibold">
+              {t("admin.server")}
+              <input className="field" value={destination.host} onChange={event => changeDestination("host", event.target.value)} name="host" />
+            </label>
             <label className="text-sm font-semibold">
               {t("admin.port")}
-              <input className="field mt-2" value={destination.port} onChange={event => changeDestination("port", event.target.value)} min={1} max={65535} required name="port" type="number" />
+              <input className="field" value={destination.port} onChange={event => changeDestination("port", event.target.value)} min={1} max={65535} required name="port" type="number" />
             </label>
             <label className="text-sm font-semibold">
-              {t("admin.sender")}
-              <input className="field mt-2" value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} name="from" />
+              {t("admin.username")}
+              <input className="field" value={destination.username} onChange={event => changeDestination("username", event.target.value)} name="username" />
             </label>
-          </div>
-          <label className="text-sm font-semibold">
-            {t("admin.username")}
-            <input className="field mt-2" value={destination.username} onChange={event => changeDestination("username", event.target.value)} name="username" />
-          </label>
-          <label className="text-sm font-semibold">
-            {t("login.password")}
-            <input className="field mt-2" autoComplete="new-password" name="password" disabled={clearPassword} value={password} onChange={event => setPassword(event.target.value)} placeholder={!needsDecision && config.hasPassword && !clearPassword ? t("admin.clientSecretSaved") : ""} type="password" />
-          </label>
-          {(config.hasPassword || serverDecision) && <label className="flex items-center gap-2 text-sm font-semibold">
-            <input name="clearPassword" type="checkbox" checked={clearPassword} onChange={event => { setClearPassword(event.target.checked); if (event.target.checked) setPassword(""); }} />
-            {t("admin.nats.clearPassword")}
-          </label>}
-          {needsDecision && <p role="status" className="text-sm">{t("admin.mailPasswordDecision")}</p>}
-          <label className="flex items-center gap-2 text-sm font-semibold">
-            <input checked={draft.useTLS} onChange={event => setDraft({ ...draft, useTLS: event.target.checked })} name="useTLS" type="checkbox" />
-            TLS / STARTTLS
-          </label>
-          <button className="button-primary focus-ring" disabled={saving || missingDecision} type="submit">
-            {saving ? t("admin.saving") : t("admin.saveMail")}
-          </button>
+            <SecretField label={t("login.password")} name="password" disabled={clearPassword} value={password}
+              onChange={event => setPassword(event.target.value)}
+              placeholder={!needsDecision && config.hasPassword && !clearPassword ? t("admin.clientSecretSaved") : ""} />
+            <label className="col-span-full text-sm font-semibold">
+              {t("admin.sender")}
+              <input className="field" value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} name="from" />
+            </label>
+            {(config.hasPassword || serverDecision) && <label className="col-span-full flex items-center gap-2 text-sm font-semibold">
+              <input name="clearPassword" type="checkbox" checked={clearPassword} onChange={event => { setClearPassword(event.target.checked); if (event.target.checked) setPassword(""); }} />
+              {t("admin.nats.clearPassword")}
+            </label>}
+            {needsDecision && <p role="status" className="col-span-full text-sm">{t("admin.mailPasswordDecision")}</p>}
+            <button className="button-primary col-span-full justify-self-end" disabled={saving || missingDecision} type="submit">
+              {saving ? t("admin.saving") : t("admin.saveMail")}
+            </button>
           </fieldset>
         </form>
       </ConfigBlock>
@@ -138,12 +139,12 @@ export function MailPanelV2({ config: initialConfig, token }: { config: MailConf
         <ConfigLine label={t("admin.status")} value={config.enabled ? t("common.enabled") : t("common.disabled")} />
         <ConfigLine label={t("admin.server")} value={config.host || t("admin.notConfigured")} />
         <ConfigLine label={t("admin.sender")} value={config.from || t("admin.notConfigured")} />
-        <div className="grid gap-2 pt-2">
+        <div className="grid min-w-0 grid-cols-1 items-end gap-2 pt-2 md:grid-cols-[minmax(0,1fr)_auto]">
           <label>{t("admin.email")}<input className="field" name="testEmail" spellCheck={false} autoComplete="email" onChange={(event) => setTestTo(event.target.value)} placeholder="test@example.com…" type="email" value={testTo} /></label>
           <button className="button-secondary focus-ring" disabled={testing || saving || !config.enabled || !testTo.trim()} type="button" onClick={testMail}>
             {testing ? t("admin.sending") : t("admin.sendTestMail")}
           </button>
-          {message ? <InlineMessage text={message} /> : null}
+          {message && <div className="col-span-full"><InlineMessage text={message} /></div>}
         </div>
       </ConfigBlock>
     </div>

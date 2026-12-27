@@ -1,5 +1,6 @@
 "use client";
 
+import type { SiteFilings } from "../_lib/site-filings.mts";
 import { useContext, useId } from "react";
 import { AdminPageTitle } from "./admin-navigation";
 import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
@@ -70,7 +71,7 @@ type MailConfig = {
 };
 
 type AdminConfig = {
-  general: { revision: number; siteName: string; logoUrl: string };
+  general: { revision: number; siteName: string; logoUrl: string } & Partial<SiteFilings>;
   yggdrasil: AdminYggdrasilConfig;
   auth: Record<string, string | number | boolean | string[]>;
   oauth: OAuthConfig;
@@ -367,7 +368,7 @@ function ConfigBlock({ title, children }: { title: string; children: React.React
 
 function ConfigLine({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--line)] px-3 py-2 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] py-2 text-sm wrap-anywhere last:border-b-0">
       <span className="font-semibold">{label}</span>
       <span className="text-[var(--muted)]">{value}</span>
     </div>

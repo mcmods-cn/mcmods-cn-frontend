@@ -3,16 +3,19 @@
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
 import { safeSiteLogoURL } from "../_lib/site-logo-url.mts";
+import { readFilings, type SiteFilings } from "../_lib/site-filings.mts";
 import { apiRequest } from "../_lib/api";
+import { writeBrowserStorage } from "../_lib/browser-storage.mts";
 
-export type SiteBrand = {
+export type SiteBrand = SiteFilings & {
   siteName: string;
   logoUrl: string;
   revision?: number;
 };
 
-const defaultSiteBrand: SiteBrand = { siteName: "Mcmods-cn", logoUrl: "" };
+const defaultSiteBrand: SiteBrand = { ...readFilings({}), siteName: "Mcmods-cn", logoUrl: "" };
 const SiteBrandContext = createContext<SiteBrand>(defaultSiteBrand);
+const revisionKey = "mcmods-site-brand-revision";
 
 export function SiteBrandProvider({ children, initial }: { children: React.ReactNode; initial?: SiteBrand }) {
   const router = useRouter();
@@ -38,15 +41,27 @@ export function SiteBrandProvider({ children, initial }: { children: React.React
           // Keep the last valid branding during an outage.
         });
     }
-    function refreshBrand() {
-      load();
+    function refreshBrand(event: Event) {
+      const saved = event instanceof CustomEvent ? event.detail as SiteBrand : undefined;
+      if (saved?.revision) {
+        pending?.abort();
+        setBrand(current => (current.revision ?? 0) >= saved.revision! ? current : normalizeSiteBrand(saved));
+        writeBrowserStorage(revisionKey, String(saved.revision));
+      } else load();
       router.refresh();
+    }
+    // Other tabs only receive a change hint. Re-read the public configuration
+    // instead of rendering any value from shared browser storage.
+    function changedElsewhere(event: StorageEvent) {
+      if (event.key === revisionKey && event.newValue) load();
     }
     if (!hasInitial) load();
     window.addEventListener("mcmods-site-brand-change", refreshBrand);
+    window.addEventListener("storage", changedElsewhere);
     return () => {
       pending?.abort();
       window.removeEventListener("mcmods-site-brand-change", refreshBrand);
+      window.removeEventListener("storage", changedElsewhere);
     };
   }, [router, hasInitial]);
 
@@ -60,5 +75,5 @@ export function useSiteBrand() {
 function normalizeSiteBrand(value: Partial<SiteBrand>): SiteBrand {
   const siteName = typeof value.siteName === "string" && value.siteName.trim() ? value.siteName.trim() : defaultSiteBrand.siteName;
   const logoUrl = safeSiteLogoURL(value.logoUrl);
-  return { siteName, logoUrl, revision: value.revision };
+  return { ...readFilings(value), siteName, logoUrl, revision: value.revision };
 }

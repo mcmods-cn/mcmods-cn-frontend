@@ -1,4 +1,6 @@
 "use client";
+
+import { SecretField } from "./ui/password-input";
 import { useAdminDirty } from "./admin-navigation";
 import { IconButton } from "./ui/icon-button";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -160,48 +162,44 @@ export function ModImportConfigPanel({ token, canWrite }: { token: string; canWr
             {saving ? t("admin.saving") : t("admin.modImport.save")}
           </button>
         </div>
-        <div className="mt-5 grid gap-4 md:grid-cols-[1fr_220px]">
+        <div className="mt-5 grid grid-cols-1 items-end gap-4 md:grid-cols-2">
           <label className="text-sm font-semibold">
             {t("admin.modImport.userAgent")}
-            <input className="field mt-2" value={draft.userAgent} onChange={(event) => setDraft({ ...draft, userAgent: event.target.value })} />
+            <input className="field" value={draft.userAgent} onChange={(event) => setDraft({ ...draft, userAgent: event.target.value })} />
           </label>
           <label className="text-sm font-semibold">
             {t("admin.modImport.timeout")}
-            <input className="field mt-2" min={5} max={120} type="number" value={draft.requestTimeoutSeconds} onChange={(event) => setDraft({ ...draft, requestTimeoutSeconds: Number(event.target.value) })} />
+            <input className="field" min={5} max={120} type="number" value={draft.requestTimeoutSeconds} onChange={(event) => setDraft({ ...draft, requestTimeoutSeconds: Number(event.target.value) })} />
           </label>
         </div>
       </section>
-      <section className="surface overflow-hidden">
+      <section className="surface min-w-0">
         {importProviders.map((provider) => {
           const config = draft[provider];
           const secretKind = provider === "curseforge" ? "apiKey" : "token";
           const hasSecret = provider === "curseforge" ? config.hasApiKey : config.hasToken;
           return (
-            <div key={provider} className="grid gap-4 border-b border-[var(--line)] p-5 last:border-b-0 lg:grid-cols-[180px_1fr]">
-              <div>
-                <label className="flex items-center gap-2 font-bold">
-                  <input checked={config.enabled} type="checkbox" onChange={(event) => updateProvider(provider, { enabled: event.target.checked })} />
-                  {t(`admin.modImport.providers.${provider}`)}
+            <div key={provider} className="grid min-w-0 grid-cols-1 gap-4 border-b border-[var(--line)] p-4 last:border-b-0 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-semibold">{t(`admin.modImport.providers.${provider}`)}</h3>
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input checked={config.enabled} type="checkbox" onChange={event => updateProvider(provider, { enabled: event.target.checked })}
+                    aria-label={t(`admin.modImport.providers.${provider}`) + " · " + t("common.enabled")} />
+                  {t("common.enabled")}
                 </label>
-                <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{t(`admin.modImport.providerDescriptions.${provider}`)}</p>
               </div>
-              <div className="grid gap-3 md:grid-cols-2">
-                <label className="text-sm font-semibold md:col-span-2">
-                  {t("admin.modImport.baseUrl")}
-                  <input className="field mt-2" value={config.baseUrl} onChange={(event) => updateProvider(provider, { baseUrl: event.target.value })} />
-                </label>
+              <p className="text-sm leading-5 text-[var(--muted)]">{t(`admin.modImport.providerDescriptions.${provider}`)}</p>
+              <div className="grid min-w-0 grid-cols-1 items-end gap-4 md:grid-cols-2">
                 <label className="text-sm font-semibold">
-                  {t(`admin.modImport.${secretKind}`)}
-                  <input
-                    className="field mt-2"
-                    autoComplete="new-password"
-                    type="password"
-                    value={secretKind === "apiKey" ? config.apiKey ?? "" : config.token ?? ""}
-                    placeholder={hasSecret ? t("admin.modImport.secretSaved") : t(`admin.modImport.secretHints.${provider}`)}
-                    onChange={(event) => updateProvider(provider, secretKind === "apiKey" ? { apiKey: event.target.value, clearApiKey: false } : { token: event.target.value, clearToken: false })}
-                  />
+                  {t("admin.modImport.baseUrl")}
+                  <input className="field" spellCheck={false} autoComplete="off" inputMode="url" value={config.baseUrl} onChange={(event) => updateProvider(provider, { baseUrl: event.target.value })} />
                 </label>
-                <label className="flex items-center gap-2 self-end rounded-lg border border-[var(--line)] px-3 py-3 text-sm font-semibold">
+                <SecretField label={t(`admin.modImport.${secretKind}`)} name={provider + "." + secretKind}
+                  value={secretKind === "apiKey" ? config.apiKey ?? "" : config.token ?? ""}
+                  placeholder={hasSecret ? t("admin.modImport.secretSaved") : t(`admin.modImport.secretHints.${provider}`)}
+                  onChange={(event) => updateProvider(provider, secretKind === "apiKey" ? { apiKey: event.target.value, clearApiKey: false } : { token: event.target.value, clearToken: false })}
+                />
+                <label className="col-span-full flex items-center gap-2 text-sm font-medium">
                   <input checked={secretKind === "apiKey" ? config.clearApiKey ?? false : config.clearToken ?? false} type="checkbox" onChange={(event) => updateProvider(provider, secretKind === "apiKey" ? { clearApiKey: event.target.checked, apiKey: "" } : { clearToken: event.target.checked, token: "" })} />
                   {t("admin.modImport.clearSecret")}
                 </label>
