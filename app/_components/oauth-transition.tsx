@@ -50,7 +50,7 @@ export function OAuthTransition({ provider, title, description, state = "pending
   </>;
   if (onReturn) return <div className="p-8 text-center wrap-anywhere">{content}</div>;
   return <main className="grid min-h-[calc(100dvh-var(--site-header-height,4rem))] grid-cols-1 place-items-center px-4 py-8">
-    <section className="w-full max-w-md rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-6 text-center wrap-anywhere shadow-sm sm:p-8">
+    <section className="w-full max-w-md rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-6 text-center wrap-anywhere sm:p-8">
       {content}
     </section>
   </main>;

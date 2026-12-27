@@ -93,11 +93,11 @@ B-030 新增三个实际 API 包装/生产类别合并函数回归，R-017 新�
 
 后端固定基线额外完整读取 69 份代码/测试、两份手工历史报告 `03_DECISIONS.md`、`05_SCHEMA_AND_API_CHANGES.md`，并协助主执行者读取 `04_VALIDATION_LOG.md` 唯一尾段 4451–5164。精确 blob、分段范围和矛盾记录于离线恢复台账；历史 PASS/CLOSED 不继承为当前验证。恢复后已核验所有 72 份记录的固定 ref blob 与当前 SHA，其中其它负责人修改的文件仍须由对应负责人最终复查。再独立接手 15 份后端短文件，共 1167 行，均完整显示、语义审查并核验当前 blob 等于固定基线；其测试状态仍为 NOT_RUN，证明不超过静态范围。
 
-另实际修复后端 OCT02-B-011：变更日志事务实体查找吞查询错误并返回 404。专用隔离 PostgreSQL 的真实认证 HTTP 故障注入先观测 404 失败，修复后稳定 500 业务码且没有新写入；真正不存在仍 404。含既有 TEST017/BUG034 的 race 回归 12 个顶层测试、11 个子测试 PASS，0 skip，证据 `frontend-shared-changelog-regression-race.log`。前两次测试准备错误另保留，只有第三次精确断连复现才是有效红绿依据。正式契约与安全复现说明在后端 `docs/changelog-update-errors.md`。
+另实际修复后端 OCT02-B-011：变更日志事务实体查找吞查询错误并返回 404。专用隔离 PostgreSQL 的真实认证 HTTP 故障注入先观测 404 失败，修复后稳定 500 业务码且没有新写入；真正不存在仍 404。含既有 TEST017/BUG034 的 race 回归 12 个顶层测试、11 个子测试 PASS，0 skip，证据 `frontend-shared-changelog-regression-race.log`。前两次测试准备错误另保留，只有第三次精确断连复现才是有效红绿依据。正式契约与安全复现说明在后端 [变更日志错误处理](https://github.com/mcmods-cn/mcmods-cn-backend/blob/main/docs/developer/design-notes/changelog-update-errors.md)。
 
 ## 兼容、部署与剩余验证
 
-本专项不需要数据库迁移。共享 API 的 signal 参数可选，204 语义与当前后端一致。待审内容预览要求后端 B-010/B-018 精确接口先可用；旧后端只会出现可重试读取错误，不伪造正文。其它既有 URL/JSON 保存字段兼容。容器构建必须重新传入公开 build 参数，修改运行时环境不会重写已编译 NEXT_PUBLIC 值。没有部署、合并或发布生产资源。后台正式说明见 `docs/admin-data-integrity.md`。
+本专项不需要数据库迁移。共享 API 的 signal 参数可选，204 语义与当前后端一致。待审内容预览要求后端 B-010/B-018 精确接口先可用；旧后端只会出现可重试读取错误，不伪造正文。其它既有 URL/JSON 保存字段兼容。容器构建必须重新传入公开 build 参数，修改运行时环境不会重写已编译 NEXT_PUBLIC 值。没有部署、合并或发布生产资源。后台正式说明见 [后台数据完整性](../admin-data-integrity.md)。
 
 剩余未验证：真实 GPU 的长时间内存/第一人称交互、全部语言母语质量、40 个静态 SVG 的上游许可、真实 AI 供应商响应/质量/账单。独立 renderer 支持原始压缩 NBT，但网页当前读取后端规范化 JSON；压缩解码的峰值资源风险需结合独立库使用者验证，不能从浏览器场景预算断言原始输入解析也受同一预算保护。未下载或尝试真实用户结构。
 
@@ -105,7 +105,7 @@ B-030 新增三个实际 API 包装/生产类别合并函数回归，R-017 新�
 
 主任务追加实际投递死信断链修复后，本专项接入现有 AI 任务日志的 `delivery_failure`。严格解析字符串死信 ID、`publish` 阶段和布尔重试声明，仅 `queued` 且双权限允许时显示手动恢复；消费者失败不在此重发。同步 ref 排他，同一任务/死信身份的成功 POST 即时锁定，后续 GET 失败单独提示并保留列表；新的死信身份允许再次显式恢复。筛选读取通过请求代次、AbortSignal 和 no-store 隔离，离页抑制迟到状态发布。
 
-八语言各新增八个真实译文，未复制英文伪造完成；四个实际生产 handler/解析器回归加三项 i18n 校验 7/7 PASS、0 skip，目标 lint 与整库 typecheck exit 0，证据 `frontend-shared-ai-delivery-final-tests-r2.log`、`frontend-shared-ai-delivery-final-eslint-r2.log`、`frontend-shared-ai-delivery-final-typecheck-r2.log`。中间一次 Map 回调捕获导致 `string|null` 类型失败已保留并修正为稳定字符串捕获。两个 production UI fixture 场景已在统一 r4 构建实际 PASS：同 tick 只发一次 POST，失败保留行并可显式重试；202 成功后 GET 503 单独提示且不会重复 POST；读取新死信身份才允许再次显式恢复。还覆盖只读权限、消费者失败/重试态不显示按钮、en→zh 和 390px。正式协议和恢复边界在 `docs/admin-data-integrity.md`，仍不调用真实供应商、不证明真实计费或后端持久化。
+八语言各新增八个真实译文，未复制英文伪造完成；四个实际生产 handler/解析器回归加三项 i18n 校验 7/7 PASS、0 skip，目标 lint 与整库 typecheck exit 0，证据 `frontend-shared-ai-delivery-final-tests-r2.log`、`frontend-shared-ai-delivery-final-eslint-r2.log`、`frontend-shared-ai-delivery-final-typecheck-r2.log`。中间一次 Map 回调捕获导致 `string|null` 类型失败已保留并修正为稳定字符串捕获。两个 production UI fixture 场景已在统一 r4 构建实际 PASS：同 tick 只发一次 POST，失败保留行并可显式重试；202 成功后 GET 503 单独提示且不会重复 POST；读取新死信身份才允许再次显式恢复。还覆盖只读权限、消费者失败/重试态不显示按钮、en→zh 和 390px。正式协议和恢复边界在 [后台数据完整性](../admin-data-integrity.md)，仍不调用真实供应商、不证明真实计费或后端持久化。
 
 最新 r4 首轮全库浏览器由主任务记录为 63 PASS/4 FAIL，其中本专项三项失败可独立复现，证据 `frontend-shared-r4-three-browser-diagnostic.log`。仅修 fixture：有限 AI 角色启动会合法 GET `/admin/ai/config`，加入明确禁用的合成配置并保留严格未知端点断言；跨标签语言测试在关闭来源页之前等待两页实际语言更新。三个定向场景重新执行 3/3 PASS、0 skip，证据 `frontend-shared-r4-three-browser-explicit-fixture.log`，两测试文件 lint exit 0，生产源码未改变。未放宽输入保留、读取次数、写入次数、权限或双击断言。其它专项失败与最终全库重跑由主任务报告，不能把定向通过称为全库通过。
 

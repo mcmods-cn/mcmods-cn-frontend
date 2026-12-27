@@ -1,5 +1,7 @@
 # 前端多副本发布与回退
 
+> 本页保留当时的部署说明。现在可使用内部地址的服务端请求包括部分公开详情和项目文件。请核对[当前路径清单](../../../app/_lib/server-api-url.ts)和[现行部署说明](../local-development.md)。
+
 ## 公开地址和私有请求
 
 - 生产的站点与 API 必填，均为公开 HTTPS 地址。构建变量 `PUBLIC_ORIGIN_ALLOWLIST` 是精确 origin 的逗号列表，覆盖 API、网站、Yggdrasil 和 CSP 的额外 origin。默认含 mcmods.cn、www.mcmods.cn、api.mcmods.cn、oss.mcmods.cn 和两个 CI 夹具域。生产应替换成实际清单。图标仅支持官方地址和完整性摘要。使用自定义集群域时同样禁止将其列入公开清单。

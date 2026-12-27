@@ -2,16 +2,16 @@
 
 ## 项目投稿的人机验证
 
-同一条合成光影项目在创建和编辑时收到 HTTP 428 `challenge_required`。`45a8b79` 的页面只显示错误提示，`2c5772c` 打开站点共用验证窗口并保留表单内容和编辑基准。取消后可以继续编辑。下次点击保存才发出新请求。未输入验证码时，“验证并继续”不可操作。[回归用例](../../browser-tests/oct02-forms.browser.mts)
+同一条合成光影项目在创建和编辑时收到 HTTP 428 `challenge_required`。`45a8b79` 的页面只显示错误提示，`2c5772c` 打开站点共用验证窗口并保留表单内容和编辑基准。取消后可以继续编辑。下次点击保存才发出新请求。未输入验证码时，“验证并继续”不可操作。[回归用例](../../../../browser-tests/oct02-forms.browser.mts)
 
 | 相同输入的截图 | 改前 `45a8b79` | 改后 `2c5772c` |
 | --- | --- | --- |
 | 英文浅色，1366 × 768 | [保存失败提示](simple-project-challenge-before-desktop.png) | [人机验证窗口](simple-project-challenge-after-desktop.png) |
 | 英文深色，390 × 844 | [保存失败提示](simple-project-challenge-before-mobile.png) | [人机验证窗口](simple-project-challenge-after-mobile.png) |
 
-对照使用 Next standalone 生产构建与 Chromium 151.0.7922.34。受控 API 返回测试挑战，截图和定向用例覆盖显示、空输入、取消及手动重试。真人验证和供应商 Worker 完整链路另行验收。[构建与验证](../../README.md#验证与发布)
+对照使用 Next standalone 生产构建与 Chromium 151.0.7922.34。受控 API 返回测试挑战，截图和定向用例覆盖显示、空输入、取消及手动重试。真人验证和供应商 Worker 完整链路另行验收。[构建与验证](../../testing-and-qa.md)
 
-整合包编辑器在 `2c5772c` 也只显示 428 错误提示。`99f6d7f` 让整合包和简单项目共用验证状态，创建与编辑两类入口都能显示验证窗口。四个浏览器用例均核对取消后保留草稿，编辑场景同时核对原基准修订。[共用回归用例](../../browser-tests/oct02-forms.browser.mts)
+整合包编辑器在 `2c5772c` 也只显示 428 错误提示。`99f6d7f` 让整合包和简单项目共用验证状态，创建与编辑两类入口都能显示验证窗口。四个浏览器用例均核对取消后保留草稿，编辑场景同时核对原基准修订。[共用回归用例](../../../../browser-tests/oct02-forms.browser.mts)
 
 | 相同输入的整合包截图 | 改前 `2c5772c` | 改后 `99f6d7f` |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ node --test --test-name-pattern='^(simple project|modpack) .* preserves the draf
 
 窄屏复验使用 390 × 844 的简体中文深色界面。战利品输入框和保存操作均在视口内，键盘可打开高级编辑、输入、纠错并提交。举报窗换账号后不再提交附件确认或举报，新账号重新打开空窗，可用 Tab 进入文本框并用 Escape 关闭。
 
-在完成生产构建并安装 Chromium 后，可以运行同一组交互断言。[构建与验证](../../README.md#验证与发布)
+在完成生产构建并安装 Chromium 后，可以运行同一组交互断言。[构建与验证](../../testing-and-qa.md)
 
 ```sh
 node --test --test-concurrency=1 --test-name-pattern='^FP056|^switching accounts cancels the open report attachment batch' \
@@ -61,13 +61,13 @@ node --test --test-concurrency=1 --test-name-pattern='^FP056|^switching accounts
 | --- | --- | --- |
 | 全选替换后添加二级标题 | [多出的末行](markdown-selection-before.png) | [标题和替换后的正文](markdown-selection-after.png) |
 
-旧版在下一动画帧把全选范围从 45 个字符缩至 36 个，原来的末行 `trailing` 因此进入保存的草稿，重载后仍可见。新版保留全部 45 个字符的选区，替换后只有新内容。撤销恢复带编号的三行，重做恢复替换结果。连续应用相同的二级标题样式仍选中占位词。保存并重载后，正文只有 `## Heading` 和 `second line` 两行。[编辑器状态处理](../frontend-state-recovery.md#markdown-与可访问操作) · [键盘回归](../../browser-tests/oct03-page-editor-acceptance.browser.mts)
+旧版在下一动画帧把全选范围从 45 个字符缩至 36 个，原来的末行 `trailing` 因此进入保存的草稿，重载后仍可见。新版保留全部 45 个字符的选区，替换后只有新内容。撤销恢复带编号的三行，重做恢复替换结果。连续应用相同的二级标题样式仍选中占位词。保存并重载后，正文只有 `## Heading` 和 `second line` 两行。[编辑器状态处理](../frontend-state-recovery.md#markdown-与可访问操作) · [键盘回归](../../../../browser-tests/oct03-page-editor-acceptance.browser.mts)
 
 ### 评论上限与编辑失败
 
 在同一条合成讨论中输入 9,999 个 `a` 和末尾一个 `X`，选中第一个字符后点击加粗。两次都使用真实 Chromium，将输入框滚到底再截取整个评论表单。旧版 `b84979d` 删掉了末尾的 `X`，界面没有长度提示。新版 `c0a445b` 保留整份草稿与原选区，并提示 10,000 字符上限。两次操作都发出零个评论提交请求。[旧版表单](comment-budget-before.png) · [新版表单](comment-budget-after.png) · [新版镜像构建](https://github.com/mcmods-cn/mcmods-cn-frontend/actions/runs/45406883177)
 
-`840c160` 的 HTTPS 用例已覆盖加粗、贴纸、大段粘贴、补充平面字符、普通编辑返回 503，以及收到 409 后重新确认最新正文。另一次从线程首次出现的编辑按钮立即开始操作时，503 后重新打开显示原文。修复版 `c0a445b` 沿用父组件已确认的会话，这条路径重开后也能读回刚提交的草稿。[评论交互回归](../../browser-tests/oct03-cross-legacy-acceptance.browser.mts) · [编辑器状态](../frontend-state-recovery.md#markdown-与可访问操作)
+`840c160` 的 HTTPS 用例已覆盖加粗、贴纸、大段粘贴、补充平面字符、普通编辑返回 503，以及收到 409 后重新确认最新正文。另一次从线程首次出现的编辑按钮立即开始操作时，503 后重新打开显示原文。修复版 `c0a445b` 沿用父组件已确认的会话，这条路径重开后也能读回刚提交的草稿。[评论交互回归](../../../../browser-tests/oct03-cross-legacy-acceptance.browser.mts) · [编辑器状态](../frontend-state-recovery.md#markdown-与可访问操作)
 
 ## Mod 与整合包目录卡片
 
@@ -78,7 +78,7 @@ node --test --test-concurrency=1 --test-name-pattern='^FP056|^switching accounts
 | 改前 `f81a0a8` | [目录卡片](catalog-card-before-desktop.png) | [目录卡片](catalog-card-before-mobile.png) |
 | 改后 `0c31c4b` | [目录卡片](catalog-card-after-desktop.png) | [目录卡片](catalog-card-after-mobile.png) |
 
-截图由真实 Chromium 在上述视口裁剪到卡片，使用英文界面和三条合成 HTTP 记录。Mod 与整合包采用同一组件，两条路由分别测试。浏览器回归同时检查未提供统计、真实零值，以及桌面下载文字是否完全位于链接内。完成生产浏览器构建后可重拍。[构建与验证](../../README.md#验证与发布)
+截图由真实 Chromium 在上述视口裁剪到卡片，使用英文界面和三条合成 HTTP 记录。Mod 与整合包采用同一组件，两条路由分别测试。浏览器回归同时检查未提供统计、真实零值，以及桌面下载文字是否完全位于链接内。完成生产浏览器构建后可重拍。[构建与验证](../../testing-and-qa.md)
 
 ```sh
 MCMODS_CATALOG_STATS_SCREENSHOTS="$(mktemp -d)" node --test \
@@ -96,17 +96,17 @@ MCMODS_CATALOG_STATS_SCREENSHOTS="$(mktemp -d)" node --test \
 | 主页背景预览失败，修改前 | [1440 × 900](economy-background-before-desktop.png) | [412 × 840](economy-background-before-mobile.png) |
 | 主页背景预览失败，修改后 | [1440 × 900](economy-background-after-desktop.png) | [412 × 840](economy-background-after-mobile.png) |
 
-这两组对照使用受控 API 响应。完成根 README 的构建后，可运行定向回归。[验收命令与版本](../../README.md#验证与发布)
+这两组对照使用受控 API 响应。完成[生产构建](../../testing-and-qa.md)后，可运行定向回归。[验收命令与版本](../../testing-and-qa.md)
 
 ```bash
 node --test --test-concurrency=1 browser-tests/server-admin-state.browser.mts browser-tests/economy-background.browser.mts
 ```
 
-隔离站点另用标准镜像、可信 HTTPS 及未修改的 Minecraft 1.20.1 Fabric 开发原包完成上传、导入和独立审核。从匿名页面采集以下 1280 × 720 截图。[公开物品](resource-steps-public-item.png) · [公开配方](resource-steps-public-recipe.png) · [三仓版本与运行范围](../../README.md#版本与验收记录)
+隔离站点另用标准镜像、可信 HTTPS 及未修改的 Minecraft 1.20.1 Fabric 开发原包完成上传、导入和独立审核。从匿名页面采集以下 1280 × 720 截图。[公开物品](resource-steps-public-item.png) · [公开配方](resource-steps-public-recipe.png) · [三仓版本与运行范围](../validation-2026-11.md#版本与验收记录)
 
 ## 此前的浏览器对照
 
-第三轮站点图标回归使用 Chromium 桌面 1440 × 900 亮色和手机 390 × 844 深色。同一 `/service` 网关前缀下，旧生产页面的上传返回 404，两端均未解码图标。修改后上传返回 201，匿名图标读取按站点配置跳转，解码合成的 32 px 图像。前后截图随交接产物提供。回归使用回环 API 与合成图标，部署网关要按 [README](../../README.md) 设置会话 Cookie 路径。
+第三轮站点图标回归使用 Chromium 桌面 1440 × 900 亮色和手机 390 × 844 深色。同一 `/service` 网关前缀下，旧生产页面的上传返回 404，两端均未解码图标。修改后上传返回 201，匿名图标读取按站点配置跳转，解码合成的 32 px 图像。前后截图随交接产物提供。回归使用回环 API 与合成图标，部署网关要按 [部署说明](../../local-development.md#反向代理与会话) 设置会话 Cookie 路径。
 
 基线为前端 `e9948fde232581705fcedecbbf2a23312b4be726`，修改后为 `429957a59ab13e0869857291590a806876cda623`。两次使用生产构建、本机 Playwright Chromium 151.0.7922.34 和相同视口。测试身份、接口响应与模组名称均为合成数据。截图没有使用生产账号或私有资料。
 
@@ -137,9 +137,9 @@ node --test --test-concurrency=1 browser-tests/server-admin-state.browser.mts br
 
 后台使用英文合成审核账号，仅总览统计接口返回 503。改前整页显示连接失败，改后导航与有权限的面板仍可使用，统计区域可以单独重试。手机折叠导航高 74 个 CSS 像素。权限失效或配置读取失败时，回归分别核对表单不可写、旧响应无法解锁，及未保存输入得到保留。
 
-ZIP 上传的浏览器用例覆盖文件选择和拖放共用的入口、同时触发两次选择时只创建一个导入任务，以及“排队中”“部分导入”“等待审核”的不同状态。原包保持私有，导入成功后进入后端清理流程，请保留本地 ZIP。真实游戏包、数据库、对象存储及独立审核通过根 README 指向的跨仓运行器另行验证。[手机导入进度实拍](upload-status-mobile.png)
+ZIP 上传的浏览器用例覆盖文件选择和拖放共用的入口、同时触发两次选择时只创建一个导入任务，以及“排队中”“部分导入”“等待审核”的不同状态。原包保持私有，导入成功后进入后端清理流程，请保留本地 ZIP。真实游戏包、数据库、对象存储及独立审核通过[跨仓运行器](../../testing-and-qa.md#真实资料与游戏导出包)另行验证。[手机导入进度实拍](upload-status-mobile.png)
 
-完成根 README 的安装与生产构建后，可以单独运行这些界面用例。
+按[本地开发与部署](../../local-development.md)完成安装与生产构建后，可以单独运行这些界面用例。
 
 ```bash
 node --test --test-concurrency=1 browser-tests/home-search.browser.mts browser-tests/admin-panel-isolation.browser.mts
@@ -155,7 +155,7 @@ node --test --test-name-pattern=FP068 browser-tests/specific-journeys.browser.mt
 | 修改前 | [桌面](ai-readonly-before-desktop.png) | [手机](ai-readonly-before-mobile.png) |
 | 修改后 | [桌面](ai-readonly-after-desktop.png) | [手机](ai-readonly-after-mobile.png) |
 
-截图使用生产构建、真实 Chromium 和本机合成 HTTP 数据。完成根 README 中的生产构建后，可用以下命令重拍当前版本。写入权限、跨管理员冲突、主动清除密钥和撤权同属这个测试文件。[保存与冲突处理](../admin-data-integrity.md)
+截图使用生产构建、真实 Chromium 和本机合成 HTTP 数据。完成[生产构建](../../testing-and-qa.md)后，可用以下命令重拍当前版本。写入权限、跨管理员冲突、主动清除密钥和撤权同属这个测试文件。[保存与冲突处理](../admin-data-integrity.md)
 
 ```bash
 MCMODS_ADMIN_AI_SCREENSHOTS=/tmp/mcmods-ai-ui node --test --test-name-pattern='AI readers on desktop' browser-tests/admin-ai-revisions.browser.mts

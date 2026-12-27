@@ -4,6 +4,7 @@ import { PasswordInput } from "./ui/password-input";
 import { OAuthProviderIcon } from "./ui/oauth-provider-icon";
 import { Tooltip } from "./ui/tooltip";
 import { OAuthCallback } from "./oauth-callback";
+import { LoginPixelScene } from "./login-pixel-scene";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -67,6 +68,7 @@ function LoginForm() {
   const [emailCode, setEmailCode] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [fieldFocused, setFieldFocused] = useState(false);
   const defaults = useRegistrationDefaults(locale);
   const [country = defaults.country, setCountry] = useState<string>();
   const [timezone = defaults.timezone, setTimezone] = useState<string>();
@@ -141,6 +143,7 @@ function LoginForm() {
     resetCodeFields();
     setPassword("");
     setShowPassword(false);
+    setFieldFocused(false);
     setAmbiguous(false);
     setAccountType("");
     if (mode !== "register") setRegistration(undefined);
@@ -322,17 +325,16 @@ function LoginForm() {
 
   return (
     <main className="min-h-[calc(100dvh-var(--site-header-height,4rem))] px-4 py-6 lg:pt-[clamp(3rem,12vh,8rem)]">
-      <div className="mx-auto grid max-w-md grid-cols-1 items-start gap-6 lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_448px] lg:gap-12">
-        <section className="min-w-0 space-y-4 lg:pt-6">
-          <Link className="inline-flex max-w-full items-center gap-3" href="/">
+      <div className="mx-auto grid max-w-md grid-cols-1 items-start lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_448px] lg:gap-12">
+        <div className="contents min-w-0 lg:flex lg:flex-col lg:items-start">
+          <Link className="hidden max-w-full items-center gap-3 rounded-lg lg:inline-flex" href="/">
             <BrandLogo src={brand.logoUrl} size={44} />
             <span className="truncate text-xl font-bold" translate="no">{brand.siteName}</span>
           </Link>
-          <div className="max-w-xl space-y-2">
-            <h1>{t(mode === "login" ? "login.title" : "login.createAccount")}</h1>
-            <p className="text-[var(--muted)]">{t("login.subtitle")}</p>
-          </div>
-        </section>
+          <h1 className="max-lg:sr-only max-lg:w-auto lg:mt-4">{t(mode === "login" ? "login.title" : "login.createAccount")}</h1>
+          <p className="mt-1 hidden text-pretty text-[var(--muted)] lg:block">{t("login.subtitle")}</p>
+          <LoginPixelScene mood={showPassword ? "shy" : fieldFocused ? "peeking" : "idle"} />
+        </div>
 
         <section className="surface min-w-0 p-4 sm:p-6">
           <ChoiceTabs<AuthMode> label={t("login.modeLabel")} variant="segmented" value={mode}
@@ -340,7 +342,9 @@ function LoginForm() {
               { value: "login", label: t("common.login"), icon: "login" },
               { value: "register", label: t("common.register"), icon: "userPlus" },
             ]}>
-            <form ref={form} className={mode === "login" ? "mt-3" : "mt-5"} onSubmit={handleSubmit}>
+            <form ref={form} className={mode === "login" ? "mt-3" : "mt-5"} onSubmit={handleSubmit}
+              onFocus={event => setFieldFocused(event.target.matches("input, select, .focus-group > button"))}
+              onBlur={() => setFieldFocused(false)}>
               <fieldset className="min-w-0 space-y-4" disabled={loading}>
                 {mode === "register" ? registrationFields : (
                   <ChoiceTabs<LoginMethod> label={t("login.methodLabel")} variant="underline" value={loginMethod}

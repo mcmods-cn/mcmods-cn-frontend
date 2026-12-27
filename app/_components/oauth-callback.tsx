@@ -12,6 +12,7 @@ import { withVerifiedSession } from "../_lib/verified-session-write";
 import { findProvider, oauthProviderStartPath, type OAuthProvider } from "../_lib/oauth-navigation.mts";
 import { OAuthTransition, providerHintKey } from "./oauth-transition";
 import { Button } from "./ui/controls";
+import { Icon } from "./ui/icon";
 import { PasswordInput } from "./ui/password-input";
 
 function loginError(reason: string | null) {
@@ -153,8 +154,10 @@ function ChoiceForm({ provider, flow, token, user }: {
   </OAuthTransition>;
 
   const resume = "/login?oauth=choose&provider=" + provider.key + "&flow=" + flow;
-  return <OAuthTransition provider={provider} state="choice" title={t("oauth.choice", { provider: t(`oauth.providers.${provider.key}`) })}
-    description={user ? t("oauth.verifyPassword", { user: user.username }) : t("oauth.chooseAccount")}>
+  const values = { provider: t(`oauth.providers.${provider.key}`) };
+  const submitLabel = delay ? t("login.retryAfter", { seconds: delay }) : t(user ? "oauth.link" : "oauth.create");
+  return <OAuthTransition provider={provider} state="choice" title={t("oauth.choice", values)}
+    description={user ? t("oauth.verifyPassword", { user: user.username }) : t("oauth.chooseAccount", values)}>
     <form className="mt-5 grid gap-3 text-left" onSubmit={finish}>
       {user && <div className="grid gap-2">
         <label className="text-sm font-medium" htmlFor="oauth-password">{t("login.password")}</label>
@@ -162,10 +165,28 @@ function ChoiceForm({ provider, flow, token, user }: {
           visible={visible} onToggle={() => setVisible(!visible)} value={password} onChange={event => setPassword(event.target.value)} />
       </div>}
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{t(error)}</p>}
-      <Button type="submit" variant="primary" disabled={!!delay}>
-        {delay ? t("login.retryAfter", { seconds: delay }) : t(user ? "oauth.link" : "login.createAccount")}
-      </Button>
-      {!user && <Link className="button-secondary" href={"/login?next=" + encodeURIComponent(resume)}>{t("oauth.existing")}</Link>}
+      {user ? <Button type="submit" variant="primary" disabled={!!delay}>{submitLabel}</Button> : <>
+        <Button type="submit" variant="primary" className="py-3 text-left [&_.ui-button-label]:w-full"
+          disabled={!!delay} aria-label={submitLabel} aria-describedby="oauth-create-hint">
+          <ChoiceLabel action="create" title={submitLabel} hint={t("oauth.createHint", values)} />
+        </Button>
+        <Link className="button-secondary py-3" href={"/login?next=" + encodeURIComponent(resume)}
+          aria-label={t("oauth.existing")} aria-describedby="oauth-existing-hint">
+          <ChoiceLabel action="existing" title={t("oauth.existing")} hint={t("oauth.existingHint")} />
+        </Link>
+      </>}
     </form>
   </OAuthTransition>;
+}
+
+function ChoiceLabel({ action, title, hint }: { action: "create" | "existing"; title: string; hint: string }) {
+  const create = action === "create";
+  return <span className="flex w-full min-w-0 items-center gap-3">
+    <Icon name={create ? "userPlus" : "link"} size={20} className={create ? "shrink-0" : "shrink-0 text-[var(--accent)]"} />
+    <span className="grid min-w-0 flex-1 gap-1">
+      <span>{title}</span>
+      <span id={`oauth-${action}-hint`} className={`text-[length:var(--type-meta)] leading-5 font-normal ${create ? "" : "text-[var(--muted)]"}`}>{hint}</span>
+    </span>
+    <Icon name="right" size={16} className="shrink-0" />
+  </span>;
 }

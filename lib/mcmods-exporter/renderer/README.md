@@ -1,6 +1,6 @@
 # mcmods_exporter renderer core
 
-本目录提供框架无关的结构与模型渲染能力。Next.js 调用方从导入修订取得资源路径和可见范围。[蓝图查看器](../../../app/_components/blueprint-viewer.tsx) · [资料详情](../../../app/_components/mod-content-resource-detail.tsx) · [后端系统地图](https://github.com/mcmods-cn/mcmods-cn-backend/blob/main/docs/system-map.md) · [导出协议](https://github.com/mcmods-cn/mcmods_exporter/blob/main/docs/contract-validation.md)
+本目录提供框架无关的结构与模型渲染能力。Next.js 调用方从导入修订取得资源路径和可见范围。[蓝图查看器](../../../app/_components/blueprint-viewer.tsx) · [资料详情](../../../app/_components/mod-content-resource-detail.tsx) · [后端系统地图](https://github.com/mcmods-cn/mcmods-cn-backend/blob/main/docs/developer/design-notes/system-map.md) · [导出协议](https://github.com/mcmods-cn/mcmods_exporter/blob/main/docs/contract-validation.md)
 
 浏览器中使用已获授权的导入修订和资产索引创建 renderer。
 
