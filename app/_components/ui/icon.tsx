@@ -72,6 +72,8 @@ const paths = {
   edit: "m4 16 13-13 4 4-13 13-5 1Zm10-10 4 4",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
   plus: "M5 12h14M12 5v14",
+  pause: "M8 5v14M16 5v14",
+  play: "M6 4l13 8-13 8z",
   loader: "M21 12a9 9 0 1 1-9-9",
 } as const;
 

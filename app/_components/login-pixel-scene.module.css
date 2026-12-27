@@ -1,0 +1,87 @@
+@layer components {
+  .scene {
+    --cloud: #fff;
+    --ridge: #96cce1;
+    --snow: #edfaff;
+    --slope: #72b5c5;
+    --bank: #549e9a;
+    --pine: #2e7764;
+    --lake: #7fceec;
+    --glint: #b0e9ef;
+    --meadow: #669f45;
+  }
+
+  :global(.dark) .scene {
+    --cloud: #516290;
+    --ridge: #505381;
+    --snow: #9297bf;
+    --slope: #374673;
+    --bank: #293d62;
+    --pine: #162b45;
+    --lake: #46659b;
+    --glint: #94bde2;
+    --meadow: #235455;
+  }
+
+  .lean, .head, .catArms, .block, .hand, .elbow, .face, .back {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .lean { transform-origin: bottom; }
+  .catArms, .elbow { transform-origin: top; }
+  .head {
+    transform: translate(calc(var(--dx, 0) * .6px), calc(var(--dy, 0) * .5px)) rotate(calc(var(--dx, 0) * 1.5deg));
+  }
+  /* Sockets are 7 × 6 units and pupils 3 × 3. Keep the highlight inside too. */
+  .pupils { transform: translate(calc(var(--dx, 0) * 1.6px), calc(var(--dy, 0) * 1.2px)); }
+  .back { opacity: 0; transform: translateX(4px) scaleX(.65); }
+
+  .scene [data-mob=night-cat] { --lean: 3deg; --tilt: 5deg; }
+  .scene [data-mob=tinker] { --lean: 3.5deg; --tilt: 1deg; }
+  .scene [data-mob=sprout] { --lean: 5deg; --tilt: -2deg; }
+  .scene[data-scene-mood=peeking] .lean { transform: translateX(1px) rotate(var(--lean, 4deg)); }
+  .scene[data-scene-mood=peeking] .head { transform: translateX(1.5px) rotate(var(--tilt, 3deg)); }
+  .scene[data-scene-mood=peeking] .pupils { transform: translateX(1.75px); }
+  .scene[data-scene-mood=peeking] .block { transform: translate(1px, -1px) rotate(-5deg); }
+
+  .scene[data-scene-mood=shy] .lean { transform: rotate(-3deg); }
+  .scene[data-scene-mood=shy] .head { transform: translateX(-.5px) rotate(-3deg); }
+  .scene[data-scene-mood=shy] .face { opacity: 0; }
+  .scene[data-scene-mood=shy] .block { transform: translateY(-24px); }
+  .scene[data-scene-mood=shy] .catArms, .scene[data-scene-mood=shy] .elbow { transform: scaleY(-1); }
+  .scene[data-scene-mood=shy] .hand { transform: translate(-6px, -21px); }
+
+  .scene[data-scene-mood=shy] :is([data-mob=archer], [data-mob=sprout]) .lean {
+    transform: translateX(-1px) rotate(-5deg) scaleX(.96);
+  }
+  .scene[data-scene-mood=shy] :is([data-mob=archer], [data-mob=sprout]) .face {
+    transform: translateX(-5px) scaleX(.55);
+  }
+  .scene[data-scene-mood=shy] .back { opacity: 1; transform: none; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .scene[data-active=true] :is(.head, .lean, .block, .catArms, .hand, .elbow, .face, .back) {
+      transition: transform var(--dialog) var(--ease-ui), opacity var(--micro) var(--ease-ui);
+    }
+    .scene[data-active=true] .pupils { transition: transform var(--micro) var(--ease-ui); }
+    .clouds { animation: drift 25s ease-in-out infinite alternate; }
+    .wisps { animation: drift 17s ease-in-out infinite alternate-reverse; }
+    .stars { animation: twinkle 3s ease-in-out infinite alternate; }
+    .sparks { animation: sparkle 3.6s ease-in-out infinite; }
+    .sparks:nth-child(2) { animation-delay: -1.8s; }
+    .breathe { animation: breathe 3.8s ease-in-out infinite; }
+    .scene [data-mob=archer] .breathe { animation-delay: -1.1s; }
+    .scene [data-mob=tinker] .breathe { animation-delay: -2.5s; }
+    .scene [data-mob=sprout] .breathe { animation-delay: -3.2s; }
+    .scene[data-active=false] :is(.clouds, .wisps, .stars, .sparks, .breathe) { animation-play-state: paused; }
+  }
+
+  @keyframes breathe { 50% { transform: translateY(-.65px); } }
+  @keyframes drift { from { transform: translateX(-5px); } to { transform: translateX(7px); } }
+  @keyframes twinkle { to { opacity: .28; } }
+  @keyframes sparkle {
+    0% { transform: translateY(4px); opacity: 0; }
+    35%, 60% { opacity: 1; }
+    100% { transform: translateY(-6px); opacity: 0; }
+  }
+}
