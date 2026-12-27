@@ -13,6 +13,7 @@ import { emptyCatalog, normalizePermissionCatalog, type AdminConfig, type MailCo
 import { UsersPanelV2 } from "./admin-console-users";
 
 import { ReadStatus, usePanelRead } from "./admin-panel-read";
+import { isGeneralConfig } from "./admin-brand-settings";
 
 export { AdminOverview } from "./admin-overview";
 
@@ -26,7 +27,7 @@ function readSettings<T>(valid: (value: T) => boolean) {
   };
 }
 
-const readGeneral = readSettings((config: AdminConfig["general"]) => typeof config.siteName === "string" && typeof config.logoUrl === "string");
+const readGeneral = readSettings<AdminConfig["general"]>(isGeneralConfig);
 const readMail = readSettings((config: MailConfig) => typeof config.enabled === "boolean" && typeof config.host === "string"
   && Number.isFinite(config.port) && typeof config.username === "string" && typeof config.from === "string" && typeof config.useTLS === "boolean");
 const readAuth = readSettings((config: AuthConfig) => hasCompleteOAuthConfig(config.oauth)
@@ -87,18 +88,26 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
+  const [cursors, setCursors] = useState<string[]>([]);
   const needsUsers = panel === "user-roles" || panel === "users";
   const showSearch = canReadUsers && (needsUsers || panel === "role-tracks");
   useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(query.trim()), 250);
+    const timer = window.setTimeout(() => { setSearch(query.trim()); setCursors([]); }, 250);
     return () => window.clearTimeout(timer);
   }, [query]);
-  const userPath = search ? `/api/v1/admin/users?q=${encodeURIComponent(search)}` : "/api/v1/admin/users";
+  const params = new URLSearchParams();
+  if (search) params.set("q", search);
+  if (panel === "users" && cursors.length) params.set("cursor", cursors[cursors.length - 1]);
+  const userPath = "/api/v1/admin/users" + (params.size ? "?" + params : "");
   const catalog = usePanelRead<PermissionCatalog>("/api/v1/admin/permissions", canReadCatalog ? token : undefined, normalizePermissionCatalog);
   const users = usePanelRead<{ items: User[]; hasMore: boolean; nextCursor: string }>(userPath, showSearch ? token : undefined);
   if (needsUsers && !canReadUsers) return <p role="alert">{t("admin.permissionDeniedBody")}</p>;
   if (panel !== "users" && !catalog.value) return <ReadStatus error={catalog.error} retry={catalog.refresh} />;
-  if (needsUsers && !users.value && !users.error) return <ReadStatus retry={users.refresh} />;
+  const searchControl = showSearch && <label className="grid min-w-0 max-w-xl flex-1 basis-60 gap-1 text-sm font-semibold">
+    {t("admin.searchUsers")}
+    <input className="field" name="userSearch" autoComplete="off" spellCheck={false} type="search"
+      placeholder={t("admin.searchUsersPlaceholder")} value={query} onChange={event => setQuery(event.target.value)} />
+  </label>;
 
   const permissions = catalog.value ?? emptyCatalog;
   const list = users.value?.items ?? [];
@@ -110,6 +119,13 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
     case "permission-list": editor = <PermissionCatalogEditor canWrite={canWrite} canTranslate={canTranslate} catalog={permissions} token={token} />; break;
     case "permission-settings": editor = <PermissionSettingsPanel canWrite={canWrite} canReadLevels={canReadLevels} canWriteLevels={canWriteLevels} catalog={permissions} token={token} />; break;
     case "users": editor = <UsersPanelV2
+      search={searchControl}
+      loading={!users.value && !users.error}
+      failed={!!users.error}
+      canReadPermissions={canReadCatalog}
+      page={cursors.length + 1}
+      previous={cursors.length ? () => setCursors(current => current.slice(0, -1)) : undefined}
+      next={users.value?.hasMore && users.value.nextCursor ? () => setCursors([...cursors, users.value!.nextCursor]) : undefined}
       catalog={permissions}
       token={token}
       users={list}
@@ -123,11 +139,12 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
   }
   return <>
     {catalog.error ? <ReadStatus error={catalog.error} retry={catalog.refresh} /> : null}
-    {showSearch && <label className="mb-3 grid gap-1 text-sm font-semibold">{t("admin.searchUsers")}
-      <input className="field" type="search" placeholder={t("admin.searchUsersPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} />
-    </label>}
+    {showSearch && panel !== "users" && <div className="mb-3 flex flex-wrap items-end gap-2">
+      {searchControl}
+      {query && <button type="button" className="button-secondary focus-ring" onClick={() => setQuery("")}>{t("common.clear")}</button>}
+    </div>}
     {users.error ? <ReadStatus error={users.error} retry={users.refresh} /> : null}
-    {showSearch && query && <button type="button" className="button-secondary focus-ring mb-3" onClick={() => setQuery("")}>{t("common.clear")}</button>}
-    {(!needsUsers || !users.error) && editor}
+    {panel === "user-roles" && !users.value && !users.error && <ReadStatus retry={users.refresh} />}
+    {editor}
   </>;
 }

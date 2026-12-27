@@ -14,6 +14,7 @@ export type ModContentEntryField = {
   paths: string[][];
   referenceKind?: string;
   referenceRegistry?: string;
+  enabled?: boolean;
   editable?: boolean;
 };
 type ModContentEntryGroup = {

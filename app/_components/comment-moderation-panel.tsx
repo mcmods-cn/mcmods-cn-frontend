@@ -1,6 +1,6 @@
 "use client";
 
-import { AdminPanelHeading } from "./admin-navigation";
+import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -39,6 +39,7 @@ function ModerationQueue({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [failures, setFailures] = useState<Record<string, { decision: Decision; message: string }>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  useAdminDirty(Object.values(notes).some(Boolean));
   const mutation = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -89,6 +90,7 @@ function ModerationQueue({ token }: { token: string }) {
       await apiRequest(`/api/v1/comments/${encodeURIComponent(id)}/review`, { method: "PATCH", body: JSON.stringify({ status: decision, note: notes[id] || "" }) }, token);
       reviewedIds.current.add(id);
       setItems((current) => current.filter((item) => item.id !== id));
+      setNotes(current => ({ ...current, [id]: "" }));
       setFailures(current => { const next = { ...current }; delete next[id]; return next; });
     } catch (reason) {
       setFailures(current => ({ ...current, [id]: { decision, message: reason instanceof Error ? reason.message : t("common.loadFailed") } }));

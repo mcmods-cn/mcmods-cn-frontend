@@ -22,6 +22,7 @@ import { normalizeInternalPath } from "../_lib/navigation";
 import { catalogDirectAssetURL } from "../_lib/global-catalog-api";
 import { minecraftLocale, modExportAssetURL } from "../_lib/mod-export-api";
 import { useI18n } from "../_lib/i18n-provider";
+import { visibleEntryGroups } from "../_lib/mod-definition.mts";
 import type { ModContentEntryField, ModContentEntryType } from "../_lib/mod-content-api";
 import { recipeMaterialMeasure, recipeInputs } from "../_lib/recipe-slot-amount.mts";
 import { RecipeResourceVisual, recipeSlotAmountLabel, recipeSlotPresentation } from "./recipe-resource-slot";
@@ -44,7 +45,7 @@ export function ModResourceProperties({
   const { locale, t } = useI18n();
   const attributeModifiers = entryType ? [] : arrayRecords(data.attributeModifiers);
   const groups = (entryType
-    ? entryType.groups.map(group => ({
+    ? visibleEntryGroups(entryType).map(group => ({
         code: group.code,
         title: schemaLocalizedName(group.names, locale, schemaLocalizedName(entryType.names, locale, entryType.code)),
         rows: group.fields.map(field => schemaPropertyRow(field, data, locale)),

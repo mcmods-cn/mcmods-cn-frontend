@@ -42,6 +42,8 @@ const data: APIHandler = ({ path }) => {
   if (path.endsWith("/ai/config")) return { data: ai };
   if (path.endsWith("/role-tracks")) return { data: [{ code: "levels", name: "成长组", roles: ["L1", "L2"] }] };
   if (path.endsWith("/levels/config")) return { data: { version: 1, roleTrackCode: "levels", levelThresholds: [20, 50] } };
+  if (path === "/api/v1/users/tester01/card") return { data: { id: "tester01", avatarUrl: "" } };
+  if (path === "/api/v1/admin/users/tester01/permissions") return { data: { directPermissions: [] } };
   if (path.endsWith("/admin/users")) return { data: { items: [{ id: "tester01", username: "审计人员", roleCodes: [], status: "active", createdAt: stamp }] } };
   if (path.endsWith("/admin/dashboard")) return { data: { cards: [], overview: {
     onlineUsers: 34, monthlyActiveUsers: 7213, totalUsers: 8213, totalProjects: 3214, approvedProjects: 556, pendingReviews: 80,
@@ -502,7 +504,7 @@ test("M-697 M-1375 M-1514 parser writes freeze all switches and long notices con
 test("M-696 logo cannot be removed while an upload is pending", async () => {
   const release = Promise.withResolvers<void>();
   const { page, close } = await fixture.page(async req => {
-    if (req.path === "/api/v1/site/config") return { data: { siteName: "Site", logoUrl: "/favicon.ico" } };
+    if (req.path === "/api/v1/site/config") return { data: { revision: 1, siteName: "Site", logoUrl: "/favicon.ico" } };
     if (req.path.endsWith("logo-upload-authorization")) {
       await release.promise;
       return { data: { authorization: "SiteLogo controlled" } };

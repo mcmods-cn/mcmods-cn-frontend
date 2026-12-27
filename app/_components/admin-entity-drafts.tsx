@@ -12,7 +12,12 @@ export function useEntityDrafts<T extends { publicId: string }>(empty: T) {
   const draft = edits.get(selected.publicId) ?? selected;
   useAdminDirty(edits.size > 0);
   function setDraft(next: T) {
-    setEdits(previous => new Map(previous).set(next.publicId, next));
+    setEdits(previous => {
+      const updated = new Map(previous);
+      if (JSON.stringify(next) === JSON.stringify(selected)) updated.delete(next.publicId);
+      else updated.set(next.publicId, next);
+      return updated;
+    });
   }
   function begin() {
     if (lock.current) return false;

@@ -30,7 +30,9 @@ export function SiteBrandProvider({ children, initial }: { children: React.React
       pending = controller;
       void apiRequest<Partial<SiteBrand>>("/api/v1/site/config", { cache: "no-store", signal: controller.signal })
         .then((value) => {
-          if (!controller.signal.aborted) setBrand(normalizeSiteBrand(value));
+          // A router refresh can deliver a newer revision while the read is in flight.
+          if (!controller.signal.aborted) setBrand(current =>
+            (value.revision ?? 0) < (current.revision ?? 0) ? current : normalizeSiteBrand(value));
         })
         .catch(() => {
           // Keep the last valid branding during an outage.

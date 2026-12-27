@@ -139,7 +139,7 @@ test("M-182 M-183 M-184 M-242 M-1372 M-1544 grant selection survives neither a r
 });
 
 test("M-185 M-1376 M-1534 mobile users can cancel pending reads and late status writes never reopen A", async () => {
-  const users = ["Alice", "Berta"].map((username, i) => ({ id: "person00" + i, username, status: "active", roleCodes: ["writer"], createdAt: "2026-12-01" }));
+  const users = ["Alice", "Berta"].map((username, i) => ({ id: "person00" + i, username, status: "active", roleCodes: ["writer"], avatarUrl: "", directPermissions: [], createdAt: "2026-12-01" }));
   const first = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), write = Promise.withResolvers<void>();
   let reads = 0;
   const browser = await fixture.page(async ({ path, method }) => {
@@ -261,7 +261,7 @@ test("M-186 M-703 M-1379 ninth raw path blocks PUT, reports its line, focuses an
     await page.getByText(/Write refused/).waitFor();
     assert.deepEqual(writes, [eight.map(name => name.split("."))]);
     assert.equal(await paths.inputValue(), eight.join("\n"));
-    await page.getByLabel("Add to group").selectOption("second");
+    await page.getByLabel("Field group").selectOption("second");
     await page.locator('input[name="fieldId"]').fill("typo");
     await button(page, "Add field").click();
     const secondGroup = page.locator("section").filter({ has: page.getByRole("heading", { name: /second/ }) }).last();
@@ -314,7 +314,7 @@ test("M-188 dirty loader and version changes are saved before sync and the previ
   const config = { versions: [{ code: "1.20", type: "release" }], loaders: [] };
   const writes: string[] = [];
   const browser = await fixture.page(({ path, method, body }) => {
-    if (path === "/api/v1/minecraft/versions") return { data: config };
+    if (path === "/api/v1/admin/config/minecraft-versions" && method === "GET") return { data: config };
     if (path.endsWith("/config/minecraft-versions") && method === "PUT") {
       writes.push(body);
       return { data: JSON.parse(body) };

@@ -319,7 +319,7 @@ function baselineAPI(path: string, role: FixtureRole, projectId?: string): unkno
     case "/api/v1/users/me/content-languages": return { primaryLocale: "", secondaryLocale: "", editableLocales: [] };
     case "/api/v1/markdown/config": return {};
     case "/api/v1/minecraft/versions": return { versions: [], loaders: [] };
-    case "/api/v1/site/config": return { siteName: "MCMods browser test", logoUrl: "" };
+    case "/api/v1/site/config": return { revision: 1, siteName: "MCMods browser test", logoUrl: "" };
     case "/api/v1/site/presence": return { online: true };
     case "/api/v1/me/unread-summary": return { total: 0, notifications: 0, messages: 0 };
     case "/api/v1/users/me/economy": return { level: 2, balances: [] };

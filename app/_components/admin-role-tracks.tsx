@@ -1,4 +1,5 @@
 "use client";
+import { useAdminDirty } from "./admin-navigation";
 import { IconButton } from "./ui/icon-button";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -23,6 +24,8 @@ export function RoleTracksPanel({
   const [tracks, setTracks] = useState<RoleTrack[]>([]);
   const [selectedCode, setSelectedCode] = useState("");
   const [draft, setDraft] = useState<RoleTrack>({ code: "", name: "", description: "", roles: [] });
+  const [baseline, setBaseline] = useState(draft);
+  useAdminDirty(JSON.stringify(draft) !== JSON.stringify(baseline));
   const [chosenUser, setChosenUser] = useState<User>();
   const selectedUser = chosenUser?.id || "";
   const options = chosenUser && !users.some((item) => item.id === selectedUser) ? [chosenUser, ...users] : users;
@@ -45,12 +48,14 @@ export function RoleTracksPanel({
   function selectTrack(code: string) {
     setSelectedCode(code);
     const track = tracks.find((item) => item.code === code);
-    if (track) setDraft({ ...track, roles: [...track.roles] });
+    if (track) { setBaseline(track); setDraft(track); }
   }
 
   function newTrack() {
     setSelectedCode("");
-    setDraft({ code: "", name: "", description: "", roles: [] });
+    const empty = { code: "", name: "", description: "", roles: [] };
+    setDraft(empty);
+    setBaseline(empty);
   }
 
   async function saveTrack() {
@@ -60,7 +65,8 @@ export function RoleTracksPanel({
       const endpoint = selectedCode ? `/api/v1/admin/role-tracks/${encodeURIComponent(selectedCode)}` : "/api/v1/admin/role-tracks";
       const result = await apiRequest<RoleTrack>(endpoint, { method: selectedCode ? "PUT" : "POST", body: JSON.stringify(draft) }, token);
       setSelectedCode(result.code);
-      setDraft({ ...result, roles: [...result.roles] });
+      setDraft(result);
+      setBaseline(result);
       await load();
       notifyAdminNotice(t("admin.roleTracks.saved"));
     } catch (error) {
@@ -166,7 +172,7 @@ export function RoleTracksPanel({
           <div className="mt-6 border-t border-[var(--line)] pt-5">
             <h4 className="font-bold">{t("admin.roleTracks.quickAdjust")}</h4>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.roleTracks.quickAdjustDescription")}</p>
-            <div className="mt-3 grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
+            <div className="mt-3 grid items-end gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
               <label>{t("admin.username")}<select name="user" className="field" value={selectedUser} onChange={(event) => setChosenUser(options.find((item) => item.id === event.target.value))}><option value="">{t("admin.roleTracks.selectUser")}</option>{options.map((item) => <option key={item.id} value={item.id}>{item.username} (UID {item.id})</option>)}</select></label>
               <label>{t("admin.roleTracks.selectTrack")}<select name="track" className="field" value={selectedTrack} onChange={(event) => setSelectedTrack(event.target.value)}><option value="">{t("admin.roleTracks.selectTrack")}</option>{tracks.map((track) => <option key={track.code} value={track.code}>{track.name}</option>)}</select></label>
               <button className="button-primary focus-ring" disabled={saving || !selectedUser || !selectedTrack} type="button" onClick={() => void moveUser("upgrade")}>{t("admin.roleTracks.upgrade")}</button>

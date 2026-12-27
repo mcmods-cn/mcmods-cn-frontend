@@ -137,7 +137,7 @@ export function AdminUnresolvedReferences({ token }: { token: string }) {
     <header className="border-b border-[var(--line)] p-5">
       <AdminPanelHeading className="text-xl font-semibold">{t("admin.unresolved.title")}</AdminPanelHeading>
       <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t("admin.unresolved.description")}</p>
-      <form className="mt-4 grid gap-2 lg:grid-cols-[minmax(0,1fr)_190px_170px_auto]" onSubmit={search}>
+      <form className="mt-4 grid items-end gap-2 lg:grid-cols-[minmax(0,1fr)_190px_170px_auto]" onSubmit={search}>
         <label>{t("common.search")}<input name="q" autoComplete="off" className="field" maxLength={64} minLength={2} type="search" value={query} placeholder={t("admin.unresolved.search") + "…"} onChange={(event) => setQuery(event.target.value)} /></label>
 				<label>{t("adminUI.type")}<select name="type" className="field" value={type} onChange={(event) => { resetPagination(); setType(event.target.value); }}>
           <option value="">{t("admin.unresolved.allTypes")}</option>

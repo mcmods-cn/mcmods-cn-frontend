@@ -1,5 +1,7 @@
 "use client";
 
+import { PasswordInput } from "./ui/password-input";
+
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
@@ -113,6 +115,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   }
 
   const [launcherPassword, setLauncherPassword] = useState("");
+  const passwordId = useId();
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
@@ -531,10 +534,14 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
           <div className="grid content-start gap-4">
             {launcherServiceEnabled ? <><CopyCard copied={copied === "root"} label={t("skins.serviceAddress")} value={apiRoot} onCopy={() => void copyValue("root", apiRoot)} /><CopyCard copied={copied === "authlib"} draggable label={t("skins.authlibValue")} value={authlibValue} onCopy={() => void copyValue("authlib", authlibValue)} /></> : null}
             <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-6 text-amber-800 dark:text-amber-200">{t("skins.launcherPasswordSecurity")}</p>
-            <label className="text-sm font-black">{t("skins.launcherPassword")}
-              <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2"><input autoComplete="new-password" className="field" disabled={!canSetCredential || !launcherServiceEnabled} aria-invalid={Boolean(launcherPassword) && !validPassword} type={showPassword ? "text" : "password"} value={launcherPassword} onChange={(event) => setLauncherPassword(event.target.value)} /><button className="button-secondary focus-ring" disabled={!canSetCredential || !launcherServiceEnabled} type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? t("login.hidePassword") : t("login.showPassword")}</button></div>
-              <span className="mt-2 block text-xs font-normal text-[var(--muted)]">{t("skins.launcherPasswordHint")}</span>
-            </label>
+            <div className="grid gap-2">
+              <label className="text-sm font-semibold" htmlFor={passwordId}>{t("skins.launcherPassword")}</label>
+              <PasswordInput id={passwordId} name="launcherPassword" autoComplete="new-password"
+                disabled={!canSetCredential || !launcherServiceEnabled} aria-invalid={Boolean(launcherPassword) && !validPassword}
+                aria-describedby={passwordId + "-hint"} value={launcherPassword} onChange={event => setLauncherPassword(event.target.value)}
+                visible={showPassword} onToggle={() => setShowPassword(value => !value)} />
+              <span id={passwordId + "-hint"} className="text-xs text-[var(--muted)]">{t("skins.launcherPasswordHint")}</span>
+            </div>
             <div className="flex flex-wrap gap-2"><button className="button-primary focus-ring" disabled={!canSetCredential || !launcherServiceEnabled || !validPassword || busy === "credential"} type="button" onClick={() => void updateCredential()}>{t("skins.saveCredential")}</button><button className="button-secondary focus-ring border-[var(--red)] text-[var(--red)]" disabled={!service?.launcher?.enabled || busy === "revoke-credential"} type="button" onClick={() => void revokeCredential()}>{t("skins.revokeCredential")}</button></div>
           </div>
           <div>

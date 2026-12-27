@@ -29,6 +29,7 @@ export const messageBundles = {
   detail: [shared, catalog, reading, pickers, recipeLabels, resourcePicker, "modContent drafts resourceEditor projectAutomation changelog importReceipt modImportHistory admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody"].join(" "),
   editor: [shared, catalog, pickers, editing, "markdown stickers tools preview reviewLock uploadBatch contentTranslation contentHistory user"].join(" "),
   admin: [shared, pickers, "admin adminUI siteAffairs permissions commentModeration creators servers mods catalogSort user.pending login.password",
+    "communityPosts.resourceKinds user.showcaseTypes.tag login.showPassword login.hidePassword",
     "resourceEditor catalogEditor globalCatalog contentTranslation uploadBatch projectSubmission.invalidImportQuery",
     "markdown tools stickers blueprints"].join(" "),
   review: [shared, catalog, pickers, recipeLabels, "admin adminUI siteAffairs permissions commentModeration uploadBatch"].join(" "),

@@ -3,7 +3,7 @@
 import { Button, Badge } from "./ui/controls";
 import { IconButton } from "./ui/icon-button";
 import { ossSaveDiagnostic, type OSSDiagnostic } from "../_lib/api-error.mts";
-import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
+import { AdminPanelHeading, useAdminDirty, useAdminFormDraft } from "./admin-navigation";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { captureAuthenticatedSession } from "../_lib/auth";
@@ -145,6 +145,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
   const objectPrefix = (draft.prefix || "mcmods").replace(/^\/+|\/+$/g, "");
 
   useEffect(() => {
+    if (loadedToken === token) return;
     let cancelled = false;
     apiRequest<OSSConfig>("/api/v1/admin/config/oss", {}, token)
       .then((config) => {
@@ -160,7 +161,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
     return () => {
       cancelled = true;
     };
-  }, [loadAttempt, token, t]);
+  }, [loadAttempt, loadedToken, token, t]);
 
   async function save() {
     if (cooling || uncertain || !canWrite || !base || latest || loadedToken !== token || savePending.current) return;
@@ -678,13 +679,7 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
                 <td className="border-b border-[var(--line)] py-2">{file.scanStatus}
                   {canWrite && file.status !== "deleted" && <details key={file.scanStatus}>
                     <summary className="focus-ring cursor-pointer">{t("admin.oss.scan")}</summary>
-                    <form className="grid min-w-48 gap-2" onSubmit={event => void review(event, file)}>
-                      <label>{t("adminUI.newStatus")}<select className="field" name="status">
-                        {["pending", "clean", "rejected"].filter(status => status !== file.scanStatus).map(status => <option key={status}>{status}</option>)}
-                      </select></label>
-                      <label>{t("admin.oss.scanNote")}<textarea className="field" required name="note" maxLength={1000} /></label>
-                      <button className="button-secondary" type="submit" disabled={reviewing}>{t("common.save")}</button>
-                    </form>
+                    <FileReviewForm file={file} reviewing={reviewing} review={review} />
                   </details>}
                 </td>
                 <td className="border-b border-[var(--line)] py-2">{formatDateTime(file.createdAt)}</td>
@@ -701,6 +696,22 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
         {files.length === 0 && !reading ? <EmptyState text={t("admin.oss.noFiles")} /> : null}
       </div>
     </section>
+  );
+}
+
+function FileReviewForm({ file, reviewing, review }: {
+  file: OSSFile; reviewing: boolean; review: (event: FormEvent<HTMLFormElement>, file: OSSFile) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const draft = useAdminFormDraft();
+  return (
+    <form className="grid min-w-48 gap-2" {...draft} onSubmit={event => void review(event, file)}>
+      <label>{t("adminUI.newStatus")}<select className="field" name="status">
+        {["pending", "clean", "rejected"].filter(status => status !== file.scanStatus).map(status => <option key={status}>{status}</option>)}
+      </select></label>
+      <label>{t("admin.oss.scanNote")}<textarea className="field" required name="note" maxLength={1000} /></label>
+      <button className="button-secondary" type="submit" disabled={reviewing}>{t("common.save")}</button>
+    </form>
   );
 }
 
@@ -962,7 +973,8 @@ function LogCleanupPanel({ token, canWrite }: { token: string; canWrite: boolean
   const [latest, setLatest] = useState<LogRetentionConfig>();
   const [receipt, setReceipt] = useState<unknown>();
   const lock = useRef(false);
-  const dirty = JSON.stringify(published) !== JSON.stringify(retention);
+  const dirty = !!published && !!retention && JSON.stringify(published) !== JSON.stringify(retention);
+  useAdminDirty(dirty);
   const [attempt, setAttempt] = useState(0);
   const cutoff = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
   function failed(error: unknown) {
@@ -972,12 +984,13 @@ function LogCleanupPanel({ token, canWrite }: { token: string; canWrite: boolean
   }
 
   useEffect(() => {
+    if (published) return;
     let cancelled = false;
     apiRequest<LogRetentionConfig>("/api/v1/admin/logs/config", {}, token)
       .then((value) => { if (!cancelled) { setRetention(value); setPublished(value); } })
       .catch((error) => { if (!cancelled) setMessage(cleanError(error)); });
     return () => { cancelled = true; };
-  }, [token, attempt]);
+  }, [token, attempt, published]);
 
   const categories = useMemo(() => retention ? Object.keys(retention.categoryDays).sort() : [], [retention]);
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminDirty } from "./admin-navigation";
 import { IconButton } from "./ui/icon-button";
 import { type FormEvent, useState } from "react";
 import { API_BASE_URL, apiRequest } from "../_lib/api";
@@ -17,6 +18,7 @@ export function OAuthSettingsPanel({ config, token }: { config: OAuthConfig; tok
   const { t } = useI18n();
   const [saved, setSaved] = useState(config.providers);
   const [edits, setEdits] = useState<Record<string, Partial<ProviderForm>>>({});
+  useAdminDirty(Object.keys(edits).length > 0);
   const [saving, setSaving] = useState(false);
 
   function edit<K extends keyof ProviderForm>(key: string, field: K, value: ProviderForm[K]) {

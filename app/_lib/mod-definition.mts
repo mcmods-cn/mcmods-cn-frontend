@@ -1,4 +1,27 @@
+import type { ModContentEntryType } from "./mod-content-api";
+
 type Definition = Record<string, unknown>;
+
+// Field codes are document keys. Import paths are aliases, never patch paths.
+// Preserve extension data (e.g. loot pools) outside the template's fields.
+export function projectDefinition(data: Definition, entry: ModContentEntryType | undefined, mode: "display" | "write") {
+  let result = data;
+  for (const group of entry?.groups ?? []) {
+    for (const field of group.fields) {
+      if (field.enabled !== false && (mode === "display" || field.editable !== false)) continue;
+      if (!Object.hasOwn(data, field.code)) continue;
+      if (result === data) result = { ...data };
+      delete result[field.code];
+    }
+  }
+  return result;
+}
+
+export function visibleEntryGroups(entry: ModContentEntryType) {
+  return entry.groups.map(group => ({ ...group, fields: group.fields.filter(field => field.enabled !== false) }))
+    .filter(group => group.fields.length > 0);
+}
+
 export function setDefinitionValue(source: Definition, path: readonly string[], value: unknown): Definition {
   const [key, ...rest] = path;
   if (!key) return source;

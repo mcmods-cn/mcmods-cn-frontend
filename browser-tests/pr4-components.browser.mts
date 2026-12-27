@@ -200,7 +200,7 @@ for (const operation of ["read", "follow", "block"]) test("public profile ignore
 test("loot table DOM links a valid detail path or encoded canonical identity and renders unsafe entries as text", async () => {
   const { page, close } = await surface();
   try {
-    await mountComponents(page, { loot: "app/_components/mod-resource-components.tsx",
+    await mountComponents(page, { loot: "app/_components/mod-resource-components.tsx", "../_lib/mod-definition.mts": "app/_lib/mod-definition.mts",
       "../_lib/api-normalizers.ts": "app/_lib/api-normalizers.ts", "./api-normalizers.ts": "app/_lib/api-normalizers.ts",
       "../_lib/loot-table-model": "app/_lib/loot-table-model.ts", "../_lib/navigation": "app/_lib/navigation.ts",
     }, { "next/image": "", "next/link": 'module.exports="a";', "../_lib/i18n-provider": translate, "../_lib/auth": "",

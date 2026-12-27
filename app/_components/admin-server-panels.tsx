@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminDirty } from "./admin-navigation";
 import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -51,6 +52,7 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
   const [status, setStatus] = useState<"pending" | "approved" | "rejected">("pending");
   const [items, setItems] = useState<ServerReviewSummary[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  useAdminDirty(Object.values(notes).some(Boolean));
   const [busyID, setBusyID] = useState("");
   const [message, setMessage] = useState("");
   const [nextCursor, setNextCursor] = useState("");
@@ -311,6 +313,8 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
 export function ServerSettingsPanel({ canWrite, initialConfig, token }: { canWrite: boolean; initialConfig: ServerCatalogSettings; token: string }) {
   const { t } = useI18n();
   const [settings, setSettings] = useState(initialConfig);
+  const [baseline, setBaseline] = useState(initialConfig);
+  useAdminDirty(JSON.stringify(settings) !== JSON.stringify(baseline));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const saveInFlight = useRef(false);
@@ -325,7 +329,9 @@ export function ServerSettingsPanel({ canWrite, initialConfig, token }: { canWri
         method: "PUT",
         body: JSON.stringify(settings),
       }, token);
-      setSettings(validateServerCatalogSettings(saved));
+      const snapshot = validateServerCatalogSettings(saved);
+      setSettings(snapshot);
+      setBaseline(snapshot);
       setMessage(t("admin.serverSettings.saved"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("admin.serverSettings.saveFailed"));

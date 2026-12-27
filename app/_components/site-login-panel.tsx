@@ -1,5 +1,7 @@
 ﻿"use client";
 
+import { PasswordInput } from "./ui/password-input";
+
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -289,14 +291,10 @@ export function SiteLoginPanel() {
   const passwordField = (
     <div className="grid gap-2">
       <label className="text-sm font-semibold" htmlFor="auth-password">{t("login.password")}</label>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-        <input id="auth-password" name="password" spellCheck={false} className="field" type={showPassword ? "text" : "password"}
-          value={password} onChange={event => setPassword(event.target.value)}
-          autoComplete={mode === "register" ? "new-password" : "current-password"} required />
-        <button className="button-secondary" type="button" onClick={() => setShowPassword(value => !value)}>
-          {showPassword ? t("login.hidePassword") : t("login.showPassword")}
-        </button>
-      </div>
+      <PasswordInput id="auth-password" name="password" required
+        visible={showPassword} onToggle={() => setShowPassword(value => !value)}
+        value={password} onChange={event => setPassword(event.target.value)}
+        autoComplete={mode === "register" ? "new-password" : "current-password"} />
       {mode === "register" && <PasswordStrength password={password} />}
     </div>
   );

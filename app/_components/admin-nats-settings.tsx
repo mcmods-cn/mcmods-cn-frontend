@@ -33,7 +33,6 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [capacityEdit, setCapacityEdit] = useState<string | null>(null);
-  useAdminDirty(capacityEdit !== null || JSON.stringify({ ...base, ...clearNATSSecretDraft }) !== JSON.stringify(draft));
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => { active.current?.abort(); }, [token]);
   const [observed, setObserved] = useState<NATSConfig | null>(initialConfig);
@@ -79,6 +78,8 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
   const configuredBytes = extended ? draft.jetStream.maxBytes : draft.jetStream.newStreamMaxBytes;
   const editableCapacity = typeof configuredBytes === "number" && Number.isSafeInteger(configuredBytes) && configuredBytes > 0;
   const newStreamMaxBytes = capacityEdit === null ? undefined : streamCapacityBytes(capacityEdit);
+  useAdminDirty((capacityEdit !== null && (newStreamMaxBytes === undefined || newStreamMaxBytes !== configuredBytes)) ||
+    JSON.stringify({ ...base, ...clearNATSSecretDraft }) !== JSON.stringify(draft));
   const invalidCapacity = (capacityEdit !== null && newStreamMaxBytes === undefined) || !validJetSettings(draft.jetStream);
 
   async function compare() {

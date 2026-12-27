@@ -1,12 +1,17 @@
 "use client";
 
-import { Button, Input, Select, Textarea } from "./ui/controls";
+import { PasswordInput } from "./ui/password-input";
+
+import { UserAvatar } from "./user-avatar";
+import { Icon } from "./ui/icon";
+import { loadPublicUserCard } from "../_lib/user-api";
+import { Badge, Button, Input, Select, Textarea } from "./ui/controls";
 import { IconButton } from "./ui/icon-button";
 import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
 import { aiTranslationTaskTypes, runAITranslationTask } from "../_lib/admin-ai-tasks";
-import { FormEvent, use, useEffect, useId, useRef, useState } from "react";
+import { FormEvent, type ReactNode, use, useEffect, useId, useRef, useState } from "react";
 import { CatalogPagination } from "./catalog-list-ui";
-import { AdminPanelHeading, updateAdminQuery, useAdminDirty, useAdminLanguage, useAdminQuery } from "./admin-navigation";
+import { AdminPanelHeading, updateAdminQuery, useAdminDirty, useAdminFormDraft, useAdminLanguage, useAdminQuery } from "./admin-navigation";
 import { usePickerDialog, keepFocusInDialog } from "./picker-dialog-focus";
 import { usePanelRead, ReadStatus } from "./admin-panel-read";
 import { submitAdminIntent } from "../_lib/verified-intent";
@@ -19,7 +24,83 @@ import { hasSameI18nPlaceholders, readI18nOverride, validI18nOverride } from "..
 import { Locale, supportedLocales, useI18n } from "../_lib/i18n-provider";
 import { AdminUserBalance, AdminUserDetails, EmptyState, InlineMessage, PanelShell, PermissionCatalog, User, cleanError, formatDateTime, notifyAdminNotice } from "./admin-console-shared";
 
+const userStatuses = ["active", "banned", "system", "disabled", "deleted"];
+
+function AdminUserRow({ user, token, canReadPermissions, inspect }: {
+  user: User; token: string; canReadPermissions: boolean; inspect: () => void;
+}) {
+  const { locale, t } = useI18n();
+  const row = useRef<HTMLButtonElement>(null);
+  const [avatar, setAvatar] = useState<string>();
+  const [grants, setDirect] = useState<User["directPermissions"]>();
+  const direct = user.directPermissions ?? grants;
+  const [unavailable, setUnavailable] = useState(false);
+  const id = user.publicId || user.id;
+  const roles = user.roleCodes?.length ? user.roleCodes : (user.roles ?? []).map(role =>
+    typeof role === "string" ? role : role.name || role.code);
+  // The paged endpoint omits avatars and grants. Resolve only visible rows,
+  // never use the private diagnostics endpoint or infer access from a name.
+  useEffect(() => {
+    if (!row.current || (user.avatarUrl !== undefined && (!canReadPermissions || user.directPermissions))) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const observer = new IntersectionObserver(entries => {
+      if (signal.aborted || !entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      if (user.avatarUrl === undefined && user.status !== "deleted") {
+        void loadPublicUserCard(id, "admin", signal, token).then(card => {
+          if (!signal.aborted && card.id === id) setAvatar(card.avatarUrl);
+        }).catch(() => { /* Keep the initial for an unavailable profile. */ });
+      }
+      if (canReadPermissions && !user.directPermissions) {
+        void apiRequest<{ directPermissions: User["directPermissions"] }>(
+          "/api/v1/admin/users/" + encodeURIComponent(id) + "/permissions", { signal, cache: "no-store" }, token,
+        ).then(result => {
+          if (!signal.aborted) {
+            if (Array.isArray(result.directPermissions)) setDirect(result.directPermissions);
+            else setUnavailable(true);
+          }
+        }).catch(() => { if (!signal.aborted) setUnavailable(true); });
+      }
+    });
+    observer.observe(row.current);
+    return () => { observer.disconnect(); controller.abort(); };
+  }, [canReadPermissions, id, token, user.avatarUrl, user.directPermissions, user.status]);
+
+  const name = user.displayName?.trim() || user.username;
+  const tone = user.status === "active" ? "accent" : user.status === "banned" ? "danger" : user.status === "disabled" ? "warning" : undefined;
+  const dot = tone === "accent" ? "bg-[var(--success)]" : tone === "danger" ? "bg-[var(--danger)]" : tone === "warning" ? "bg-[var(--warning)]" : "bg-[var(--muted)]";
+  const email = user.email ? Array.from(user.email)[0] + "***" : "—";
+  return <button type="button" ref={row} onClick={inspect} aria-haspopup="dialog"
+    className="focus-ring grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--line)] p-3 text-left text-sm tabular-nums hover:bg-[var(--panel-subtle)] xl:grid-cols-[minmax(0,1.2fr)_auto_minmax(0,1fr)_minmax(0,1.1fr)_auto]">
+    <span className="flex min-w-0 items-center gap-3">
+      <span className="relative inline-flex shrink-0" aria-hidden="true">
+        <UserAvatar username={name} avatarUrl={user.avatarUrl ?? avatar} />
+        <span className={"absolute right-0 bottom-0 size-3 rounded-full border-2 border-[var(--panel)] " + dot} />
+      </span>
+      <span className="grid min-w-0 gap-0.5">
+        <strong className="wrap-anywhere">{name}</strong>
+        <span className="wrap-anywhere text-xs text-[var(--muted)]">@{user.username} · UID {id}</span>
+      </span>
+    </span>
+    <Badge tone={tone}>{userStatuses.includes(user.status) ? t("admin." + user.status) : user.status}</Badge>
+    <span className="col-span-full flex min-w-0 flex-wrap items-center gap-1 xl:col-span-1">
+      {roles.map(role => <Badge key={role}>{role}</Badge>)}
+      {direct?.length ? <Badge className="text-[var(--blue)]">{t("admin.directPermissions")} · {direct.length}</Badge>
+        : !roles.length && <span className="text-xs text-[var(--muted)]">
+          {direct ? t("admin.noRoleAssigned") : canReadPermissions && !unavailable ? t("common.loading") : t("admin.grantsUnknown")}
+        </span>}
+    </span>
+    <span className="col-span-full grid min-w-0 gap-0.5 wrap-anywhere text-xs text-[var(--muted)] xl:col-span-1">
+      <span><span className="sr-only">{t("admin.email")} </span>{email}</span>
+      <span>{t("admin.registeredAt")} <time dateTime={user.createdAt}>{formatDateTime(user.createdAt, locale)}</time></span>
+    </span>
+    <Icon name="right" size={16} className="col-start-3 row-start-1 text-[var(--muted)] xl:col-start-5" />
+  </button>;
+}
+
 function UsersPanelV2({
+  search, loading, failed, canReadPermissions, page, previous, next,
   catalog,
   token,
   users,
@@ -30,6 +111,8 @@ function UsersPanelV2({
   canAdjustBalances,
   canAssignInitialRoles,
 }: {
+  search: ReactNode; loading: boolean; failed: boolean; canReadPermissions: boolean;
+  page: number; previous?: () => void; next?: () => void;
   catalog: PermissionCatalog;
   token: string;
   users: User[];
@@ -41,9 +124,15 @@ function UsersPanelV2({
   canAssignInitialRoles: boolean;
 }) {
   const { t } = useI18n();
+  const filter = useAdminQuery("users").get("status") ?? "";
+  const status = userStatuses.includes(filter) ? filter : "";
+  const filtered = status ? users.filter(user => user.status === status) : users;
   const [creating, setCreating] = useState(false);
   const createDialog = useRef<HTMLDialogElement>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const passwordId = useId();
+  const [showPassword, setShowPassword] = useState(false);
+  const createDraft = useAdminFormDraft();
   const createPending = useRef(false);
   const [message, setMessage] = useState("");
   const [selection, setSelectedUserDetails] = useState<{ data: AdminUserDetails; request: AbortController; statusSaved: boolean } | null>(null);
@@ -106,19 +195,29 @@ function UsersPanelV2({
 
   return (
     <PanelShell title={t("admin.userList")}>
-      {canCreateUsers ? <>
-        <button className="button-secondary focus-ring mb-3" type="button" onClick={() => {
+      <div className="flex flex-wrap items-end gap-2">
+        {search}
+        {canCreateUsers && <button className="button-secondary focus-ring ml-auto" type="button" onClick={() => {
           setMessage("");
           setCreateOpen(true);
           createDialog.current?.showModal();
-        }}>{t("admin.createUser")}</button>
+        }}>{t("admin.createUser")}</button>}
+      </div>
+      <div className="my-3 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap" role="group" aria-label={t("admin.status")}>
+        {["", ...userStatuses].map(value => <button type="button" key={value} aria-pressed={status === value}
+          className="button-secondary min-h-9 min-w-0 px-2 py-1 text-xs wrap-anywhere aria-pressed:border-[var(--accent)] sm:px-3"
+          onClick={() => updateAdminQuery({ status: value || undefined })}>
+          {value ? t("admin." + value) : t("common.all")}
+        </button>)}
+      </div>
+      {canCreateUsers ? <>
         {!createOpen && message && <InlineMessage text={message} />}
         <dialog ref={createDialog} className="surface m-auto max-h-[90dvh] w-[min(46rem,92vw)] rounded-xl p-3 text-[var(--foreground)] backdrop:bg-black/50"
           aria-label={t("admin.createUser")} onKeyDown={event => keepFocusInDialog(event)}
-          onCancel={event => { if (creating) event.preventDefault(); }} onClose={() => setCreateOpen(false)}>
+          onCancel={event => { if (creating) event.preventDefault(); }} onClose={() => { setShowPassword(false); setCreateOpen(false); }}>
         <IconButton icon="close" className="mb-3" label={t("common.close")} disabled={creating} onClick={() => createDialog.current?.close()} />
-        <fieldset disabled={creating} className="min-w-0">
-        <form className="mb-5 grid gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4" onSubmit={createUser}>
+        <fieldset disabled={!createOpen || creating} className="min-w-0">
+        <form className="mb-5 grid gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4" {...createDraft} onSubmit={createUser}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-bold">{t("admin.createUser")}</h3>
           <button className="button-primary focus-ring" disabled={creating} type="submit">
@@ -134,10 +233,11 @@ function UsersPanelV2({
             {t("admin.email")}
             <input className="field mt-2" name="email" autoComplete="off" spellCheck={false} inputMode="email" placeholder="name@example.com…" required type="email" />
           </label>
-          <label className="text-sm font-semibold">
-            {t("admin.initialPassword")}
-            <input className="field mt-2" minLength={8} name="password" required type="password" />
-          </label>
+          <div className="grid content-start gap-2">
+            <label className="text-sm font-semibold" htmlFor={passwordId}>{t("admin.initialPassword")}</label>
+            <PasswordInput id={passwordId} minLength={8} name="password" required autoComplete="new-password"
+              visible={showPassword} onToggle={() => setShowPassword(value => !value)} />
+          </div>
         </div>
         <div className="grid gap-3 lg:grid-cols-[180px_1fr]">
           <label className="text-sm font-semibold">
@@ -163,19 +263,20 @@ function UsersPanelV2({
         </fieldset>
         </dialog>
       </> : null}
-      {users.length === 0 ? (
+      {loading ? <ReadStatus retry={refreshUsers} /> : failed && !users.length ? null : !filtered.length ? (
         <EmptyState text={t("admin.noUsers")} />
       ) : (
-        <div className="grid min-w-0 gap-2">
-          {users.map(user => <button key={user.id} type="button" onClick={() => void openUserDetails(user.id)}
-            className="focus-ring grid min-h-14 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-[var(--line)] p-3 text-left hover:bg-[var(--panel-subtle)] lg:grid-cols-4">
-            <strong>{user.username}</strong>
-            <span className="text-sm">{t("admin." + user.status)}</span>
-            <span className="col-span-2 text-sm lg:col-span-1">{(user.roleCodes ?? []).join(", ") || t("admin.noRoleAssigned")}</span>
-            <span className="hidden text-sm text-[var(--muted)] lg:block">{user.email} · {user.id} · {formatDateTime(user.createdAt)}</span>
-          </button>)}
+        <div className="grid min-w-0 grid-cols-1 gap-2">
+          {filtered.map(user => <AdminUserRow key={user.id} user={user} token={token} canReadPermissions={canReadPermissions}
+            inspect={() => void openUserDetails(user.id)} />)}
         </div>
       )}
+      {(previous || next) && <div className="mt-3 flex flex-wrap items-center justify-end gap-2 text-xs tabular-nums">
+        <span className="mr-auto text-[var(--muted)]">{t("admin.statusPageHint")}</span>
+        <Button disabled={loading || !previous} onClick={previous}>{t("common.previous")}</Button>
+        <span aria-current="page">{page}</span>
+        <Button disabled={loading || !next} onClick={next}>{t("common.next")}</Button>
+      </div>}
       {detailsLoading ? <UserDetailsLoadingDialog onClose={() => {
         detailRequest.current?.abort();
         setDetailsLoading(false);
@@ -239,6 +340,8 @@ function AdminUserDetailsDialog({
   const { t } = useI18n();
   const user = details.user;
   const [status, setStatus] = useState(user.status);
+  const [savedStatus, setSavedStatus] = useState(user.status);
+  useAdminDirty(status !== savedStatus);
   const [savingStatus, setSavingStatus] = useState(false);
   const dialog = usePickerDialog(true);
   const [diagnostics, setDiagnostics] = useState<Partial<AdminUserDetails> & { email: string }>();
@@ -260,11 +363,12 @@ function AdminUserDetailsDialog({
   }
 
   async function saveStatus() {
-    if (!canWriteStatus || savingStatus || status === user.status) return;
+    if (!canWriteStatus || savingStatus || status === savedStatus) return;
     setSavingStatus(true);
     try {
       await apiRequest(`/api/v1/admin/users/${user.id}/status`, { method: "PUT", body: JSON.stringify({ status }) }, token);
       if (lifetime.aborted) return;
+      setSavedStatus(status);
       await onStatusChanged();
     } catch (error) {
       if (!lifetime.aborted) setError(cleanError(error));
@@ -303,7 +407,7 @@ function AdminUserDetailsDialog({
                 <option value="deleted">{t("admin.deleted")}</option>
               </select>
             </label>
-            <button className="button-primary focus-ring" disabled={savingStatus || status === user.status} type="button" onClick={() => void saveStatus()}>{savingStatus ? t("admin.saving") : t("common.save")}</button>
+            <button className="button-primary focus-ring" disabled={savingStatus || status === savedStatus} type="button" onClick={() => void saveStatus()}>{savingStatus ? t("admin.saving") : t("common.save")}</button>
           </section>}
           <section className="grid gap-x-8 gap-y-4 px-5 py-5 sm:grid-cols-2 lg:grid-cols-3">
             <UserDetailValue label={t("admin.status")} value={user.status} />
@@ -403,6 +507,7 @@ function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; us
   const [saving, setSaving] = useState(false);
 
   const selected = balances.find((item) => item.code === currencyCode);
+  useAdminDirty(!!reason || (!!selected && amount !== (mode === "set" ? String(selected.balance) : "")));
 
   useEffect(() => {
     let cancelled = false;
@@ -467,7 +572,7 @@ function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; us
           <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setLoading(true); setAttempt(value => value + 1); }} />
         </div>
       ) : balances.length === 0 ? <p className="mt-4 text-sm text-[var(--muted)]">{t("admin.noActiveCurrencies")}</p> : (
-        <form className="mt-4 grid gap-3 lg:grid-cols-[minmax(180px,1fr)_150px_minmax(160px,1fr)_minmax(240px,2fr)_auto]" onSubmit={saveBalance}>
+        <form className="mt-4 grid items-end gap-3 xl:grid-cols-[minmax(0,1fr)_140px_minmax(0,1fr)_minmax(0,2fr)_auto]" onSubmit={saveBalance}>
           <label className="text-sm font-semibold">{t("admin.currency")}
             <select className="field mt-2" disabled={saving} value={currencyCode} onChange={(event) => {
               const nextCode = event.target.value;
