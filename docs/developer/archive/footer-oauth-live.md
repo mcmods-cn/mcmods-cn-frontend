@@ -8,11 +8,11 @@ node --test --test-concurrency=1 browser-tests/footer-oauth.browser.mts browser-
 
 ## 在隔离环境验证真实回调
 
-[全栈用例](../browser-tests/live-footer-oauth.mts) 会修改站点设置、创建临时用户并走真实登录流程。为它单独提供已登记的本机测试数据库。用例启动 Go 应用、Next standalone、HTTPS 代理和模拟授权服务，结束时关闭这些进程。数据库由创建它的测试环境管理。
+[全栈用例](../../../browser-tests/live-footer-oauth.mts) 会修改站点设置、创建临时用户并走真实登录流程。为它单独提供已登记的本机测试数据库。用例启动 Go 应用、Next standalone、HTTPS 代理和模拟授权服务，结束时关闭这些进程。数据库由创建它的测试环境管理。
 
 1. 在后端使用隔离测试环境提供的 `MCMODS_TEST_TARGET_FILE`、`MCMODS_TEST_OWNER`、`DATABASE_URL` 和相同的 `MCMODS_TEST_DATABASE_URL`。目标为回环地址，进程或容器归属由后端校验。设置 `APP_ENV=test`、`MCMODS_SKIP_DOTENV=true`、`MCMODS_RUN_DB_INTEGRATION=1`、`DB_SCHEMA_MODE=verify` 和 `FRONTEND_ORIGIN=https://www.example.test`。为本次安装生成独立的应用密钥、管理员邮箱和密码。
 2. 先运行 `go run ./cmd/db-initialize`，再分别运行 `go run ./cmd/db-initialize -verify` 和 `go run ./cmd/db-initialize -bootstrap-admin`。在后端执行 `go build -o <临时可执行文件> ./tools/testing/oauth_browser.go`。这个入口只供显式编译，调用应用的 `app.Run()`，仅将 GitHub 令牌交换和用户资料这两个 HTTPS 请求交给本地模拟服务。
-3. 在前端按 [CI](../.github/workflows/ci.yml) 的三个公开地址构建 production standalone。准备仅供回环测试使用的临时 TLS 证书和私钥。将下表变量传给测试进程，再运行 `node --test browser-tests/live-footer-oauth.mts`。
+3. 在前端按 [CI](../../../.github/workflows/ci.yml) 的三个公开地址构建 production standalone。准备仅供回环测试使用的临时 TLS 证书和私钥。将下表变量传给测试进程，再运行 `node --test browser-tests/live-footer-oauth.mts`。
 
 | 环境变量 | 取值 |
 | --- | --- |

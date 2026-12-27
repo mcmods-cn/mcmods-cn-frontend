@@ -5,7 +5,7 @@
 [前端 #7](https://github.com/mcmods-cn/mcmods-cn-frontend/pull/7)，关联
 [后端 #7](https://github.com/mcmods-cn/mcmods-cn-backend/pull/7)。
 完整的跨仓库问题、逐文件证据、环境及最终回归记录由后端
-`docs/audit/20261003/ACCEPTANCE.md` 汇总。下列本地结果绑定本轮实际执行版本；
+[验收记录](https://github.com/mcmods-cn/mcmods-cn-backend/blob/main/docs/developer/archive/audit/20261003/ACCEPTANCE.md) 汇总。下列本地结果绑定本轮实际执行版本；
 远端 CI 按各 PR 当前 HEAD 单独核查，不以局部通过代替完整回归。
 最终清单 664 文件，662 个纳入人工审查，2 个合理排除（锁文件与二进制）；
 阅读及语义证据由关联后端台账按最终指纹发布，测试覆盖不使用这个分母。
@@ -84,7 +84,7 @@ GPU进程累计57.01CPU秒，是软件进程CPU而非实体GPU耗时。OCT03-DB-
 ## 环境兼容、依赖与发布
 
 Docker 可选 BuildKit `proxy_ca` secret 只为安装命令提供受信代理 CA，保持严格 TLS；
-实际镜像构建及非 root runtime 已验证，CA 不进入最终镜像。参见根 README。
+实际镜像构建及非 root runtime 已验证，CA 不进入最终镜像。参见[容器构建](../../local-development.md#容器与多副本部署)。
 
 当前 npm audit 发现 GHSA-vfj7-8cjw-p6xm：一个公告影响五个开发依赖包。
 官方尚无兼容修复版本；生产 `omit=dev` 扫描无该公告。没有降低扫描门槛、降级

@@ -22,7 +22,6 @@ import { useSiteBrand } from "./site-brand-provider";
 import { TimezonePicker } from "./timezone-picker";
 import { BrandLogo } from "./ui/brand-logo";
 import { ChoiceTabs } from "./ui/choice-tabs";
-import { IconButton } from "./ui/icon-button";
 
 type Registration = { token: string; expires: number };
 type AuthMode = "login" | "register";
@@ -70,7 +69,6 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [fieldFocused, setFieldFocused] = useState(false);
-  const [scenePaused, setScenePaused] = useState(false);
   const defaults = useRegistrationDefaults(locale);
   const [country = defaults.country, setCountry] = useState<string>();
   const [timezone = defaults.timezone, setTimezone] = useState<string>();
@@ -334,13 +332,8 @@ function LoginForm() {
             <span className="truncate text-xl font-bold" translate="no">{brand.siteName}</span>
           </Link>
           <h1 className="max-lg:sr-only max-lg:w-auto lg:mt-4">{t(mode === "login" ? "login.title" : "login.createAccount")}</h1>
-          <div className="mt-1 hidden w-full items-center justify-between gap-3 lg:flex">
-            <p className="text-pretty text-[var(--muted)]">{t("login.subtitle")}</p>
-            <IconButton className="-my-1 motion-reduce:hidden" size={16}
-              icon={scenePaused ? "play" : "pause"} label={t(scenePaused ? "login.resumeScene" : "login.pauseScene")}
-              onClick={() => setScenePaused(paused => !paused)} />
-          </div>
-          <LoginPixelScene mood={showPassword ? "shy" : fieldFocused ? "peeking" : "idle"} paused={scenePaused} />
+          <p className="mt-1 hidden text-pretty text-[var(--muted)] lg:block">{t("login.subtitle")}</p>
+          <LoginPixelScene mood={showPassword ? "shy" : fieldFocused ? "peeking" : "idle"} />
         </div>
 
         <section className="surface min-w-0 p-4 sm:p-6">

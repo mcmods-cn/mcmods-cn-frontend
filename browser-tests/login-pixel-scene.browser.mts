@@ -34,14 +34,21 @@ async function pose(page: Page, mood: "idle" | "peeking" | "shy") {
       return { x: x + width / 2, y: y + height / 2, width, height };
     };
     const actors = [...root.querySelectorAll<SVGGElement>("[data-mob]")].map(mob => {
-      const pupils = mob.querySelector("[data-pupils]")!;
+      const pupils = mob.querySelector<SVGGElement>("[data-pupils]")!;
       const { e: dx, f: dy } = new DOMMatrix(getComputedStyle(pupils).transform);
+      const head = mob.querySelector<SVGGElement>("[data-head]")!.getBBox();
+      const sockets = mob.querySelector<SVGPathElement>("[data-eyes]")!.getBBox();
+      const iris = pupils.getBBox();
+      if (iris.x + dx < sockets.x || iris.x + dx + iris.width > sockets.x + sockets.width ||
+          iris.y + dy < sockets.y || iris.y + dy + iris.height > sockets.y + sockets.height) {
+        throw new Error(`${mob.dataset.mob} gaze left its sockets`);
+      }
       return { name: mob.dataset.mob, dx, dy, eyes: box(mob.querySelector("[data-eyes]")!),
+        head: [head.width, head.height], reversed: mob.querySelector("[data-reverse]")!.checkVisibility({ checkOpacity: true }),
         visible: pupils.checkVisibility({ checkOpacity: true }) };
     });
     return { actors, grass: box(root.querySelector("[data-grass-block]")!),
-      hands: [...root.querySelectorAll("[data-hand]")].map(box),
-      sweat: root.querySelector("[data-sweat]")!.checkVisibility({ checkOpacity: true }) };
+      hands: [...root.querySelectorAll("[data-hand]")].map(box) };
   });
 }
 
@@ -72,13 +79,18 @@ for (const locale of ["zh-CN", "en-US"]) for (const colorScheme of ["light", "da
         const scene = page.locator("[data-scene-mood]");
         await page.locator("[data-scene-mood][data-active=true]").waitFor();
         assert.equal(await scene.getAttribute("aria-hidden"), "true");
-        assert.equal(await scene.locator("img, image, a, button, [tabindex]").count(), 0);
+        assert.equal(await scene.locator("img, image, a, button, [tabindex], [stroke]").count(), 0);
         assert.equal(await scene.locator("svg").getAttribute("shape-rendering"), "crispEdges");
         assert.equal(await scene.locator("[data-bow]").count(), 1);
         assert.equal(await page.locator("html").evaluate(el => el.classList.contains("dark")), colorScheme === "dark");
         const idle = await pose(page, "idle");
-        assert.deepEqual(idle.actors.map(a => a.name), ["night-cat", "archer", "tinker", "sprout"]);
-        assert(idle.actors.every(a => a.visible) && !idle.sweat);
+        assert.deepEqual(idle.actors.map(a => a.name), ["guardian", "archer", "walker", "mossback"]);
+        assert(idle.actors.every(a => a.visible && !a.reversed && a.head[0] === 8 && a.head[1] === 8));
+        assert.equal(await scene.locator("[data-mob=mossback] [data-foot]").count(), 4);
+        assert.deepEqual(await scene.locator("[data-grass-block]").evaluate(el => {
+          const { width, height } = (el as SVGGElement).getBBox();
+          return [width, height];
+        }), [16, 16]);
         assert(await scene.evaluate(node => node.getAnimations({ subtree: true }).some(a => a instanceof CSSAnimation)));
         if (record) await capture(page, "login-mobs-idle-1440-" + colorScheme);
         await aim(page, 8, 8, -1);
@@ -98,14 +110,21 @@ for (const locale of ["zh-CN", "en-US"]) for (const colorScheme of ["light", "da
         await reveal.click();
         assert.equal(await password.getAttribute("type"), "text");
         const shy = await pose(page, "shy");
-        assert(shy.actors.every(a => !a.visible) && shy.sweat);
-        const [cat, archer, tinker, sprout] = shy.actors;
-        assert(shy.grass.y < peek.grass.y - 45 && Math.abs(shy.grass.y - cat.eyes.y) < 8);
-        assert(shy.grass.width >= cat.eyes.width && Math.abs(shy.grass.x - cat.eyes.x) < 8);
+        assert(shy.actors.every(a => !a.visible));
+        const [guardian, archer, walker, mossback] = shy.actors;
+        assert(shy.grass.y < peek.grass.y - 45 && Math.abs(shy.grass.y - guardian.eyes.y) < 8);
+        assert(Math.abs(shy.grass.x - guardian.eyes.x) * 2 + guardian.eyes.width <= shy.grass.width);
+        assert(Math.abs(shy.grass.y - guardian.eyes.y) * 2 + guardian.eyes.height <= shy.grass.height);
         assert.equal(shy.hands.length, 2);
-        assert(shy.hands.every((hand, i) => hand.y < peek.hands[i].y - 40 && Math.abs(hand.y - tinker.eyes.y) < 8));
-        assert(shy.hands[0].x > tinker.eyes.x && shy.hands[1].x < tinker.eyes.x);
-        assert(archer.eyes.x < idle.actors[1].eyes.x && sprout.eyes.x < idle.actors[3].eyes.x);
+        assert(shy.hands.every((hand, i) => hand.y < peek.hands[i].y - 40 && Math.abs(hand.y - walker.eyes.y) < 8));
+        assert(shy.hands[0].x > walker.eyes.x && shy.hands[1].x < walker.eyes.x);
+        assert(shy.hands.every((hand, i) => {
+          const x = walker.eyes.x + (i ? -1 : 1) * walker.eyes.width / 3;
+          return Math.abs(hand.x - x) * 2 + walker.eyes.width / 3 <= hand.width &&
+            Math.abs(hand.y - walker.eyes.y) * 2 + walker.eyes.height <= hand.height;
+        }));
+        assert(archer.reversed && walker.reversed && mossback.reversed);
+        assert(archer.eyes.x < idle.actors[1].eyes.x && mossback.eyes.x < idle.actors[3].eyes.x);
         if (record) await capture(page, "login-mobs-shy-password-1440-" + colorScheme);
         await account.focus();
         await pose(page, "shy");
@@ -126,7 +145,18 @@ test("Keyboard, pause, reduced motion and registration use the same privacy stat
     await page.goto(fixture.origin + "/login?method=emailCode");
     const scene = page.locator("[data-scene-mood]");
     await page.locator("[data-scene-mood][data-active=true]").waitFor();
-    await page.getByRole("button", { name: "Pause scene animation" }).click();
+    const pause = page.getByRole("button", { name: "Pause scene animation" });
+    const inside = await pause.evaluate(el => {
+      const frame = document.querySelector("[data-scene-mood]")!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return getComputedStyle(el).opacity === "0" && box.left > frame.left && box.right < frame.right &&
+        box.top > frame.top && box.bottom < frame.bottom;
+    });
+    assert(inside, "pause stays inside the artwork and out of the heading");
+    await page.keyboard.press("Tab");
+    await pause.focus();
+    await page.waitForFunction(() => getComputedStyle(document.activeElement!).opacity === "1");
+    await page.keyboard.press("Space");
     assert(await scene.evaluate(el => el.getAnimations({ subtree: true }).every(a => a.playState === "paused")));
     await page.locator("input[name=email]").focus();
     await pose(page, "peeking");
@@ -135,6 +165,7 @@ test("Keyboard, pause, reduced motion and registration use the same privacy stat
     await pose(page, "peeking");
     await page.getByRole("button", { name: "Resume scene animation" }).click();
     await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await pause.isVisible(), false);
     assert.equal(await scene.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
     await page.getByRole("tab", { name: "Register" }).click();
     await page.mouse.move(1000, 700);
@@ -176,6 +207,8 @@ for (const locale of ["zh-CN", "en-US"]) for (const colorScheme of ["light", "da
       const scene = page.locator("[data-scene-mood]");
       await page.locator(".oauth-trigger").first().waitFor();
       assert.equal(await scene.evaluate(el => getComputedStyle(el).display), "none");
+      const pause = page.locator("[data-scene-mood] + button");
+      assert.equal(await pause.isVisible(), false);
       await assertViewport(page);
       if (locale === "zh-CN" && colorScheme === "light") await capture(page, "login-mobs-mobile-390-light");
       await page.getByRole("tablist").first().getByRole("tab").last().tap();
@@ -187,6 +220,7 @@ for (const locale of ["zh-CN", "en-US"]) for (const colorScheme of ["light", "da
       assert.equal(await scene.isVisible(), false);
       await page.setViewportSize({ width: 1024, height: 800 });
       await pose(page, "shy");
+      assert.equal(await pause.isVisible(), true);
       await page.getByRole("tablist").first().getByRole("tab").first().tap();
       await page.mouse.move(8, 8);
       assert((await pose(page, "idle")).actors.every(a => a.dx === 0 && a.dy === 0));

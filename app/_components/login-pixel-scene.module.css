@@ -1,87 +1,82 @@
 @layer components {
   .scene {
-    --cloud: #fff;
-    --ridge: #96cce1;
-    --snow: #edfaff;
-    --slope: #72b5c5;
-    --bank: #549e9a;
-    --pine: #2e7764;
-    --lake: #7fceec;
-    --glint: #b0e9ef;
-    --meadow: #669f45;
+    --zenith: #78a9ff;
+    --horizon: #b8d7ff;
+    --cloud: #ffffff;
+    --ridge: #90b6d4;
+    --slope: #76a3af;
+    --bank: #548866;
+    --leaves: #558B45;
+    --trunk: #765332;
+    --lake: #538fda;
+    --glint: #a1d8fd;
+    --meadow: #78ae45;
   }
 
   :global(.dark) .scene {
-    --cloud: #516290;
-    --ridge: #505381;
-    --snow: #9297bf;
-    --slope: #374673;
-    --bank: #293d62;
-    --pine: #162b45;
-    --lake: #46659b;
-    --glint: #94bde2;
-    --meadow: #235455;
+    --zenith: #0a0f24;
+    --horizon: #172246;
+    --cloud: #253458;
+    --ridge: #23345a;
+    --slope: #1d2c4f;
+    --bank: #1b3750;
+    --leaves: #112a36;
+    --trunk: #101828;
+    --lake: #28456c;
+    --glint: #6983b2;
+    --meadow: #244848;
   }
 
-  .lean, .head, .catArms, .block, .hand, .elbow, .face, .back {
+  .head, .face, .nearSide, .farSide, .lift, .forearm, .sway {
     transform-box: fill-box;
     transform-origin: center;
   }
-  .lean { transform-origin: bottom; }
-  .catArms, .elbow { transform-origin: top; }
-  .head {
-    transform: translate(calc(var(--dx, 0) * .6px), calc(var(--dy, 0) * .5px)) rotate(calc(var(--dx, 0) * 1.5deg));
-  }
-  /* Sockets are 7 × 6 units and pupils 3 × 3. Keep the highlight inside too. */
-  .pupils { transform: translate(calc(var(--dx, 0) * 1.6px), calc(var(--dy, 0) * 1.2px)); }
-  .back { opacity: 0; transform: translateX(4px) scaleX(.65); }
+  .head { transform: translate(calc(var(--dx, 0) * .55px), calc(var(--dy, 0) * .3px)); }
+  .pupils { transform: translate(calc(var(--dx, 0) * 1.8px), calc(var(--dy, 0) * .9px)); }
+  .farSide { opacity: 0; transform: translateX(-1.5px); }
+  .sway { transform-origin: top; }
 
-  .scene [data-mob=night-cat] { --lean: 3deg; --tilt: 5deg; }
-  .scene [data-mob=tinker] { --lean: 3.5deg; --tilt: 1deg; }
-  .scene [data-mob=sprout] { --lean: 5deg; --tilt: -2deg; }
-  .scene[data-scene-mood=peeking] .lean { transform: translateX(1px) rotate(var(--lean, 4deg)); }
-  .scene[data-scene-mood=peeking] .head { transform: translateX(1.5px) rotate(var(--tilt, 3deg)); }
-  .scene[data-scene-mood=peeking] .pupils { transform: translateX(1.75px); }
-  .scene[data-scene-mood=peeking] .block { transform: translate(1px, -1px) rotate(-5deg); }
+  .scene[data-scene-mood=peeking] .head { transform: translateX(1.35px) rotate(3deg); }
+  .scene[data-scene-mood=peeking] .pupils { transform: translateX(2px); }
 
-  .scene[data-scene-mood=shy] .lean { transform: rotate(-3deg); }
-  .scene[data-scene-mood=shy] .head { transform: translateX(-.5px) rotate(-3deg); }
+  /* Keep the guardian's block centred on its lens. The other three turn left. */
   .scene[data-scene-mood=shy] .face { opacity: 0; }
-  .scene[data-scene-mood=shy] .block { transform: translateY(-24px); }
-  .scene[data-scene-mood=shy] .catArms, .scene[data-scene-mood=shy] .elbow { transform: scaleY(-1); }
-  .scene[data-scene-mood=shy] .hand { transform: translate(-6px, -21px); }
-
-  .scene[data-scene-mood=shy] :is([data-mob=archer], [data-mob=sprout]) .lean {
-    transform: translateX(-1px) rotate(-5deg) scaleX(.96);
-  }
-  .scene[data-scene-mood=shy] :is([data-mob=archer], [data-mob=sprout]) .face {
-    transform: translateX(-5px) scaleX(.55);
-  }
-  .scene[data-scene-mood=shy] .back { opacity: 1; transform: none; }
+  .scene[data-scene-mood=shy] .carry { transform: translateY(-12px); }
+  .scene[data-scene-mood=shy] .lift { transform: translateY(-6px) scaleY(.85); }
+  .scene[data-scene-mood=shy] [data-mob]:not([data-mob=guardian]) .head { transform: translateX(-1px); }
+  .scene[data-scene-mood=shy] :is([data-mob=archer], [data-mob=mossback]) .face { transform: translateX(-3.5px) scaleX(.1); }
+  .scene[data-scene-mood=shy] [data-mob]:not([data-mob=guardian]) .nearSide { transform: translateX(1.5px); opacity: 0; }
+  .scene[data-scene-mood=shy] [data-mob]:not([data-mob=guardian]) .farSide { opacity: 1; transform: none; }
+  .scene[data-scene-mood=shy] .arms { transform: translateX(-1px); }
+  .scene[data-scene-mood=shy] .forearm { transform: translate(-2px, -7px) rotate(-35deg); }
+  .scene[data-scene-mood=shy] .hand { transform: translate(-4px, -13.5px); }
 
   @media (prefers-reduced-motion: no-preference) {
-    .scene[data-active=true] :is(.head, .lean, .block, .catArms, .hand, .elbow, .face, .back) {
+    .scene[data-active=true] :is(.head, .carry, .lift, .arms, .forearm, .hand, .face, .nearSide, .farSide) {
       transition: transform var(--dialog) var(--ease-ui), opacity var(--micro) var(--ease-ui);
     }
     .scene[data-active=true] .pupils { transition: transform var(--micro) var(--ease-ui); }
-    .clouds { animation: drift 25s ease-in-out infinite alternate; }
-    .wisps { animation: drift 17s ease-in-out infinite alternate-reverse; }
-    .stars { animation: twinkle 3s ease-in-out infinite alternate; }
+    .clouds { animation: drift 32s ease-in-out infinite alternate; }
+    .wisps { animation: drift 24s ease-in-out infinite alternate-reverse; }
+    .stars { animation: twinkle 4s ease-in-out infinite alternate; }
     .sparks { animation: sparkle 3.6s ease-in-out infinite; }
     .sparks:nth-child(2) { animation-delay: -1.8s; }
-    .breathe { animation: breathe 3.8s ease-in-out infinite; }
-    .scene [data-mob=archer] .breathe { animation-delay: -1.1s; }
-    .scene [data-mob=tinker] .breathe { animation-delay: -2.5s; }
-    .scene [data-mob=sprout] .breathe { animation-delay: -3.2s; }
-    .scene[data-active=false] :is(.clouds, .wisps, .stars, .sparks, .breathe) { animation-play-state: paused; }
+    .breathe { animation: breathe 4s ease-in-out infinite; }
+    .sway { animation: sway 4s ease-in-out infinite; }
+    .scene [data-mob=archer] .breathe { animation-delay: -1s; }
+    .scene [data-mob=walker] .breathe { animation-delay: -2.5s; }
+    .scene [data-mob=mossback] .breathe { animation-delay: -3s; }
+    .scene[data-active=false] :is(.clouds, .wisps, .stars, .sparks, .breathe, .sway),
+    .scene[data-scene-mood=shy] .sway { animation-play-state: paused; }
   }
 
-  @keyframes breathe { 50% { transform: translateY(-.65px); } }
-  @keyframes drift { from { transform: translateX(-5px); } to { transform: translateX(7px); } }
-  @keyframes twinkle { to { opacity: .28; } }
+  @keyframes breathe { 50% { transform: translateY(-.2px); } }
+  @keyframes sway { 50% { transform: rotate(-1deg); } }
+  @keyframes drift { from { transform: translateX(-2px); } to { transform: translateX(3px); } }
+  @keyframes twinkle { to { opacity: .36; } }
   @keyframes sparkle {
-    0% { transform: translateY(4px); opacity: 0; }
-    35%, 60% { opacity: 1; }
-    100% { transform: translateY(-6px); opacity: 0; }
+    0% { transform: translateY(3px); opacity: 0; }
+    30%, 65% { opacity: 1; }
+    100% { transform: translateY(-5px); opacity: 0; }
   }
 }
