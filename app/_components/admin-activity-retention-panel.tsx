@@ -188,7 +188,7 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
   return (
     <section className="surface mt-4 grid min-w-0 grid-cols-1 gap-6 p-5 wrap-anywhere [&_fieldset]:min-w-0">
       <div><AdminPanelHeading className="text-xl font-semibold">{t("admin.activityRetention.title")}</AdminPanelHeading><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.activityRetention.description")}</p></div>
-      {message ? <p className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm">{message}</p> : null}
+      {message ? <p role="status" className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm">{message}</p> : null}
 
       {latest && <div role="alert"><pre className="max-h-52 overflow-auto">{JSON.stringify(latest, null, 2)}</pre>
         <button type="button" className="button-secondary" onClick={() => { setConfig(latest); setData({ ...data, config: latest }); setLatest(undefined); setPreview(null); }}>{t("admin.ai.discardEdits")}</button>
@@ -200,7 +200,20 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
           <label className="flex items-center gap-2 text-sm font-semibold"><input checked={config.enabled} type="checkbox" onChange={(event) => setConfig({ ...config, enabled: event.target.checked })} />{t("admin.activityRetention.enableAutomatic")}</label>
           <label className="text-sm font-semibold">{t("admin.activityRetention.interval")}<input className="field mt-1" min={10} max={1440} type="number" value={config.runIntervalMinutes} onChange={(event) => setConfig({ ...config, runIntervalMinutes: Number(event.target.value) })} /></label>
         </div>
-        <div className="focus-scroll mt-4 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="text-[var(--muted)]"><th scope="col" className="border-b p-2">{t("admin.activityRetention.action")}</th><th scope="col">{t("admin.activityRetention.enabled")}</th><th scope="col">{t("admin.activityRetention.allowDelete")}</th><th scope="col">{t("admin.activityRetention.days")}</th><th scope="col">{t("admin.activityRetention.batch")}</th></tr></thead><tbody><PolicyRow action={t("admin.activityRetention.defaultPolicy")} policy={config.default} onChange={(patch) => setConfig({ ...config, default: { ...config.default, ...patch } })} />{data.actions.map((action) => <PolicyRow action={action} key={action} policy={policyFor(action)} onChange={(patch) => updatePolicy(action, patch)} />)}</tbody></table></div>
+        <div className="@container mt-4">
+          <table className="w-full text-left text-sm @max-2xl:block">
+            <thead className="@max-2xl:sr-only"><tr className="text-[var(--muted)]">
+              {(["action", "enabled", "allowDelete", "days", "batch"] as const).map(key =>
+                <th scope="col" key={key} className="border-b border-[var(--line)] p-2">{t(`admin.activityRetention.${key}`)}</th>)}
+            </tr></thead>
+            <tbody className="@max-2xl:block">
+              <PolicyRow action={t("admin.activityRetention.defaultPolicy")} policy={config.default}
+                onChange={(patch) => setConfig({ ...config, default: { ...config.default, ...patch } })} />
+              {data.actions.map(action => <PolicyRow action={action} key={action} policy={policyFor(action)}
+                onChange={patch => updatePolicy(action, patch)} />)}
+            </tbody>
+          </table>
+        </div>
       </fieldset>
 
       {canWrite && <div className="rounded-lg border border-[var(--line)] p-4">
@@ -230,18 +243,29 @@ function CountGroup({ title, values }: { title: string; values: Record<string, n
 
 function PolicyRow({ action, policy, onChange }: { action: string; policy: Policy; onChange: (patch: Partial<Policy>) => void }) {
   const { t } = useI18n();
-  return <tr>
-    <th scope="row" className="border-b border-[var(--line)] p-2 font-mono">{action}</th>
+  return <tr className="border-b border-[var(--line)] last:border-0 @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-x-3 @max-2xl:py-3">
+    <th scope="row" className="col-span-full font-mono @2xl:p-2">{action}</th>
     {(["enabled", "allowDelete"] as const).map(field => (
       <td key={field}>
-        <label className="inline-flex size-11 items-center justify-center">
+          <label className="inline-flex min-h-11 min-w-11 items-center gap-2 @2xl:justify-center">
           <input aria-label={action + " · " + t(`admin.activityRetention.${field}`)} name={field}
             checked={policy[field]} type="checkbox" onChange={event => onChange({ [field]: event.target.checked })} />
+            <span className="@2xl:hidden">{t(`admin.activityRetention.${field}`)}</span>
         </label>
       </td>
     ))}
-    <td><input aria-label={action + " · " + t("admin.activityRetention.days")} name="retentionDays" className="field w-28" min={1} max={3650} type="number" value={policy.retentionDays} onChange={(event) => onChange({ retentionDays: Number(event.target.value) })} /></td>
-    <td><input aria-label={action + " · " + t("admin.activityRetention.batch")} name="batchSize" className="field w-28" min={100} max={5000} type="number" value={policy.batchSize} onChange={(event) => onChange({ batchSize: Number(event.target.value) })} /></td>
+    {(["retentionDays", "batchSize"] as const).map(field => {
+      const days = field === "retentionDays";
+      const label = t(days ? "admin.activityRetention.days" : "admin.activityRetention.batch");
+      return <td key={field} className="min-w-0 @2xl:p-2">
+        <label className="grid gap-1">
+          <span className="@2xl:hidden">{label}</span>
+          <input aria-label={action + " · " + label} name={field} className="field min-w-0 @2xl:w-28"
+            min={days ? 1 : 100} max={days ? 3650 : 5000} type="number" value={policy[field]}
+            onChange={event => onChange({ [field]: Number(event.target.value) })} />
+        </label>
+      </td>;
+    })}
   </tr>;
 }
 

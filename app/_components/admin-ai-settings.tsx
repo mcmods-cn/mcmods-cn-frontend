@@ -277,8 +277,8 @@ export function AISettingsPanel({ section, token, canWrite }: { section: AISecti
   const merged = base && draft && latest ? mergeAIDraft(section, base, draft, latest) : undefined;
   const movedKey = merged && draft ? changedCredentialDestination(draft, merged) : undefined;
   return <div className="grid min-w-0 gap-4">
-    <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 bg-[var(--panel)] p-2">
-      <span>{t("admin.ai.localDraft")} · {changes.length}</span>
+    <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--panel)] p-2 lg:sticky lg:top-0 lg:z-10">
+      {changes.length > 0 && <span>{t("admin.ai.localDraft")} · {changes.length}</span>}
       <p className="text-sm text-[var(--muted)]">{t(`admin.ai.${section}Desc`)}</p>
       <button className="button-primary focus-ring disabled:cursor-not-allowed disabled:opacity-50" disabled={!canEdit} onClick={save} type="button">{busy === "save" ? t("admin.saving") : t("admin.ai.saveConfig")}</button>
     </div>

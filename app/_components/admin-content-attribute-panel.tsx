@@ -86,6 +86,7 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
   const [originalLocalizations, setOriginalLocalizations] = useState<Record<string, PageLocalizationDraft>>({});
   const [raw, setRaw] = useState(() => new Map<ModContentEntryField, string>());
   const currentId = useRef("");
+  const templateList = useRef<HTMLDivElement>(null);
   const [newReferenceKind, setNewReferenceKind] = useState("minecraft.item");
   const selectedItem = items.find(item => item.templatePublicId === selectedTemplateId);
   const editedLocales = supportedLocales.filter(({ code }) =>
@@ -193,6 +194,7 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
   const entryTypes = (draft?.entryTypes || []).filter((entryType) => entryType.code !== "default");
   const selectedType = entryTypes.find((entryType) => entryType.code === selectedTypeCode);
   const targetGroup = selectedType?.groups.find(group => group.code === groupCode) ?? selectedType?.groups[0] ?? selectedType;
+  const addingReference = newFieldType === "resource" || newFieldType === "resource-list";
   const localizationPanel = useId();
   const selectedEditingLanguage = supportedLocales.find((language) => language.code === selectedEditingLocale) || supportedLocales[0];
   const selectedPageLocalization = pageLocalizations[selectedEditingLanguage.code] || { name: "", description: "" };
@@ -351,16 +353,23 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
     {error ? <p className="rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]" role="alert">{error}</p> : null}
     {message ? <p className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] p-3 font-bold text-[var(--accent)]">{message}</p> : null}
 
-    <div className="grid min-h-[38rem] min-w-0 grid-cols-1 gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
-      <aside className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)]">
+    <div ref={templateList} className="grid min-h-[38rem] min-w-0 scroll-mt-4 grid-cols-1 gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <aside className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)] xl:sticky xl:top-4 xl:self-start">
         <h3 className="border-b border-[var(--line)] px-4 py-3 font-black">{t("admin.resourceAttributes.dataPages")}</h3>
-        <div className="max-h-[70vh] overflow-y-auto p-2">
+        <div className="focus-scroll max-h-[70dvh] overflow-y-auto p-2">
           {loading ? <p className="p-3 text-sm text-[var(--muted)]">{t("common.loading")}</p> : <div className="grid gap-1">
             {filterTemplates(items, filter, locale, t).map((item) => <button
               className={`focus-ring rounded-lg px-3 py-2 text-left text-sm ${selectedTemplateId === item.templatePublicId ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"}`}
               key={item.templatePublicId}
               type="button"
-              onClick={() => selectTemplate(item)}
+              aria-pressed={selectedTemplateId === item.templatePublicId}
+              onClick={() => {
+                const list = templateList.current;
+                if (list && selectedTemplateId !== item.templatePublicId && list.getBoundingClientRect().top < 0) {
+                  list.scrollIntoView({ block: "start" });
+                }
+                selectTemplate(item);
+              }}
             >
               <strong className="block truncate">{templatePageName(item, locale, t)}</strong>
               <span className="mt-0.5 block truncate font-mono text-xs opacity-75">{item.templateCode}</span>
@@ -475,14 +484,14 @@ export function AdminContentAttributePanel({ token, canWrite }: { token: string;
               </select>
             </label>}
             <p className="text-xs text-[var(--muted)]" id={groupHintId}>{t("admin.resourceAttributes.groupHint")}</p>
-            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 2xl:grid-cols-[minmax(0,180px)_minmax(0,1fr)_minmax(0,220px)_auto]">
+            <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${addingReference ? "items-start" : "items-end 2xl:grid-cols-[minmax(0,180px)_minmax(0,1fr)_minmax(0,220px)_auto]"}`}>
               <label>{t("admin.resourceAttributes.fieldId")}<input name="fieldId" autoComplete="off" spellCheck={false} className="field font-mono" maxLength={64} value={newFieldCode} onChange={(event) => setNewFieldCode(event.target.value)} /></label>
               <label>{t("admin.resourceAttributes.fieldName")}<input name="fieldName" autoComplete="off" className="field" maxLength={160} value={newFieldName} onChange={(event) => setNewFieldName(event.target.value)} /></label>
               <label>{t("admin.resourceAttributes.fieldType")}<select name="fieldType" className="field" value={newFieldType} onChange={(event) => setNewFieldType(event.target.value as FieldInputKind)}>{fieldTypeOptions.map((option) => <option key={option.value} value={option.value}>{t(`admin.resourceAttributes.fieldTypes.${option.value}`)}</option>)}</select></label>
-              <button className="button-secondary focus-ring" type="button" onClick={addField}>{t("admin.resourceAttributes.addField")}</button>
+              {addingReference && <ResourceKindPicker kinds={kinds} value={newReferenceKind} onChange={setNewReferenceKind} />}
+              <button className={`button-secondary focus-ring ${addingReference ? "col-span-full sm:justify-self-end" : ""}`}
+                type="button" onClick={addField}>{t("admin.resourceAttributes.addField")}</button>
             </div>
-            {(newFieldType === "resource" || newFieldType === "resource-list") &&
-              <ResourceKindPicker kinds={kinds} value={newReferenceKind} onChange={setNewReferenceKind} />}
           </section>
           {persistedTypes.has(selectedType.code) ? <p className="text-xs text-[var(--muted)]">{t("admin.resourceAttributes.immutableHint")}</p> : null}
         </fieldset> : null}
@@ -503,7 +512,7 @@ function ResourceKindPicker({ kinds, value, locked, onChange }: {
   const hintId = useId();
   const [editingCustom, setEditingCustom] = useState(false);
   const custom = editingCustom || !kinds.has(value);
-  return <div className="col-span-full grid min-w-0 gap-1">
+  return <div className={`grid min-w-0 gap-1 ${custom ? "col-span-full" : ""}`}>
     <div className={custom ? "grid grid-cols-1 items-end gap-2 sm:grid-cols-2" : "max-w-lg"}>
       <label>{t("admin.resourceAttributes.resourceKind")}
         <select name="referenceKind" className="field" value={custom ? "" : value}
@@ -545,15 +554,15 @@ function FieldEditor({ field, language, locked, kinds, onChange, remove, rawPath
   const inputKind = inputKindForField(field);
   const storageSignature = fieldStorageSignature(field);
   return <article data-template-field className="min-w-0 rounded-xl border border-[var(--line)] bg-[var(--panel-subtle)] p-3 sm:p-4">
-    <header className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3">
-      <div className="flex min-w-0 flex-1 basis-36 flex-wrap items-center gap-2">
+    <header className="mb-3 flex items-start justify-between gap-2 border-b border-[var(--line)] pb-3">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 self-center">
         <h5 className="wrap-anywhere text-sm font-semibold">{localizedValue(field.names, locale) || field.code}</h5>
         <code className="wrap-anywhere text-xs text-[var(--muted)]">{field.code}</code>
         {locked && <Badge className="border border-[var(--line)] bg-[var(--panel)]">{t("admin.resourceAttributes.builtinField")}</Badge>}
         {!enabled && <Badge tone="warning">{t("admin.resourceAttributes.disabled")}</Badge>}
       </div>
-      <div className="ml-auto flex max-w-full items-center gap-2">
-        <button type="button" className="button-secondary focus-ring" aria-describedby={toggleHint}
+      <div className="ml-auto flex max-w-[60%] items-start gap-2">
+        <button type="button" className="button-secondary focus-ring min-w-0 wrap-anywhere" aria-describedby={toggleHint}
           onClick={() => onChange({ ...field, enabled: !enabled })}>
           {t(enabled ? "admin.resourceAttributes.disableField" : "admin.resourceAttributes.enableField")}
         </button>

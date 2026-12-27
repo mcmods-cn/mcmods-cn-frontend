@@ -203,9 +203,9 @@ function UsersPanelV2({
           createDialog.current?.showModal();
         }}>{t("admin.createUser")}</button>}
       </div>
-      <div className="my-3 flex flex-wrap gap-2" role="group" aria-label={t("admin.status")}>
+      <div className="my-3 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap" role="group" aria-label={t("admin.status")}>
         {["", ...userStatuses].map(value => <button type="button" key={value} aria-pressed={status === value}
-          className="button-secondary min-h-9 px-3 py-1 text-xs aria-pressed:border-[var(--accent)]"
+          className="button-secondary min-h-9 min-w-0 px-2 py-1 text-xs wrap-anywhere aria-pressed:border-[var(--accent)] sm:px-3"
           onClick={() => updateAdminQuery({ status: value || undefined })}>
           {value ? t("admin." + value) : t("common.all")}
         </button>)}

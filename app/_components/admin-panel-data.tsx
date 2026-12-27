@@ -13,6 +13,7 @@ import { emptyCatalog, normalizePermissionCatalog, type AdminConfig, type MailCo
 import { UsersPanelV2 } from "./admin-console-users";
 
 import { ReadStatus, usePanelRead } from "./admin-panel-read";
+import { isGeneralConfig } from "./admin-brand-settings";
 
 export { AdminOverview } from "./admin-overview";
 
@@ -26,7 +27,7 @@ function readSettings<T>(valid: (value: T) => boolean) {
   };
 }
 
-const readGeneral = readSettings((config: AdminConfig["general"]) => typeof config.siteName === "string" && typeof config.logoUrl === "string");
+const readGeneral = readSettings<AdminConfig["general"]>(isGeneralConfig);
 const readMail = readSettings((config: MailConfig) => typeof config.enabled === "boolean" && typeof config.host === "string"
   && Number.isFinite(config.port) && typeof config.username === "string" && typeof config.from === "string" && typeof config.useTLS === "boolean");
 const readAuth = readSettings((config: AuthConfig) => hasCompleteOAuthConfig(config.oauth)

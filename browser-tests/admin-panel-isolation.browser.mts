@@ -17,7 +17,7 @@ test("a failed dashboard leaves navigation and settings usable; an unread settin
     if (path === "/api/v1/site/config") {
       configReads++;
       return settingsAvailable
-        ? { data: { siteName: "Saved site name", logoUrl: "" } }
+        ? { data: { revision: 1, siteName: "Saved site name", logoUrl: "" } }
         : { status: 503, error: "Synthetic settings outage" };
     }
     if (path === "/api/v1/admin/users" || path === "/api/v1/admin/permissions" || path === "/api/v1/admin/ai/config") {

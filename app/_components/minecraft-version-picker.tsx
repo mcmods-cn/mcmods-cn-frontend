@@ -161,14 +161,14 @@ export function MinecraftVersionPicker({
           <section className="surface flex max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-[var(--line)] shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
             <header className="border-b border-[var(--line)] p-4 sm:p-5">
               <div className="flex items-center justify-between gap-3">
-                <div>
+                <div className="min-w-0 wrap-anywhere">
                   <h2 className="text-xl font-black">{t("minecraftVersionPicker.title")}</h2>
                   <p className="mt-1 text-sm text-[var(--muted)]">{t(multiple ? "minecraftVersionPicker.multipleHint" : "minecraftVersionPicker.singleHint")}</p>
                 </div>
-                <button className="button-secondary focus-ring" type="button" onClick={() => setOpen(false)}>{t("common.close")}</button>
+                <button className="button-secondary focus-ring shrink-0" type="button" onClick={() => setOpen(false)}>{t("common.close")}</button>
               </div>
-              <div className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                <input aria-label={t("minecraftVersionPicker.search")} className="field" value={search} placeholder={t("minecraftVersionPicker.search")} onChange={(event) => setSearch(event.target.value)} />
+              <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-[minmax(0,1fr)_auto_auto]">
+                <input aria-label={t("minecraftVersionPicker.search")} className="field col-span-full min-w-0 md:col-span-1" value={search} placeholder={t("minecraftVersionPicker.search")} onChange={(event) => setSearch(event.target.value)} />
                 <button aria-pressed={showSnapshots} className={`button-secondary focus-ring ${showSnapshots ? "border-[var(--accent)] text-[var(--accent)]" : ""}`} type="button" onClick={() => setShowSnapshots((current) => !current)}>{t("minecraftVersionPicker.showSnapshots")}</button>
                 <button aria-pressed={showAprilFools} className={`button-secondary focus-ring ${showAprilFools ? "border-[var(--accent)] text-[var(--accent)]" : ""}`} type="button" onClick={() => setShowAprilFools((current) => !current)}>{t("minecraftVersionPicker.showAprilFools")}</button>
               </div>

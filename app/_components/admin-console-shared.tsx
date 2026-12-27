@@ -70,7 +70,7 @@ type MailConfig = {
 };
 
 type AdminConfig = {
-  general: { siteName: string; logoUrl: string };
+  general: { revision: number; siteName: string; logoUrl: string };
   yggdrasil: AdminYggdrasilConfig;
   auth: Record<string, string | number | boolean | string[]>;
   oauth: OAuthConfig;

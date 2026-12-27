@@ -5,7 +5,7 @@ import { contrast } from "./contrast.mts";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
-const brand = { siteName: "MCMods", logoUrl: "" };
+const brand = { revision: 1, siteName: "MCMods", logoUrl: "" };
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const api: APIHandler = ({ path }) => {
   if (path === "/api/v1/site/config") return { data: brand };

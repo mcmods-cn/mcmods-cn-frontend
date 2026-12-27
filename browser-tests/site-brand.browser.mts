@@ -4,14 +4,14 @@ import sharp from "sharp";
 import { ProductionBrowserFixture, navigateAdminPanel, type APIHandler } from "./fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
-let brand = { siteName: "Original Brand", logoUrl: "" };
+let brand = { revision: 7, siteName: "Original Brand", logoUrl: "" };
 let uploadFailure = false;
 let settingFailure = false;
 let accessDenied = false;
 let logoVersions: Record<string, string> = {};
 let brandFailure = false;
 let delegations = 0;
-let saved: Array<{ siteName: string; logoUrl: string }> = [];
+let saved: Array<typeof brand> = [];
 let derivatives: Buffer[] = [];
 let serveAsset = true;
 let ownedAssetURL = "";
@@ -59,9 +59,10 @@ const browserAPI: APIHandler = ({ path, method, body, headers }) => {
   }
   if (path === "/api/v1/admin/config/general" && method === "PUT") {
     const draft = JSON.parse(body) as typeof brand;
+    assert.equal(draft.revision, brand.revision);
     saved.push(draft);
     if (settingFailure) return { status: 500, error: "Controlled setting save failure" };
-    brand = { ...draft };
+    brand = { ...draft, revision: draft.revision + 1 };
     return { data: brand };
   }
   if (path === "/api/v1/notifications") return { data: dataPage([], 50) };
@@ -93,7 +94,7 @@ async function page(override?: APIHandler, options?: Parameters<ProductionBrowse
 }
 
 test("TEST024 real GeneralSettings uses scoped upload, preserves failures, refreshes brand/title and removes the logo", { timeout: 30_000 }, async () => {
-  brand = { siteName: "Original Brand", logoUrl: "" };
+  brand = { revision: 7, siteName: "Original Brand", logoUrl: "" };
   uploadFailure = settingFailure = brandFailure = false;
   delegations = 0; saved = []; derivatives = []; serveAsset = true;
   const browser = await page(undefined, { expectedFailures: [
@@ -137,13 +138,14 @@ test("TEST024 real GeneralSettings uses scoped upload, preserves failures, refre
     await actual.waitForFunction(() => document.title === "Admin | Second Brand");
     await actual.locator(`.admin-brand img[src="${logoURL}"]`).waitFor();
     await actual.locator(`link[rel="icon"][href="${logoURL}"]`).waitFor({ state: "attached" });
-    assert.deepEqual(brand, { siteName: "Second Brand", logoUrl: logoURL });
-    assert.deepEqual(saved, [{ siteName: "Second Brand", logoUrl: logoURL }, { siteName: "Second Brand", logoUrl: logoURL }]);
+    assert.deepEqual(brand, { revision: 8, siteName: "Second Brand", logoUrl: logoURL });
+    assert.deepEqual(saved, Array(2).fill({ revision: 7, siteName: "Second Brand", logoUrl: logoURL }));
     await actual.getByRole("button", { name: "Remove logo", exact: true }).click();
     assert.equal(brand.logoUrl, logoURL, "removal is also a draft until saved");
     await save.click();
     await actual.getByText("General site settings saved.", { exact: true }).waitFor();
     assert.equal(brand.logoUrl, "");
+    assert.equal(brand.revision, 9);
     await actual.locator('.admin-brand svg[viewBox="0 0 1024 1024"]').waitFor();
     await actual.locator('link[rel="icon"][href="/favicon.svg"]').waitFor({ state: "attached" });
     assert.equal(await actual.getByRole("button", { name: "Remove logo", exact: true }).count(), 0);
@@ -154,7 +156,7 @@ test("TEST024 real GeneralSettings uses scoped upload, preserves failures, refre
 });
 
 test("TEST024 real Provider and metadata fail back coherently and recover using the supported Next boundary", { timeout: 30_000 }, async () => {
-  brand = { siteName: "  Metadata %s Brand  ", logoUrl: "" };
+  brand = { revision: 1, siteName: "  Metadata %s Brand  ", logoUrl: "" };
   brandFailure = true;
   const browser = await page();
   const { page: actual } = browser;
@@ -184,6 +186,7 @@ test("TEST024 real Provider and metadata fail back coherently and recover using 
 });
 
 test("the public header keeps the newest brand when a previous config read finishes late", { timeout: 30_000 }, async () => {
+  brand = { revision: 5, siteName: "Server brand", logoUrl: "" };
   const started = Promise.withResolvers<void>();
   const oldReply = Promise.withResolvers<void>();
   let reads = 0;
@@ -192,9 +195,9 @@ test("the public header keeps the newest brand when a previous config read finis
       if (++reads === 1) {
         started.resolve();
         await oldReply.promise;
-        return { data: { siteName: "Superseded name", logoUrl: "" } };
+        return { data: { revision: 6, siteName: "Superseded name", logoUrl: "" } };
       }
-      return { data: { siteName: "Current name", logoUrl: "" } };
+      return { data: { revision: 7, siteName: "Current name", logoUrl: "" } };
     }
     return browserAPI(request);
   });
@@ -231,7 +234,7 @@ test("the public header keeps the newest brand when a previous config read finis
 
 
 test("a version on the delegated logo response refreshes ACLs and an expired delegation keeps the main session", { timeout: 30_000 }, async () => {
-  brand = { siteName: "Logo permissions", logoUrl: "" };
+  brand = { revision: 1, siteName: "Logo permissions", logoUrl: "" };
   const refreshed = Promise.withResolvers<void>();
   let acl = 7;
   const browser = await page(({ path }) => {

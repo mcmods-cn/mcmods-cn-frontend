@@ -504,7 +504,7 @@ test("M-697 M-1375 M-1514 parser writes freeze all switches and long notices con
 test("M-696 logo cannot be removed while an upload is pending", async () => {
   const release = Promise.withResolvers<void>();
   const { page, close } = await fixture.page(async req => {
-    if (req.path === "/api/v1/site/config") return { data: { siteName: "Site", logoUrl: "/favicon.ico" } };
+    if (req.path === "/api/v1/site/config") return { data: { revision: 1, siteName: "Site", logoUrl: "/favicon.ico" } };
     if (req.path.endsWith("logo-upload-authorization")) {
       await release.promise;
       return { data: { authorization: "SiteLogo controlled" } };
