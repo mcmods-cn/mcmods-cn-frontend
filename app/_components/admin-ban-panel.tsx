@@ -165,7 +165,7 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
       {receipt && <p role="status" className="wrap-anywhere">{receipt}</p>}
       {message ? <Notice text={message} /> : null}
       {canCreate && <form
-        className="mt-5 surface grid grid-cols-1 items-start gap-3 p-4 md:grid-cols-2"
+        className="mt-5 surface grid min-w-0 grid-cols-1 items-end gap-4 p-4 wrap-anywhere md:grid-cols-2"
         {...createDraft} onSubmit={create}
       >
         <fieldset disabled={busy} className="contents">
@@ -190,21 +190,21 @@ export function BanAdminPanel({ token, canCreate, canRevoke }: { token: string; 
         <label>{t("admin.governance.banEnd")} · {timezone}<input className="field" name="endsAt" type="datetime-local" /></label>
         <label className="md:col-span-2">{t("admin.governance.publicRecord")}
         <textarea
-          className="field min-h-24 md:col-span-2"
+          className="field min-h-24"
           name="publicRecordMarkdown"
           aria-describedby="publicNote"
         />
         <span className="text-xs text-[var(--muted)]" id="publicNote">{t("adminUI.publicNote")}</span>
         </label><label className="md:col-span-2">{t("admin.governance.internalNote")}
         <textarea
-          className="field min-h-20 md:col-span-2"
+          className="field min-h-20"
           name="internalNote"
           aria-describedby="privateNote"
         />
         <span className="text-xs text-[var(--muted)]" id="privateNote">{t("adminUI.privateNote")}</span>
         </label>
         <button
-          className="button-primary focus-ring md:col-span-2"
+          className="button-primary focus-ring md:col-span-2 md:justify-self-end"
           disabled={banReasons.loading || Boolean(banReasons.error)}
           type="submit"
         >

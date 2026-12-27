@@ -1,5 +1,7 @@
 "use client";
 
+import { SecretField } from "./ui/password-input";
+
 import { useAdminDirty, useAdminFormDraft } from "./admin-navigation";
 import { IconButton } from "./ui/icon-button";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -177,8 +179,8 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
   const changed = base && latest && base.revision !== latest.revision;
   return <div className="min-w-0 space-y-6 wrap-anywhere">
     {message ? <p className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold" role="status">{message}</p> : null}
-    <section className="surface rounded-xl p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">{t("antiAbuse.overview")}</h2><p className="text-sm text-[var(--muted)]">{t("antiAbuse.privacyHint")}</p></div><IconButton icon="refresh" label={t("common.refresh")} disabled={busy} onClick={() => void load()} /></div>
+    <section className="surface rounded-xl p-4 wrap-anywhere sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">{t("antiAbuse.overview")}</h2><p className="text-sm text-[var(--muted)]">{t("antiAbuse.privacyHint")}</p></div><IconButton icon="refresh" label={t("common.refresh")} disabled={busy} onClick={() => void load()} /></div>
       {overview ? <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Metric label={t("antiAbuse.riskEvents24h")} value={sumCounts(overview.counts?.["24h"])} />
         <Metric label={t("antiAbuse.rateLimits24h")} value={overview.counts?.["24h"]?.delay || 0} />
@@ -198,15 +200,15 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
       <button type="button" className="button-secondary" disabled={busy} onClick={() => { setSettings(mergeRiskEdits(base, settings, latest)); setBase(latest); }}>{t("admin.ai.applyEdits")}</button>
       <button type="button" className="button-secondary" disabled={busy} onClick={() => accept(latest)}>{t("admin.ai.discardEdits")}</button>
     </section>}
-    {settings ? <fieldset ref={panel} disabled={!canWrite || busy} className="surface min-w-0 rounded-xl p-5">
-      <h2 className="text-xl font-black">{t("antiAbuse.rules")}</h2>
+    {settings ? <fieldset ref={panel} disabled={!canWrite || busy} className="surface min-w-0 rounded-xl p-4 wrap-anywhere sm:p-5">
+      <h2 className="text-lg font-semibold">{t("antiAbuse.rules")}</h2>
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         <Check label={t("antiAbuse.enabled")} checked={settings.enabled} onChange={(enabled) => setSettings({ ...settings, enabled })} />
         <Check label={t("antiAbuse.emergency")} checked={settings.emergencyMode} onChange={(emergencyMode) => setSettings({ ...settings, emergencyMode })} />
       </div>
-      <h3 className="mt-5 font-black">{t("antiAbuse.thresholds")}</h3>
+      <h3 className="mt-5 font-semibold">{t("antiAbuse.thresholds")}</h3>
       <p className="mt-1 text-xs text-[var(--muted)]">{t("antiAbuse.thresholdsHint")}</p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="mt-3 grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-3">
         <NumberField label={t("antiAbuse.logThreshold")} min={1} max={100} value={settings.logThreshold} onChange={(logThreshold) => setSettings({ ...settings, logThreshold })} />
         <NumberField label={t("antiAbuse.moderationThreshold", { minimum: settings.logThreshold })} min={settings.logThreshold} max={200} value={settings.moderationThreshold} onChange={(moderationThreshold) => setSettings({ ...settings, moderationThreshold })} />
         <NumberField label={t("antiAbuse.challengeThreshold", { minimum: settings.moderationThreshold })} min={settings.moderationThreshold} max={300} value={settings.challengeThreshold} onChange={(challengeThreshold) => setSettings({ ...settings, challengeThreshold })} />
@@ -214,18 +216,18 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
         <NumberField label={t("antiAbuse.denyThreshold", { minimum: settings.tempBlockThreshold })} min={settings.tempBlockThreshold} max={1000} value={settings.denyThreshold} onChange={(denyThreshold) => setSettings({ ...settings, denyThreshold })} />
         <NumberField label={t("antiAbuse.similarityThreshold")} min={700} max={1000} value={settings.similarityThreshold} onChange={(similarityThreshold) => setSettings({ ...settings, similarityThreshold })} />
       </div>
-      <h3 className="mt-5 font-black">{t("antiAbuse.accounts")}</h3>
+      <h3 className="mt-5 font-semibold">{t("antiAbuse.accounts")}</h3>
       <p className="mt-1 text-xs text-[var(--muted)]">{t("antiAbuse.accountsHint")}</p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="mt-3 grid grid-cols-1 items-end gap-4 md:grid-cols-2 xl:grid-cols-3">
         <NumberField label={t("antiAbuse.newAccountDays")} min={1} max={90} value={settings.newAccountDays} onChange={(newAccountDays) => setSettings({ ...settings, newAccountDays })} />
         <NumberField label={t("antiAbuse.trustedAccountDays", { minimum: settings.newAccountDays })} min={settings.newAccountDays} max={3650} value={settings.trustedAccountDays} onChange={(trustedAccountDays) => setSettings({ ...settings, trustedAccountDays })} />
         <NumberField label={t("antiAbuse.trustedLevel")} min={0} max={1000} value={settings.trustedMinimumLevel} onChange={(trustedMinimumLevel) => setSettings({ ...settings, trustedMinimumLevel })} />
         <NumberField label={t("antiAbuse.duplicateWindow")} min={1} max={720} value={settings.duplicateWindowHours} onChange={(duplicateWindowHours) => setSettings({ ...settings, duplicateWindowHours })} />
         <NumberField label={t("antiAbuse.temporaryBlockMinutes")} min={1} max={43200} value={settings.temporaryBlockMinutes} onChange={(temporaryBlockMinutes) => setSettings({ ...settings, temporaryBlockMinutes })} />
       </div>
-      <h3 className="mt-5 font-black">{t("antiAbuse.policies")}</h3>
+      <h3 className="mt-5 font-semibold">{t("antiAbuse.policies")}</h3>
       {Object.entries(settings.policies).map(([action, policy]) => (
-        <fieldset key={action} className="mt-4 grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-[var(--line)] p-3 sm:grid-cols-2 xl:grid-cols-4">
+        <fieldset key={action} className="mt-4 grid min-w-0 grid-cols-1 items-end gap-4 rounded-xl border border-[var(--line)] p-4 md:grid-cols-2 xl:grid-cols-4">
           <legend className="max-w-full font-mono font-bold wrap-anywhere">{action}</legend>
           {policyFields.map(field => <NumberField key={field.key} label={t(`antiAbuse.policy.${field.key}`)}
             min={field.min} max={field.max} value={policy[field.key]} onChange={value => setSettings({
@@ -239,23 +241,23 @@ export function AdminAntiAbusePanel({ token, canWrite }: { token: string; canWri
       </div>}
     </fieldset> : null}
 
-    <section className="surface min-w-0 rounded-xl p-5">
-      <h2 className="text-xl font-black">{t("antiAbuse.recentEvents")}</h2>
+    <section className="surface min-w-0 rounded-xl p-4 wrap-anywhere sm:p-5">
+      <h2 className="text-lg font-semibold">{t("antiAbuse.recentEvents")}</h2>
       {events.map(item => <RiskEventRow key={item.id} item={item} busy={busy} review={canWrite ? reviewEvent : undefined} />)}
     </section>
     {canWrite && <section className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2">
-      <form className="surface min-w-0 rounded-xl p-5" {...restrictionDraft} onSubmit={createRestriction}>
+      <form className="surface min-w-0 rounded-xl p-4 wrap-anywhere sm:p-5" {...restrictionDraft} onSubmit={createRestriction}>
         <RestrictionFields key={restrictionRevision} busy={busy} options={restrictionOptions} />
       </form>
-      <form className="surface min-w-0 rounded-xl p-5" {...botDraft} onSubmit={createBotRule}>
+      <form className="surface min-w-0 rounded-xl p-4 wrap-anywhere sm:p-5" {...botDraft} onSubmit={createBotRule}>
         <BotRuleFields busy={busy} />
       </form>
-      <form className="surface min-w-0 rounded-xl p-5" {...trustDraft} onSubmit={updateUserState}>
+      <form className="surface min-w-0 rounded-xl p-4 wrap-anywhere sm:p-5" {...trustDraft} onSubmit={updateUserState}>
         <TrustFields busy={busy} id={trustId} onId={id => { trustDraft.onReset(); setTrustId(id); setTrust(undefined); }} trust={trust} />
       </form>
     </section>}
-    <section className="surface rounded-xl p-5">
-      <h2 className="text-xl font-black">{t("antiAbuse.restrictionsAndBots")}</h2>
+    <section className="surface rounded-xl p-4 wrap-anywhere sm:p-5">
+      <h2 className="text-lg font-semibold">{t("antiAbuse.restrictionsAndBots")}</h2>
       <div className="mt-3 grid gap-2">
       {restrictions.map((item) => <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--line)] p-3" key={String(item.public_id)}>
       <span>{String(item.username || item.user_id)} · {String(item.mode)} · {String(item.reason)}</span>{canWrite && item.state === "active" ? <button type="button" className="button-secondary" disabled={busy} onClick={() => void liftRestriction(String(item.public_id))}>{t("antiAbuse.lift")}</button> : null}</div>)}
@@ -280,11 +282,11 @@ const policyFields: ReadonlyArray<{ key: keyof AntiAbusePolicy; min: number; max
   { key: "pendingLimit", min: 0, max: 10000 },
 ];
 
-function NumberField({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) { return <label className="text-sm font-bold"><span>{label}</span><input className="field mt-1" min={min} max={max} step={1} type="number" value={value} onChange={(e) => onChange(Number(e.target.value))} /></label>; }
+function NumberField({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) { return <label className="text-sm font-bold"><span>{label}</span><input className="field" min={min} max={max} step={1} type="number" value={value} onChange={(e) => onChange(Number(e.target.value))} /></label>; }
 
 function RiskEventRow({ item, busy, review }: { item: RiskEvent; busy: boolean; review?: (item: RiskEvent, disposition: "false_positive" | "confirmed_malicious") => void }) {
   const { t, locale } = useI18n();
-  return <article className="mt-3 grid min-w-0 gap-2 border-t border-[var(--line)] py-3 text-sm md:grid-cols-3">
+  return <article className="mt-3 grid min-w-0 grid-cols-1 gap-2 wrap-anywhere border-t border-[var(--line)] py-3 text-sm md:grid-cols-3">
     <div><time>{new Date(item.createdAt).toLocaleString(locale)}</time>
       <p><b>{item.username || t("antiAbuse.anonymous")}</b> · {item.action}</p>{item.objectKey}</div>
     <div>{item.outcome} · {item.crawlerClass}
@@ -303,7 +305,7 @@ function RestrictionFields({ busy, options }: { busy: boolean; options?: Restric
   const [mode, setMode] = useState("cooldown");
   const rule = options?.modes?.[mode];
   return <fieldset className="grid min-w-0 gap-3" disabled={busy}>
-    <h2 className="text-xl font-black">{t("antiAbuse.manualRestriction")}</h2>
+    <h2 className="text-lg font-semibold">{t("antiAbuse.manualRestriction")}</h2>
     <label>{t("antiAbuse.userId")}<input className="field" name="userId" required /></label>
     <select className="field" aria-label={t("antiAbuse.manualRestriction")} name="mode" data-initial-value="cooldown" value={mode} onChange={e => setMode(e.target.value)}>
       {Object.keys(options?.modes ?? {}).map(code => <option key={code} value={code}>{t("antiAbuse.restrictionModes." + code)}</option>)}
@@ -323,7 +325,7 @@ function RestrictionFields({ busy, options }: { busy: boolean; options?: Restric
 function BotRuleFields({ busy }: { busy: boolean }) {
   const { t } = useI18n();
   return <fieldset disabled={busy} className="min-w-0">
-    <h2 className="text-xl font-black">{t("antiAbuse.botRules")}</h2>
+    <h2 className="text-lg font-semibold">{t("antiAbuse.botRules")}</h2>
     <div className="mt-4 grid gap-3">
     <label>{t("adminUI.type")}<select className="field" name="kind">
     <option value="allowed_bot">{t("antiAbuse.botKinds.allowed_bot")}</option>
@@ -334,7 +336,7 @@ function BotRuleFields({ busy }: { busy: boolean }) {
     </select></label>
     <label>{t("antiAbuse.botRuleName")}<input className="field" name="label" required spellCheck={false} /></label>
     <label>{t("antiAbuse.botMatcher")}<input className="field" name="matcher" spellCheck={false} /></label>
-    <label>{t("antiAbuse.botToken")}<input className="field" name="botToken" type="password" autoComplete="off" spellCheck={false} /></label>
+    <SecretField label={t("antiAbuse.botToken")} name="botToken" autoComplete="off" />
     <button className="button-primary" type="submit">{t("antiAbuse.saveBotRule")}</button>
     </div>
   </fieldset>;
@@ -343,7 +345,7 @@ function BotRuleFields({ busy }: { busy: boolean }) {
 function TrustFields({ busy, id, onId, trust }: { busy: boolean; id: string; onId: (value: string) => void; trust?: RiskUser }) {
   const { t } = useI18n();
   return <fieldset disabled={busy} className="grid min-w-0 gap-3">
-    <h2 className="text-xl font-black">{t("antiAbuse.trust")}</h2>
+    <h2 className="text-lg font-semibold">{t("antiAbuse.trust")}</h2>
     <label>{t("antiAbuse.userId")}<input className="field" required value={id} onChange={e => onId(e.target.value)} /></label>
     {trust && <div className="grid gap-2" key={trust.revision}>
       <label>{t("antiAbuse.trust")}<select className="field" name="trustLevel" defaultValue={trust.trustLevel}>

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 import { useI18n } from "../../_lib/i18n-provider";
 import { IconButton } from "./icon-button";
 
@@ -17,5 +17,30 @@ export function PasswordInput({ visible, onToggle, ...props }: PasswordProps) {
     <IconButton icon={visible ? "eye-off" : "eye"} label={t(visible ? "login.hidePassword" : "login.showPassword")}
       type="button" pressed={visible} controls={props.id} disabled={props.disabled} onClick={onToggle}
       className="absolute top-1/2 right-1 -translate-y-1/2" />
+  </div>;
+}
+
+// Keep reveal state local to a single credential. Neither toggles nor copy
+// actions write to the owning settings form or its dirty tracker.
+export function SecretField({ label, id, ...props }: Omit<PasswordProps, "visible" | "onToggle"> & { label: string }) {
+  const generated = useId();
+  const fieldId = id ?? generated;
+  const [visible, setVisible] = useState(false);
+  const [filled, setFilled] = useState(Boolean(props.value));
+  if (filled !== Boolean(props.value)) {
+    setFilled(Boolean(props.value));
+    if (!props.value) setVisible(false);
+  }
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const form = input.current?.form;
+    const reset = () => setVisible(false);
+    form?.addEventListener("reset", reset);
+    return () => form?.removeEventListener("reset", reset);
+  }, []);
+  return <div className="grid min-w-0 content-start gap-1.5 text-sm font-medium">
+    <label htmlFor={fieldId}>{label}</label>
+    <PasswordInput autoComplete="new-password" {...props} ref={input} id={fieldId} visible={visible && !props.disabled}
+      onToggle={() => setVisible(value => !value)} />
   </div>;
 }

@@ -622,7 +622,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
           <fieldset disabled={saving} className="contents">
           <div className="flex flex-wrap items-end gap-2">
             <input
-              className="field w-auto"
+              className="field min-w-0 flex-1 basis-40"
               required
               type="date" name="date" aria-label={t("editorFlow.changeDate")}
               value={date}
@@ -654,7 +654,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
             </label>
           </div>
           </CompactLocaleTabs>
-          <label className="flex gap-2 font-bold">
+          <label className="flex items-center gap-2 border-t border-[var(--line)] pt-3 text-sm font-medium">
             <input
               checked={publish}
               type="checkbox"
@@ -662,7 +662,7 @@ export function SiteChangelogAdminPanel({ token }: { token: string }) {
             />
             {t("admin.governance.publish")}
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <IconButton icon="eye" label={t("admin.governance.preview")} pressed={preview}
               onClick={() => setPreview((value) => !value)} />
             <button className="button-primary focus-ring" disabled={conflict || comparing} type="submit">

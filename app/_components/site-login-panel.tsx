@@ -1,11 +1,14 @@
 ﻿"use client";
 
 import { PasswordInput } from "./ui/password-input";
+import { OAuthProviderIcon } from "./ui/oauth-provider-icon";
+import { Tooltip } from "./ui/tooltip";
+import { OAuthCallback } from "./oauth-callback";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AuthResult, acceptOAuthSession, canAccessAdmin, clearAuth, hasUnconfirmedLogout, saveAuth } from "../_lib/auth";
+import { AuthResult, canAccessAdmin, clearAuth, hasUnconfirmedLogout, saveAuth } from "../_lib/auth";
 import { ApiError, apiErrorMessage } from "../_lib/api-error.mts";
 import { API_BASE_URL, apiRequest } from "../_lib/api";
 import { runAuthenticationMutation } from "../_lib/authentication-mutation.mts";
@@ -44,6 +47,12 @@ function switchForm(mode: AuthMode, method: LoginMethod = "password") {
 }
 
 export function SiteLoginPanel() {
+  const query = useSearchParams();
+  if (query.has("oauth") || query.has("oauthError")) return <OAuthCallback key={query.toString()} />;
+  return <LoginForm />;
+}
+
+function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { t, locale } = useI18n();
@@ -78,21 +87,6 @@ export function SiteLoginPanel() {
   const [sendingCode, setSendingCode] = useState(false);
   const [message, setMessage] = useState("");
   const nextPath = normalizeInternalPath(searchParams.get("next"));
-
-  useEffect(() => {
-    if (searchParams.get("oauth") !== "success") return;
-    let cancelled = false;
-    void runAuthenticationMutation(API_BASE_URL, async ({ assertCurrent }) => {
-        const user = await acceptOAuthSession(() => { assertCurrent(); return !cancelled; });
-        if (!cancelled) router.replace(user ? destinationAfterLogin(nextPath, user) : "/login");
-      })
-      .catch(() => {
-        if (!cancelled) router.replace("/login?oauthError=1");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [nextPath, router, searchParams]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -155,10 +149,10 @@ export function SiteLoginPanel() {
     if (mode === "register" && registration) form.current?.querySelector("input")?.focus();
   }, [mode, registration]);
 
-  const visibleMessage = message || (mode === "login" && searchParams.get("oauthError") ? t("login.oauthParseFailed") : "");
+  const visibleProviders = oauthProviders.filter(item => providers.includes(item.key));
   useEffect(() => {
-    if (visibleMessage && !loading) form.current?.querySelector<HTMLElement>('[role="alert"]')?.focus();
-  }, [visibleMessage, loading]);
+    if (message && !loading) form.current?.querySelector<HTMLElement>('[role="alert"]')?.focus();
+  }, [message, loading]);
 
   function errorText(error: unknown) {
     if (error instanceof Error && error.name === "ConfigurationChanged") return t("login.refreshRequired");
@@ -366,8 +360,8 @@ export function SiteLoginPanel() {
                     </div>
                   </ChoiceTabs>
                 )}
-                {visibleMessage && <div role="alert" tabIndex={-1} className="rounded-lg bg-[var(--red-soft)] px-3 py-2 text-sm text-[var(--red)]">
-                  {visibleMessage}
+                {message && <div role="alert" tabIndex={-1} className="rounded-lg bg-[var(--red-soft)] px-3 py-2 text-sm text-[var(--red)]">
+                  {message}
                 </div>}
                 <button className="button-primary w-full" disabled={loading || submitDelay > 0} type="submit">
                   {submitDelay ? t("login.retryAfter", { seconds: submitDelay }) : loading ? t("login.processing") : mode === "login" ? t("common.login") : t("login.createAccount")}
@@ -376,18 +370,23 @@ export function SiteLoginPanel() {
             </form>
           </ChoiceTabs>
 
-          {providers.length > 0 && <>
+          {visibleProviders.length > 0 && <>
           <div className="my-5 flex items-center gap-3 text-xs font-semibold text-[var(--muted)]">
             <span className="h-px flex-1 bg-[var(--line)]" />{t("login.thirdParty")}<span className="h-px flex-1 bg-[var(--line)]" />
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            {oauthProviders.filter(item => providers.includes(item.key)).map((provider) => <a key={provider.key} className="button-secondary focus-ring text-center" href={oauthProviderStartPath(provider.key, nextPath)}
-              onClick={event => {
-                if (!hasUnconfirmedLogout()) return;
-                event.preventDefault();
-                const destination = event.currentTarget.href;
-                void clearAuth().then(confirmed => { if (confirmed) window.location.assign(destination); });
-              }}>{provider.label}</a>)}
+          <div className="flex flex-wrap justify-center gap-3">
+            {visibleProviders.map(provider => <Tooltip key={provider.key} label={t(`oauth.providers.${provider.key}`)}>{trigger =>
+              <a {...trigger} aria-label={t("oauth.signIn", { provider: t(`oauth.providers.${provider.key}`) })}
+                className="oauth-trigger inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--panel)] hover:border-[var(--control-line)] hover:bg-[var(--panel-subtle)]"
+                href={oauthProviderStartPath(provider.key, nextPath)} onClick={event => {
+                  if (!hasUnconfirmedLogout()) return;
+                  event.preventDefault();
+                  const destination = event.currentTarget.href;
+                  void clearAuth().then(confirmed => { if (confirmed) window.location.assign(destination); });
+                }}>
+                <OAuthProviderIcon provider={provider.key} />
+              </a>}
+            </Tooltip>)}
           </div></>}
         </section>
       </div>

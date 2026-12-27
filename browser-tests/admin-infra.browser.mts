@@ -529,7 +529,7 @@ test("M-696 logo cannot be removed while an upload is pending", async () => {
   } finally { release.resolve(); await close(); }
 });
 
-test("M-1512 M-1168 OAuth lists separate selectable redirect targets and imports have a dedicated editor", async () => {
+test("M-1512 M-1168 OAuth copies the edited and default redirect targets from a single row and imports have a dedicated editor", async () => {
   const redirectUri = "https://callback.example.test/" + "token".repeat(24);
   const providers = Object.fromEntries(["wechat", "qq", "google", "github"].map(key =>
     [key, { enabled: false, clientId: "", hasClientSecret: false, redirectUri: key === "qq" ? redirectUri : "" }]));
@@ -547,9 +547,13 @@ test("M-1512 M-1168 OAuth lists separate selectable redirect targets and imports
       value: { writeText: (url: string) => Reflect.set(window, "copied", url) },
     }));
     await open(page, "system", "auth");
-    for (const url of [redirectUri, "https://api.example.test/api/v1/auth/oauth/qq/callback"]) {
-      const code = page.getByText(url, { exact: true });
-      await code.locator("..").getByRole("button").tap();
+    const input = page.locator('[name="qq.redirectUri"]');
+    assert.equal(await input.inputValue(), redirectUri);
+    const row = input.locator("../..");
+    assert.equal(await row.locator("code").count(), 0);
+    assert.equal(await row.getByRole("button").count(), 2);
+    for (const [index, url] of [redirectUri, "https://api.example.test/api/v1/auth/oauth/qq/callback"].entries()) {
+      await row.getByRole("button").nth(index).tap();
       assert.equal(await page.evaluate(() => Reflect.get(window, "copied")), url);
     }
     await assertViewport(page);

@@ -12,6 +12,7 @@ import { BackendStatusBanner } from "./backend-status-banner";
 import { RealtimeBridge } from "./realtime-bridge";
 import type { UnreadSummary } from "./header-account";
 import { SiteHeader } from "./site-header";
+import { SiteFooter } from "./site-footer";
 
 type SiteShellProps = {
   children: React.ReactNode;
@@ -19,7 +20,7 @@ type SiteShellProps = {
 
 export function SiteShell({ children }: SiteShellProps) {
   const pathname = usePathname();
-  const admin = pathname?.startsWith("/admin");
+  const admin = pathname === "/admin" || pathname?.startsWith("/admin/");
   const auth = useAuthSnapshot();
   if (auth.logoutStatus && pathname !== "/login") return <AuthenticationRecovery auth={auth} />;
   return (
@@ -27,8 +28,14 @@ export function SiteShell({ children }: SiteShellProps) {
       <AuthenticationRecovery auth={auth} />
       <SitePresence />
       <RealtimeBridge routeEvent={realtimeQueryCoordinator.routeRealtimeEvent} />
-      {admin ? <BackendStatusBanner /> : <HeaderWithUnread />}
-      {children}
+      {admin ? <><BackendStatusBanner />{children}</> : (
+        <div className="flex min-h-screen flex-col">
+          <HeaderWithUnread />
+          {/* Routes own the main landmark. Keep sticky headers and footers in normal flow. */}
+          <div className="min-w-0 flex-1">{children}</div>
+          <SiteFooter />
+        </div>
+      )}
       <SiteNoticeDialog />
     </>
   );

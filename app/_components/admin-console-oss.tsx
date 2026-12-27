@@ -1,5 +1,7 @@
 "use client";
 
+import { SecretField } from "./ui/password-input";
+
 import { Button, Badge } from "./ui/controls";
 import { IconButton } from "./ui/icon-button";
 import { ossSaveDiagnostic, type OSSDiagnostic } from "../_lib/api-error.mts";
@@ -292,13 +294,13 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
 
       {loadedToken !== token ? <div role="status" className="surface rounded-lg p-4"><p>{message || t("common.loading")}</p>{message ? <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setMessage(""); setLoadAttempt((value) => value + 1); }} /> : null}</div> : null}
       <fieldset disabled={!canWrite || loadedToken !== token || saving} className="contents">
-      <div className="grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
-        <div className="surface rounded-lg p-5">
+      <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className="surface min-w-0 p-4 sm:p-5">
           <div className="mb-4">
             <h2 className="text-lg">{t("admin.oss.connection")}</h2>
             <p className="text-sm text-[var(--muted)]">{t("admin.oss.connectionDesc")}</p>
           </div>
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <label className="flex items-center gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 md:col-span-2">
               <input
                 name="enabled" checked={draft.enabled}
@@ -361,13 +363,13 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
           </div>
         </div>
 
-        <div className="surface rounded-lg p-5">
+        <div className="surface min-w-0 p-4 sm:p-5">
           <div className="mb-4">
             <h2 className="text-lg">{t("admin.oss.credentials")}</h2>
             <p className="text-sm text-[var(--muted)]">{t("admin.oss.credentialsDesc")}</p>
           </div>
-          <div className="grid gap-3">
-            <label className="grid gap-1 text-sm font-semibold">
+          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+            <label className="grid gap-1.5 text-sm font-semibold">
               AccessKey ID
               <input
                 className="field font-mono"
@@ -375,38 +377,30 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
                 onChange={(event) => setDraft((current) => ({ ...current, accessKeyId: event.target.value }))}
               />
             </label>
-            <label className="grid gap-1 text-sm font-semibold">
-              AccessKey Secret
-              <input
-                className="field font-mono"
-                aria-describedby="oss-secret-hint"
-                type="password"
+            <div className="grid min-w-0 gap-1">
+              <SecretField label="AccessKey Secret" aria-describedby="oss-secret-hint"
                 value={draft.accessKeySecret} name="accessKeySecret" spellCheck={false} autoComplete="new-password"
                 onChange={(event) => setDraft((current) => ({ ...current, accessKeySecret: event.target.value }))}
               />
               <span id="oss-secret-hint" className="text-xs font-normal text-[var(--muted)]">{draft.hasAccessKeySecret && t("admin.oss.secretPlaceholderSaved")}</span>
-            </label>
-            <label className="grid gap-1 text-sm font-semibold">
-              SecurityToken / STS Token
-              <input
-                className="field font-mono"
-                aria-describedby="oss-token-hint"
-                type="password"
+            </div>
+            <div className="col-span-full grid min-w-0 gap-1">
+              <SecretField label="SecurityToken / STS Token" aria-describedby="oss-token-hint"
                 disabled={draft.clearSecurityToken} value={draft.securityToken} name="securityToken" spellCheck={false} autoComplete="new-password"
                 onChange={(event) => setDraft((current) => ({ ...current, securityToken: event.target.value }))}
               />
               <span id="oss-token-hint" className="text-xs font-normal text-[var(--muted)]">{draft.hasSecurityToken ? t("admin.oss.tokenPlaceholderSaved") : t("admin.oss.tokenPlaceholderEmpty")}</span>
-            </label>
+            </div>
+            {draft.hasSecurityToken && <label className="col-span-full flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.clearSecurityToken}
+              onChange={event => {
+                if (!event.target.checked || window.confirm(t("adminUI.ossClear"))) setDraft({ ...draft, securityToken: "", clearSecurityToken: event.target.checked });
+              }} /> {t("admin.oss.clearSTS")}</label>}
           </div>
         </div>
       </div>
 
       <div className="surface rounded-lg p-5">
         <div className="mb-4">
-          {draft.hasSecurityToken && <label className="block"><input type="checkbox" checked={draft.clearSecurityToken}
-            onChange={event => {
-              if (!event.target.checked || window.confirm(t("adminUI.ossClear"))) setDraft({ ...draft, securityToken: "", clearSecurityToken: event.target.checked });
-            }} /> {t("admin.oss.clearSTS")}</label>}
           <h2 className="text-lg">{t("admin.oss.storagePolicy")}</h2>
           <p className="text-sm text-[var(--muted)]">{t("admin.oss.storagePolicyDesc")}</p>
         </div>
@@ -453,7 +447,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
             <span className="text-xs font-normal text-[var(--muted)]">{t("admin.oss.allowedExtensionsDesc")}</span>
           </label>
         </div>
-        <label className="block"><input type="checkbox" checked={draft.restoreDefaultExtensions}
+        <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.restoreDefaultExtensions}
           onChange={event => setDraft({ ...draft, restoreDefaultExtensions: event.target.checked })} /> {t("admin.oss.restoreExtensions")}</label>
         <div className="mt-4 min-w-0 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm text-[var(--muted)]">
           {t("admin.oss.objectKeyExample")}
@@ -1124,7 +1118,7 @@ function SensitiveLogDetails({ row, inspect }: { row: LogRow; inspect: LogInspec
   }
   return <details onToggle={event => { if (!event.currentTarget.open) { request.current?.abort(); setValue(undefined); } }}>
     <summary className="cursor-pointer focus-ring">{t("admin.automation.details")}</summary>
-    <form onSubmit={read}><label>{t("admin.oss.purpose")}<input className="field" name="purpose" required /></label>
+    <form className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={read}><label>{t("admin.oss.purpose")}<input className="field" name="purpose" required /></label>
       <button className="button-secondary" disabled={busy} type="submit">{t("admin.logs.query")}</button></form>
     <InlineMessage text={message} />
     {value && <pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere select-all">{JSON.stringify(value, null, 2)}</pre>}

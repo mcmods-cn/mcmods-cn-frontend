@@ -317,6 +317,7 @@ function baselineAPI(path: string, role: FixtureRole, projectId?: string): unkno
     case "/api/v1/auth/me": return { sessionMarker: "x".repeat(43), id: "test048u1", username: "Test reviewer", email: "test048@example.invalid", roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: (role === "admin" ? ["*"] : role === "creator" ? ["project.create", "project.create.mod"] : role === "editor" ? ["project.edit." + projectId] : []).map(code => ({ code, allow: true, priority: 100 })) };
     case "/api/v1/anti-abuse/form-token": return { token: "controlled-form-token", fieldName: "controlled-contact-field", expiresAt: "2099-01-01T00:00:00Z" };
     case "/api/v1/users/me/content-languages": return { primaryLocale: "", secondaryLocale: "", editableLocales: [] };
+    case "/api/v1/users/me/oauth-identities": return { hasPassword: true, providers: [] };
     case "/api/v1/markdown/config": return {};
     case "/api/v1/minecraft/versions": return { versions: [], loaders: [] };
     case "/api/v1/site/config": return { revision: 1, siteName: "MCMods browser test", logoUrl: "" };

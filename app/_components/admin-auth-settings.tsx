@@ -6,7 +6,7 @@ import { AdminConfig, ConfigBlock, ConfigLine, valueText } from "./admin-console
 export function AuthPanelV2({ config, token }: { config: Pick<AdminConfig, "auth" | "oauth">; token: string }) {
   const { t } = useI18n();
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
       <ConfigBlock title={t("admin.authMethods")}>
         <ConfigLine label={t("admin.emailPassword")} value={valueText(config.auth.emailPasswordLogin)} />
         <ConfigLine label={t("admin.usernamePassword")} value={valueText(config.auth.usernamePasswordLogin)} />

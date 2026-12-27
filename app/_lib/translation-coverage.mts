@@ -1,8 +1,8 @@
 import type { Messages } from "./locale-dictionaries.mts";
 
 export const coreFlows = {
-  navigation: /^nav\.|^site\.|^common\./,
-  authentication: /^(contentLanguage|login|timezonePicker|minecraftLanguagePicker)\.|^antiAbuse\.challengeDescription$|^apiErrors\.HTTP_(400|401|403|404|409|413|422|429|500|503)$/,
+  navigation: /^nav\.|^site\.|^common\.|^footer\./,
+  authentication: /^(contentLanguage|login|oauth|oauthBind|timezonePicker|minecraftLanguagePicker)\.|^antiAbuse\.challengeDescription$|^apiErrors\.HTTP_(400|401|403|404|409|413|422|429|500|503)$/,
   upload: new RegExp([
     "^uploadBatch\\.",
     "^skins\\.(upload\\w*|description|invalidCapeSize|invalidSkinSize|model\\w*|kind\\w*|invalidPng|submit|visibility\\w*|apply\\w*|selectProfileHint|name|noFileSelected|reviewHint|tagHint|tagInput|tags|textureFile|textureHint|preview\\w*)$",

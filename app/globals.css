@@ -351,6 +351,34 @@
   }
   .button-primary { background: var(--accent); color: var(--on-accent); }
   .button-secondary { background: var(--panel); color: var(--foreground); border-color: var(--control-line); }
+  .oauth-trigger {
+    transition: transform var(--micro) var(--ease-ui), opacity var(--micro) var(--ease-ui);
+  }
+  @media (forced-colors: none) {
+    .oauth-switch {
+      appearance: none;
+      width: 2.25rem;
+      height: 1.25rem;
+      padding: 2px;
+      border-radius: 1rem;
+      background: var(--muted);
+      cursor: pointer;
+    }
+    .oauth-switch::before {
+      content: "";
+      display: block;
+      width: 1rem;
+      height: 1rem;
+      border-radius: 50%;
+      background: var(--panel);
+      transition: transform var(--micro) var(--ease-ui);
+    }
+    .oauth-switch:checked { background: var(--accent); }
+    .oauth-switch:checked::before { transform: translateX(1rem); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .oauth-trigger:active { transform: scale(.97); }
+  }
   .icon-button {
     position: relative;
     flex: none;

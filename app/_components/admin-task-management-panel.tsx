@@ -134,7 +134,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
             if (selected) select(cloneTask(selected));
           }}
         />
-        <fieldset key={draft.publicId} disabled={frozen} className="grid min-w-0 gap-5">
+        <fieldset key={draft.publicId} disabled={frozen} className="grid min-w-0 grid-cols-1 gap-5">
           <fieldset disabled={!canWrite} className="grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2">
             <Field label={t("admin.community.code")}>
               <input
@@ -183,9 +183,9 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
             onChange={(translations) => setDraft({ ...draft, translations })}
           />
 
-          <fieldset disabled={!canWrite} className="rounded-lg border border-[var(--line)] p-4">
-            <h3 className="font-black">{t("admin.community.taskCondition")}</h3>
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <fieldset disabled={!canWrite} className="min-w-0 rounded-xl border border-[var(--line)] p-4">
+            <h3 className="font-semibold">{t("admin.community.taskCondition")}</h3>
+            <div className="mt-4 grid grid-cols-1 items-end gap-4 md:grid-cols-2">
               <Field label={t("admin.community.action")}>
                 <select
                   className="field"
@@ -263,9 +263,9 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
             </div>
           </fieldset>
 
-          <fieldset disabled={!canWrite} className="rounded-lg border border-[var(--line)] p-4">
-            <h3 className="font-black">{t("admin.community.taskRewards")}</h3>
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <fieldset disabled={!canWrite} className="min-w-0 rounded-xl border border-[var(--line)] p-4">
+            <h3 className="font-semibold">{t("admin.community.taskRewards")}</h3>
+            <div className="mt-4 grid grid-cols-1 items-end gap-4 md:grid-cols-2">
               <Field label={t("admin.community.experience")}>
                 <input
                   className="field"
@@ -283,7 +283,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
             </div>
             <div className="mt-4 grid gap-3">
               {currencyRewards.map(([code, amount]) => (
-                <div className="grid items-end gap-3 md:grid-cols-[1fr_1fr_auto]" key={code}>
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2" key={code}>
                   <select aria-label={t("admin.currency") + " · " + code}
                     className="field"
                     value={code}

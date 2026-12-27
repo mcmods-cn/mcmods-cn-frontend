@@ -1,0 +1,171 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { API_BASE_URL, ApiError, apiRequest } from "../_lib/api";
+import { acceptOAuthSession, canAccessAdmin, captureAuthenticatedSession, hasUnconfirmedLogout, useAuthSnapshot } from "../_lib/auth";
+import { runAuthenticationMutation } from "../_lib/authentication-mutation.mts";
+import { useI18n } from "../_lib/i18n-provider";
+import { normalizeInternalPath } from "../_lib/navigation";
+import { withVerifiedSession } from "../_lib/verified-session-write";
+import { findProvider, oauthProviderStartPath, type OAuthProvider } from "../_lib/oauth-navigation.mts";
+import { OAuthTransition, providerHintKey } from "./oauth-transition";
+import { Button } from "./ui/controls";
+import { PasswordInput } from "./ui/password-input";
+
+function loginError(reason: string | null) {
+  switch (reason) {
+    case "cancelled": return "oauth.cancelled";
+    case "state": return "oauth.expired";
+    case "conflict": return "oauth.conflict";
+    case "disabled": return "login.accountDisabled";
+    case "limit": return "apiErrors.HTTP_429";
+    case "unavailable":
+    case "provider": return "oauth.unavailable";
+    default: return "login.oauthParseFailed";
+  }
+}
+
+export function OAuthCallback() {
+  const query = useSearchParams();
+  const router = useRouter();
+  const { t } = useI18n();
+  const [hint, setHint] = useState<OAuthProvider>();
+  const [failed, setFailed] = useState(false);
+  const mode = query.getAll("oauth").length === 1 && !query.has("oauthError") ? query.get("oauth") : null;
+  const next = query.getAll("next").length === 1 ? normalizeInternalPath(query.get("next")) : "";
+  const provider = query.has("provider") ? findProvider(query.getAll("provider").length === 1 && query.get("provider")) : hint;
+  const flow = query.getAll("flow").length === 1 && query.get("flow");
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(providerHintKey) || "null");
+      sessionStorage.removeItem(providerHintKey);
+      if (saved?.expires > Date.now()) queueMicrotask(() => setHint(findProvider(saved.provider)));
+    } catch { /* The server response is authoritative, even without a display hint. */ }
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "success") return;
+    let cancelled = false;
+    void runAuthenticationMutation(API_BASE_URL, async ({ assertCurrent }) => {
+      const user = await acceptOAuthSession(() => { assertCurrent(); return !cancelled; });
+      if (cancelled) return;
+      if (!user) router.replace("/login");
+      else router.replace(next && (next !== "/admin" || canAccessAdmin(user)) ? next : "/user");
+    }).catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [next, router, mode]);
+
+  if (mode === "success" && !failed) return <OAuthTransition provider={provider} title={t("oauth.verifying")} description={t("oauth.wait")} />;
+  if (mode === "choose" && query.has("provider") && provider && flow && /^[a-zA-Z0-9_-]{32}$/.test(flow)) {
+    return <AccountChoice provider={provider} flow={flow} />;
+  }
+  const back = next ? "/login?next=" + encodeURIComponent(next) : "/login";
+  const reason = query.get("oauthError");
+  return <OAuthTransition state="error" provider={provider} title={t("oauth.failed")}
+    description={t(failed ? "oauth.unavailable" : loginError(reason))} back={back}>
+    {provider && reason !== "limit" && reason !== "disabled" &&
+      <a className="button-secondary mt-5 w-full" href={oauthProviderStartPath(provider.key, next)}>{t("common.retry")}</a>}
+  </OAuthTransition>;
+}
+
+function AccountChoice({ provider, flow }: { provider: OAuthProvider; flow: string }) {
+  const { ready, token, user, generation, error, logoutStatus } = useAuthSnapshot();
+  const { t } = useI18n();
+  if (error || logoutStatus) return <OAuthTransition provider={provider} state="error" title={t("oauth.failed")} description={t("oauth.unavailable")} />;
+  if (!ready) return <OAuthTransition provider={provider} title={t("oauth.verifying")} description={t("oauth.wait")} />;
+  return <ChoiceForm key={generation} provider={provider} flow={flow} token={token} user={user} />;
+}
+
+type ChoiceReply = { linked: boolean; provider: string; next: string };
+
+function ChoiceForm({ provider, flow, token, user }: {
+  provider: OAuthProvider; flow: string; token: string; user: ReturnType<typeof useAuthSnapshot>["user"];
+}) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [password, setPassword] = useState("");
+  const [visible, setVisible] = useState(false);
+  const [delay, setDelay] = useState(0);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    if (!delay) return;
+    const timer = window.setTimeout(() => setDelay(delay - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [delay]);
+
+  async function finish(event: FormEvent) {
+    event.preventDefault();
+    if (busy || delay || pending.current || hasUnconfirmedLogout()) return;
+    const controller = pending.current = new AbortController();
+    setBusy(true);
+    setVisible(false);
+    setError("");
+    try {
+      const base = `/api/v1/auth/oauth/${provider.key}`;
+      const finishChoice = (result: ChoiceReply) => {
+        if (!result.linked || result.provider !== provider.key) throw new Error();
+        return normalizeInternalPath(result.next);
+      };
+      if (user) {
+        const session = captureAuthenticatedSession(token, user.id);
+        const result = await withVerifiedSession(token, session, () => apiRequest<ChoiceReply>(base + "/link", {
+          method: "POST", body: JSON.stringify({ flow, password }), redirect: "error", signal: controller.signal,
+        }, token), controller.signal);
+        const next = finishChoice(result);
+        router.replace(next && (next !== "/admin" || canAccessAdmin(user)) ? next : "/user");
+      } else {
+        // Only create issues a new session. Serialize its cookie write and
+        // confirmation in the same queue as ordinary password sign-ins.
+        await runAuthenticationMutation(API_BASE_URL, async ({ fetch: send, assertCurrent }) => {
+          assertCurrent();
+          if (hasUnconfirmedLogout()) throw new Error();
+          const next = finishChoice(await apiRequest<ChoiceReply>(base + "/create", {
+            method: "POST", body: JSON.stringify({ flow }),
+          }, undefined, send));
+          assertCurrent();
+          const actor = await acceptOAuthSession(() => { assertCurrent(); return true; });
+          if (!actor) throw new Error();
+          router.replace(next && (next !== "/admin" || canAccessAdmin(actor)) ? next : "/user");
+        }, controller.signal);
+      }
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      pending.current = null;
+      const code = cause instanceof ApiError ? cause.code : "";
+      if (cause instanceof ApiError) setDelay(cause.retryAfter);
+      setError(code === "INVALID_CREDENTIALS" ? "login.invalidCredentials" :
+        code === "OAUTH_STATE" ? "oauth.expired" : code === "OAUTH_CONFLICT" ? "oauth.conflict" : "oauth.unavailable");
+      setBusy(false);
+    }
+  }
+
+  if (busy) return <OAuthTransition provider={provider} title={user ? t("oauth.linking", { provider: t(`oauth.providers.${provider.key}`) }) : t("oauth.verifying")}
+    description={t("oauth.wait")} />;
+  const retry = error && error !== "login.invalidCredentials" && !delay;
+  if (retry) return <OAuthTransition provider={provider} state="error" title={t("oauth.failed")} description={t(error)}>
+    <a className="button-secondary mt-5 w-full" href={oauthProviderStartPath(provider.key, "")}>{t("common.retry")}</a>
+  </OAuthTransition>;
+
+  const resume = "/login?oauth=choose&provider=" + provider.key + "&flow=" + flow;
+  return <OAuthTransition provider={provider} state="choice" title={t("oauth.choice", { provider: t(`oauth.providers.${provider.key}`) })}
+    description={user ? t("oauth.verifyPassword", { user: user.username }) : t("oauth.chooseAccount")}>
+    <form className="mt-5 grid gap-3 text-left" onSubmit={finish}>
+      {user && <div className="grid gap-2">
+        <label className="text-sm font-medium" htmlFor="oauth-password">{t("login.password")}</label>
+        <PasswordInput id="oauth-password" name="password" autoComplete="current-password" required
+          visible={visible} onToggle={() => setVisible(!visible)} value={password} onChange={event => setPassword(event.target.value)} />
+      </div>}
+      {error && <p role="alert" className="text-sm text-[var(--danger)]">{t(error)}</p>}
+      <Button type="submit" variant="primary" disabled={!!delay}>
+        {delay ? t("login.retryAfter", { seconds: delay }) : t(user ? "oauth.link" : "login.createAccount")}
+      </Button>
+      {!user && <Link className="button-secondary" href={"/login?next=" + encodeURIComponent(resume)}>{t("oauth.existing")}</Link>}
+    </form>
+  </OAuthTransition>;
+}

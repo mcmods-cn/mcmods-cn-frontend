@@ -3,7 +3,7 @@ import { pluginLoaders } from "./simple-project-facets.mts";
 
 // Every route includes the header and its signed-in menu. Keep the projection
 // server-side so the browser never imports the source dictionary to filter it.
-const shell = "common nav site user.title user.settings user.fileManager user.accountSections user.economyAndProgression favorites.title skins.playerProfiles";
+const shell = "common nav site footer user.title user.settings user.fileManager user.accountSections user.economyAndProgression favorites.title skins.playerProfiles";
 const shared = "browse editorFlow interaction social apiErrors contentLanguage antiAbuse reviewStatuses";
 const pickers = "minecraftLanguagePicker minecraftVersionPicker timezonePicker admin.minecraftVersions.types";
 const catalog = "catalogSort mods modpacks largeProjects projectSubmission servers skins blueprints creators globalCatalog communityPosts home";
@@ -17,18 +17,18 @@ export const messageBundles = {
     "home browse.searchHint browse.loginToSubmit largeProjects.create.mod communityPosts.categories.tutorial mods.card.updated mods.card.siteDownloads mods.card.favorites servers.online servers.offline servers.tags servers.players servers.modded servers.noSummary interaction.copyAddress interaction.copied",
     ...pluginLoaders.map(loader => "largeProjects.options." + loader),
   ].join(" "),
-  login: "login apiErrors antiAbuse.challengeDescription contentLanguage minecraftLanguagePicker timezonePicker",
+  login: "login oauth apiErrors antiAbuse.challengeDescription contentLanguage.selectPrimary minecraftLanguagePicker timezonePicker",
   logs: "logShare apiErrors uploadBatch interaction.continueSearch interaction.matches interaction.deleted interaction.copied",
   tools: "tools apiErrors social.undo interaction.proxy interaction.longDiagram",
   messages: shared + " messages user mods projectSubmission minecraftVersionPicker.title",
-  accounts: [shared, pickers, "user commentWatches favorites login skins drafts projectFollows reports mods resourceEditor catalogEditor admin.saving admin.community"].join(" "),
+  accounts: [shared, pickers, "oauth oauthBind user commentWatches favorites login skins drafts projectFollows reports mods resourceEditor catalogEditor admin.saving admin.community"].join(" "),
   browse: [shared, catalog, pickers, recipeLabels, resourcePicker, "favorites"].join(" "),
   affairs: [shared, reading, recipeLabels, "siteAffairs communityPosts mods.card.details mods.comments mods.detail mods.pagination globalCatalog blueprints"].join(" "),
   recipes: [shared, reading, recipeLabels, pickers, "globalCatalog catalogSort mods.card.details mods.comments mods.pagination mods.detail communityPosts blueprints modContent"].join(" "),
   article: [shared, reading, recipeLabels, resourcePicker, pickers, "communityPosts creators globalCatalog catalogSort largeProjects.types servers.title mods.card.details mods.applications mods.submission.relationshipPicker mods.submission.actions mods.comments mods.pagination mods.detail blueprints modContent changelog"].join(" "),
   detail: [shared, catalog, reading, pickers, recipeLabels, resourcePicker, "modContent drafts resourceEditor projectAutomation changelog importReceipt modImportHistory admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody"].join(" "),
   editor: [shared, catalog, pickers, editing, "markdown stickers tools preview reviewLock uploadBatch contentTranslation contentHistory user"].join(" "),
-  admin: [shared, pickers, "admin adminUI siteAffairs permissions commentModeration creators servers mods catalogSort user.pending login.password",
+  admin: [shared, pickers, "admin adminUI oauth.providers siteAffairs permissions commentModeration creators servers mods catalogSort user.pending login.password",
     "communityPosts.resourceKinds user.showcaseTypes.tag login.showPassword login.hidePassword",
     "resourceEditor catalogEditor globalCatalog contentTranslation uploadBatch projectSubmission.invalidImportQuery",
     "markdown tools stickers blueprints"].join(" "),

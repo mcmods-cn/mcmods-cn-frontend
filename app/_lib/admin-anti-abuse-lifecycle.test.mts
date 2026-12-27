@@ -36,6 +36,7 @@ async function harness(canWrite = true) {
   const source = (await readFile(new URL("../_components/admin-anti-abuse-panel.tsx", import.meta.url), "utf8"))
     .replace('from "./admin-navigation"', 'from "' + moduleURL("export const useAdminDirty=()=>{},useAdminFormDraft=()=>({onReset(){}});") + '"')
     .replace('from "./ui/icon-button"', `from ${JSON.stringify(moduleURL("export const IconButton='button';"))}`)
+    .replace('from "./ui/password-input"', `from ${JSON.stringify(moduleURL("export const SecretField='input';"))}`)
     .replace('from "react"', `from ${JSON.stringify(hooks)}`)
     .replace('from "../_lib/api"', `from ${JSON.stringify(api)}`)
     .replace('from "../_lib/i18n-provider"', `from ${JSON.stringify(translator)}`)

@@ -1,5 +1,7 @@
 "use client";
 
+import { SecretField } from "./ui/password-input";
+
 import { IconButton } from "./ui/icon-button";
 
 import { useAdminDirty } from "./admin-navigation";
@@ -216,9 +218,9 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
       </section>
 
       <section className="surface rounded-lg p-4">
-        <h3 className="mb-4 font-bold">{t("admin.nats.connection")}</h3>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <label className="flex items-center gap-2 rounded-lg border border-[var(--line)] p-3 text-sm font-semibold">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-3">
+          <h3 className="font-semibold">{t("admin.nats.connection")}</h3>
+          <label className="flex items-center gap-2 text-sm font-semibold">
             <input
               checked={draft.enabled}
               type="checkbox"
@@ -226,48 +228,34 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
             />
             {t("admin.nats.enabled")}
           </label>
-          <label className="text-sm font-semibold xl:col-span-2">
+        </div>
+        <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-2">
+          <label className="text-sm font-semibold">
             {t("admin.nats.url")}
-            <input className="field mt-2" name="url" spellCheck={false} value={draft.url} placeholder="nats://127.0.0.1:4222" onChange={(event) => setDraft({ ...draft, url: event.target.value })} />
+            <input className="field" name="url" spellCheck={false} value={draft.url} placeholder="nats://127.0.0.1:4222" onChange={(event) => setDraft({ ...draft, url: event.target.value })} />
           </label>
           <label className="text-sm font-semibold">
             {t("admin.nats.subjectPrefix")}
-            <input className="field mt-2" name="subjectPrefix" spellCheck={false} value={draft.subjectPrefix} placeholder="mcmods" onChange={(event) => setDraft({ ...draft, subjectPrefix: event.target.value })} />
+            <input className="field" name="subjectPrefix" spellCheck={false} value={draft.subjectPrefix} placeholder="mcmods" onChange={(event) => setDraft({ ...draft, subjectPrefix: event.target.value })} />
           </label>
           <label className="text-sm font-semibold">
             {t("admin.nats.username")}
-            <input className="field mt-2" name="username" spellCheck={false} value={draft.username} autoComplete="off" onChange={(event) => setDraft({ ...draft, username: event.target.value })} />
+            <input className="field" name="username" spellCheck={false} value={draft.username} autoComplete="off" onChange={(event) => setDraft({ ...draft, username: event.target.value })} />
           </label>
-          <div className="text-sm font-semibold">
-            {t("admin.nats.password")}
-            <input
-              className="field mt-2"
-              aria-label={t("admin.nats.password")}
-              value={draft.password ?? ""}
-              autoComplete="new-password"
-              disabled={draft.clearPassword}
-              placeholder={draft.clearPassword ? t("admin.nats.secretWillClear") : draft.hasPassword ? t("admin.nats.secretSaved") : ""}
-              type="password"
-              onChange={(event) => setDraft({ ...draft, password: event.target.value, clearPassword: false })}
-            />
-            <label className="mt-2 flex items-center gap-2 text-xs font-normal text-[var(--muted)]">
+          <SecretField label={t("admin.nats.password")} name="password" value={draft.password ?? ""}
+            disabled={draft.clearPassword} placeholder={draft.clearPassword ? t("admin.nats.secretWillClear") : draft.hasPassword ? t("admin.nats.secretSaved") : ""}
+            onChange={event => setDraft({ ...draft, password: event.target.value, clearPassword: false })} />
+          <div className="col-span-full">
+            <SecretField label={t("admin.nats.token")} name="token" value={draft.token ?? ""} autoComplete="off"
+              disabled={draft.clearToken} placeholder={draft.clearToken ? t("admin.nats.secretWillClear") : draft.hasToken ? t("admin.nats.secretSaved") : t("admin.nats.tokenHint")}
+              onChange={event => setDraft({ ...draft, token: event.target.value, clearToken: false })} />
+          </div>
+          <div className="col-span-full flex flex-wrap items-center gap-x-6 gap-y-2">
+            <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
               <input checked={draft.clearPassword ?? false} type="checkbox" onChange={(event) => setDraft({ ...draft, password: "", clearPassword: event.target.checked })} />
               {t("admin.nats.clearPassword")}
             </label>
-          </div>
-          <div className="text-sm font-semibold">
-            {t("admin.nats.token")}
-            <input
-              className="field mt-2"
-              aria-label={t("admin.nats.token")}
-              value={draft.token ?? ""}
-              autoComplete="off"
-              disabled={draft.clearToken}
-              placeholder={draft.clearToken ? t("admin.nats.secretWillClear") : draft.hasToken ? t("admin.nats.secretSaved") : t("admin.nats.tokenHint")}
-              type="password"
-              onChange={(event) => setDraft({ ...draft, token: event.target.value, clearToken: false })}
-            />
-            <label className="mt-2 flex items-center gap-2 text-xs font-normal text-[var(--muted)]">
+            <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
               <input checked={draft.clearToken ?? false} type="checkbox" onChange={(event) => setDraft({ ...draft, token: "", clearToken: event.target.checked })} />
               {t("admin.nats.clearToken")}
             </label>
@@ -278,7 +266,7 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
       <section className="surface rounded-lg p-4">
         <h3 className="font-bold">{t("admin.nats.reliability")}</h3>
         <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.nats.reliabilityDescription")}</p>
-        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 items-end gap-4 md:grid-cols-2">
           <label className="flex items-center gap-2 rounded-lg border border-[var(--line)] p-3 text-sm font-semibold">
             <input checked={draft.realtime} type="checkbox" onChange={(event) => setDraft({ ...draft, realtime: event.target.checked })} />
             {t("admin.nats.realtime")}
@@ -293,17 +281,17 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
           </label>
           <label className="text-sm font-semibold">
             {t("admin.nats.jetStreamName")}
-            <input className="field mt-2" name="jetStream.stream" spellCheck={false} value={draft.jetStream.stream} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, stream: event.target.value } })} />
+            <input className="field" name="jetStream.stream" spellCheck={false} value={draft.jetStream.stream} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, stream: event.target.value } })} />
           </label>
           {extended && <>
             <label className="text-sm font-semibold">{t("admin.nats.replicas")}
-              <select className="field mt-2" name="jetStream.replicas" spellCheck={false} value={draft.jetStream.replicas} onChange={event => setDraft({ ...draft, jetStream: { ...draft.jetStream, replicas: Number(event.target.value) as 1 | 3 } })}>
+              <select className="field" name="jetStream.replicas" spellCheck={false} value={draft.jetStream.replicas} onChange={event => setDraft({ ...draft, jetStream: { ...draft.jetStream, replicas: Number(event.target.value) as 1 | 3 } })}>
                 <option value={1}>1</option><option value={3}>3</option>
               </select>
             </label>
             {(["maxAgeSeconds", "deadLetterMaxAgeSeconds", "deadLetterMaxBytes"] as const).map(key => (
               <label key={key} className="text-sm font-semibold">{t("admin.nats." + key)}
-                <input className="field mt-2" type="number" min={key === "deadLetterMaxBytes" ? 1 : 600}
+                <input className="field" type="number" min={key === "deadLetterMaxBytes" ? 1 : 600}
                   max={key === "deadLetterMaxBytes" ? Number.MAX_SAFE_INTEGER : 31536000} step={1} required
                   value={draft.jetStream[key] ?? ""} onChange={event => setDraft({ ...draft, jetStream: { ...draft.jetStream, [key]: Number(event.target.value) } })} />
               </label>
@@ -311,20 +299,20 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
           </>}
           {editableCapacity ? <label className="text-sm font-semibold">
             {t(extended ? "admin.nats.capacity" : "admin.nats.newStreamCapacity")}
-            <input className="field mt-2" type="number" min={1 / bytesPerMiB} step="any" required aria-invalid={invalidCapacity}
+            <input className="field" type="number" min={1 / bytesPerMiB} step="any" required aria-invalid={invalidCapacity}
               value={capacityEdit ?? configuredBytes / bytesPerMiB} onChange={event => setCapacityEdit(event.target.value)} />
           </label> : null}
           <label className="text-sm font-semibold">
             {t("admin.nats.maxDeliver")}
-            <input className="field mt-2" min={2} max={100} type="number" name="jetStream.maxDeliver" spellCheck={false} value={draft.jetStream.maxDeliver} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, maxDeliver: Number(event.target.value) } })} />
+            <input className="field" min={2} max={100} type="number" name="jetStream.maxDeliver" spellCheck={false} value={draft.jetStream.maxDeliver} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, maxDeliver: Number(event.target.value) } })} />
           </label>
           <label className="text-sm font-semibold">
             {t("admin.nats.ackWait")}
-            <input className="field mt-2" min={1} max={86400} type="number" name="jetStream.ackWaitSeconds" spellCheck={false} value={draft.jetStream.ackWaitSeconds} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, ackWaitSeconds: Number(event.target.value) } })} />
+            <input className="field" min={1} max={86400} type="number" name="jetStream.ackWaitSeconds" spellCheck={false} value={draft.jetStream.ackWaitSeconds} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, ackWaitSeconds: Number(event.target.value) } })} />
           </label>
           <label className="text-sm font-semibold">
             {t("admin.nats.publishTimeout")}
-            <input className="field mt-2" min={1} max={300} type="number" name="jetStream.publishTimeoutSeconds" spellCheck={false} value={draft.jetStream.publishTimeoutSeconds} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, publishTimeoutSeconds: Number(event.target.value) } })} />
+            <input className="field" min={1} max={300} type="number" name="jetStream.publishTimeoutSeconds" spellCheck={false} value={draft.jetStream.publishTimeoutSeconds} onChange={(event) => setDraft({ ...draft, jetStream: { ...draft.jetStream, publishTimeoutSeconds: Number(event.target.value) } })} />
           </label>
         </div>
       </section>
@@ -345,16 +333,18 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
           {draft.tasks.map((task, index) => (
             <details key={index} open={index === 0 || index >= initialConfig.tasks.length} className="min-w-0 rounded-lg border border-[var(--line)] p-3 text-sm">
               <summary className="font-semibold wrap-anywhere">{task.code || t("admin.nats.addTask")} · {task.enabled ? t("common.enabled") : t("common.disabled")}</summary>
-              <fieldset className="mt-3 grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label={task.code || t("admin.nats.addTask")}>
-              <label><input checked={task.enabled} type="checkbox" onChange={e => updateTask(index, { enabled: e.target.checked })} /> {t("common.enabled")}</label>
-              <label>{t("admin.nats.taskCode")}<input required className="field" name={"taskCode-" + index} spellCheck={false} value={task.code} placeholder="ai" onChange={e => updateTask(index, { code: e.target.value })} /></label>
+              <fieldset className="mt-3 grid min-w-0 grid-cols-1 items-end gap-4 md:grid-cols-2" aria-label={task.code || t("admin.nats.addTask")}>
+                <div className="col-span-full flex items-center justify-between gap-2 border-b border-[var(--line)] pb-2">
+                  <label><input checked={task.enabled} type="checkbox" onChange={e => updateTask(index, { enabled: e.target.checked })} /> {t("common.enabled")}</label>
+                  <IconButton icon="trash" label={t("common.delete") + " · " + task.code} onClick={() => {
+                    if (window.confirm(t("editorFlow.confirmDelete") + " " + task.code)) setDraft({ ...draft, tasks: draft.tasks.filter((_, taskIndex) => taskIndex !== index) });
+                  }} />
+                </div>
+              <label className="col-span-full">{t("admin.nats.taskCode")}<input required className="field" name={"taskCode-" + index} spellCheck={false} value={task.code} placeholder="ai" onChange={e => updateTask(index, { code: e.target.value })} /></label>
               <label>Subject<input className="field" name={"taskSubject-" + index} spellCheck={false} value={task.subject} placeholder="ai.tasks" onChange={e => updateTask(index, { subject: e.target.value })} /></label>
               <label>{t("admin.nats.queueGroup")}<input className="field" name={"taskQueueGroup-" + index} spellCheck={false} value={task.queueGroup} placeholder="mcmods-ai-workers" onChange={e => updateTask(index, { queueGroup: e.target.value })} /></label>
               <label>{t("admin.nats.maxConcurrent")}<input className="field" min={1} max={1000} type="number" name={"taskMaxConcurrent-" + index} spellCheck={false} value={task.maxConcurrent} onChange={e => updateTask(index, { maxConcurrent: Number(e.target.value) })} /></label>
               <label>{t("admin.nats.timeout")}<input className="field" min={1} max={86400} type="number" name={"taskTimeoutSeconds-" + index} spellCheck={false} value={task.timeoutSeconds} onChange={e => updateTask(index, { timeoutSeconds: Number(e.target.value) })} /></label>
-              <IconButton icon="trash" label={t("common.delete") + " · " + task.code} onClick={() => {
-                if (window.confirm(t("editorFlow.confirmDelete") + " " + task.code)) setDraft({ ...draft, tasks: draft.tasks.filter((_, taskIndex) => taskIndex !== index) });
-              }} />
               </fieldset>
             </details>
           ))}
