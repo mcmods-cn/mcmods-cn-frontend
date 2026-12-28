@@ -7,9 +7,13 @@ import { duration, plan } from "../app/_components/not-found-scene/motion.mjs";
 import { layout } from "../app/_components/not-found-scene/scene.mjs";
 import { loadLocaleDictionary, readMessage } from "../app/_lib/locale-dictionaries.mts";
 import { uiLocaleCodes } from "../app/_lib/ui-locale.mts";
+import { contrast } from "./contrast.mts";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 import { assertViewport, phone, tabReachable } from "./viewport.mts";
-import { backgroundAndOffscreen, batchCanvasIntersections, clientNavigate, homeAPI, verifyUnmount, watchSceneRequests } from "./scene-checks.mts";
+import {
+  backgroundAndOffscreen, batchCanvasIntersections, checkDirt, checkFocusRing, checkMotionCSS,
+  checkRounded, clientNavigate, homeAPI, verifyUnmount, watchSceneRequests,
+} from "./scene-checks.mts";
 
 const paths = ["/missing/nested/page", "/mods/does-not-exist-xyz/deep"];
 const canvas = 'main canvas[data-nf="stage"]';
@@ -235,6 +239,15 @@ async function checkLayout(page: Page, width: number) {
   assert.equal(snapshot.top, snapshot.header);
   assert(snapshot.targets.every(Boolean), JSON.stringify(snapshot));
   assert(snapshot.contrast >= 4.5, JSON.stringify(snapshot));
+  const controls = page.locator("main [data-nf-home], " + retry + ", " + pause);
+  assert.equal(await controls.count(), 3);
+  await checkRounded(controls);
+  for (const control of await controls.all()) {
+    const result = await contrast(control);
+    assert(result.ratio >= 4.5, JSON.stringify(result));
+  }
+  // The meadow is bottom-aligned, with a single grass fringe ending at 846 + 40.
+  await checkDirt(page.locator(canvas), L.h - L.fieldH * (900 - 886) / 900);
   if (L.tall) assert(snapshot.bottom < L.feet-42 && snapshot.tools < L.title, JSON.stringify(snapshot));
 }
 
@@ -249,6 +262,7 @@ test("Both palettes across six viewports, eight locales and reduced motion", { t
       assert.equal(await page.locator("main h1").innerText(), readMessage(dict, "common.pageMissing"));
       assert.equal(await page.locator(pause).getAttribute("aria-label"), readMessage(dict, "missingScene.resume"));
       assert.equal(await page.locator(retry).innerText(), readMessage(dict, "missingScene.replay"));
+      if (locale === "zh-CN") await checkMotionCSS(page);
       const full = locale === "zh-CN" || locale === "en-US";
       const sizes = full ? [[1440,900],[1280,720],[1024,768],[390,844],[320,568],[852,393]] : [[1440,900],[320,568]];
       for (const [width,height] of sizes) {
@@ -269,6 +283,17 @@ test("Both palettes across six viewports, eight locales and reduced motion", { t
           }
         }
       }
+      if (locale === "zh-CN") {
+        await page.emulateMedia({ forcedColors: "active" });
+        assert(await page.locator(".mnf-code").isVisible());
+        assert(await page.locator(canvas).isHidden());
+        for (const selector of [pause, "main [data-nf-home]", retry]) {
+          const control = page.locator(selector);
+          await tabReachable(control);
+          await checkFocusRing(control);
+          assert.equal(await control.evaluate(el => getComputedStyle(el).borderWidth), "1px");
+        }
+      }
     } finally { await close(); }
   }
 });
@@ -287,15 +312,16 @@ test("Pause, single replay, resume, question and 3500 ms reversible shared theme
     const again = page.locator(retry);
     const theme = page.locator("header button[aria-pressed]:visible");
     await tabReachable(button);
+    await checkFocusRing(button);
     await page.keyboard.press("Space");
     const frozen = await pose(page);
     assert.equal(frozen.active,false);
     assert.deepEqual(await step(1024), frozen);
     assert.equal(await button.getAttribute("aria-label"),"继续动画");
     await page.keyboard.press("Tab");
-    assert(await page.locator("main [data-nf-home]").evaluate(el => el === document.activeElement));
+    await checkFocusRing(page.locator("main [data-nf-home]"));
     await page.keyboard.press("Tab");
-    assert(await again.evaluate(el => el === document.activeElement && getComputedStyle(el).outlineWidth === "2px"));
+    await checkFocusRing(again);
     await page.keyboard.press("Enter");
     const pouring = await step(1024);
     assert(pouring.active && pouring.time < 1030);

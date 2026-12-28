@@ -74,7 +74,7 @@ export function useLoginScene(passwordVisible: boolean) {
     scene: <>
       <canvas data-mc-scene aria-hidden="true" />
       <IconButton icon={paused ? "play" : "pause"} label={t(paused ? "login.resumeScene" : "login.pauseScene")}
-        className="mc-pause absolute bg-[var(--panel)] motion-reduce:hidden"
+        className="mc-pause absolute motion-reduce:hidden"
         onClick={() => setPaused(value => !value)} />
     </>,
   };

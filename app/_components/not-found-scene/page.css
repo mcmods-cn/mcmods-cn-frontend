@@ -5,9 +5,6 @@
     --mnf-headline: clamp(1.5rem, 4vw, 3.25rem);
     --mnf-blurb: 1rem;
     --mnf-btnH: 48px;
-    --mnf-shadow: #20435631;
-    --mnf-step: 5px;
-    --mnf-pixel:polygon(0 calc(2 * var(--mnf-step)),var(--mnf-step) calc(2 * var(--mnf-step)),var(--mnf-step) var(--mnf-step),calc(2 * var(--mnf-step)) var(--mnf-step),calc(2 * var(--mnf-step)) 0,calc(100% - 2 * var(--mnf-step)) 0,calc(100% - 2 * var(--mnf-step)) var(--mnf-step),calc(100% - var(--mnf-step)) var(--mnf-step),calc(100% - var(--mnf-step)) calc(2 * var(--mnf-step)),100% calc(2 * var(--mnf-step)),100% calc(100% - 2 * var(--mnf-step)),calc(100% - var(--mnf-step)) calc(100% - 2 * var(--mnf-step)),calc(100% - var(--mnf-step)) calc(100% - var(--mnf-step)),calc(100% - 2 * var(--mnf-step)) calc(100% - var(--mnf-step)),calc(100% - 2 * var(--mnf-step)) 100%,calc(2 * var(--mnf-step)) 100%,calc(2 * var(--mnf-step)) calc(100% - var(--mnf-step)),var(--mnf-step) calc(100% - var(--mnf-step)),var(--mnf-step) calc(100% - 2 * var(--mnf-step)),0 calc(100% - 2 * var(--mnf-step)));
     position: relative;
     isolation: isolate;
     width: 100%;
@@ -20,7 +17,6 @@
   .mcmods-not-found[data-nf-night=true] {
     background: #101839;
     color: #fffaff;
-    --mnf-shadow: #0b10274d;
   }
   .mcmods-not-found [data-nf=stage] {
     position: absolute;
@@ -38,28 +34,11 @@
     z-index: 1;
   }
   .mcmods-not-found .mnf-tools button {
-    display: grid;
-    place-items: center;
-    width: max(44px, calc(1.1 * var(--mnf-headerH)));
-    aspect-ratio: 1;
-    position: relative;
-    --mnf-step: 4px;
-    color: var(--foreground);
-    cursor: pointer;
-    filter: drop-shadow(0 2px 0 var(--mnf-shadow));
-  }
-  .mcmods-not-found .mnf-tools button::before {
-    content: "";
-    position: absolute;
-    inset: 0;
+    --target: max(44px, calc(1.1 * var(--mnf-headerH)));
     background: var(--panel);
-    clip-path: var(--mnf-pixel);
-    box-shadow: inset 0 -3px var(--line);
-    z-index: -1;
+    border-color: var(--line);
+    color: var(--foreground);
   }
-  .mcmods-not-found .mnf-tools button:hover::before { background: var(--foreground); }
-  .mcmods-not-found .mnf-tools button:hover { color: var(--panel); }
-  .mcmods-not-found .mnf-tools svg { height: 49%; width: 49%; fill: currentColor; }
 
   .mcmods-not-found .mnf-copy {
     position: absolute;
@@ -90,64 +69,14 @@
     margin-top: calc(.72 * var(--mnf-btnH));
   }
   .mcmods-not-found .mnf-action {
-    position: relative;
-    display: flex;
-    justify-content: center;
-    align-items: stretch;
     min-height: var(--mnf-btnH);
     width: min(45%, calc(3.16 * var(--mnf-btnH)));
-    padding: max(2px, calc(.041 * var(--mnf-btnH)));
+    padding: .25em .45em;
     font-size: max(.875rem, calc(.35 * var(--mnf-btnH)));
     line-height: 1.22;
-    font-weight: 750;
-    --mnf-step: max(3px, calc(.078 * var(--mnf-btnH)));
-    --mnf-face: var(--panel);
-    --mnf-low: var(--line);
-    color: var(--foreground);
-    cursor: pointer;
-    filter: drop-shadow(0 4px 0 var(--mnf-shadow));
-    transition: transform var(--micro) var(--ease-ui);
   }
-  .mcmods-not-found .mnf-action::before {
-    content: "";
-    position: absolute;
-    clip-path: var(--mnf-pixel);
-    inset: 0;
-    background: #31495e;
-  }
-  .mcmods-not-found .mnf-surface {
-    display: flex;
-    width: 100%;
-    align-items: center;
-    justify-content: center;
-    gap: .45em;
-    clip-path: var(--mnf-pixel);
-    background: var(--mnf-face);
-    box-shadow: inset 0 calc(-.083 * var(--mnf-btnH)) var(--mnf-low), inset 0 calc(.05 * var(--mnf-btnH)) #ffffff2e;
-    padding: .15em .35em .33em;
-  }
-  .mcmods-not-found .mnf-action svg { width: 1.09em; height: 1.09em; fill: currentColor; flex: none; }
-  .mcmods-not-found .mnf-action:hover { --mnf-face: var(--panel-subtle); }
-  .mcmods-not-found .mnf-home {
-    --mnf-face: #087841;
-    --mnf-low: #034d32;
-    color: #fff;
-  }
-  .mcmods-not-found .mnf-home::before { background: #10452f; }
-  .mcmods-not-found .mnf-home:hover { --mnf-face: #075d34; }
-  .mcmods-not-found[data-nf-night=true] [data-nf=retry]::before { background: #a8b8df; }
-  .mcmods-not-found[data-nf-night=true] [data-nf=retry] {
-    --mnf-face: #282a52;
-    --mnf-low: #141733;
-    color: #fff;
-  }
-  .mcmods-not-found[data-nf-night=true] [data-nf=retry]:hover { --mnf-face: #3e426d; }
-  .mcmods-not-found[data-nf-night=true] .mnf-tools button:not(:hover)::before {
-    background: #282a52;
-    box-shadow: inset 0 -3px #141733;
-  }
-  .mcmods-not-found[data-nf-night=true] .mnf-tools button:not(:hover) { color: #fff; }
-  .mcmods-not-found .mnf-action:active { transform: scale(.98); }
+  .mcmods-not-found .mnf-home { border-color: var(--accent-strong); }
+  .mcmods-not-found .mnf-action svg { width: 1.09em; height: 1.09em; flex: none; }
   .mcmods-not-found[data-nf-tall=true] { min-height: 620px; }
   .mcmods-not-found[data-nf-tall=true] .mnf-copy,
   .mcmods-not-found:not([data-nf-ready]) .mnf-copy { width: min(94%, 38rem); }

@@ -1,6 +1,76 @@
 import assert from "node:assert/strict";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import type { APIHandler } from "./fixture.mts";
+
+// Read the entire strip, including pixels behind the form and below the fold.
+// The backing scale can be lower than devicePixelRatio on a tall canvas.
+export async function checkDirt(canvas: Locator, top: number) {
+  const sample = await canvas.evaluate((node, top) => {
+    const c = node as HTMLCanvasElement;
+    const y = Math.ceil(top * c.height / c.clientHeight);
+    if (y >= c.height) throw Error("No underground pixels to sample");
+    const { data } = c.getContext("2d")!.getImageData(0, y, c.width, c.height - y);
+    let green = 0, minRed = 255, maxRed = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1];
+      // Catches both the green day fringe and cyan night fringe, even when b > g.
+      if (g > r + 12) green++;
+      minRed = Math.min(minRed, r);
+      maxRed = Math.max(maxRed, r);
+    }
+    return { y, pixels: data.length / 4, green, minRed, maxRed, night: c.dataset.night };
+  }, top);
+  assert.equal(sample.green, 0, JSON.stringify(sample));
+  assert(sample.minRed > 0 && sample.maxRed - sample.minRed > 10, JSON.stringify(sample));
+}
+
+export async function checkRounded(elements: Locator, radius = 8) {
+  const styles = await elements.evaluateAll(nodes => nodes.map(node => {
+    const style = getComputedStyle(node);
+    return {
+      clip: [style.clipPath, getComputedStyle(node, "::before").clipPath, getComputedStyle(node, "::after").clipPath],
+      radius: style.borderRadius, shadow: style.boxShadow, filter: style.filter, border: style.borderWidth,
+    };
+  }));
+  assert(styles.length, String(elements));
+  for (const style of styles) {
+    assert.deepEqual(style.clip, ["none", "none", "none"], String(elements));
+    assert.equal(style.radius, radius + "px", String(elements));
+    assert.equal(style.filter, "none");
+    if (radius === 16) {
+      assert.equal(style.border, "1px");
+      assert.notEqual(style.shadow, "none");
+    } else assert.equal(style.shadow, "none");
+  }
+}
+
+export async function checkFocusRing(control: Locator) {
+  assert.deepEqual(await control.evaluate(el => {
+    const s = getComputedStyle(el);
+    return [el.matches(":focus-visible"), s.forcedColorAdjust, s.outlineStyle, s.outlineWidth, s.outlineOffset, s.boxShadow];
+  }), [true, "auto", "solid", "2px", "2px", "none"]);
+}
+
+export async function checkMotionCSS(page: Page) {
+  const violations = await page.evaluate(() => {
+    const failures: string[] = [];
+    function inspect(rules: CSSRuleList) {
+      for (const rule of rules) {
+        if (rule instanceof CSSStyleRule && rule.style.transitionProperty &&
+            !rule.style.transitionProperty.split(",").every(p => ["none", "opacity", "transform"].includes(p.trim()))) {
+          failures.push(rule.selectorText + " " + rule.style.transitionProperty);
+        }
+        if (rule instanceof CSSKeyframeRule && [...rule.style].some(p => !["opacity", "transform"].includes(p))) {
+          failures.push(rule.cssText);
+        }
+        if (rule instanceof CSSGroupingRule || rule instanceof CSSKeyframesRule || rule instanceof CSSStyleRule) inspect(rule.cssRules);
+      }
+    }
+    for (const sheet of document.styleSheets) inspect(sheet.cssRules);
+    return failures;
+  });
+  assert.deepEqual(violations, []);
+}
 
 export const homeAPI: APIHandler = ({ path }) => {
   if (["/api/v1/mods", "/api/v1/modpacks", "/api/v1/content-projects/plugin",

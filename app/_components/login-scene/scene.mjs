@@ -1,5 +1,5 @@
 import { drawActors } from './actors.mjs';
-import { drawTerrain } from './terrain.mjs';
+import { drawTerrain, drawSubsoil } from './terrain.mjs';
 import { drawOak } from './oak.mjs';
 import { paintSky, paintReflection, nightLights, pixelsGlow, skyRamp, duskAmount } from './sky.mjs';
 import { speech } from './conversation.mjs';
@@ -32,23 +32,23 @@ function sceneLayout(w,h){
     cardY:small?height*.95:Math.max(24, .5*h-Math.max(275,315*u))};
 }
 function createWorld(makeCanvas){
-  const lands=[false,true].map(n=>{
-    const a=makeCanvas(1600,900);drawTerrain(a.getContext('2d'),n);return a;
-  });
-  const oaks=[false,true].map(n=>{
-    const a=makeCanvas(330,900);drawOak(a.getContext('2d'),n);return a;
-  });
-  // A third terrain palette for the last rays of light, including the oak.
-  const sunset=[];
-  for(const layer of [lands,oaks]){
-    const pic=makeCanvas(layer[0].width,900),p=pic.getContext('2d');
-    p.drawImage(layer[0],0,0);p.globalAlpha=.38;p.drawImage(layer[1],0,0);p.globalAlpha=1;
+  function palette(width,height,paint,top=0){
+    const [day,night]=[false,true].map(n=>{
+      const pic=makeCanvas(width,height);paint(pic.getContext('2d'),n);return pic;
+    });
+    const sunset=makeCanvas(width,height),p=sunset.getContext('2d');
+    p.drawImage(day,0,0);p.globalAlpha=.38;p.drawImage(night,0,0);p.globalAlpha=1;
     p.globalCompositeOperation='source-atop';
-    const warm=p.createLinearGradient(0,250,0,900);
+    // Use world coordinates so the subsoil inherits the last dusk tint.
+    const warm=p.createLinearGradient(0,250-top,0,900-top);
     warm.addColorStop(0,'#f5883820');warm.addColorStop(.38,'#aa4b494a');warm.addColorStop(.62,'#a4483c39');
     warm.addColorStop(.79,'#f9a1383b');warm.addColorStop(1,'#6b2e2533');
-    p.fillStyle=warm;p.fillRect(0,0,pic.width,900);sunset.push(pic);
+    p.fillStyle=warm;p.fillRect(0,0,width,height);
+    return [day,night,sunset];
   }
+  const lands=palette(1600,900,drawTerrain);
+  const subsoil=palette(1600,320,drawSubsoil,900);
+  const oaks=palette(330,900,drawOak);
   let cast,cache='';
   function draw(canvas,L,pose,night,ms,quality=1){
     const {w,h,height,small,x,y,s}=L;
@@ -56,23 +56,19 @@ function createWorld(makeCanvas){
     c.save();c.scale(canvas.width/w,canvas.height/h);
     paintSky(c,w,height,night,ms,small,L.copy);
     c.imageSmoothingEnabled=false;
-    function fillWorld(pic){
-      c.drawImage(pic,0,0,1600,900,0,0,w,height);
-      // Phone layout continues the cutaway earth underneath the form.
-      if(h>height){
-        const tile=Math.max(14,Math.ceil(50*height/900));
-        for(let row=Math.floor(height);row<h;row+=tile)c.drawImage(pic,0,858,1600,42,0,row,w,tile);
-      }
-    }
     const glow=duskAmount(night),blue=skyRamp(.35,.79,night);
-    const layer=(items,mid,paint)=>{
-      if(blue<1)paint(items[0]);
-      if(blue>0){c.globalAlpha=blue;paint(items[1]);c.globalAlpha=1}
-      if(glow>0){c.globalAlpha=glow;paint(mid);c.globalAlpha=1}
+    const layer=([day,moon,sunset],paint)=>{
+      if(blue<1)paint(day);
+      if(blue>0){c.globalAlpha=blue;paint(moon);c.globalAlpha=1}
+      if(glow>0){c.globalAlpha=glow;paint(sunset);c.globalAlpha=1}
     };
-    layer(lands,sunset[0],fillWorld);
+    layer(lands,pic=>c.drawImage(pic,0,0,w,height));
+    if(h>height)layer(subsoil,pic=>{
+      const tile=Math.round(pic.height*height/900);
+      for(let row=Math.floor(height);row<h;row+=tile)c.drawImage(pic,0,row,w,tile);
+    });
     paintReflection(c,w,height,night,ms,small);
-    layer(oaks,sunset[1],pic=>{
+    layer(oaks,pic=>{
       const end=L.oakEnd;
       // Keep the square leaf planes together, stretching only the trunk
       // between the leaves and the ground on tall screens.

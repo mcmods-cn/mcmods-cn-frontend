@@ -9,7 +9,10 @@ import type { Page } from "playwright";
 import { loadLocaleDictionary, readMessage } from "../app/_lib/locale-dictionaries.mts";
 import { oauthProviders } from "../app/_lib/oauth-navigation.mts";
 import { uiLocaleCodes } from "../app/_lib/ui-locale.mts";
-import { batchCanvasIntersections, clientNavigate, homeAPI, verifyUnmount, watchSceneRequests } from "./scene-checks.mts";
+import {
+  batchCanvasIntersections, checkDirt, checkFocusRing, checkMotionCSS, checkRounded,
+  clientNavigate, homeAPI, verifyUnmount, watchSceneRequests,
+} from "./scene-checks.mts";
 import { contrast } from "./contrast.mts";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 import { assertViewport, phone, tabReachable } from "./viewport.mts";
@@ -138,33 +141,22 @@ async function checkLayout(page: Page, width: number, register = false) {
   assert.equal(await page.locator("main canvas").count(), 1);
   assert.equal(await page.locator("main img, main image, main header").count(), 0);
   assert.equal(await page.locator("main .oauth-trigger").count(), oauthProviders.length);
+  await checkRounded(page.locator("[data-mc-panel]"), 16);
+  await checkRounded(page.locator("main button[type=submit], .mc-pause, main .button-secondary, main .choice-tabs button"));
+  await checkRounded(page.locator("main .oauth-trigger"), 12);
   if (register) assert.ok(result.height > 640);
   else if (!stacked) assert.ok(result.height + 8 < page.viewportSize()!.height);
-  for (const item of await page.locator("main section :is(label, input, [role=tab], button[type=submit], .text-xs):visible").all()) {
+  for (const item of await page.locator("main :is(label, input, [role=tab], button[type=submit], .button-secondary, .mc-pause, .text-xs):visible").all()) {
     const value = await contrast(item);
     assert.ok(value.ratio >= 4.5, JSON.stringify(value));
   }
 }
 
-async function checkMotionCSS(page: Page) {
-  const violations = await page.evaluate(() => {
-    const failures: string[] = [];
-    function inspect(rules: CSSRuleList) {
-      for (const rule of rules) {
-        if (rule instanceof CSSStyleRule && rule.style.transitionProperty &&
-            !rule.style.transitionProperty.split(",").every(p => ["none", "opacity", "transform"].includes(p.trim()))) {
-          failures.push(rule.selectorText + " " + rule.style.transitionProperty);
-        }
-        if (rule instanceof CSSKeyframeRule && [...rule.style].some(p => !["opacity", "transform"].includes(p))) {
-          failures.push(rule.cssText);
-        }
-        if (rule instanceof CSSGroupingRule || rule instanceof CSSKeyframesRule) inspect(rule.cssRules);
-      }
-    }
-    for (const sheet of document.styleSheets) inspect(sheet.cssRules);
-    return failures;
-  });
-  assert.deepEqual(violations, []);
+async function checkSubsoil(page: Page) {
+  const viewport = page.viewportSize()!;
+  const header = await page.locator(".site-header").evaluate(el => el.getBoundingClientRect().height);
+  const { height } = sceneLayout(viewport.width, viewport.height - header);
+  await checkDirt(page.locator(scene), height + 8);
 }
 
 const sizes = [[1024, 768], [320, 568], [852, 393], [1920, 1080], [1440, 900], [1280, 800], [1280, 720], [768, 1024], [390, 844]];
@@ -185,6 +177,7 @@ for (const [width, height] of sizes) for (const locale of ["zh-CN", "en-US"]) {
         await settle(page, `[data-scene-mood=idle][data-active=false][data-night="${Number(dark)}"]`);
         assert.equal(await page.locator("html").evaluate(el => el.classList.contains("dark")), dark);
         await checkLayout(page, width);
+        if (width === 390) await checkSubsoil(page);
         if (cn && (width === 1440 || width === 390 || (!dark && width === 1280 && height === 720))) {
           await page.emulateMedia({ reducedMotion:"no-preference" });
           await settle(page, "[data-active=true]");
@@ -200,6 +193,13 @@ for (const [width, height] of sizes) for (const locale of ["zh-CN", "en-US"]) {
       await page.locator('input[autocomplete="new-password"]').waitFor();
       await checkLayout(page, width, true);
       if (cn && width === 1440) await capture(page, "login-day-register-1440");
+      if (cn && [1440, 768, 390].includes(width)) {
+        await checkSubsoil(page);
+        await page.emulateMedia({ colorScheme: "dark" });
+        await settle(page, '[data-night="1"]');
+        await checkLayout(page, width, true);
+        await checkSubsoil(page);
+      }
       if (touch) {
         await page.locator(reveal).tap();
         await settle(page, '[data-scene-mood=shy][data-privacy="1"][data-eyes-closed=true]');
@@ -374,10 +374,7 @@ test("Pause, tab visibility, intersection, forced colors, keyboard and reduced-m
     await tabReachable(pause);
     await page.waitForFunction(() => getComputedStyle(document.activeElement!).opacity === "1");
     await page.emulateMedia({ forcedColors: "active" });
-    assert.deepEqual(await pause.evaluate(el => {
-      const style = getComputedStyle(el);
-      return [style.forcedColorAdjust, style.outlineStyle, style.outlineWidth, style.outlineOffset];
-    }), ["auto", "solid", "2px", "2px"]);
+    await checkFocusRing(pause);
     await page.emulateMedia({ forcedColors: "none" });
     await page.keyboard.press("Space");
     await frozen(page);
@@ -385,6 +382,13 @@ test("Pause, tab visibility, intersection, forced colors, keyboard and reduced-m
     await page.keyboard.press("Tab");
     assert(await page.locator("#auth-code").evaluate(el => el === document.activeElement));
     assert.equal((await pose(page)).lean, 1);
+    for (const selector of [".button-secondary", "button[type=submit]", ".oauth-trigger"]) {
+      await page.keyboard.press("Tab");
+      await checkFocusRing(page.locator("main " + selector).first());
+    }
+    const mode = page.locator("main .choice-tabs [aria-selected=true]").first();
+    await tabReachable(mode);
+    await checkFocusRing(mode);
     await page.getByRole("button", { name: "Resume scene animation" }).click();
     const resumed = await settle(page, "[data-active=true]");
     await page.waitForFunction(c => Number(document.querySelector<HTMLElement>("main canvas")!.dataset.cloudClock) > c, resumed.clock);
@@ -722,6 +726,11 @@ test("Idle chat, storage denial, focus, multi-secret OR logic, interruptions and
     assert.equal((await step(64)).mood, "idle");
     await step(1712);
     await capture(page, "login-day-sunset-1440");
+    await page.getByRole("tablist").first().getByRole("tab").last().click();
+    await page.locator('input[autocomplete="new-password"]').waitFor();
+    const dusk = await step(64);
+    assert(dusk.night > .38 && dusk.night < .43);
+    await checkSubsoil(page);
   } finally { await close(); }
 });
 

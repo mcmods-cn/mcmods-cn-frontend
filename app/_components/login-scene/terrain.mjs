@@ -1,11 +1,6 @@
-// The silhouettes, foliage, block texture and cottage placement share one seed.
-// No sky is painted. Cache one canvas per palette and composite over the sky.
-function drawTerrain(ctx, night = false) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, 1600, 900);
-  ctx.clip();
-  let seed = 171245;
+const px = Math.round;
+
+function terrainBrush(ctx, night, seed) {
   function rand() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
@@ -13,11 +8,44 @@ function drawTerrain(ctx, night = false) {
   const select = (sun, moon) => night ? moon : sun;
   const colors = (a,b) => select(a,b).split(' ').map(h => '#'+h);
   const pick = a => a[Math.floor(rand()*a.length)];
-  const px = Math.round;
   function rect(x,y,w,h,c) {
     ctx.fillStyle = c;
     ctx.fillRect(px(x),px(y),px(x+w)-px(x),px(y+h)-px(y));
   }
+  const earth=colors('754f39 865c40 906141 815337 a1704b 966546 865638 775037 674633 947668','2b263c 373044 413349 362d42 4d3b53 43324b 352b41 30273b 282437 483c51');
+  function dirtCell(x,y,k,palette=earth) {
+    rect(x,y,k,k,pick(palette));
+    if(rand()>.72)rect(x,y+k*.5,k*.5,k*.5,select('#512d241f','#11082d22'));
+  }
+  function blockEdge(x,y,w,h,variant) {
+    rect(x,y,w,h,variant?'#09123412':'#f8a97a04');
+    rect(x,y,2,h,'#10152121');
+  }
+  return { rand, select, colors, pick, rect, earth, dirtCell, blockEdge };
+}
+
+// Two rows of 16×16 dirt blocks. Continue the shade at the foot of the
+// grass blocks, with an independent seed so the surface never changes.
+function drawSubsoil(ctx, night = false) {
+  const { rect, dirtCell, blockEdge } = terrainBrush(ctx, night, 90431);
+  for(let y=0;y<ctx.canvas.height;y+=160) {
+    for(let x=0;x<ctx.canvas.width;x+=160) {
+      for(let i=0;i<16;i++) for(let j=0;j<16;j++) dirtCell(x+i*10,y+j*10,10);
+      rect(x,y,160,160,night?'#13122f3f':'#2c1e1a37');
+      blockEdge(x,y,160,160,(x/160)%3===1);
+    }
+    rect(0,y,ctx.canvas.width,2,'#10152121');
+  }
+}
+
+// The silhouettes, foliage, block texture and cottage placement share one seed.
+// No sky is painted. Cache one canvas per palette and composite over the sky.
+function drawTerrain(ctx, night = false) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, 1600, 900);
+  ctx.clip();
+  const { rand, select, colors, pick, rect, earth, dirtCell, blockEdge } = terrainBrush(ctx, night, 171245);
   function grad(top, bottom, stops) {
     const g = ctx.createLinearGradient(0,top,0,bottom);
     stops.forEach((c,i) => g.addColorStop(i/(stops.length-1),c));
@@ -137,7 +165,6 @@ function drawTerrain(ctx, night = false) {
   const turf=colors(
     '5c9235 6b9e39 77ae3d 83b33e 77ad3a 8bb940 83b73e 90c847 95c746 a3d75a',
     '183e48 16454b 1d5153 1e5a5d 23555a 235d60 266164 2b696b 2e726d 3a827a');
-  const earth=colors('754f39 865c40 906141 815337 a1704b 966546 865638 775037 674633 947668','2b263c 373044 413349 362d42 4d3b53 43324b 352b41 30273b 282437 483c51');
   const fringe=colors('639633 649a38 689c32 73aa3a 538530 5a902b','17404a 20464c 19464b 245253 123a43 183e4b');
   function topsoil(x,y,w,h,cols,rows,variant){
     const dx=w/cols,dy=h/rows;
@@ -156,16 +183,14 @@ function drawTerrain(ctx, night = false) {
     for(let i=0;i<16;i++) {
       const left=x+i*k,thick=pick([1,2,2,3,3,3,4]);
       for(let j=0;j<Math.ceil(h/k);j++){
-        rect(left,y+j*k,k,k,j<thick?pick(fringe):pick(earth));
-        if(rand()>.72)rect(left,y+(j+.5)*k,k*.5,k*.5,select('#512d241f','#11082d22'));
+        dirtCell(left,y+j*k,k,j<thick?fringe:earth);
       }
       rect(left,y,k,k*.45,select('#a1d55054','#54ccc133'));
       rect(left,y+thick*k,k,k*.59,select('#41312550','#12142e60'));
       if(rand()<.33)rect(left,y+(thick-1)*k,k*.5,k,pick(earth));
     }
     rect(x,y,w,h,grad(y,y+h,colors('43382008 42291622 2c1e1a37','1217330f 14172e1c 13122f3f')));
-    rect(x,y,w,h,variant?'#09123412':'#f8a97a04');
-    rect(x,y,2,h,'#10152121');
+    blockEdge(x,y,w,h,variant);
   }
   // Opaque base prevents subpixel seams when rendering at nonintegral zoom.
   rect(0,695,1600,205,turf[4]);rect(0,835,1600,65,earth[5]);
@@ -223,4 +248,4 @@ function drawTerrain(ctx, night = false) {
   ctx.restore();
 }
 
-export { drawTerrain };
+export { drawTerrain, drawSubsoil };
