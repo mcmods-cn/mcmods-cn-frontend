@@ -1,8 +1,8 @@
-import { paintSky, skyRamp, pixelsGlow, duskAmount } from './sky.mjs';
+import { paintSky } from './sky.mjs';
+import { paintReflection, pixelsGlow, skyRamp, duskAmount, duskOverlay } from '../pixel-scene/sky-primitives.ts';
 import { drawMeadow } from './meadow.mjs';
 import { drawDigits } from './digits.mjs';
 import { drawSeeker } from './seeker.mjs';
-import { plan, duration, curve } from './motion.mjs';
 function layout(w,h){
   const tall=h>w*.905||w<=720&&h>w*.83;
   const skyH=h;
@@ -88,7 +88,7 @@ function createScene(makeCanvas){
    const {w,h,skyH,tall,fieldX,fieldW,fieldH,feet,axis,scale,dw,cx,top}=L;
    const dpr=canvas.width/w;
    c.save();c.scale(dpr,canvas.height/h);
-   paintSky(c,w,skyH,phase,clock,tall,L.copy);
+   const orbit=paintSky(c,w,skyH,phase,clock,tall,L.copy);
    const dark=skyRamp(.38,.72,phase),amber=duskAmount(phase);
    c.imageSmoothingEnabled=false;
    for(let i=0;i<2;i++){
@@ -98,10 +98,15 @@ function createScene(makeCanvas){
    }
    c.globalAlpha=1;
    if(amber>.01){
-     const g=c.createLinearGradient(0,h-fieldH*.4,0,h);
-     g.addColorStop(0,'#f7975700');g.addColorStop(.45,'#f2924675');g.addColorStop(1,'#9a523355');
-     c.globalAlpha=amber;c.fillStyle=g;c.fillRect(0,h*.51,w,h*.49);c.globalAlpha=1;
+     duskOverlay(c, [h-fieldH*.4,h], [
+       [0,'#f7975700'],[.45,'#f2924675'],[1,'#9a523355'],
+     ], [w,h*.51,h*.49], amber);
    }
+   c.save();c.translate(fieldX,h-fieldH);c.scale(fieldW/1600,fieldH/900);
+   // Map the sky into the cropped meadow before clipping to its narrow inlet.
+   const fieldU = u => (u*w-fieldX)/fieldW;
+   paintReflection(c,{sunX:fieldU(orbit.sunX),moonX:fieldU(orbit.moonX)},phase,clock,[1178,664,204,28]);
+   c.restore();
    drawDigits(c,cx-dw/2,top,dw,dark>.55);
    c.save();c.translate(axis-406*scale,feet-515*scale);c.scale(scale,scale);
    function shadow(x,y,a,b,opacity){
@@ -127,4 +132,4 @@ function createScene(makeCanvas){
  return draw;
 }
 
-export { createScene, layout, plan, duration, curve };
+export { createScene, layout };

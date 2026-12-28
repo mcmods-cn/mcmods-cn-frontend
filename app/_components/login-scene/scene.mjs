@@ -1,7 +1,9 @@
 import { drawActors } from './actors.mjs';
-import { drawTerrain, drawSubsoil } from './terrain.mjs';
+import { drawTerrain } from './terrain.mjs';
+import { drawSubsoil } from '../pixel-scene/terrain-primitives.ts';
 import { drawOak } from './oak.mjs';
-import { paintSky, paintReflection, nightLights, pixelsGlow, skyRamp, duskAmount } from './sky.mjs';
+import { paintSky, nightLights } from './sky.mjs';
+import { paintReflection, pixelsGlow, skyRamp, duskAmount, duskOverlay } from '../pixel-scene/sky-primitives.ts';
 import { speech } from './conversation.mjs';
 // Visible layout units are CSS pixels, independent of render resolution.
 function sceneLayout(w,h){
@@ -40,10 +42,9 @@ function createWorld(makeCanvas){
     p.drawImage(day,0,0);p.globalAlpha=.38;p.drawImage(night,0,0);p.globalAlpha=1;
     p.globalCompositeOperation='source-atop';
     // Use world coordinates so the subsoil inherits the last dusk tint.
-    const warm=p.createLinearGradient(0,250-top,0,900-top);
-    warm.addColorStop(0,'#f5883820');warm.addColorStop(.38,'#aa4b494a');warm.addColorStop(.62,'#a4483c39');
-    warm.addColorStop(.79,'#f9a1383b');warm.addColorStop(1,'#6b2e2533');
-    p.fillStyle=warm;p.fillRect(0,0,width,height);
+    duskOverlay(p, [250-top,900-top], [
+      [0,'#f5883820'],[.38,'#aa4b494a'],[.62,'#a4483c39'],[.79,'#f9a1383b'],[1,'#6b2e2533'],
+    ], [width,0,height]);
     return [day,night,sunset];
   }
   const lands=palette(1600,900,drawTerrain);
@@ -54,7 +55,7 @@ function createWorld(makeCanvas){
     const {w,h,height,small,x,y,s}=L;
     const c=canvas.getContext('2d',{alpha:false});
     c.save();c.scale(canvas.width/w,canvas.height/h);
-    paintSky(c,w,height,night,ms,small,L.copy);
+    const orbit=paintSky(c,w,height,night,ms,small,L.copy);
     c.imageSmoothingEnabled=false;
     const glow=duskAmount(night),blue=skyRamp(.35,.79,night);
     const layer=([day,moon,sunset],paint)=>{
@@ -67,7 +68,9 @@ function createWorld(makeCanvas){
       const tile=Math.round(pic.height*height/900);
       for(let row=Math.floor(height);row<h;row+=tile)c.drawImage(pic,0,row,w,tile);
     });
-    paintReflection(c,w,height,night,ms,small);
+    c.save();c.scale(w/1600,height/900);
+    paintReflection(c,orbit,night,ms,[498,617,672,77]);
+    c.restore();
     layer(oaks,pic=>{
       const end=L.oakEnd;
       // Keep the square leaf planes together, stretching only the trunk
@@ -118,7 +121,7 @@ function createWorld(makeCanvas){
     }
     const renderW=20*Math.max(28,Math.min(144,Math.round(72*quality)));
     if(!cast||cast.width!==renderW){cast=makeCanvas(renderW,renderW*11/20);cache=''}
-    const signature=[pose.gx,pose.gy,pose.blink,pose.breath,pose.lean,pose.privacy,night,pose.chat?.pair??-1,pose.chat?.elapsed||0,pose.chat?.strength??1].map(v=>Math.round(v*1200)).join(',');
+    const signature=[pose.gx,pose.gy,pose.down,pose.blink,pose.breath,pose.lean,pose.privacy,night,pose.chat?.pair??-1,pose.chat?.elapsed||0,pose.chat?.strength??1].map(v=>Math.round(v*1200)).join(',');
     if(signature!==cache){
       drawActors(cast,{...pose,night:blue,amber:glow});cache=signature;
     }

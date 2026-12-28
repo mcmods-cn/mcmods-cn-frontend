@@ -12,7 +12,7 @@ import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 import { assertViewport, phone, tabReachable } from "./viewport.mts";
 import {
   backgroundAndOffscreen, batchCanvasIntersections, checkDirt, checkFocusRing, checkMotionCSS,
-  checkRounded, clientNavigate, homeAPI, verifyUnmount, watchSceneRequests,
+  checkRounded, checkSystemOrbit, clientNavigate, homeAPI, verifyUnmount, watchNightEntry, watchSceneRequests,
 } from "./scene-checks.mts";
 
 const paths = ["/missing/nested/page", "/mods/does-not-exist-xyz/deep"];
@@ -34,7 +34,7 @@ const failure = (path: string, count = 1, status = 404) => ({ method: "GET", pat
 const guest = (count = 1) => failure("/api/v1/auth/me", count, 401);
 
 async function capture(page: Page, name: string) {
-  const directory = process.env.MCMODS_INTEGRATION_SCREENSHOTS;
+  const directory = process.env.MCMODS_UPGRADE_SCREENSHOTS || process.env.MCMODS_INTEGRATION_SCREENSHOTS;
   if (!directory) return;
   await mkdir(directory, { recursive: true });
   await page.screenshot({ path: join(directory, "404-" + name + ".png"), animations: "disabled", scale: "css" });
@@ -54,6 +54,26 @@ async function direct(page: Page, path = paths[0]) {
   assert.equal(page.url(), fixture.origin + path);
   assert.match(response.headers()["content-type"], /text\/html/);
   return response;
+}
+
+for (const saved of [false, true]) {
+  test(`404 first frame is night · ${saved ? "saved dark on light OS" : "system dark"} · 1440`, async t => {
+    const { page, close } = await fixture.page(api, {
+      viewport: { width: 1440, height: 900 }, role: "guest", locale: "zh-CN",
+      colorScheme: saved ? "light" : "dark", reducedMotion: "no-preference",
+      expectedFailures: [failure(paths[0]), guest()],
+    });
+    try {
+      const firstFrame = await watchNightEntry(page, "data-nf-night", saved);
+      await direct(page);
+      t.diagnostic(`404 · first frame night sky ${(await firstFrame() * 100).toFixed(2)}%`);
+      assert.equal((await pose(page)).phase, 1);
+      if (!saved) {
+        await capture(page, "system-dark-entry-1440");
+        await checkSystemOrbit(page);
+      }
+    } finally { await close(); }
+  });
 }
 
 test("Two direct 404 documents, no redirect, localized HTML, noindex, intact assets and route splitting", async t => {

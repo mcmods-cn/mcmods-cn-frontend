@@ -2,6 +2,76 @@ import assert from "node:assert/strict";
 import type { Locator, Page } from "playwright";
 import type { APIHandler } from "./fixture.mts";
 
+// Observe the first frame from before navigation. Waiting for [data-night="1"]
+// alone would also pass after an incorrect daylight frame and an entire sunset.
+export async function watchNightEntry(page: Page, attribute: "data-mc-night" | "data-nf-night", saved: boolean) {
+  await page.addInitScript(({ attribute, saved }) => {
+    const initialKeys = localStorage.length;
+    if (saved) localStorage.setItem("mcmods-theme", "dark");
+    // Check the CSS fallback as well as the first fully painted canvas.
+    let daylight = false;
+    function beforeMount() {
+      const main = document.querySelector("main");
+      if (main?.querySelector("canvas[data-night]")) return;
+      if (main?.querySelector("canvas") && main.getClientRects().length) {
+        const color = getComputedStyle(main).backgroundColor.match(/\d+/g)!.map(Number);
+        if (color[0] > 100 && color[1] > 140 && color[2] > 200) daylight = true;
+      }
+      requestAnimationFrame(beforeMount);
+    }
+    requestAnimationFrame(beforeMount);
+    const observer = new MutationObserver(records => {
+      const first = records.find(record => record.target instanceof HTMLCanvasElement);
+      if (!first) return;
+      observer.disconnect();
+      const canvas = first.target as HTMLCanvasElement;
+      const second = records.find(record => record.target === canvas && record !== first);
+      const ctx = canvas.getContext("2d")!;
+      const { data } = ctx.getImageData(0, 2, canvas.width, 8);
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        // Allow isolated stars. A blank, unpainted backing store also fails.
+        if (data[i] < 64 && data[i + 1] < 80 && data[i + 2] > 24 && data[i + 2] < 125) dark++;
+      }
+      canvas.dataset.firstFrame = JSON.stringify({
+        initialKeys, daylight, phase: second ? second.oldValue : canvas.dataset.night,
+        flag: canvas.closest("main")!.getAttribute(attribute),
+        root: document.documentElement.classList.contains("dark"),
+        sky: dark * 4 / data.length,
+      });
+    });
+    observer.observe(document, { subtree: true, attributes: true, attributeFilter: ["data-night"], attributeOldValue: true });
+  }, { attribute, saved });
+  return async () => {
+    const canvas = page.locator("main canvas[data-first-frame]");
+    await canvas.waitFor();
+    const first = JSON.parse((await canvas.getAttribute("data-first-frame"))!);
+    assert.equal(first.initialKeys, 0);
+    assert.equal(first.daylight, false);
+    assert.equal(first.phase, "1");
+    assert.equal(first.flag, "true");
+    assert.equal(first.root, true);
+    assert(first.sky > .95, JSON.stringify(first));
+    assert.equal(await canvas.getAttribute("data-night"), "1");
+    assert.equal(await page.locator("main").getAttribute(attribute), "true");
+    assert.equal(await page.evaluate(() => localStorage.getItem("mcmods-theme")), saved ? "dark" : null);
+    return first.sky as number;
+  };
+}
+
+export async function checkSystemOrbit(page: Page) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const dark = colorScheme === "dark";
+    await page.emulateMedia({ colorScheme });
+    await page.waitForFunction(dark => {
+      const phase = Number(document.querySelector("main canvas")?.getAttribute("data-night"));
+      return document.documentElement.classList.contains("dark") === dark && phase > .1 && phase < .9;
+    }, dark);
+    await page.locator(`main canvas[data-night="${Number(dark)}"]`).waitFor({ timeout: 10_000 });
+    assert.equal(await page.evaluate(() => localStorage.getItem("mcmods-theme")), null);
+  }
+}
+
 // Read the entire strip, including pixels behind the form and below the fold.
 // The backing scale can be lower than devicePixelRatio on a tall canvas.
 export async function checkDirt(canvas: Locator, top: number) {
@@ -196,6 +266,10 @@ export function watchSceneRequests(page: Page) {
     const scripts = (await Promise.all(chunks)).join("\n");
     assert.equal(scripts.includes("mcmods.dialogues.v1."), login);
     assert.equal(scripts.includes("Missing 404 element"), !login);
+    // Check the actual sprite palettes too, independently of the descriptors.
+    assert.equal(scripts.includes("94522b a45f34 8e4c29"), login, "leather cap");
+    assert.equal(scripts.includes("180e11 1f1017 211218"), !login, "chest cavity");
+    assert.equal(scripts.includes("#181328"), !login, "404 digit outline");
     assert.deepEqual(assets, []);
   };
 }

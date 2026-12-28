@@ -253,7 +253,7 @@ const drawActors=(()=>{
     const turn=al, lean=l*(1-smooth(p*1.55));
     const yaw=mix(mix([14,13,16,19][id]+lean*[5,6,5,7][id],id===2?2:183,turn),chat?chat.side*[21,13,16,24][id]:0,weight);
     const awake=1-smooth(1.2*p);
-    const sway=(1-lean)*awake*breath*[1.15,.65,-1,1][id];
+    const sway=pose.down?0:(1-lean)*awake*breath*[1.15,.65,-1,1][id];
     const angle=[7,9.5,10,14][id]*lean+sway+(chat?weight*chat.side*(1.7+chat.nod*1.4):0);
     const center=joint(I,X,0,0);
     const feet=joint(center,0,0,0,yaw);
@@ -286,6 +286,14 @@ const drawActors=(()=>{
     let bearing=yaw+hg*16+Math.min(0,hg)*21+(1-p)*(lean*5-2);
     let pitch=vg*14+lean*1.2+breath*.85+p*(id===2?6:0);
     let roll=angle*.48-lean*[11,12,10,13][id]+hg*1.5+[-1,0,-3,1][id]*(1-p);
+    if(pose.down){
+      // Pitch at the neck, keeping the feet, hips and shoulders upright.
+      // Fade the curious look out as the privacy pose takes over.
+      const down=awake*sat(pose.gy);
+      bearing=mix(bearing,0,down);
+      pitch+=down*14;
+      roll*=1-down;
+    }
     if(chat){
       bearing=mix(bearing,chat.yaw,weight);pitch=mix(pitch,chat.pitch,weight);roll=mix(roll,chat.roll,weight);
     }
