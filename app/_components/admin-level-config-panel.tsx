@@ -3,7 +3,8 @@
 import { IconButton } from "./ui/icon-button";
 import { useAdminDirty } from "./admin-navigation";
 
-import { sameLevels, saveLevels } from "../_lib/admin-level-settings";
+import { LevelConflict } from "./admin-level-conflict";
+import { changedLevels, sameLevels, saveLevels } from "../_lib/admin-level-settings";
 import { useCallback, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { apiErrorMessage } from "../_lib/api-error.mts";
@@ -19,6 +20,7 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
   const form = useRef<HTMLFieldSetElement>(null);
   const [tracks, setTracks] = useState<RoleTrack[]>([]);
   const [loadError, setLoadError] = useState("");
+  const [remoteLevels, setRemoteLevels] = useState<LevelConfig>();
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -41,7 +43,7 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
   const roles = selectedTrack?.roles ?? config?.levelThresholds.map(() => "") ?? [];
 
   async function save() {
-    if (!canWrite || saving || !config || !base || sameLevels(config, base)) return;
+    if (!canWrite || remoteLevels || saving || !config || !base || sameLevels(config, base)) return;
     const invalid = config.levelThresholds.findIndex((v, index, values) => !Number.isSafeInteger(v) || v <= (values[index - 1] ?? 0));
     if (invalid >= 0) {
       setLoadError(t("admin.permissionSettings.threshold"));
@@ -55,6 +57,8 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
       setConfig(saved);
       notifyAdmin(t("admin.community.levelSaved"), t("admin.noticeTitle"));
     } catch (error) {
+      const current = changedLevels(error);
+      if (current) { setRemoteLevels(current); return; }
       notifyAdmin(apiErrorMessage(error, t, t("admin.community.saveFailed")), t("admin.noticeTitle"), "danger");
     } finally {
       setSaving(false);
@@ -70,12 +74,15 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
       title={t("admin.community.levelConfig")}
       description={t("admin.community.levelConfigDescription")}
       action={
-        <button className="button-primary focus-ring" disabled={!canWrite || saving || !base || sameLevels(base, config)} type="button" onClick={() => void save()}>
+        <button className="button-primary focus-ring" disabled={!canWrite || !!remoteLevels || saving || !base || sameLevels(base, config)} type="button" onClick={() => void save()}>
           {saving ? t("common.saving") : t("common.save")}
         </button>
       }
     >
-      <fieldset className="min-w-0 wrap-anywhere" disabled={saving || !canWrite} ref={form}>
+      {base && remoteLevels && <LevelConflict base={base} draft={config} current={remoteLevels} choose={next => {
+        setBase(remoteLevels); setConfig(next); setRemoteLevels(undefined);
+      }} />}
+      <fieldset className="min-w-0 wrap-anywhere" disabled={saving || !!remoteLevels || !canWrite} ref={form}>
       {loadError && <p role="alert">{loadError}</p>}
       <section className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
         <h3 className="font-black">{t("admin.community.roleTrack")}</h3>

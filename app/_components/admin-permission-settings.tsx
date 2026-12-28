@@ -2,7 +2,8 @@
 
 import { IconButton } from "./ui/icon-button";
 import { useAdminDirty } from "./admin-navigation";
-import { sameLevels, saveLevels } from "../_lib/admin-level-settings";
+import { LevelConflict } from "./admin-level-conflict";
+import { changedLevels, sameLevels, saveLevels } from "../_lib/admin-level-settings";
 import { ReactNode, useRef, useEffect, useEffectEvent, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
 import type { LevelConfig, RoleTrack } from "../_lib/community-api";
@@ -14,6 +15,7 @@ export function PermissionSettingsPanel({ catalog, token, canWrite, canReadLevel
   const [defaults, setDefaults] = useState<PermissionDefaults>({ registeredRole: "", bannedRole: "" });
   const [levelConfig, setLevelConfig] = useState<LevelConfig | null>(null);
   const [roleTracks, setRoleTracks] = useState<RoleTrack[]>([]);
+  const [remoteLevels, setRemoteLevels] = useState<LevelConfig>();
   const [saving, setSaving] = useState(false);
   const [ready, setReady] = useState(false);
   const [savedDefaults, setSavedDefaults] = useState(defaults);
@@ -80,7 +82,7 @@ export function PermissionSettingsPanel({ catalog, token, canWrite, canReadLevel
     lock.current = true;
     setSaving(true);
     try {
-      if (domain === "levels" && canWriteLevels && levelsChanged && levelConfig && savedLevels) {
+      if (domain === "levels" && !remoteLevels && canWriteLevels && levelsChanged && levelConfig && savedLevels) {
         const saved = await saveLevels(token, savedLevels, levelConfig, t("admin.ai.configConflict"));
         setLevelConfig(saved); setSavedLevels(saved);
       } else if (domain === "defaults" && canWrite && defaultsChanged && !duplicate) {
@@ -89,6 +91,8 @@ export function PermissionSettingsPanel({ catalog, token, canWrite, canReadLevel
       } else return;
       setReceipt(current => ({ ...current, [domain]: t("admin.permissionSettings.saved") }));
     } catch (error) {
+      const remote = changedLevels(error);
+      if (domain === "levels" && remote) { setRemoteLevels(remote); return; }
       const current = error instanceof ApiError && error.code === "SETTINGS_CHANGED"
         ? (error.details as { current?: PermissionDefaults })?.current : undefined;
       if (current && Number.isSafeInteger(current.revision)) {
@@ -160,7 +164,7 @@ export function PermissionSettingsPanel({ catalog, token, canWrite, canReadLevel
           {t("admin.community.roleTrack")}
           <select
             className="field mt-2"
-            disabled={!levelConfig || !canWriteLevels || saving}
+            disabled={!levelConfig || !!remoteLevels || !canWriteLevels || saving}
             value={levelConfig?.roleTrackCode ?? ""}
             onChange={(event) => selectLevelRoleTrack(event.target.value)}
           >
@@ -175,7 +179,10 @@ export function PermissionSettingsPanel({ catalog, token, canWrite, canReadLevel
         {levelConfig && roleTracks.length === 0 ? (
           <p className="text-sm font-bold text-[var(--warning)]">{t("admin.permissionSettings.noRoleTracks")}</p>
         ) : null}
-        <button className="button-primary focus-ring w-fit" type="button" disabled={!ready || saving || !canWriteLevels || !levelsChanged} onClick={() => void save("levels")}>
+        {levelConfig && savedLevels && remoteLevels && <LevelConflict base={savedLevels} draft={levelConfig} current={remoteLevels} choose={next => {
+          setSavedLevels(remoteLevels); setLevelConfig(next); setRemoteLevels(undefined);
+        }} />}
+        <button className="button-primary focus-ring w-fit" type="button" disabled={!ready || !!remoteLevels || saving || !canWriteLevels || !levelsChanged} onClick={() => void save("levels")}>
           {t("common.save")} · {t("admin.permissionSettings.levelRoleTrack")}
         </button>
         <p role="status">{receipt.levels}</p>

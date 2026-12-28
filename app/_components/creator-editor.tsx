@@ -9,7 +9,8 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiErrorMessage } from "../_lib/api-error.mts";
 import { ApiError, apiRequest } from "../_lib/api";
-import { useAuthSnapshot } from "../_lib/auth";
+import { ModCreateAccess } from "./mod-create-access";
+import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import {
   CreatorDetail,
   CreatorImportResult,
@@ -43,7 +44,9 @@ const creatorNameMaxBytes = 160;
 const nameEncoder = new TextEncoder();
 
 export function CreatorEditorPage({ initialKind, publicId = "" }: { initialKind: CreatorKind; publicId?: string }) {
-  const { token, user } = useAuthSnapshot();
+  const { token, user, ready } = useAuthSnapshot();
+  if (ready && user && !publicId && !hasPermission(user, "creator.create"))
+    return <main className="mx-auto max-w-3xl"><ModCreateAccess permission="creator.create" /></main>;
   return (
     <CreatorEditorPageContent
       key={`${user?.id || "guest"}:${initialKind}:${publicId}:${token}`}
@@ -396,6 +399,7 @@ function CreatorEditorForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!autoDraft.canSubmit || snapshot.links.length > 64) return;
     if (!snapshot.name || nameTooLong) {
       document.getElementById("creator-name")?.focus();
       return;
@@ -537,6 +541,9 @@ function CreatorEditorForm({
                 status={autoDraft.status}
                 restoreChoice={autoDraft.restoreChoice}
               />
+              {autoDraft.recovery === "failed" && <button type="button" className="button-secondary focus-ring" onClick={autoDraft.continuePublished}>
+                {t("editorFlow.continuePublished")}
+              </button>}
               <Link
                 className="button-secondary focus-ring"
                 aria-disabled={busy}
@@ -701,10 +708,10 @@ function CreatorEditorForm({
                             {member.externalRole || t("creators.importRoleUnknown")} → {member.suggestedRole}
                           </span>
                           <span
-                            className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-xs font-bold ${member.permissionGranting ? "bg-[var(--danger-soft)] text-[var(--danger)]" : "bg-[var(--accent-soft)] text-[var(--accent)]"}`}
+                            className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-xs font-bold ${(member.permissionGranting || member.inheritsTeamAccess) ? "bg-[var(--danger-soft)] text-[var(--danger)]" : "bg-[var(--accent-soft)] text-[var(--accent)]"}`}
                           >
                             {t(
-                              member.permissionGranting
+                              member.inheritsTeamAccess ? "creators.inheritsTeamAccess" : member.permissionGranting
                                 ? "creators.importRoleGrantsAccess"
                                 : "creators.importRoleDisplayOnly",
                             )}
@@ -863,7 +870,8 @@ function CreatorEditorForm({
             </section>
           </fieldset>
           <div className="editor-actions">
-            <Button variant="primary" disabled={busy || revisionConflict} busy={saving} type="submit">
+            {snapshot.links.length > 64 && <p role="alert" className="text-sm text-[var(--danger)]">{t("mods.submission.sections.links")} · {snapshot.links.length} / 64</p>}
+            <Button variant="primary" disabled={!autoDraft.canSubmit || busy || revisionConflict || snapshot.links.length > 64} busy={saving} type="submit">
               {t(editing ? "common.save" : "common.create")}
             </Button>
           </div>

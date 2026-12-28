@@ -1,5 +1,6 @@
 "use client";
 
+import { readCollection } from "../_lib/collection-api";
 import { collectWindows, type CollectionWindow } from "../_lib/collection-pages.mts";
 import { FormEvent, ReactNode, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -129,11 +130,12 @@ export function UserEconomyPanel({
     async function read<T>(section: EconomySection, path: string, apply: (value: T) => void) {
       if (!sections.includes(section)) return;
       try {
-        const value = await apiRequest<T>(path, { signal }, token);
+        const limits = section === "overview" ? ["balanceLimit", "inventoryLimit", "pendingLimit"] : ["limit"];
+        const value = await readCollection<T>(path, limits, { signal }, token);
         if (section === "overview") {
           const overview = value as EconomyOverview;
-          const more = (field: string) => (offset: number, limit: number) => apiRequest<EconomyOverview>(
-            path + "?" + field + "Offset=" + offset + "&" + field + "Limit=" + limit, { signal }, token);
+          const more = (field: string) => (offset: number, limit: number) => readCollection<EconomyOverview>(
+            path + "?" + field + "Offset=" + offset + "&" + field + "Limit=" + limit, limits, { signal }, token);
           const [balances, inventory, pending] = await Promise.all([
             collectWindows(overview, p => p.balances ?? [], p => p.balancePage, more("balance"), signal),
             collectWindows(overview, p => p.inventory ?? [], p => p.inventoryPage, more("inventory"), signal),
@@ -143,8 +145,8 @@ export function UserEconomyPanel({
         } else if (section === "currencies" || section === "shop") {
           type Items = CollectionWindow & { items: unknown[] };
           const page = value as Items;
-          page.items = await collectWindows(page, p => p.items, p => p, (offset, limit) => apiRequest<Items>(
-            path + "?offset=" + offset + "&limit=" + limit, { signal }, token), signal);
+          page.items = await collectWindows(page, p => p.items, p => p, (offset, limit) => readCollection<Items>(
+            path + "?offset=" + offset + "&limit=" + limit, limits, { signal }, token), signal);
         }
         if (!signal.aborted) apply(value);
       } catch { if (!signal.aborted) failed.push(section); }

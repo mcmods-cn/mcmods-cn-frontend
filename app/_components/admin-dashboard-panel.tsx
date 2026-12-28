@@ -108,10 +108,11 @@ const emptyOverview: AdminDashboardData["overview"] = {
 
 const projectTypes = ["", "mod", "modpack", "plugin", "addon", "datapack", "map", "resource_pack", "shader_pack", "minecraft_server"];
 
-export function AdminDashboardPanel({ initialData, token, featureStatus }: {
+export function AdminDashboardPanel({ initialData, token, featureStatus, storageInventory }: {
   initialData: AdminDashboardData;
   token: string;
   featureStatus?: React.ReactNode;
+  storageInventory?: React.ReactNode;
 }) {
   const { locale, t } = useI18n();
   const [refreshedDashboard, setRefreshedDashboard] = useState<AdminDashboardData | null>(null);
@@ -206,6 +207,7 @@ export function AdminDashboardPanel({ initialData, token, featureStatus }: {
           <MiniMetric label={t("admin.dashboard.ossQuarantinedFiles")} value={formatNumber(overview.oss.quarantinedFiles, locale)} />
           <MiniMetric label={t("admin.dashboard.ossUploadsToday")} value={formatNumber(overview.oss.uploadsToday, locale)} />
         </div>
+        {storageInventory}
       </section>
     </div>
   );

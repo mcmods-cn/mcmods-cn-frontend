@@ -1,5 +1,6 @@
 "use client";
 
+import { readItemCollection } from "../_lib/collection-api";
 import { useCallback, useState } from "react";
 import { useEntityDrafts } from "./admin-entity-drafts";
 import { apiRequest } from "../_lib/api";
@@ -29,7 +30,7 @@ export function CurrencyManagementPanel({ token, canWrite }: { token: string; ca
 
   const load = useCallback(async () => {
     try {
-      const response = await apiRequest<{ items: Currency[] }>("/api/v1/admin/economy/currencies", {}, token);
+      const response = await readItemCollection<Currency>("/api/v1/admin/economy/currencies", {}, token);
       setItems(response.items);
     } catch (error) {
       notifyAdmin(apiErrorMessage(error, t, t("admin.community.loadFailed")), t("admin.noticeTitle"), "danger");

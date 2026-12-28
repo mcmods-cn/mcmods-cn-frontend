@@ -57,6 +57,7 @@ const browserAPI: APIHandler = ({ path, method, body, headers }) => {
     delegations++;
     return { data: { authorization: credential, expiresAt: Math.floor(Date.now() / 1000) + 60 } };
   }
+  if (path === "/api/v1/admin/config/general" && method === "GET") return { data: brand };
   if (path === "/api/v1/admin/config/general" && method === "PUT") {
     const draft = JSON.parse(body) as typeof brand;
     assert.equal(draft.revision, brand.revision);

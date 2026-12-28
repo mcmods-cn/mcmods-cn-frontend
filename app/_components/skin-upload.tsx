@@ -1,4 +1,5 @@
 "use client";
+import { useAssetDraft } from "./use-asset-draft";
 
 import { useTextureAvailability } from "./use-texture-availability";
 import { ReadError } from "./read-failure";
@@ -36,7 +37,7 @@ function SkinUploadContent() {
   const [candidate, setCandidate] = useState("");
   const [validating, setValidating] = useState(false);
   const [file, setFile] = useState<File>();
-  const initialLocale = locale as Locale;
+  const [initialLocale] = useState(locale as Locale);
   const [selectedLocale, setSelectedLocale] = useState<Locale>(initialLocale);
   const [defaultLocale, setDefaultLocale] = useState<Locale>(initialLocale);
   const [localizations, setLocalizations] = useState<LocalizationVersion<LocalizedContentFields>[]>(() => [createEmptyLocalizedContent(initialLocale)]);
@@ -47,6 +48,10 @@ function SkinUploadContent() {
   const [dimensions, setDimensions] = useState("");
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
+  const recovery = useAssetDraft(`${user?.id}:skin-upload`, ready && !!user, localizations, defaultLocale,
+    { kind, model, visibility, tags: parseTags(tags), libraryOnly }, !!file, uploading || validating, (items, language) => {
+      setLocalizations(items); setDefaultLocale(language); setSelectedLocale(language);
+    });
   const [previewURL, setPreviewURL] = useState("");
   const validationGeneration = useRef(0);
   const validated = useRef<{ file: File; kind: SkinKind } | null>(null);
@@ -96,7 +101,7 @@ function SkinUploadContent() {
   }
 
   async function submit() {
-    if (!service.available || !file || validated.current?.file !== file || validated.current.kind !== kind || !token || submitAbort.current || uploading || !defaultVersion.fields.name.trim()) return;
+    if (recovery.pending || !service.available || !file || validated.current?.file !== file || validated.current.kind !== kind || !token || submitAbort.current || uploading || !defaultVersion.fields.name.trim()) return;
     const controller = new AbortController();
     submitAbort.current = controller;
     setUploading(true);
@@ -123,6 +128,7 @@ function SkinUploadContent() {
       }, token, controller.signal);
       if (controller.signal.aborted) return;
       notifySite(t("skins.uploadSubmitted"), created.name, "success");
+      recovery.accept(true);
       router.push(`/skins/${created.publicId}`);
     } catch (reason) {
       if (controller.signal.aborted) return;
@@ -158,7 +164,8 @@ function SkinUploadContent() {
         </div>
       </header>
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <fieldset disabled={uploading} className="surface grid min-w-0 gap-5 rounded-lg p-5">
+      {recovery.notice}
+      <fieldset disabled={uploading || recovery.pending} className="surface grid min-w-0 gap-5 rounded-lg p-5">
           <ContentLanguageSwitcher defaultLocale={defaultLocale} value={selectedLocale} versions={localizations} onChange={setSelectedLocale} />
           <label className="text-sm font-semibold">{t("mods.submission.defaultLocale")}<select className="field mt-2" value={defaultLocale} onChange={(event) => { const next = event.target.value as Locale; setDefaultLocale(next); nameField.focus(next); setLocalizations((items) => ensureLocalizedContent(items, next)); }}>
             {supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}

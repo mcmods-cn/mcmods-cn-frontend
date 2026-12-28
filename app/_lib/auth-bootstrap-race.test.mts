@@ -15,7 +15,7 @@ const isLogout = (url: string) => url.endsWith("/auth/logout") || url.endsWith("
 async function fixture(logout = async () => new Response(JSON.stringify({ data: { ok: true } })), storage = new Map<string, string>()) {
   const pending: Array<(value: Response) => void> = [];
   const harnessKey = `mcmods-auth-test-${crypto.randomUUID()}`;
-  const states: Array<{ value: { ready: boolean; token: string; user: User | null; logoutStatus?: string } }> = [];
+  const states: Array<{ value: { ready: boolean; token: string; user: User | null; permissionsStale?: boolean; logoutStatus?: string } }> = [];
   const effects: Array<() => void | (() => void)> = [];
   const requests: string[] = [];
   const headers: Headers[] = [];
@@ -723,15 +723,18 @@ test("a failed ACL refresh keeps identity while disabling grants until a focused
     f.auth.saveAuth({ user: editor });
     f.mount(1);
     f.fakeWindow.dispatchEvent(new Event("mcmods-permissions-changed"));
+    assert.equal(f.states[0].value.permissionsStale, true);
     assert(!f.auth.canCreateMod(f.states[0].value.user));
     f.pending.shift()!(Response.json({}, { status: 503 }));
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(f.states[0].value.user?.id, editor.id);
+    assert.equal(f.states[0].value.permissionsStale, true);
     assert(!f.auth.canCreateMod(f.states[0].value.user));
     f.fakeWindow.dispatchEvent(new Event("focus"));
     assert.equal(f.pending.length, 1);
     f.pending.shift()!(response({ ...editor, rbacVersion: 2 }));
     await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.states[0].value.permissionsStale, false);
     assert(f.auth.canCreateMod(f.states[0].value.user));
   } finally { f.cleanup(); }
 });

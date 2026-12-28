@@ -163,7 +163,7 @@ test("an active binding opens its exact project version and incomplete bindings 
 for (const explicitDeny of [false, true]) test(`Global resource ordinary read avoids privileged bindings (explicit deny=${explicitDeny})`, async () => {
   let bindingReads = 0;
   const browser = await fixture.page(request => {
-    if (request.path === "/api/v1/auth/me") return { data: { id: "reader1", username: "Ordinary reader", permissionRules: explicitDeny ? [{ code: "global_resource.*", allow: true, priority: 1 }, { code: "global_resource.binding.view", allow: false, priority: 2 }] : [{ code: "global_resource.view", allow: true, priority: 1 }] } };
+    if (request.path === "/api/v1/auth/me") return { data: { id: "reader1", username: "Ordinary reader", roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: explicitDeny ? [{ code: "global_resource.*", allow: true, priority: 1 }, { code: "global_resource.binding.view", allow: false, priority: 2 }] : [{ code: "global_resource.view", allow: true, priority: 1 }] } };
     if (request.path === "/api/v1/catalog/resources/numeric123") return { data: document };
     if (request.path.endsWith("/bindings")) { bindingReads++; return { status: 403, error: "Must not request privileged bindings" }; }
     return common(request);

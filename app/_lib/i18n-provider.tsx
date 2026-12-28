@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
 import { createContext, use, useDeferredValue, useCallback, useContext, useEffect, useMemo, useState, useTransition, useSyncExternalStore } from "react";
@@ -220,14 +220,15 @@ function getOverrideSnapshot() {
   return cachedOverrides;
 }
 
-async function commitOverrides(locale: Locale, values: Record<string, string | null>, expected?: string): Promise<OverrideResult> {
+export async function commitOverrides(locale: Locale, values: Record<string, string | null>, expected?: string | Record<string, string | undefined>): Promise<OverrideResult> {
   try {
     if (!navigator.locks) throw new Error("Web Locks unavailable");
     return await navigator.locks.request(overrideEditStorageKey, () => {
-      if (expected !== undefined && expected !== editVersion()) return false;
+      if (typeof expected === "string" && expected !== editVersion()) return false;
       cachedOverrides = undefined;
       const snapshot = parseI18nOverrides(getOverrideSnapshot());
       const entries: Record<string, string> = Object.assign(Object.create(null), snapshot[locale]);
+      if (typeof expected === "object" && Object.keys(values).some(key => expected[key] !== entries[key])) return false;
       for (const [key, value] of Object.entries(values)) {
         if (value === null) delete entries[key];
         else entries[key] = value;

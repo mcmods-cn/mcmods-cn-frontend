@@ -173,7 +173,11 @@ test("M-185 M-1376 M-1534 mobile users can cancel pending reads and late status 
     await dialog.locator("select").first().selectOption("disabled");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await write.promise;
+    const confirm = page.waitForEvent("dialog");
+    page.once("dialog", response => response.accept());
     await page.keyboard.press("Escape");
+    assert.equal((await confirm).type(), "confirm");
+    await dialog.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: /Berta/ }).click();
     const b = dialog.getByRole("heading", { name: "Berta" });
     await b.waitFor();
@@ -612,7 +616,7 @@ for (const [panel, endpoint] of [["currencies", "economy/currencies"], ["shop-it
       translations: { "en-US": { name, description: "" }, "zh-CN": { name: "中文", description: "中文说明" } },
       transferTaxBps: 0, displayOrder: 1, config: {}, priceAmount: 1, priceCurrency: "gold", itemType: "profile_background",
       purchasePermission: "", usePermission: "", refreshPeriod: "never", rewards: { experience: 0, currencies: {} },
-      condition: { action: "view", objectType: "mod", metric: "count", target: 1, objectPublicId: "" } };
+      condition: { action: "edit", objectType: "mod", metric: "count", target: 1, objectPublicId: "" } };
     const writes: Array<typeof item> = [];
     const browser = await fixture.page(({ path, method, body }) => {
       if (path === "/api/v1/admin/" + endpoint) return { data: { items: [item] } };

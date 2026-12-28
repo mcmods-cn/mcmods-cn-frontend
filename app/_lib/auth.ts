@@ -39,6 +39,7 @@ export type AuthResult = {
 export type AuthSnapshot = {
   loginRevision: number;
   generation: number;
+  permissionsStale?: boolean;
   ready: boolean;
   token: string;
   user: AuthUser | null;
@@ -92,7 +93,7 @@ function logoutView(intent?: LogoutIntent): AuthSnapshot["logoutStatus"] {
 }
 
 function currentSnapshot(): AuthSnapshot {
-  return { loginRevision, generation: sessionRevision, ready: identity.ready, token: identity.token, user: identity.user, error: identity.error, retryAt: identity.retryAt, logoutStatus: logoutView(logoutIntent) };
+  return { loginRevision, generation: sessionRevision, permissionsStale, ready: identity.ready, token: identity.token, user: identity.user, error: identity.error, retryAt: identity.retryAt, logoutStatus: logoutView(logoutIntent) };
 }
 
 function publishAuthSnapshot() {

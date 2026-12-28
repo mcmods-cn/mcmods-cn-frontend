@@ -1,10 +1,12 @@
 "use client";
 
+import { usePanelRead, ReadStatus } from "./admin-panel-read";
+import { TicketAction } from "./ticket-action";
 import { IconButton } from "./ui/icon-button";
 import { Badge } from "./ui/controls";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { apiRequest } from "../_lib/api";
+import { ApiError, apiRequest } from "../_lib/api";
 import { MinecraftVersionConfig } from "../_lib/mod-api";
 import { cacheMinecraftVersionConfig } from "../_lib/minecraft-version-api";
 import { minecraftLoaderCodeKey } from "../_lib/minecraft-version-selection.mts";
@@ -73,7 +75,9 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
   const [prior, setPrior] = useState<MinecraftVersionConfig>();
   const [attempt, setAttempt] = useState(0);
   const dirty = !!config && !!baseline && JSON.stringify(config) !== JSON.stringify(baseline);
-  useAdminDirty(dirty || !!versionCode.trim() || !!loaderCode.trim());
+  const staged = !!versionCode.trim() || !!loaderCode.trim();
+  const [invalid, setInvalid] = useState("");
+  useAdminDirty(dirty || staged);
   const differences = prior && baseline ? reviewChanges({ versions: prior.versions, loaders: prior.loaders }, {
     versions: baseline.versions, loaders: baseline.loaders,
   }) : [];
@@ -102,7 +106,8 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
 
   function addVersion() {
     const code = versionCode.trim();
-    if (!code || config!.versions.some((item) => item.code === code)) return;
+    if (!code || config!.versions.some((item) => item.code === code)) return setInvalid("version");
+    setInvalid("");
     setConfig((current) => current ? { ...current, versions: [...current.versions, { code, type: versionType }] } : current);
     setVersionCode("");
   }
@@ -117,7 +122,8 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
 
   function addLoader() {
     const code = loaderCode.trim();
-    if (!code || config!.loaders.some((item) => minecraftLoaderCodeKey(item.code) === minecraftLoaderCodeKey(code))) return;
+    if (!code || config!.loaders.some((item) => minecraftLoaderCodeKey(item.code) === minecraftLoaderCodeKey(code))) return setInvalid("loader");
+    setInvalid("");
     setConfig((current) => current ? { ...current, loaders: [...current.loaders, { code, name: code, versions: [] }] } : current);
     setLoaderCode("");
   }
@@ -127,7 +133,7 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
   }
 
   async function save() {
-    if (!canWrite || saving || syncing) return;
+    if (!canWrite || saving || syncing || staged) return;
     setSaving(true);
     setMessage("");
     try {
@@ -146,7 +152,7 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
   }
 
   async function syncVersions() {
-    if (!canWrite || saving || syncing) return;
+    if (!canWrite || saving || syncing || staged) return;
     const previous = dirty ? window.confirm(t("admin.flow.sync")) && await save() : config;
     if (!previous) return;
     setSyncing(true);
@@ -160,6 +166,11 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
       const failedCount = synced.loaderSyncs?.filter((item) => item.status === "failed").length ?? 0;
       setMessage(failedCount > 0 ? t("admin.minecraftVersions.syncedPartial", { count: failedCount }) : t("admin.minecraftVersions.synced"));
     } catch (error) {
+      if (error instanceof ApiError && error.code === "MINECRAFT_SYNC_CONFLICT") {
+        setConfig(null);
+        setBaseline(null);
+        setAttempt(value => value + 1);
+      }
       setMessage(error instanceof Error ? error.message : t("admin.minecraftVersions.syncFailed"));
     } finally {
       setSyncing(false);
@@ -169,7 +180,7 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
   return <section className="space-y-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><AdminPanelHeading className="text-2xl font-semibold">{t("admin.minecraftVersions.title")}</AdminPanelHeading><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.minecraftVersions.description")}</p></div>
-      {canWrite ? <div className="flex flex-wrap gap-2"><button className="button-secondary focus-ring" disabled={saving || syncing} type="button" onClick={() => void syncVersions()}>{syncing ? t("admin.minecraftVersions.syncing") : t("admin.minecraftVersions.sync")}</button><button className="button-primary focus-ring" disabled={saving || syncing} type="button" onClick={() => void save()}>{saving ? t("admin.minecraftVersions.saving") : t("common.save")}</button></div> : null}
+      {canWrite ? <div className="flex flex-wrap gap-2"><button className="button-secondary focus-ring" disabled={saving || syncing || staged} type="button" onClick={() => void syncVersions()}>{syncing ? t("admin.minecraftVersions.syncing") : t("admin.minecraftVersions.sync")}</button><button className="button-primary focus-ring" disabled={saving || syncing || staged} type="button" onClick={() => void save()}>{saving ? t("admin.minecraftVersions.saving") : t("common.save")}</button></div> : null}
     </header>
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-[var(--muted)]">
       <span>{t("admin.minecraftVersions.source")}: {config.sourceUrl ? <a className="text-[var(--accent)] hover:underline" href={config.sourceUrl} rel="noopener noreferrer" target="_blank">{versionSourceName(config.sourceUrl)}</a> : "-"}</span>
@@ -186,13 +197,18 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
         setMessage(t("admin.flow.unsaved"));
       }}>{t("admin.flow.restore")}</button>
     </details>}
+    {staged && <div role="status" className="flex flex-wrap items-center gap-3 text-sm text-[var(--warning)]">
+      {t("admin.minecraftVersions.unadded")} <strong>{[versionCode, loaderCode].filter(Boolean).join(" · ")}</strong>
+      <button type="button" className="button-secondary" onClick={() => { setVersionCode(""); setLoaderCode(""); setInvalid(""); }}>{t("common.clear")}</button>
+    </div>}
     <fieldset className="grid min-w-0 gap-5" disabled={!canWrite || saving || syncing}>
     <section className="surface min-w-0 p-5">
       <h3 className="text-lg font-black">{t("admin.minecraftVersions.versionList")}</h3>
       <div className="mt-3 flex flex-wrap items-end gap-2">
-        <label className="min-w-0 max-sm:w-full">{t("admin.code")}<input name="versionCode" autoComplete="off" spellCheck={false} className="field max-w-xs" value={versionCode} placeholder="1.21.1…" onChange={(event) => setVersionCode(event.target.value)} /></label>
+        <label className="min-w-0 max-sm:w-full">{t("admin.code")}<input name="versionCode" autoComplete="off" spellCheck={false} className="field max-w-xs" value={versionCode} placeholder="1.21.1…" aria-invalid={invalid === "version"} onChange={event => { setInvalid(""); setVersionCode(event.target.value); }} /></label>
         <label>{t("adminUI.type")}<select name="versionType" className="field w-auto" value={versionType} onChange={(event) => setVersionType(event.target.value as typeof versionType)}>{(["release", "snapshot", "april_fools", "legacy"] as const).map((type) => <option key={type} value={type}>{t(`admin.minecraftVersions.types.${type}`)}</option>)}</select></label>
         <button className="button-secondary focus-ring" type="button" onClick={addVersion}>+ {t("common.create")}</button>
+          {invalid === "version" && <p role="alert" className="text-sm text-[var(--danger)]">{t("admin.minecraftVersions.uniqueCode")}</p>}
       </div>
       <div className="focus-scroll mt-4 flex max-h-80 flex-wrap gap-2 overflow-auto">
         {config.versions.map((version) => <span key={version.code} className="inline-flex min-w-0 items-center gap-2 rounded-md wrap-anywhere max-sm:w-full border border-[var(--line)] bg-[var(--panel-subtle)] px-3 py-2 text-sm font-bold">
@@ -204,8 +220,9 @@ export function MinecraftVersionConfigPanel({ token, canWrite }: { token: string
     <section className="surface min-w-0 p-5">
       <h3 className="text-lg font-black">{t("admin.minecraftVersions.loaderList")}</h3>
       <div className="mt-3 flex flex-wrap items-end gap-2">
-        <label className="min-w-0 max-sm:flex-1">{t("admin.code")}<input name="loaderCode" autoComplete="off" spellCheck={false} className="field max-w-sm" value={loaderCode} placeholder="Forge…" onChange={(event) => setLoaderCode(event.target.value)} /></label>
+        <label className="min-w-0 max-sm:flex-1">{t("admin.code")}<input name="loaderCode" autoComplete="off" spellCheck={false} className="field max-w-sm" value={loaderCode} placeholder="Forge…" aria-invalid={invalid === "loader"} onChange={event => { setInvalid(""); setLoaderCode(event.target.value); }} /></label>
         <button className="button-secondary focus-ring" type="button" onClick={addLoader}>+ {t("common.create")}</button>
+          {invalid === "loader" && <p role="alert" className="text-sm text-[var(--danger)]">{t("admin.minecraftVersions.uniqueCode")}</p>}
       </div>
       <div className="mt-5 grid min-w-0 grid-cols-1 gap-4">
         {config.loaders.map((loader) => {
@@ -378,15 +395,6 @@ export function ModReviewQueuePanel({ kind, token }: { kind: "content" | "editor
     }
   }
 
-  async function openAttachment(applicationID: string, attachmentID: string) {
-    try {
-      const result = await apiRequest<{ url: string }>(`/api/v1/admin/project-editor-applications/${applicationID}/attachments/${attachmentID}/presign`, { method: "POST" }, token);
-      window.open(result.url, "_blank", "noopener,noreferrer");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("admin.reviews.attachmentFailed"));
-    }
-  }
-
 return <fieldset className="min-w-0" disabled={reading || reviewing}>
   <p className="text-sm text-[var(--muted)]">{t(`admin.reviews.${kind}Description`)}</p>
   {kind === "content" ? <form data-admin-filter="" className="surface mt-4 grid grid-cols-1 items-end gap-3 p-4 md:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_repeat(3,minmax(135px,1fr))_auto]" onSubmit={(event) => { event.preventDefault(); filter({ q: searchInput.trim() }); }}>
@@ -413,7 +421,7 @@ return <fieldset className="min-w-0" disabled={reading || reviewing}>
     {(!stale || (editorLoadingMore && !failed && loaded === requestKey)) && items.map(item => <ReviewCard key={reviewKey(item)} item={item} token={token}
       open={revision === item.id} toggle={() => filter({ revision: revision === item.id ? "" : item.id, page: String(page + 1) })}
       note={notes[reviewKey(item)] ?? ""} setNote={note => setNotes(current => ({ ...current, [reviewKey(item)]: note }))}
-      decide={status => void review(item, status)} attachment={id => void openAttachment(item.id, id)} />)}
+      decide={status => void review(item, status)} />)}
     {!stale && items.length === 0 && <p>{t("admin.reviews.empty")}</p>}
   </div>
   {kind === "content" && (page > 0 || total > pageSize) ? <nav className="mt-5 flex items-center justify-between gap-3" aria-label={t("admin.reviews.paginationLabel")}><button className="button-secondary focus-ring" disabled={page === 0} type="button" onClick={() => filter({ page: String(page) })}>{t("common.previous")}</button><span className="text-sm font-bold text-[var(--muted)]">{t("admin.reviews.pageSummary", { page: page + 1, pages: Math.max(1, Math.ceil(total / pageSize)), total })}</span><button className="button-secondary focus-ring" disabled={(page + 1) * pageSize >= total} type="button" onClick={() => filter({ page: String(page + 2) })}>{t("common.next")}</button></nav> : null}
@@ -444,9 +452,9 @@ function isUnavailable(item: ReviewItem) {
         /^catalog_editor_(resource|tag|recipe_type|recipe_template|recipe)$/.test(item.aggregateType)));
 }
 
-function ReviewCard({ item, token, open, toggle, note, setNote, decide, attachment }: {
+function ReviewCard({ item, token, open, toggle, note, setNote, decide }: {
   item: ReviewItem; token: string; open: boolean; toggle: () => void; note: string; setNote: (note: string) => void;
-  decide: (status: "approved" | "rejected") => void; attachment: (id: string) => void;
+  decide: (status: "approved" | "rejected") => void;
 }) {
   const { t, locale } = useI18n();
   const content = "reviewUrl" in item;
@@ -454,11 +462,17 @@ function ReviewCard({ item, token, open, toggle, note, setNote, decide, attachme
   const preview = content && ["mod", "modpack", "simple_project", "project_changelog"].includes(item.aggregateType);
   const ref = useRef<HTMLElement>(null);
   useEffect(() => { if (open) ref.current?.focus(); }, [open]);
+  const revision = usePanelRead<{ stale: boolean; canApprove: boolean; canReject: boolean }>(
+    "/api/v1/export-revisions/" + encodeURIComponent(item.id), content && item.source === "export" && open ? token : undefined);
+  const checkExport = content && item.source === "export";
   const actions = <>
-      <label>{t("adminUI.notes")}<textarea name="note" className="field min-h-20 resize-y" value={note} placeholder={t("admin.reviews.notePlaceholder") + "…"} onChange={event => setNote(event.target.value)} /></label>
+    {checkExport && !open && <button type="button" className="button-secondary" onClick={toggle}>{t("admin.reviews.viewDetails")}</button>}
+    {checkExport && open && (!revision.value || revision.error ? <ReadStatus error={revision.error} retry={revision.refresh} />
+      : revision.value.stale && <p role="status">{t("drafts.revisionConflict")}</p>)}
+    <label>{t("adminUI.notes")}<textarea name="note" className="field min-h-20 resize-y" value={note} placeholder={t("admin.reviews.notePlaceholder") + "…"} onChange={event => setNote(event.target.value)} /></label>
       <div className="flex flex-wrap justify-end gap-2">
-        <IconButton icon="close" tone="danger" label={t("admin.reviews.reject")} onClick={() => decide("rejected")} />
-        <IconButton icon="check" tone="accent" label={t("admin.reviews.approve")} onClick={() => decide("approved")} />
+        <IconButton icon="close" tone="danger" disabled={checkExport && !revision.value?.canReject} label={t("admin.reviews.reject")} onClick={() => decide("rejected")} />
+        <IconButton icon="check" tone="accent" disabled={checkExport && (!revision.value?.canApprove || revision.value.stale)} label={t("admin.reviews.approve")} onClick={() => decide("approved")} />
       </div>
   </>;
   return <article className="surface focus-ring min-w-0 space-y-3 p-4 [overflow-wrap:anywhere]" ref={ref} tabIndex={-1} id={"review-" + item.id}
@@ -479,8 +493,8 @@ function ReviewCard({ item, token, open, toggle, note, setNote, decide, attachme
       {href && <Link className="button-secondary focus-ring" href={href} target="_blank" rel="noopener noreferrer">{t("admin.reviews.viewDetails")}</Link>}
     </header>
     <p className="whitespace-pre-wrap text-sm">{(content ? item.summary : item.proofMarkdown) || t("admin.reviews.noDescription")}</p>
-    {!content && item.attachments.map(file => <button key={file.id} className="button-secondary focus-ring" type="button"
-      onClick={() => attachment(file.id)}>{file.originalName} · {formatBytes(file.sizeBytes)}</button>)}
+    {!content && item.attachments.map(file => <TicketAction key={file.id} token={token}
+      path={`/api/v1/admin/project-editor-applications/${item.id}/attachments/${file.id}/presign`}>{file.originalName} · {formatBytes(file.sizeBytes)}</TicketAction>)}
     {preview && <AdminReviewPreview revisionId={item.id} token={token} open={open} toggle={toggle} target={item} />}
     {isUnavailable(item) ? <p role="alert">{t("admin.flow.unavailable")}</p> :
       content && ["catalog", "localization"].includes(item.source)

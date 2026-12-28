@@ -27,13 +27,13 @@ export const messageBundles = {
   affairs: [shared, reading, recipeLabels, "siteAffairs communityPosts mods.card.details mods.comments mods.detail mods.pagination globalCatalog blueprints"].join(" "),
   recipes: [shared, "markdown preview commentFeedback reports stickers user.showcaseTypes tools.playground.detailsTitle tools.playground.copyCode tools.playground.codeCopied tools.playground.tableOfContents tools.playground.stickerUnavailable contentTranslation uploadBatch reviewLock", recipeLabels, pickers, "globalCatalog catalogSort mods.card.details mods.comments mods.pagination mods.detail communityPosts blueprints modContent"].join(" "),
   article: [shared, reading, recipeLabels, resourcePicker, pickers, "communityPosts creators globalCatalog catalogSort largeProjects.types servers.title mods.card.details mods.applications mods.submission.relationshipPicker mods.submission.actions mods.comments mods.pagination mods.detail blueprints modContent changelog"].join(" "),
-  detail: [shared, catalog, reading, pickers, recipeLabels, resourcePicker, "modContent drafts resourceEditor projectAutomation changelog importReceipt modImportHistory admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody"].join(" "),
+  detail: [shared, catalog, reading, pickers, recipeLabels, resourcePicker, "modContent drafts user.downloadFailed resourceEditor projectAutomation changelog importReceipt modImportHistory admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody"].join(" "),
   editor: [shared, catalog, pickers, editing, "markdown stickers tools preview reviewLock uploadBatch contentTranslation contentHistory user"].join(" "),
-  admin: [shared, pickers, "admin adminUI oauth.providers siteAffairs permissions commentModeration creators servers mods catalogSort user.pending login.password",
+  admin: [shared, pickers, "admin adminUI drafts.revisionConflict user.downloadFailed oauth.providers siteAffairs permissions commentModeration creators servers mods catalogSort user.pending login.password",
     "communityPosts.resourceKinds user.showcaseTypes.tag login.showPassword login.hidePassword",
     "resourceEditor catalogEditor globalCatalog contentTranslation uploadBatch projectSubmission.invalidImportQuery",
     "markdown tools stickers blueprints"].join(" "),
-  review: [shared, catalog, pickers, recipeLabels, "admin adminUI siteAffairs permissions commentModeration uploadBatch"].join(" "),
+  review: [shared, catalog, pickers, recipeLabels, "admin adminUI siteAffairs permissions commentModeration uploadBatch user.downloadFailed drafts.revisionConflict"].join(" "),
   short: "blueprints apiErrors",
 } as const;
 

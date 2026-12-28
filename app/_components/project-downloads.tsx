@@ -1,5 +1,6 @@
 "use client";
 
+import { TicketAction } from "./ticket-action";
 import { FormEvent, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { withVerifiedSession } from "../_lib/verified-session-write";
 import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage.mts";
@@ -12,7 +13,7 @@ import {
   projectFilesPath,
   uploadProjectFileToOSS,
   type CreateProjectFileInput,
-  type ProjectDownloadTicket,
+
   type ProjectFile,
   type ProjectFilesResponse,
   type ProjectFileSource,
@@ -86,8 +87,6 @@ function ProjectDownloadsSession({
   const [version, setVersion] = useState(allFilter);
   const [loader, setLoader] = useState(allFilter);
   const [source, setSource] = useState<ProjectFileSource | typeof allFilter>(allFilter);
-  const activeDownloads = useRef(new Set<string>());
-  const [downloading, setDownloading] = useState<ReadonlySet<string>>(new Set());
   const basePath = projectFilesPath(projectType, projectId);
 
   const readPage = useCallback(
@@ -207,22 +206,8 @@ function ProjectDownloadsSession({
   const loaders = uniqueOptions(suggestedLoaders, facets.loaders);
   const hasMoreForSelection = more.length > 0;
 
-  async function download(file: ProjectFile) {
-    const key = `${file.source}:${file.id}`;
-    if (activeDownloads.current.has(key)) return;
-    activeDownloads.current.add(key);
-    setDownloading(new Set(activeDownloads.current));
-    setMessage("");
-    try {
-      const ticket = await apiRequest<ProjectDownloadTicket>(file.downloadPath, { method: "POST" }, token);
-      const anchor = document.createElement("a");
-      anchor.href = ticket.url;
-      anchor.download = ticket.filename || file.fileName;
-      anchor.rel = "noreferrer";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      if (file.source === "internal") {
+  function issued(file: ProjectFile) {
+    if (file.source === "internal") {
         setPages((current) => {
           const internal = current.internal;
           return internal
@@ -238,12 +223,6 @@ function ProjectDownloadsSession({
             : current;
         });
       }
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("mods.detail.downloads.downloadFailed"));
-    } finally {
-      activeDownloads.current.delete(key);
-      setDownloading(new Set(activeDownloads.current));
-    }
   }
 
   async function remove(files: ProjectFile[]) {
@@ -487,9 +466,9 @@ function ProjectDownloadsSession({
                         old.includes(file.id) ? old.filter((id) => id !== file.id) : [...old, file.id],
                       )
                     }
-                    downloading={downloading.has(`${file.source}:${file.id}`)}
+                    token={token}
                     onDelete={() => void remove([file])}
-                    onDownload={() => void download(file)}
+                    onDownload={() => issued(file)}
                   />
                 ))}
               </div>
@@ -543,7 +522,7 @@ function ProjectFileRow({
   file,
   locale,
   deletingAllowed,
-  downloading,
+  token,
   onDownload,
   onDelete,
 }: {
@@ -553,7 +532,7 @@ function ProjectFileRow({
   onCheck: () => void;
   deleting: boolean;
   deletingAllowed: boolean;
-  downloading: boolean;
+  token: string;
   onDownload: () => void;
   onDelete: () => void;
 }) {
@@ -565,9 +544,7 @@ function ProjectFileRow({
     file.source === "internal" && file.scanStatus !== "clean" && file.scanStatus !== "trusted_generated";
   const downloadLabel = scanBlocked
     ? t(file.scanStatus === "rejected" ? "mods.detail.downloads.scanRejected" : "mods.detail.downloads.scanPending")
-    : downloading
-      ? t("mods.detail.downloads.preparing")
-      : t("mods.detail.downloads.download");
+    : t("mods.detail.downloads.download");
   return (
     <div className="flex flex-col flex-wrap gap-3 px-4 py-3 [overflow-wrap:anywhere] md:flex-row md:items-center">
       <ReleaseMark channel={file.releaseChannel} />
@@ -618,14 +595,8 @@ function ProjectFileRow({
             {t("common.delete")}
           </button>
         ) : null}
-        <button
-          className="button-primary focus-ring"
-          disabled={downloading || scanBlocked}
-          type="button"
-          onClick={onDownload}
-        >
-          {downloadLabel}
-        </button>
+        <TicketAction path={file.downloadPath} token={token} disabled={scanBlocked} source={file.source}
+          fileName={file.fileName} issued={onDownload} primary>{downloadLabel}</TicketAction>
       </div>
     </div>
   );

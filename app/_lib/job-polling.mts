@@ -74,6 +74,15 @@ export function waitForVisibility(signal?: AbortSignal) {
   });
 }
 
+// A failed request must never inherit the previous page's fast continuation.
+export function pollDelay(failures: number, retrySeconds = 0) {
+  return Math.max(retrySeconds * 1000, Math.min(60_000, 3000 * 2 ** Math.min(5, failures)));
+}
+
+export function terminalPollError(error: unknown) {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status);
+}
+
 // A single one-shot wakeup. An elapsed delay while hidden is consumed once.
 export function scheduleVisible(callback: () => void, delay: number) {
   const controller = new AbortController();

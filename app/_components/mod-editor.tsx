@@ -197,7 +197,7 @@ function ModEditorForm({
     uploadGallery,
     galleryUploading,
     galleryUploadTasks,
-    retryGalleryUpload,
+    retryGalleryUpload, removeGalleryUpload,
   } = useProjectImages({
     token,
     iconSource: `mod_icon:${siteId || draft.siteId || "draft"}`,
@@ -322,7 +322,7 @@ function ModEditorForm({
     review.waiting ||
     importing ||
     conflict ||
-    autoDraft.recovery !== "ready" ||
+    !autoDraft.canSubmit ||
     !recordLoaded ||
     iconUploading ||
     galleryUploading ||
@@ -539,7 +539,6 @@ function ModEditorForm({
                   {t("editorFlow.continuePublished")}
                 </button>
               )}
-              {submitButton}
             </div>
           </header>
           {issues.length > 0 && (
@@ -905,7 +904,7 @@ function ModEditorForm({
               }
               onFiles={(files) => void uploadGallery(files)}
             />
-            <OSSUploadBatchStatus busy={galleryUploading} tasks={galleryUploadTasks} onRetry={retryGalleryUpload} />
+            <OSSUploadBatchStatus busy={galleryUploading} tasks={galleryUploadTasks} onRetry={retryGalleryUpload} onRemove={removeGalleryUpload} />
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {draft.galleryImages.map((image, index) => (
                 <figure

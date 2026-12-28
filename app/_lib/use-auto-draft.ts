@@ -38,7 +38,10 @@ export function useAutoDraft<T extends object>({
   const [deadline, setDeadline] = useState(0);
   const delay = useDeadline(deadline);
   const [dirty, setDirty] = useState(false);
-  useDraftWarning(dirty);
+  const [submitted, setSubmitted] = useState(false);
+  const release = useDraftWarning(dirty && !submitted);
+  const releaseRef = useRef(release);
+  useLayoutEffect(() => { releaseRef.current = release; });
   const [savedAt, setSavedAt] = useState("");
   const [error, setError] = useState("");
   const [restoreChoice, setRestoreChoice] = useState<DraftRestoreChoice>();
@@ -66,7 +69,7 @@ export function useAutoDraft<T extends object>({
     const prefix = draftRecoveryPrefix(owner, draftKey);
     const backupKey = prefix + storageKey;
     const blocked = () => Date.now() < (draftDeadlines.get(prefix) ?? 0);
-    queueMicrotask(() => { if (visible()) setDeadline(draftDeadlines.get(prefix) ?? 0); });
+    queueMicrotask(() => { if (visible()) { setDeadline(draftDeadlines.get(prefix) ?? 0); setSubmitted(false); } });
     const interrupted = readDraftRecovery<T>(prefix);
     let supersededThrough = 0;
     let current = latest.current.snapshot;
@@ -74,10 +77,12 @@ export function useAutoDraft<T extends object>({
     let available = latest.current.enabled;
     let restoring = false;
     let restoreFailed = false;
+    let choosing = false;
     let comparedValue = "";
     let editedDuringRestore = false;
     let captureRestoredRender = false;
     let completion: Promise<void> | undefined;
+    let submittedResource = false;
     let completed = false;
     function clearBackup() {
       forgetDraftRecovery(backupKey);
@@ -123,23 +128,27 @@ export function useAutoDraft<T extends object>({
       restoreFailed = false; setRecovery("ready"); setError("");
       setSavedAt(at);
       setStatus("restored");
+      choosing = false;
       setRestoreChoice(undefined);
     }
     function offer(payload: T, at: string, localKey = "") {
+      choosing = true;
       setRestoreChoice({ local: Boolean(localKey), at, discard: localKey ? () => {
         if (!visible()) return;
         forgetDraftRecovery(localKey);
+        choosing = false;
         setRestoreChoice(undefined);
       } : undefined, apply: () => restore(payload, at, localKey), dismiss: () => {
         if (!visible()) return;
         if (localKey) supersededThrough = interrupted?.at ?? 0;
+        choosing = false;
         setRestoreChoice(undefined);
       } });
     }
     const active: DraftWriter<T> = {
       retry() {
         if (!visible() || restoring || completion || completed || blocked()) return;
-        if (!restoreFailed) { void queue.flush(); return; }
+        if (!restoreFailed) { if (!choosing) void queue.flush(); return; }
         restoreFailed = false;
         restoring = true;
         void loadInitial();
@@ -170,6 +179,11 @@ export function useAutoDraft<T extends object>({
       complete(input) {
         if (!initialized || !visible()) return Promise.reject(new DOMException("Editor closed", "AbortError"));
         if (completion) return completion;
+        // The resource is committed. Release its navigation guard immediately.
+        // Keep recovery available until the separate completion receipt arrives.
+        submittedResource = true;
+        setSubmitted(true);
+        releaseRef.current();
         completion = queue.complete(async snapshot => {
           scope.signal.throwIfAborted();
           await completeUserDraft({ ...snapshot, ...input, ...writeVersion, draftKey: storageKey }, sessionToken, scope.signal);
@@ -192,6 +206,7 @@ export function useAutoDraft<T extends object>({
 
     async function loadInitial() {
       if (!visible()) return;
+      choosing = false;
       setStatus("idle"); setError(""); setSavedAt(""); setRestoreChoice(undefined);
       if (!resumeId) {
         if (interrupted) offer(interrupted.payload, new Date(interrupted.at).toISOString(), interrupted.key);
@@ -222,17 +237,17 @@ export function useAutoDraft<T extends object>({
     }
     initialize();
 
-    const tick = () => { if (!document.hidden && !blocked() && available && initialized && !restoring) void queue.flush(); };
+    const tick = () => { if (!completed && !document.hidden && !blocked() && available && initialized && !restoring && !choosing && !restoreFailed) void queue.flush(); };
     const unsaved = () => initialized && !completed && (queue.dirty() || queue.hasPending());
     const warnOnExit = (event: BeforeUnloadEvent) => {
-      if (!unsaved() || completion) return;
+      if (!unsaved() || completion || submittedResource) return;
       event.preventDefault();
       event.returnValue = true;
     };
     const flushOnExit = () => {
       if (!unsaved()) return;
       rememberDraftRecovery(prefix, backupKey, current.payload);
-      if (!session.isCurrent() || completion || blocked()) return;
+      if (!session.isCurrent() || completion || blocked() || restoring || choosing || restoreFailed) return;
       void queue.flush(true);
     };
     const hidden = () => {
@@ -259,5 +274,5 @@ export function useAutoDraft<T extends object>({
   const markEdited = () => writer.current?.markEdited();
   const retry = () => writer.current?.retry();
   const continuePublished = () => writer.current?.continuePublished();
-  return { completeDraft, error: delay ? t("common.retryIn", { seconds: delay }) : error, delay, savedAt, status, restoreChoice, markEdited, retry, recovery, continuePublished };
+  return { canSubmit: recovery === "ready" && !restoreChoice, completeDraft, error: delay ? t("common.retryIn", { seconds: delay }) : error, delay, savedAt, status, restoreChoice, markEdited, retry, recovery, continuePublished };
 }

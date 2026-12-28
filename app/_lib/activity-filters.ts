@@ -12,6 +12,9 @@ export const activityActions = [
   "use",
 ] as const;
 
+// Views are still searchable activity, but cannot back durable rewards.
+export const taskActions = activityActions.filter(action => action !== "view");
+
 export const activityObjectTypes = [
   "recipe",
   "mod",

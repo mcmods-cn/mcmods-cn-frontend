@@ -1,5 +1,6 @@
 "use client";
 
+import { readItemCollection } from "../_lib/collection-api";
 import { IconButton } from "./ui/icon-button";
 import { useCallback, useMemo, useState } from "react";
 import { parseTaskJSON, serializeTask } from "../_lib/task-integers.mts";
@@ -12,7 +13,7 @@ import { canUseTaskRewardCurrency, renameTaskCurrencyReward, taskRewardCurrencyC
 import { CatalogResourceIconPicker } from "./catalog-resource-icon";
 import { AdminPanel, Field, SelectionList, useInitialLoad, notifyAdmin } from "./admin-community-fields";
 import { LocalizedFieldsEditor, localizedPersistenceFields, withLocalizedPersistenceFields, ensureBaseTranslation } from "./admin-community-localization";
-import { activityActions, activityObjectTypes } from "../_lib/activity-filters";
+import { taskActions, activityObjectTypes } from "../_lib/activity-filters";
 
 type EditableTask = TaskDefinition<string | number>;
 
@@ -25,7 +26,7 @@ const emptyTask: EditableTask = {
   translations: {},
   refreshPeriod: "never",
   condition: {
-    action: "view",
+    action: "edit",
     objectType: "mod",
     metric: "count",
     target: 1,
@@ -50,7 +51,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
     try {
       const [taskResponse, currencyResponse] = await Promise.all([
         apiRequest<{ items: EditableTask[] }>("/api/v1/admin/tasks", { parseJSON: parseTaskJSON }, token),
-        apiRequest<{ items: Currency[] }>(canReadAllCurrencies ? "/api/v1/admin/economy/currencies" : "/api/v1/economy/currencies", {}, token),
+        readItemCollection<Currency>(canReadAllCurrencies ? "/api/v1/admin/economy/currencies" : "/api/v1/economy/currencies", {}, token),
       ]);
       setItems(taskResponse.items);
       setCurrencies(currencyResponse.items);
@@ -61,8 +62,10 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
 
   useInitialLoad(load, token);
 
+  const validAction = taskActions.some(action => action === draft.condition.action);
+
   async function save() {
-    if (!canWrite) return;
+    if (!canWrite || !validAction) return;
     if (!taskRewardCurrencyCodesAreUnique(draft.rewards.currencies ?? {})) {
       notifyAdmin(t("admin.community.duplicateTaskCurrencyReward"), t("admin.noticeTitle"), "danger");
       return;
@@ -194,7 +197,8 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
                     setDraft({ ...draft, condition: { ...draft.condition, action: event.target.value } })
                   }
                 >
-                  {activityActions.map((value) => (
+                  {!validAction && <option disabled value={draft.condition.action ?? ""}>{draft.condition.action} · {t("social.unavailable")}</option>}
+                  {taskActions.map((value) => (
                     <option key={value} value={value}>
                       {t(`admin.community.actions.${value}`)}
                     </option>
@@ -356,7 +360,7 @@ export function TaskManagementPanel({ token, canWrite, canReadAllCurrencies }: {
             ) : null}
             <button
               className="button-primary focus-ring"
-              disabled={!canWrite || saving || !draft.code.trim() || !localizedPersistenceFields(draft.translations).name}
+              disabled={!canWrite || saving || !validAction || !draft.code.trim() || !localizedPersistenceFields(draft.translations).name}
               type="button"
               onClick={() => void save()}
             >

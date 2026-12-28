@@ -227,6 +227,7 @@ function ProjectAutoUpdateSettingsSession({
           : {}),
       };
     });
+    if (!items.length) throw new Error(t("drafts.revisionConflict"));
     const saved = await apiRequest<AutomationData>(
       base,
       { method: "PUT", body: JSON.stringify({ items }), signal },
@@ -247,18 +248,16 @@ function ProjectAutoUpdateSettingsSession({
     return result;
   }
 
+  const changedKinds = data?.settings.filter(item => needsSave(item.updateKind)).map(item => item.updateKind) ?? [];
   async function save() {
-    if (!data || !canWrite) return;
+    if (!data || !canWrite || !changedKinds.length) return;
     const request = mutation.beginWrite();
     if (!request) return;
     setMessage("");
     setSaving(true);
     try {
       await withAdminWriteLock(base, () =>
-        persistSettings(
-          data.settings.filter((item) => needsSave(item.updateKind)).map((item) => item.updateKind),
-          request.signal,
-        ),
+        persistSettings(changedKinds, request.signal),
       );
       if (request.signal.aborted) return;
       setMessage(t("projectAutomation.saved"));
@@ -270,7 +269,8 @@ function ProjectAutoUpdateSettingsSession({
   }
 
   function needsSave(kind: UpdateKind) {
-    return Boolean(drafts[kind]) || data?.settings.find((setting) => setting.updateKind === kind)?.updatedAt === null;
+    const stored = data?.settings.find(setting => setting.updateKind === kind);
+    return !!stored && (stored.updatedAt === null || JSON.stringify({ ...stored, ...drafts[kind] }) !== JSON.stringify(stored));
   }
 
   async function run(kind: UpdateKind) {
@@ -443,7 +443,7 @@ function ProjectAutoUpdateSettingsSession({
                       disabled={
                         saving ||
                         loading ||
-                        !!conflicts.length ||
+              !!conflicts.length ||
                         invalidSetting(item, data.sources, canOverride) ||
                         !canRun ||
                         !item.sourceType ||
@@ -552,6 +552,7 @@ function ProjectAutoUpdateSettingsSession({
               saving ||
               loading ||
               !canWrite ||
+              !changedKinds.length ||
               !!conflicts.length ||
               data.settings.some((item) =>
                 invalidSetting({ ...item, ...drafts[item.updateKind] }, data.sources, canOverride),
@@ -562,6 +563,7 @@ function ProjectAutoUpdateSettingsSession({
           >
             {saving ? t("common.saving") : t("common.save")}
           </button>
+          {!changedKinds.length && canWrite && <p role="status" className="mt-2 text-sm text-[var(--muted)]">{t("editorFlow.currentSettings")}</p>}
         </>
       )}
       {!canRead && canRun && (

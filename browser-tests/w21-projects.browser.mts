@@ -455,6 +455,8 @@ test("M-206 M-738 same-kind conflicts prevent writes, and a changed binding afte
     const enabled = row.getByRole("checkbox").first();
     await enabled.waitFor();
     assert(await enabled.isDisabled());
+    const save = panel.getByRole("button", { name: "Save", exact: true });
+    assert.ok(await save.isDisabled(), "persisted settings must not dispatch an empty batch");
     await schedule.selectOption("week");
     await enabled.check();
     await schedule.selectOption("never");

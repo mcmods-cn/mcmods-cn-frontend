@@ -46,6 +46,12 @@ export async function mountComponents(page: Page, files: Record<string, string>,
   // Keep application boundaries explicit, including test-specific overrides.
   const controls: Record<string, string> = {
     "./use-draft-warning": "use-draft-warning.ts",
+    "../_components/use-draft-warning": "use-draft-warning.ts",
+    "./ui/progress-bar": "ui/progress-bar.tsx",
+    "./read-failure": "read-failure.tsx",
+    "./use-deadline": "../_lib/use-deadline.ts", "../_lib/use-deadline": "../_lib/use-deadline.ts",
+    "./api-error.mts": "../_lib/api-error.mts", "../_lib/api-error.mts": "../_lib/api-error.mts",
+    "../../_lib/anchor-frame": "../_lib/anchor-frame.ts",
     "./ui/action-disclosure": "ui/action-disclosure.tsx",
     "../ui/icon-button": "ui/icon-button.tsx", "../ui/compact-locale-tabs": "ui/compact-locale-tabs.tsx",
     "./controls": "ui/controls.tsx",
@@ -53,7 +59,7 @@ export async function mountComponents(page: Page, files: Record<string, string>,
     "./ui/controls": "ui/controls.tsx", "./ui/icon-button": "ui/icon-button.tsx",
     "./ui/icon": "ui/icon.tsx", "./icon": "ui/icon.tsx", "./icon-button": "ui/icon-button.tsx",
     "./ui/tooltip": "ui/tooltip.tsx", "./tooltip": "ui/tooltip.tsx", "./ui/section-nav": "ui/section-nav.tsx",
-    "./ui/dialog": "ui/dialog.tsx", "../picker-dialog": "picker-dialog.tsx", "./picker-dialog-focus": "picker-dialog-focus.ts",
+    "./ui/dialog": "ui/dialog.tsx", "./picker-dialog": "picker-dialog.tsx", "../picker-dialog": "picker-dialog.tsx", "./picker-dialog-focus": "picker-dialog-focus.ts",
   };
   const dependenciesToMount = new Map(Object.entries(files));
   for (const [id, file] of dependenciesToMount) {

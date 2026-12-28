@@ -92,7 +92,10 @@ test("FP030 FP031 skin ignores a late decoded file, releases bitmap/URL resource
     second.resolve({ status: 503, error: "Controlled retry metadata failure" });
     await page.getByRole("alertdialog").filter({ hasText: "Controlled retry metadata failure" }).waitFor();
     await page.keyboard.press("Escape");
+    const leaving = page.waitForEvent("dialog");
+    page.once("dialog", dialog => dialog.accept());
     await page.locator('main a[href="/skins"]').click();
+    assert.equal((await leaving).type(), "confirm");
     await page.waitForURL(url => url.pathname === "/skins");
     await page.waitForFunction(() => window.__oct03Images.created.every(url => window.__oct03Images.revoked.includes(url)));
     assert.deepEqual(await page.evaluate(() => window.__oct03Images.closed.toSorted()), ["new.png", "old.png"],
@@ -110,7 +113,9 @@ test("FP030 blueprint metadata retries preserve the original upload and prevent 
       uploads++;
       return { data: { uploadRequired: false, file: { id: "blueprint-file01", blueprintId: "blueprint01", blueprint: { id: "blueprint01", disposition: "new", status: "queued", canEdit: true, nextAction: "edit" }, originalName: "synthetic.nbt", contentType: "application/octet-stream", sizeBytes: 4 } } };
     }
+    if (path === "/api/v1/blueprints/blueprint01" && method === "GET") return { data: { id: "blueprint01", publishedRevisionId: "", coverFileId: "" } };
     if (path === "/api/v1/blueprints/blueprint01" && method === "PUT") {
+      assert.equal(JSON.parse(body).baseRevisionId, "");
       writes.push(JSON.parse(body));
       if (writes.length === 1) return { status: 503, error: "Controlled blueprint metadata failure" };
       started.resolve(); return held.promise;

@@ -33,7 +33,12 @@ export function useHistoryPage<T extends Page>(
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
-    if (saved.current.read !== read) saved.current = { read, chain: [""] };
+    if (saved.current.read !== read) {
+      saved.current = { read, chain: [""] };
+      // A cursor number belongs to the original filter/language. Preserve a
+      // directly opened deep link, but start a changed scope at its first page.
+      if (queryKey && target > 1) { updateLocation({ [queryKey]: 1 }, true); return; }
+    }
     const chain = saved.current.chain;
     const result = queryKey
       ? readCursorPage(chain, target, controller.signal, read)

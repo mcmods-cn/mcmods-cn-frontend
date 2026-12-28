@@ -306,6 +306,13 @@ for (const purpose of ["comment", "report"] as const) test(`switching accounts c
         ),
     ]);
     assert.equal(ticket.postDataJSON().originalName, names[0]);
+    if (purpose === "comment") {
+      const confirm = page.waitForEvent("dialog");
+      page.once("dialog", dialog => dialog.dismiss());
+      await page.locator("main a[href]").first().click();
+      assert.equal((await confirm).type(), "confirm");
+      assert.equal(new URL(page.url()).pathname, "/discussions/post00001");
+    }
     if (purpose === "report") {
       const dialog = page.getByRole("dialog", { name: "Submit report", exact: true });
       await dialog.locator("fieldset:disabled").waitFor({ state: "attached" });

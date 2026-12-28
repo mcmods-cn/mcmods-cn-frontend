@@ -404,6 +404,12 @@ test("M-1392 team membership 409 needs a choice per role and retries against the
     await page.goto(fixture.origin + "/teams/team00001/members");
     const field = page.getByPlaceholder("Custom title (optional)");
     await field.fill("Local title");
+    const leave = page.waitForEvent("dialog");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.locator('main a[href="/teams/team00001"]').last().click();
+    assert.equal((await leave).type(), "confirm");
+    assert.equal(await field.inputValue(), "Local title");
+    assert.equal(writes.length, 0);
     const save = page.getByRole("button", { name: "Save members" });
     await save.click();
     const apply = page.getByRole("button", { name: "Apply my edits" });

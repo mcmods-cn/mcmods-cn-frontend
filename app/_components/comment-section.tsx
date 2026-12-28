@@ -202,9 +202,10 @@ function useCommentPublisher(auth: AuthSnapshot, targetType: CommentTargetType, 
   const [challenge, setChallenge] = useState<{ value: AntiAbuseChallenge; attempt: CommentAttempt; idempotencyKey: string } | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const [attachments, setAttachments] = useState<CommentEditorAttachment[]>([]);
-  useDraftWarning(!!body.trim() || attachments.length > 0 ||
-    Object.values(drafts).some(reply => !!reply.body.trim() || reply.attachments.length > 0));
+  const [failedAttachments, setFailedAttachments] = useState<FailedAttachment[]>([]);
   const [uploadingAttachments, setUploadingAttachments] = useState(false);
+  useDraftWarning(!!body.trim() || attachments.length > 0 || uploadingAttachments || failedAttachments.length > 0 ||
+    Object.values(drafts).some(reply => !!reply.body.trim() || reply.attachments.length > 0 || reply.uploading || !!reply.failed?.length));
   const commentsPath = useMemo(() => targetCommentsPath(targetType, targetKey), [targetKey, targetType]);
 
   const refreshFormToken = useCallback(async (action: CommentFormAction) => {
@@ -304,6 +305,12 @@ function useCommentPublisher(auth: AuthSnapshot, targetType: CommentTargetType, 
       setHoneypot("");
     } catch (error) {
       if (signal.aborted || !session.isCurrent()) return;
+      if (error instanceof ApiError && ["COMMENT_REPLAY_UNAVAILABLE", "RECEIPT_ARCHIVED"].includes(error.code ?? "")) {
+        setChallenge(null);
+        const id = (error.details as { commentId?: string })?.commentId;
+        setMessage(t("commentFeedback.unconfirmed") + (id ? " · " + id : ""));
+        return;
+      }
       if (error instanceof ApiError && error.code === "API_RESPONSE_EMPTY") {
         setChallenge(null);
         setMessage(t("commentFeedback.unconfirmed"));
@@ -373,7 +380,7 @@ function useCommentPublisher(auth: AuthSnapshot, targetType: CommentTargetType, 
     },
   };
   const verification = challenge ? <AntiAbuseChallengeDialog key={challenge.value.id} challenge={challenge.value} busy={submitting} onCancel={() => { setChallenge(null); setMessage(""); }} onSubmit={(proof) => void submitComment(challenge.attempt, proof, challenge.idempotencyKey)} /> : null;
-  return { body, setBody, publish, message, setMessage, verification, replies, cooldown, submitting, attachments, setAttachments, uploadingAttachments, setUploadingAttachments, honeypot, setHoneypot, formTokens };
+  return { body, setBody, publish, message, setMessage, verification, replies, cooldown, submitting, attachments, setAttachments, failedAttachments, setFailedAttachments, uploadingAttachments, setUploadingAttachments, honeypot, setHoneypot, formTokens };
 }
 
 function CommentSectionSession({ auth, targetType, targetKey, className = "", acceptedCommentId = "", canAcceptAnswer = false, onAcceptAnswer }: CommentSectionProps & { auth: AuthSnapshot }) {
@@ -381,7 +388,7 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
   const { token, user } = auth;
   const { items, setItems, total, setTotal, sort, changeSort, nextCursor, listError, loading, loaded, load, canCreate, locatedCommentIdRef } = useCommentList(auth, targetType, targetKey);
   const { jumpToFloor, destination, floorError } = useFloorNavigation(auth, targetType, targetKey, setItems, locatedCommentIdRef);
-  const { body, setBody, publish, message, setMessage, verification, replies, cooldown, submitting, attachments, setAttachments, uploadingAttachments, setUploadingAttachments, honeypot, setHoneypot, formTokens } = useCommentPublisher(auth, targetType, targetKey, canCreate, setItems, setTotal);
+  const { body, setBody, publish, message, setMessage, verification, replies, cooldown, submitting, attachments, setAttachments, failedAttachments, setFailedAttachments, uploadingAttachments, setUploadingAttachments, honeypot, setHoneypot, formTokens } = useCommentPublisher(auth, targetType, targetKey, canCreate, setItems, setTotal);
   const [floorInput, setFloorInput] = useState("");
   const commentInput = useRef<HTMLTextAreaElement>(null);
   const floorRef = useRef<HTMLInputElement>(null);
@@ -417,7 +424,7 @@ function CommentSectionSession({ auth, targetType, targetKey, className = "", ac
 
       {user && canCreate ? (
         <form className="mt-5 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4" onSubmit={(event) => void publish(event, { content: body, attachmentFileIds: attachments.map((item) => item.id) })}>
-          <CommentMarkdownEditor attachments={attachments} inputRef={commentInput} onAttachmentsChange={setAttachments} onChange={setBody} onError={setMessage} onUploadingChange={setUploadingAttachments} placeholder={t("browse.comment")} token={token} value={body} />
+          <CommentMarkdownEditor failed={failedAttachments} onFailuresChange={setFailedAttachments} attachments={attachments} inputRef={commentInput} onAttachmentsChange={setAttachments} onChange={setBody} onError={setMessage} onUploadingChange={setUploadingAttachments} placeholder={t("browse.comment")} token={token} value={body} />
           <input aria-hidden="true" autoComplete="off" className="absolute -left-[10000px] h-px w-px opacity-0" name={formTokens["comment.create"]?.fieldName || "contact_reference"} tabIndex={-1} value={honeypot} onChange={(event) => setHoneypot(event.target.value)} />
           <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
             <Button variant="primary" busy={submitting} disabled={exceedsCommentTextLimit(body) || uploadingAttachments || cooldown > 0} type="submit">{uploadingAttachments ? t("mods.comments.editor.uploading") : cooldown > 0 ? t("commentFeedback.retryAfter", { seconds: cooldown }) : t("mods.comments.publish")}</Button>

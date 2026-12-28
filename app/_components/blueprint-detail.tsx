@@ -1,13 +1,15 @@
 "use client";
 
-import { scheduleVisible } from "../_lib/job-polling.mts";
+import { TicketAction } from "./ticket-action";
+import { ProgressBar } from "./ui/progress-bar";
+import { pollDelay, scheduleVisible, terminalPollError } from "../_lib/job-polling.mts";
 import { IconButton, IconLink } from "./ui/icon-button";
 import Image from "next/image";
 import { useLibraryReturn } from "./use-library-location";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
-import { pendingWrite } from "../_lib/write-intent.mts";
+
 import { PickerDialog } from "./picker-dialog";
 import { csvCell } from "../_lib/blueprint-csv.mts";
 import { retainBlueprintAssetIndex, type BlueprintDetailRecord, type BlueprintMaterial } from "../_lib/blueprint-api";
@@ -46,9 +48,13 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [favoriteOpen, setFavoriteOpen] = useState(false);
   const favorites = useFavoriteStatus("blueprint", [publicId]);
-  const downloading = useRef(new Set<string>());
+
   const loadGeneration = useRef(0);
   const loadController = useRef<AbortController | null>(null);
+  const failures = useRef(0);
+  const retryRequest = useRef<AbortController | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  useEffect(() => () => retryRequest.current?.abort(), []);
   const processing = Boolean(record && ["uploading", "queued", "processing"].includes(record.status));
 
   const load = useCallback(async (polling = false) => {
@@ -68,12 +74,20 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
       if (controller.signal.aborted || generation !== loadGeneration.current) return;
       const localized = fields ? { ...result, title: fields.name || result.title, description: fields.contentMarkdown || result.description } : result;
       setRecord(previous => retainBlueprintAssetIndex(previous, localized));
+      failures.current = 0;
       setNotFound(false);
       setLoadError("");
     } catch (error) {
       if (controller.signal.aborted || generation !== loadGeneration.current) return;
-      if (error instanceof ApiError && error.status === 404) setNotFound(true);
-      else setLoadError(cleanError(error));
+      if (terminalPollError(error)) {
+        setRecord(null);
+        materialRequest.current?.abort();
+        if (error instanceof ApiError && error.status === 404) setNotFound(true);
+        else setLoadError(cleanError(error));
+        return -1;
+      }
+      setLoadError(cleanError(error));
+      return pollDelay(++failures.current, error instanceof ApiError ? error.retryAfter : 0);
     } finally {
       if (loadController.current === controller) loadController.current = null;
     }
@@ -95,8 +109,8 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
     let stopped = false;
     let cancel = scheduleVisible(refresh, 3000);
     async function refresh() {
-      await load(true);
-      if (!stopped) cancel = scheduleVisible(refresh, 3000);
+      const delay = await load(true);
+      if (!stopped && delay !== -1) cancel = scheduleVisible(refresh, delay ?? 3000);
     }
     return () => { stopped = true; cancel(); };
   }, [load, notFound, processing]);
@@ -106,22 +120,19 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
   const convertible = record?.status === "ready" || record?.status === "partial";
 
   async function retry() {
-    if (!token) return;
-    try { await apiRequest(`/api/v1/blueprints/${encodeURIComponent(publicId)}/retry`, { method: "POST" }, token); await load(); }
-    catch (error) { notifySite(cleanError(error), t("blueprints.title"), "danger"); }
-  }
-
-  async function download(variantId: string) {
-    if (downloading.current.has(variantId)) return;
-    downloading.current.add(variantId);
+    if (!token || retryRequest.current || loadError || record?.status !== "failed" || !record.canEdit) return;
+    const controller = new AbortController();
+    retryRequest.current = controller;
+    setRetrying(true);
     try {
-      const path = `/api/v1/blueprints/${encodeURIComponent(publicId)}/variants/${encodeURIComponent(variantId)}/download`;
-      const intent = await pendingWrite(sessionStorage, user?.id || "guest", path, {});
-      const result = await apiRequest<{ url: string }>(path, { method: "POST", headers: { "Idempotency-Key": intent.key } }, token);
-      intent.settle();
-      window.location.assign(result.url);
-    } catch (error) { notifySite(cleanError(error), t("blueprints.title"), "danger"); }
-    finally { downloading.current.delete(variantId); }
+      await apiRequest(`/api/v1/blueprints/${encodeURIComponent(publicId)}/retry`, { method: "POST", signal: controller.signal }, token);
+      if (!controller.signal.aborted) await load();
+    } catch (error) {
+      if (!controller.signal.aborted) notifySite(cleanError(error), t("blueprints.title"), "danger");
+    } finally {
+      retryRequest.current = null;
+      if (!controller.signal.aborted) setRetrying(false);
+    }
   }
 
   async function showMaterials(csv = false) {
@@ -171,8 +182,8 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
   return <main className="min-h-screen overflow-x-hidden bg-[var(--background)] text-[var(--foreground)]">
     {loadError ? <p role="alert" className="mx-auto max-w-7xl p-4 text-[var(--red)]">{loadError}<button className="button-secondary focus-ring ml-3" type="button" onClick={() => void load()}>{t("common.retry")}</button></p> : null}
 <header className="border-b border-[var(--line)] bg-[var(--panel)]"><div className="mx-auto max-w-7xl px-4 py-7"><div className="flex flex-wrap items-start justify-between gap-4"><div><Link className="text-sm font-bold text-[var(--accent)]" href={library}>{t("blueprints.title")}</Link><h1 className="mt-2 text-3xl font-black">{record.title}</h1><div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-[var(--muted)]"><code>{record.id}</code><span>{record.sourceFormat.toUpperCase()}</span><span className="font-bold text-[var(--accent)]">{statusText(t, record.status)}</span></div></div><div className="flex flex-wrap gap-2">{token ? <FavoriteAction title={record.title} value={favorites.value(publicId)} onClick={() => setFavoriteOpen(true)} /> : null}<UnifiedReportButton targetAuthor={record.uploader.username} targetId={publicId} targetSummary={record.title} targetType="blueprint" /><ProjectEditorApplicationButton canEdit={record.canEdit} projectId={publicId} projectName={record.title} projectType="blueprint" returnPath={`/blueprints/${publicId}`} />{record.canEdit ? <IconLink icon="edit" label={t("blueprints.edit")} href={`/blueprints/${publicId}/edit`} target="_blank" rel="noopener noreferrer" /> : null}</div></div>{favorites.notice}<dl className="mt-6 grid gap-4 sm:grid-cols-3"><Metric label={t("blueprints.dimensions")} value={record.size.join(" × ")} /><Metric label={t("blueprints.blocks")} value={record.blockCount.toLocaleString()} /><Metric label={t("blueprints.uploader")} value={record.uploader.username} /></dl><BlueprintRequiredMods mods={record.requiredMods} /></div></header>
-    {processing ? <section className="mx-auto max-w-7xl px-4 py-8"><div className="surface rounded-lg border border-[var(--line)] p-6"><p className="font-bold">{t("blueprints.processing")}</p><div className="mt-4 h-1 overflow-hidden rounded bg-[var(--panel-subtle)]"><div className="h-full w-2/5 animate-pulse bg-[var(--accent)]" /></div></div></section> : null}
-    {record.status === "failed" ? <section className="mx-auto max-w-7xl px-4 py-8"><div className="rounded-lg border border-[var(--red)] p-6"><h2 className="text-xl font-black text-[var(--red)]">{t("blueprints.failed")}</h2><p className="mt-2 text-sm text-[var(--muted)]">{record.lastError}</p>{record.canEdit ? <button className="button-primary focus-ring mt-4" type="button" onClick={() => void retry()}>{t("blueprints.retry")}</button> : null}</div></section> : null}
+    {processing ? <section className="mx-auto max-w-7xl px-4 py-8"><div className="surface rounded-lg border border-[var(--line)] p-6"><p className="font-bold">{t("blueprints.processing")}</p><div className="mt-4 h-1 overflow-hidden rounded bg-[var(--panel-subtle)]"><ProgressBar label={t("blueprints.processing")} /></div></div></section> : null}
+    {record.status === "failed" ? <section className="mx-auto max-w-7xl px-4 py-8"><div className="rounded-lg border border-[var(--red)] p-6"><h2 className="text-xl font-black text-[var(--red)]">{t("blueprints.failed")}</h2><p className="mt-2 text-sm text-[var(--muted)]">{record.lastError}</p>{record.canEdit ? <button className="button-primary focus-ring mt-4" type="button" aria-busy={retrying} disabled={retrying || !!loadError} onClick={() => void retry()}>{t("blueprints.retry")}</button> : null}</div></section> : null}
 
     {record.renderAvailable ? <BlueprintViewer publicId={publicId} record={record} token={token} /> : null}
 
@@ -180,7 +191,8 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
       <aside className="space-y-8">
         <section>
           <h2 className="text-xl font-black">{t("blueprints.downloadFormats")}</h2>
-          <div className="mt-3 grid gap-2">{record.variants.map((variant) => <div key={variant.id} className="surface rounded-lg border border-[var(--line)] p-4"><div className="flex items-start justify-between gap-2"><strong className="uppercase">{variant.format}</strong><div className="flex gap-1">{variant.original ? <Badge>{t("blueprints.original")}</Badge> : null}{variant.recommended ? <Badge>{t("blueprints.recommended")}</Badge> : null}</div></div><p className="mt-2 truncate text-xs text-[var(--muted)]">{variant.originalName} · {formatBytes(variant.sizeBytes)}</p>{variant.status === "ready" ? <button className="button-secondary focus-ring mt-3 w-full" type="button" onClick={() => void download(variant.id)}>{t("blueprints.download")}</button> : null}</div>)}</div>
+          <div className="mt-3 grid gap-2">{record.variants.map((variant) => <div key={variant.id} className="surface rounded-lg border border-[var(--line)] p-4"><div className="flex items-start justify-between gap-2"><strong className="uppercase">{variant.format}</strong><div className="flex gap-1">{variant.original ? <Badge>{t("blueprints.original")}</Badge> : null}{variant.recommended ? <Badge>{t("blueprints.recommended")}</Badge> : null}</div></div><p className="mt-2 truncate text-xs text-[var(--muted)]">{variant.originalName} · {formatBytes(variant.sizeBytes)}</p>{variant.status === "ready" ? <TicketAction token={token} stamped fileName={variant.originalName}
+            path={`/api/v1/blueprints/${encodeURIComponent(publicId)}/variants/${encodeURIComponent(variant.id)}/download`}>{t("blueprints.download")}</TicketAction> : null}</div>)}</div>
           {token && user ? <div className="mt-3 grid gap-2">
             {(["nbt", "schem", "litematic"] as const).map(format => (
               <ConversionAction key={format} format={format} publicId={publicId} actor={user.id} token={token}
@@ -218,7 +230,7 @@ function readConversion(key: string): Conversion | null {
 
 function ConversionAction({ actor, publicId, token, format, available, enabled, load }: {
   actor: string; publicId: string; token: string; format: string;
-  available: boolean; enabled: boolean; load: (polling: boolean) => Promise<void>;
+  available: boolean; enabled: boolean; load: (polling: boolean) => Promise<number | undefined>;
 }) {
   const { t } = useI18n();
   const key = `blueprint-conversion:${actor}:${publicId}:${format}`;

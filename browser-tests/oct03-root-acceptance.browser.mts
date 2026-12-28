@@ -197,7 +197,11 @@ test("OCT02-FP-063: source binding retains its form after await and refresh erro
     pendingBind.resolve({ data: {} });
     await page.waitForFunction(() => { const input = document.querySelector('input[name="url"]'); return input instanceof HTMLInputElement && !input.disabled && input.value === ""; });
     assert.equal(binds, 1);
-    await panel.getByRole("button", { name: "Save", exact: true }).click();
+    const save = panel.getByRole("button", { name: "Save", exact: true });
+    assert.ok(await save.isDisabled());
+    assert.equal(saves, 0);
+    await panel.locator('article select:has(option[value="never"])').last().selectOption("quarter");
+    await save.click();
     await panel.getByRole("alert").filter({ hasText: "Synthetic automation refresh unavailable" }).waitFor();
     assert.equal(await panel.getByText("Auto-update settings saved.", { exact: true }).count(), 0);
     assert.equal(saves, 1);
@@ -345,8 +349,8 @@ test("OCT02-FP-064: server search disables an old cursor until the new scope has
     await page.locator("[data-cursor-test-staging]").evaluate(element => element.remove());
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await started.promise;
-    assert.equal(await more.isDisabled(), true);
-    await more.evaluate(element => (element as HTMLButtonElement).click());
+    assert.equal(await more.and(page.locator(":enabled")).count(), 0);
+    if (await more.count()) await more.evaluate(element => (element as HTMLButtonElement).click());
     pending.resolve({ data: { items: [server], limit: 20, hasMore: true, nextCursor: "new-server-cursor" } });
     await page.waitForFunction(() => Array.from(document.querySelectorAll("button")).some(button => button.textContent?.trim() === "Load more servers" && !button.disabled));
     const appended = page.waitForResponse(response => new URL(response.url()).searchParams.get("cursor") === "new-server-cursor");

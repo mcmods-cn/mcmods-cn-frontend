@@ -42,7 +42,7 @@ function AboutSitePageContent() {
 
 export function SiteChangelogListPage() {
   const { locale } = useI18n();
-  return <SiteChangelogList key={locale} locale={locale} />;
+  return <SiteChangelogList locale={locale} />;
 }
 
 function SiteChangelogList({ locale }: { locale: string }) {

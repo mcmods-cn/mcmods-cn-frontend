@@ -502,7 +502,7 @@
   @keyframes ui-sheet-in { from { opacity: 0; transform: translateY(24px); } }
   @keyframes ui-tooltip-in { from { opacity: 0; transform: translateY(var(--tip-offset, -3px)) scale(.96); } }
 
-  .editor-form :is(input, select, textarea, button, [tabindex]) {
+  .editor-form :is(input, select, textarea, button, [tabindex], [id]) {
     scroll-margin-block: calc(var(--site-header-height, 4rem) + 1rem) 6rem;
   }
   .editor-form :is(label, legend) { font-size: var(--type-ui); }

@@ -273,7 +273,7 @@ function ProjectChangelogEditorForm({
   }
 
   async function submit() {
-    if (!token || !target || busy || sent || markdownUploading || missingCategory) return;
+    if (!autoDraft.canSubmit || !token || !target || busy || sent || markdownUploading || missingCategory) return;
     const eventAt =
       draft.originalEventAt && toLocalDateTime(draft.originalEventAt) === draft.eventAt
         ? draft.originalEventAt
@@ -437,6 +437,9 @@ function ProjectChangelogEditorForm({
               status={autoDraft.status}
               restoreChoice={autoDraft.restoreChoice}
             />
+              {autoDraft.recovery === "failed" && <button type="button" className="button-secondary focus-ring" onClick={autoDraft.continuePublished}>
+                {t("editorFlow.continuePublished")}
+              </button>}
             <div className="flex gap-2">
               <Link
                 aria-disabled={busy}
@@ -660,7 +663,7 @@ function ProjectChangelogEditorForm({
           </label>
         </fieldset>
         <div className="editor-actions">
-          <Button variant="primary" busy={busy} disabled={sent || markdownUploading || missingCategory}
+          <Button variant="primary" busy={busy} disabled={!autoDraft.canSubmit || sent || markdownUploading || missingCategory}
             onClick={() => void submit()}>{t("common.submit")}</Button>
         </div>
       </article>

@@ -37,6 +37,9 @@ test("the server review queue loads full bodies and associations only on demand"
   assert.match(summary, /linkCount: number/);
   assert.match(summary, /modCount: number/);
   assert.match(source, /function toggleDetails/);
-  assert.match(source, /apiRequest<ServerReviewDetail>\(`\/api\/v1\/admin\/server-reviews\/\$\{item\.id\}`/);
+  assert.match(source, /\x60\/api\/v1\/admin\/server-reviews\/\$\{encodeURIComponent\(item\.id\)\}\x60/);
+  assert.match(source, /readCollection<ServerReviewDetail>/);
+  assert.match(source, /detail\.mods = await collectWindows/);
+  assert.match(source, /next\.profileVersion !== detail\.profileVersion/);
   assert.match(source, /detail\.bodyMarkdown/);
 });

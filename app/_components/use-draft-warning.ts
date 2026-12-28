@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 
-const owners = new Set<() => string>();
+const owners = new Set<{ message: () => string; retainOnSearch: boolean }>();
 
 // One listener set per window, even with multiple dirty composers. A modal or
 // Activity disconnect unregisters its owner without persisting private text.
@@ -15,10 +15,16 @@ function guardNavigation() {
   function confirm(to: string) {
     const destination = new URL(to, location.href);
     const current = new URL(previous);
+    // Locale tabs only switch the visible fields of the same multilingual draft.
+    const editor = new URL(destination);
+    editor.searchParams.delete("editLocale");
+    current.searchParams.delete("editLocale");
     if (destination.origin !== current.origin ||
-        (destination.pathname === current.pathname && destination.search === current.search)) return true;
+        (destination.pathname === current.pathname && editor.search === current.search)) return true;
     if (approved === destination.href) return true;
-    const message = owners.values().next().value?.();
+    // Search changes inside the inbox keep every conversation mounted in its draft map.
+    const owner = [...owners].find(owner => destination.pathname !== current.pathname || !owner.retainOnSearch);
+    const message = owner?.message();
     if (message && !window.confirm(message)) return false;
     approved = destination.href;
     clearTimeout(expires);
@@ -67,16 +73,20 @@ function guardNavigation() {
 }
 
 let release: (() => void) | undefined;
-export function useDraftWarning(dirty: boolean) {
+export function useDraftWarning(dirty: boolean, retainOnSearch = false) {
   const { t } = useI18n();
-  useEffect(() => {
+  const unregister = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
     if (!dirty) return;
-    const owner = () => t("common.discardChangesConfirm");
+    const owner = { message: () => t("common.discardChangesConfirm"), retainOnSearch };
     owners.add(owner);
     release ??= guardNavigation();
-    return () => {
+    unregister.current = () => {
       owners.delete(owner);
       if (!owners.size) { release?.(); release = undefined; }
     };
-  }, [dirty, t]);
+    return unregister.current;
+  }, [dirty, retainOnSearch, t]);
+  // Release this owner synchronously before a receipt redirects the current page.
+  return () => unregister.current();
 }

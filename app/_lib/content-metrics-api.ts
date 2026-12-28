@@ -1,5 +1,6 @@
 import { collectWindows, type CollectionWindow } from "./collection-pages.mts";
-import { API_BASE_URL, apiRequest, backendFetch, isBearerAccessToken } from "./api";
+import { readCollection } from "./collection-api";
+import { API_BASE_URL, backendFetch, isBearerAccessToken } from "./api";
 
 export type ContentMetricActor = {
   id: string;
@@ -61,9 +62,10 @@ export type ContentMetrics = {
 
 export async function getContentMetrics(publicId: string, locale: string, token?: string, signal?: AbortSignal) {
   const path = "/api/v1/content-metrics/" + encodeURIComponent(publicId) + "?locale=" + encodeURIComponent(locale);
-  const first = await apiRequest<ContentMetrics>(path, { signal }, token);
-  const more = (field: string) => (offset: number, limit: number) => apiRequest<ContentMetrics>(
-    path + "&" + field + "Offset=" + offset + "&" + field + "Limit=" + limit, { signal }, token);
+  const limits = ["editorLimit", "developerLimit"];
+  const first = await readCollection<ContentMetrics>(path, limits, { signal }, token, 25);
+  const more = (field: string) => (offset: number, limit: number) => readCollection<ContentMetrics>(
+    path + "&" + field + "Offset=" + offset + "&" + field + "Limit=" + limit, limits, { signal }, token, 25);
   const [editors, developers] = await Promise.all([
     collectWindows(first, p => p.editors ?? [], p => p.editorPage, more("editor"), signal),
     collectWindows(first, p => p.developers ?? [], p => p.developerPage, more("developer"), signal),

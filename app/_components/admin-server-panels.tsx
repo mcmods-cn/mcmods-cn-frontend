@@ -1,5 +1,8 @@
 "use client";
 
+import { readCollection } from "../_lib/collection-api";
+import { collectWindows, type CollectionWindow } from "../_lib/collection-pages.mts";
+import { TicketAction } from "./ticket-action";
 import { useAdminDirty } from "./admin-navigation";
 import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
@@ -43,6 +46,7 @@ type ServerReviewDetail = ServerReviewSummary & {
   proofFiles: Array<{ id: string; originalName: string; sizeBytes: number }>;
   links: ServerLink[];
   mods: ServerMod[];
+  modPage?: CollectionWindow;
 };
 
 const serverReviewPageSize = 50;
@@ -133,9 +137,18 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
     setDetailLoadingID(item.id);
     setDetailErrors((current) => ({ ...current, [item.id]: "" }));
     try {
-      const detail = await apiRequest<ServerReviewDetail>(`/api/v1/admin/server-reviews/${item.id}`, { signal: controller.signal }, token);
-      if (detailControllers.current.get(item.id) !== controller) return;
+      const path = `/api/v1/admin/server-reviews/${encodeURIComponent(item.id)}`;
+      const read = (url: string) => readCollection<ServerReviewDetail>(url, ["modLimit"], { signal: controller.signal }, token);
+      const detail = await read(path);
       if (detail.id !== item.id) throw new Error("Server review detail identity mismatch");
+      detail.mods = await collectWindows(detail, page => page.mods, page => page.modPage, async (offset, limit) => {
+        const next = await read(path + "?modOffset=" + offset + "&modLimit=" + limit);
+        if (next.id !== item.id || next.profileVersion !== detail.profileVersion || next.reviewStatus !== detail.reviewStatus) {
+          throw new Error(t("admin.serverReviews.detailLoadFailed"));
+        }
+        return next;
+      }, controller.signal);
+      if (detailControllers.current.get(item.id) !== controller) return;
       setDetails((current) => ({ ...current, [item.id]: detail }));
     } catch (error) {
       if (detailControllers.current.get(item.id) !== controller || (error as { name?: string }).name === "AbortError") return;
@@ -196,15 +209,6 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
     } finally {
       mutationInFlight.current = false;
       if (mounted.current) setBusyID("");
-    }
-  }
-
-  async function openProof(serverID: string, fileID: string) {
-    try {
-      const response = await apiRequest<{ url: string }>(`/api/v1/admin/server-reviews/${serverID}/attachments/${fileID}/presign`, { method: "POST" }, token);
-      window.open(response.url, "_blank", "noopener,noreferrer");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("admin.serverReviews.attachmentFailed"));
     }
   }
 
@@ -274,7 +278,8 @@ export function ServerReviewQueuePanel({ token }: { token: string }) {
                   <h4 className="text-sm font-black">{t("admin.serverReviews.proof")}</h4>
                   <p className="mt-2 whitespace-pre-wrap text-sm leading-6">{detail.proofText}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {detail.proofFiles.map((file) => <button key={file.id} className="button-secondary focus-ring" type="button" onClick={() => void openProof(item.id, file.id)}>{file.originalName} · {formatBytes(file.sizeBytes)}</button>)}
+                    {detail.proofFiles.map((file) => <TicketAction key={file.id} token={token}
+                    path={`/api/v1/admin/server-reviews/${item.id}/attachments/${file.id}/presign`}>{file.originalName} · {formatBytes(file.sizeBytes)}</TicketAction>)}
                   </div>
                 </section>
                 <section>

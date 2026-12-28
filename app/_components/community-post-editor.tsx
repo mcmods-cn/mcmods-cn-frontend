@@ -1,5 +1,6 @@
 "use client";
 
+import { readItemCollection } from "../_lib/collection-api";
 import { Button } from "./ui/controls";
 import Image from "next/image";
 import Link from "next/link";
@@ -117,7 +118,7 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
   useEffect(() => {
     if (kind !== "discussion") return;
     const controller = new AbortController();
-    apiRequest<{ items: Currency[] }>("/api/v1/economy/currencies", { cache: "no-store", signal: controller.signal }, token || undefined)
+    readItemCollection<Currency>("/api/v1/economy/currencies", { cache: "no-store", signal: controller.signal }, token || undefined)
       .then((result) => { if (!controller.signal.aborted) setCurrencies(result.items.filter((currency) => currency.status === "active")); })
       .catch((error) => { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : String(error)); });
     return () => controller.abort();
@@ -150,7 +151,7 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
   }
 
   async function submit() {
-    if (!token || !user || busy || submitted || loading || !recordLoaded || conflict || autoDraft.recovery !== "ready" || markdownUploading) return;
+    if (!token || !user || busy || submitted || loading || !recordLoaded || conflict || !autoDraft.canSubmit || markdownUploading) return;
     if (!draft.title.trim()) return invalid("#post-title", t("communityPosts.validation.content"));
     if (!validCategory || categoryList.error || categoryList.loading) return invalid("#post-category", t("social.category"));
     if (!draft.sourceLocale) return invalid("#post-locale", t("communityPosts.validation.sourceLocale"));
@@ -250,7 +251,7 @@ function CommunityPostEditorContent({ kind, id }: { kind: CommunityPostKind; id:
         <section id="post-body"><div className="mb-2 flex items-center justify-between"><h2 id="community-post-editor-heading" className="text-xl font-semibold">{t("communityPosts.fields.content")}</h2><span className="text-sm text-[var(--muted)]">Markdown</span></div><ToolsPlayground embedded onBusyChange={setMarkdownUploading} documentId={`community-post:${kind}:${id || "draft"}:body`} labelledBy="community-post-editor-heading" uploadSource="community_post_text:draft" value={draft.bodyMarkdown} onChange={(bodyMarkdown) => setDraft({ ...draft, bodyMarkdown })} /></section>
       </div>
       <div className="editor-actions">
-        <Button variant="primary" busy={busy} disabled={submitted || loading || !validCategory || categoryList.loading || !!categoryList.error || conflict || autoDraft.recovery !== "ready" || markdownUploading}
+        <Button variant="primary" busy={busy} disabled={submitted || loading || !validCategory || categoryList.loading || !!categoryList.error || conflict || !autoDraft.canSubmit || markdownUploading}
           onClick={() => void submit()}>{t("common.submit")}</Button>
       </div>
       </fieldset>

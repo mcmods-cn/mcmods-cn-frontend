@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { readCollection } from "../_lib/collection-api";
 import { collectWindows } from "../_lib/collection-pages.mts";
 import { IconButton } from "./ui/icon-button";
 import { ServerAddress } from "./server-address";
@@ -54,7 +55,7 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [editOpen, setEditOpen] = useState(() => searchParams.has("draft"));
   const readDetail = useCallback((signal: AbortSignal) =>
-    apiRequest<ServerDetailRecord>(`/api/v1/servers/${encodeURIComponent(serverId)}`, { signal }, token), [serverId, token]);
+    readCollection<ServerDetailRecord>(`/api/v1/servers/${encodeURIComponent(serverId)}`, ["modLimit"], { signal }, token), [serverId, token]);
   // A public preview never grants permission. Editors and restored drafts
   // need the authoritative authenticated record and optimistic edit version.
   const needsDetail = editOpen || ["project.edit." + serverId, "server.edit." + serverId, "server.review", "admin.*"]
@@ -65,8 +66,8 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
     const current = await readDetail(signal);
     if (current.id !== serverId || current.reviewStatus !== "approved") throw new Error(t("servers.detail.loadFailed"));
     return collectWindows(current, page => page.mods, page => page.modPage, async (offset, limit) => {
-      const next = await apiRequest<ServerDetailRecord>("/api/v1/servers/" + encodeURIComponent(serverId)
-        + "?modOffset=" + offset + "&modLimit=" + limit, { signal }, token);
+      const next = await readCollection<ServerDetailRecord>("/api/v1/servers/" + encodeURIComponent(serverId)
+        + "?modOffset=" + offset + "&modLimit=" + limit, ["modLimit"], { signal }, token);
       if (next.id !== serverId || next.reviewStatus !== "approved" || next.profileVersion !== current.profileVersion) throw new Error(t("servers.detail.loadFailed"));
       return next;
     }, signal);

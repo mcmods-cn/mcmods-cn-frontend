@@ -71,7 +71,7 @@ const resourceFiles = {
 };
 const resourceMocks = {
   "./api": 'exports.API_BASE_URL="https://api.example.test";',
-  ...common, "../_lib/auth": "exports.useAuthSnapshot=()=>({});", "./recipe-edit-link": "",
+  ...common, "../_lib/auth": "exports.useAuthSnapshot=()=>({});exports.hasPermission=()=>false;", "./recipe-edit-link": "",
   "../_lib/mod-export-api": 'exports.minecraftLocale=()=>"en_us";',
   "../_lib/editor-api": 'exports.catalogResourceIconURL=()=>"";',
   "../_lib/global-catalog-api": 'exports.localizedCatalogName=(names,locale,id)=>names[locale]||id;',
@@ -91,6 +91,8 @@ test("M-205 imported and canonical recipes keep alternatives, full identifiers, 
         h(require("resources").ModRecipeGallery,{title:"Inputs",recipes:[recipe],revisionId:"abc"}),
         h(require("canonical").CanonicalRecipeCard,{recipe:{bindings:{one:{candidates}},canonicalSourceId:"manual"},template:{canvas,slots:[{slotKey:"one",role:"input",rect}]}})));
     `);
+    await page.waitForFunction(() => !!document.getElementById("component-test")?.textContent);
+    assert.doesNotMatch((await page.locator("#component-test").innerText()).slice(0, 300), /Error:/);
     const cards = page.locator("#component-test article");
     await cards.nth(1).waitFor();
     for (const card of await cards.all()) {

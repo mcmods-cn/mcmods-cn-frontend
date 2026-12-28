@@ -115,6 +115,7 @@ export type CreatorImportResult = {
     suggestedRoleCode: string;
     suggestedRole: string;
     permissionGranting: boolean;
+    inheritsTeamAccess?: boolean;
     title: string;
   }>;
 };

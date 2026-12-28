@@ -185,7 +185,7 @@ test("M-180 M-1535 mobile OSS detects concurrent changes and never sends a stale
   } finally { await close(); }
 });
 
-const task = { publicId: "task001", code: "original_task", name: "Synthetic task", description: "Synthetic description", icon: "", translations: { "en-US": { name: "Synthetic task", description: "Synthetic description" } }, refreshPeriod: "daily", condition: { action: "view", metric: "count", target: 1 }, rewards: { experience: 1, currencies: {} }, status: "active" };
+const task = { publicId: "task001", code: "original_task", name: "Synthetic task", description: "Synthetic description", icon: "", translations: { "en-US": { name: "Synthetic task", description: "Synthetic description" } }, refreshPeriod: "daily", condition: { action: "edit", metric: "count", target: 1 }, rewards: { experience: 1, currencies: {} }, status: "active" };
 for (const [panel, endpoint] of [["currencies", "economy/currencies"], ["shop-items", "shop/items"], ["tasks", "tasks"]]) {
   test("M-173 M-175 M-176 pending receipt preserves the newly selected " + panel + " draft", async () => {
     const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -203,7 +203,13 @@ for (const [panel, endpoint] of [["currencies", "economy/currencies"], ["shop-it
         await release.promise;
         return { data: { ...items[0], ...body } };
       }
-      if (req.path.endsWith("/" + endpoint)) return { data: { items } };
+      if (req.path.endsWith("/" + endpoint)) {
+        if (panel === "tasks") return { data: { items } };
+        if (!req.url.searchParams.has("limit")) return { status: 422, code: "PAGE_TOO_LARGE", error: "Reduce limit" };
+        const offset = Number(req.url.searchParams.get("offset"));
+        assert.equal(req.url.searchParams.get("limit"), "25");
+        return { data: { items: [items[offset]], offset, limit: 25, hasMore: offset === 0, nextOffset: offset + 1 } };
+      }
       if (req.path.endsWith("/economy/currencies")) return { data: { items: [{ ...items[0], code: "diamond" }] } };
       return data(req);
     });
@@ -213,7 +219,11 @@ for (const [panel, endpoint] of [["currencies", "economy/currencies"], ["shop-it
       const code = page.locator("input.field.font-mono").first();
       const json = page.locator("textarea.font-mono");
       await row("First").click();
-      await code.fill("first_edit");
+      if (panel === "tasks") {
+      assert.equal(await page.locator('select:has(option[value="purchase"]) option[value="view"]').count(), 0);
+      await page.locator('select:has(option[value="purchase"])').selectOption("purchase");
+    }
+    await code.fill("first_edit");
       if (panel === "shop-items") await json.fill('{"edit":1}');
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await started.promise;
@@ -769,5 +779,46 @@ test("M-691 M-917 M-1079 task search debounces text and pages exact filters with
     for (const [key, value] of Object.entries({ from: "2026-10-01", taskType: "translation", q: "archive" }))
       assert.equal(queries[4].get(key), value);
     await assertViewport(page);
+  } finally { await close(); }
+});
+
+test("M-403 scan conflicts keep the note and require rebasing against the reread digest", async () => {
+  const file = { id: "file00001", originalName: "review.png", objectKey: "private/example.png", source: "admin", category: "project",
+    status: "active", scanStatus: "clean", storedSha256: "a".repeat(64), sizeBytes: 22, createdAt: stamp, updatedAt: stamp };
+  const writes: Array<{ expectedStoredSha256: string; note: string }> = [];
+  const { page, close } = await fixture.page(req => {
+    if (req.path.endsWith("/config/oss")) return { data: oss("private") };
+    if (req.path.endsWith("/oss/files")) return { data: { items: [file], hasMore: false } };
+    if (req.path.endsWith("/files/file00001/scan")) {
+      writes.push(JSON.parse(req.body));
+      if (writes.length === 1) {
+        file.scanStatus = "pending";
+        file.storedSha256 = "b".repeat(64);
+        return { status: 409, error: "Changed proof" };
+      }
+      file.scanStatus = "rejected";
+      return { data: { ...file } };
+    }
+    return data(req);
+  }, phone);
+  try {
+    await open(page, "oss", "oss-files");
+    const row = page.getByRole("row").filter({ hasText: file.originalName });
+    await row.locator("summary").tap();
+    await row.locator("select").selectOption("rejected");
+    await row.locator("textarea").fill("Compare both hashes");
+    const save = row.getByRole("button", { name: "Save", exact: true });
+    page.once("dialog", dialog => dialog.accept());
+    await save.tap();
+    const apply = row.getByRole("button", { name: "Apply my edits" });
+    await apply.waitFor();
+    assert.ok(await save.isDisabled());
+    assert.equal(await row.locator("textarea").inputValue(), "Compare both hashes");
+    await apply.tap();
+    page.once("dialog", dialog => dialog.accept());
+    await save.tap();
+    await page.getByText("currentStatus", { exact: true }).waitFor();
+    assert.deepEqual(writes.map(w => w.expectedStoredSha256), ["a".repeat(64), "b".repeat(64)]);
+    assert.equal(writes[1].note, "Compare both hashes");
   } finally { await close(); }
 });

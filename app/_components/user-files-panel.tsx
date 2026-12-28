@@ -1,9 +1,8 @@
 "use client";
 
-import { captureAuthenticatedSession, useAuthSnapshot } from "../_lib/auth";
-import { downloadTicket } from "../_lib/download-ticket.mts";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { API_BASE_URL, apiRequest } from "../_lib/api";
+import { TicketAction } from "./ticket-action";
+import { useCallback, useState } from "react";
+import { apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
 import { formatBytes, OSSFileRecord } from "../_lib/oss-upload";
 import { useHistoryPage } from "./use-history-page";
@@ -40,47 +39,6 @@ export function UserFilesPanel({ token }: { token: string }) {
   }, [token]), t("user.readFilesFailed"));
   const quota = useSectionData(useCallback((signal: AbortSignal) => apiRequest<FileQuota>("/api/v1/users/me/files/quota", { signal }, token), [token]));
   const files = pages.committed?.items.filter(file => !deleted.has(file.id)) ?? [];
-
-  const { generation, user } = useAuthSnapshot();
-  const active = useRef<AbortController | null>(null);
-  const [download, setDownload] = useState<{ id: string; generation: number; href: string; expires: number; current: () => boolean }>();
-  const [preparing, setPreparing] = useState("");
-  useEffect(() => {
-    let mounted = true;
-    queueMicrotask(() => {
-      if (mounted && !active.current) { setPreparing(""); setDownload(undefined); }
-    });
-    return () => { mounted = false; active.current?.abort(); active.current = null; };
-  }, [generation]);
-  useEffect(() => {
-    if (!download) return;
-    const timer = window.setTimeout(() => setDownload(undefined), Math.max(0, download.expires - Date.now()));
-    return () => clearTimeout(timer);
-  }, [download]);
-
-  async function downloadFile(file: OSSFileRecord) {
-    const session = captureAuthenticatedSession(token, user?.id);
-    if (!session.isCurrent()) return;
-    active.current?.abort();
-    const controller = active.current = new AbortController();
-    setMessage("");
-    setDownload(undefined);
-    setPreparing(file.id);
-    try {
-      const result = await apiRequest<{ url: string; expiresAt?: string }>("/api/v1/users/me/files/presign", {
-        method: "POST", signal: AbortSignal.any([controller.signal, session.signal]), body: JSON.stringify({ objectKey: file.objectKey }),
-      }, token);
-      if (controller.signal.aborted || !session.isCurrent()) return;
-      const ticket = downloadTicket(result, API_BASE_URL, process.env.NEXT_PUBLIC_CSP_CONNECT_ORIGINS || "https://oss.mcmods.cn");
-      if (!ticket) throw new Error();
-      setDownload({ ...ticket, id: file.id, generation, current: session.isCurrent });
-      window.open(ticket.href, "_blank", "noopener,noreferrer");
-    } catch {
-      if (!controller.signal.aborted && session.isCurrent()) setMessage(t("user.downloadFailed"));
-    } finally {
-      if (active.current === controller) { active.current = null; setPreparing(""); }
-    }
-  }
 
   async function deleteFile(file: OSSFileRecord) {
     if (!token || file.locked) return;
@@ -128,12 +86,8 @@ export function UserFilesPanel({ token }: { token: string }) {
       </div>
       <time>{file.createdAt && new Date(file.createdAt).toLocaleString(locale)}</time>
       <div className="flex flex-wrap gap-2">
-        {download?.generation === generation && download.id === file.id && file.canDownload
-          ? <a className="button-secondary" rel="noopener noreferrer" target="_blank" href={download.href}
-              onClick={event => {
-                if (!download.current() || download.expires <= Date.now()) { event.preventDefault(); setDownload(undefined); setMessage(t("user.downloadFailed")); }
-              }}>{t("user.download")}</a>
-          : <button className="button-secondary" disabled={!file.canDownload || preparing === file.id} type="button" onClick={() => void downloadFile(file)}>{t(preparing === file.id ? "common.loading" : "user.download")}</button>}
+        <TicketAction token={token} disabled={!file.canDownload} objectKey={file.objectKey}
+          path="/api/v1/users/me/files/presign">{t("user.download")}</TicketAction>
         <button className="button-secondary focus-ring text-[var(--red)]" disabled={deleting || file.locked} type="button" onClick={() => void deleteFile(file)}>{t("common.delete")}</button>
       </div>
     </article>)}

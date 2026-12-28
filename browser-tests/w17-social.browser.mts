@@ -438,7 +438,7 @@ test("collection picker keeps close visible and locks stale selections while a f
     assert.ok(await closeButton.evaluate(el => el.getBoundingClientRect().right <= visualViewport!.width));
     const next = dialog.getByRole("button", { name: "Next", exact: true });
     await next.click();
-    await dialog.getByText("Retry folder").waitFor();
+    await dialog.getByText("Failed to load favorites.").waitFor();
     assert.equal(await next.isDisabled(), true);
     assert.equal(await dialog.locator('input[type="checkbox"]:enabled').count(), 0);
     await dialog.getByRole("button", { name: "Retry" }).click();
@@ -492,7 +492,7 @@ test("independent file quota, settings and draft lists use scoped retries and pr
     assert.equal(reads.files, 1);
     page.once("dialog", dialog => dialog.accept());
     await row.getByRole("button", { name: "Delete" }).click();
-    await page.getByText("File refresh failed").waitFor();
+    await page.getByText("Failed to read files").waitFor();
     await page.getByText("File deleted.").waitFor();
     assert.equal(await row.count(), 0);
     await page.locator('main a[href="/user?section=drafts"]').click();
@@ -505,7 +505,10 @@ test("independent file quota, settings and draft lists use scoped retries and pr
     await page.locator("#username-error").waitFor();
     assert.equal(await page.locator("#profile-username").getAttribute("aria-describedby"), "username-error");
     assert.equal(reads.settings, 1);
+    const leave = page.waitForEvent("dialog");
+    page.once("dialog", dialog => dialog.accept());
     await page.goBack();
+    assert.equal((await leave).type(), "confirm");
     await page.locator('main a[href="/user?section=drafts"][aria-current=page]').waitFor();
     await page.locator("#drafts-completed h4").waitFor();
     assert.equal(reads.completed, 1);

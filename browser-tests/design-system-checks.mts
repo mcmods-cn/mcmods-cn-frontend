@@ -50,8 +50,13 @@ export async function checkDesktopHeader(page: Page) {
   await page.mouse.move(trigger.x + 16, trigger.y + trigger.height + 4, { steps: 8 });
   // Stay on the bridge beyond both the CSS reveal and the close grace period.
   await page.waitForTimeout(260);
-  const bounds = (await card.boundingBox())!;
-  assert(bounds.y >= trigger.y + trigger.height && bounds.y <= trigger.y + trigger.height + 12);
+  // The backend status row may appear while the hover grace period elapses.
+  // Compare both rectangles in one frame so a header shift is not a popover offset.
+  const { bounds, current } = await card.evaluate(surface => {
+    const button = surface.closest(".account-anchor")!.querySelector(".account-trigger")!;
+    return { bounds: surface.getBoundingClientRect().toJSON(), current: button.getBoundingClientRect().toJSON() };
+  });
+  assert(bounds.y >= current.bottom && bounds.y <= current.bottom + 12, JSON.stringify({ bounds, current }));
   assert(bounds.width <= 336 && bounds.x + bounds.width <= page.viewportSize()!.width);
   assert.equal(await page.locator("dialog[open]").count(), 0);
   await card.locator('a[href="/messages?tab=chats"]').hover();

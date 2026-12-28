@@ -39,13 +39,13 @@ test("RPH-006 initial503 and deep503 preserve the last successful page and exact
   try {
     const { page } = browser;
     await page.goto(fixture.origin + historyURL);
-    await page.getByText("Owned initial503", { exact: false }).waitFor();
+    await page.getByText("Failed to load version history.", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await page.getByText("First successful page", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page.getByText("Second successful page", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    await page.getByText("Owned deep503", { exact: false }).waitFor();
+    await page.getByText("Failed to load version history.", { exact: false }).waitFor();
     assert.equal(await page.getByText("Second successful page", { exact: true }).count(), 1);
     assert.equal(await page.getByText("Page 2", { exact: true }).count(), 1);
     assert.equal(await page.getByRole("button", { name: "Previous", exact: true }).isEnabled(), true);
@@ -195,7 +195,7 @@ test("a failed mod revision continuation keeps the confirmed page and comparison
     await page.getByText("Latest change", { exact: true }).waitFor();
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "Revision continuation unavailable" }).waitFor();
+    await page.getByRole("alert").filter({ hasText: "Failed to load version history." }).waitFor();
     assert.equal(await page.getByRole("checkbox").isChecked(), true);
     assert.equal(await page.getByText("Latest change", { exact: true }).count(), 1);
     await page.getByRole("button", { name: "Retry", exact: true }).click();

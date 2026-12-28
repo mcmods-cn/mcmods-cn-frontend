@@ -171,6 +171,9 @@ for (const sameActor of [false, true]) test(`OCT03 BUG126 a late restore cannot 
     assert.equal(await title.inputValue(), "Actor B unsaved input");
     releaseB();
     await page.getByText("Draft autosave failed", { exact: true }).waitFor();
+    await page.clock.runFor(15_001);
+    assert.deepEqual(titles, [], "A failed recovery remains fenced until the author explicitly continues");
+    await page.getByRole("button", { name: "Continue with published version" }).click();
     await autosaveTick(page);
     assert.deepEqual(titles, ["Actor B unsaved input"]);
     assert.equal(await title.inputValue(), "Actor B unsaved input");

@@ -1,5 +1,6 @@
 "use client";
 
+import { readItemCollection } from "../_lib/collection-api";
 import { useCallback, useState } from "react";
 import { useEntityDrafts } from "./admin-entity-drafts";
 import { apiRequest } from "../_lib/api";
@@ -58,8 +59,8 @@ export function ShopManagementPanel({ token, canWrite, canReadAllCurrencies }: {
   const load = useCallback(async () => {
     try {
       const [shopResponse, currencyResponse] = await Promise.all([
-        apiRequest<{ items: ShopItem[] }>("/api/v1/admin/shop/items", {}, token),
-        apiRequest<{ items: Currency[] }>(canReadAllCurrencies ? "/api/v1/admin/economy/currencies" : "/api/v1/economy/currencies", {}, token),
+        readItemCollection<ShopItem>("/api/v1/admin/shop/items", {}, token),
+        readItemCollection<Currency>(canReadAllCurrencies ? "/api/v1/admin/economy/currencies" : "/api/v1/economy/currencies", {}, token),
       ]);
       setItems(shopResponse.items);
       setCurrencies(currencyResponse.items);

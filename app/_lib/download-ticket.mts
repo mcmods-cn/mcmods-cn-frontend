@@ -11,3 +11,9 @@ export function downloadTicket(result: { url: string; expiresAt?: string }, api:
     return { href: result.url, expires: Math.min(expires, now + 300_000) };
   } catch { return; }
 }
+
+export function ticketOrigins(storage: string, source?: string) {
+  if (source === "modrinth") return "https://cdn.modrinth.com";
+  if (source === "curseforge") return "https://edge.forgecdn.net,https://mediafilez.forgecdn.net,https://media.forgecdn.net";
+  return storage || "https://oss.mcmods.cn";
+}

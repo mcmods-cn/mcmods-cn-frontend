@@ -54,7 +54,12 @@ export function projectIssue(error: unknown, t: ErrorTranslator, fallback: strin
     return { field: row === undefined ? "modIds" : `modIds[${row}]`,
       text: t(row === undefined ? "editorFlow.modIdsTaken" : "editorFlow.modIdTaken") + reference };
   }
-  if (code === "MOD_SITE_ID_CONFLICT" || (status === 409 && details?.field === "siteId" && (!code || code === "HTTP_409"))) {
+  if (code === "DUPLICATE_MODPACK_MEMBERS") {
+    const positions = (error.details as { positions?: unknown })?.positions;
+    const rows = Array.isArray(positions) ? positions.filter(n => Number.isSafeInteger(n) && n >= 0).map(n => n + 1) : [];
+    return { field: "mods", text: apiErrorMessage(error, t, fallback) + (rows.length ? " · #" + rows.join(", #") : "") + reference };
+  }
+  if (code === "PROJECT_SLUG_TAKEN" || code === "MOD_SITE_ID_CONFLICT" || (status === 409 && details?.field === "siteId" && (!code || code === "HTTP_409"))) {
     return { field: "siteId", text: t("editorFlow.siteTaken") + reference };
   }
   const field = code === "CREATOR_ID_REQUIRED" ? "authors" : [400, 422].includes(status)

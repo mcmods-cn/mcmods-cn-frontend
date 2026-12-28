@@ -8,8 +8,8 @@ after(async () => { await fixture.close(); });
 
 test("STYLE003 public log errors use UI locale instead of provider diagnostics", { timeout: 30_000 }, async () => {
   for (const [locale,title,message] of [
-    ["en-US","Log does not exist or has expired","This service is temporarily unavailable. Try again later."],
-    ["zh-CN","日志不存在或已失效","此服务暂时不可用，请稍后重试。"],
+    ["en-US","Failed to load the shared log.","This service is temporarily unavailable. Try again later."],
+    ["zh-CN","读取日志分享失败。","此服务暂时不可用，请稍后重试。"],
   ]) {
     const browser = await fixture.page(({path}) => path === "/api/v1/log-shares/s/style003" ? {status:503,code:"LOG_SHARE_READ_BUSY",error:"private-provider-diagnostic SQLSTATE 23514"} : undefined);
     try {

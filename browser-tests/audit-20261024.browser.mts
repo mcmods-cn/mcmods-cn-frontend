@@ -93,7 +93,7 @@ test("RPH-006 failed history pagination retains its successful page and retries 
     await page.goto(`${fixture.origin}/mods/historymod/resources/resource1/history?version=version01`);
     await page.getByText("Successful first page", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    await page.getByText("Synthetic history outage", { exact: false }).waitFor();
+    await page.getByText("Failed to load version history.", { exact: false }).waitFor();
     assert.equal(await page.getByText("Successful first page", { exact: true }).count(), 1);
     assert.equal(await page.getByText("Page 1", { exact: true }).count(), 1);
     await page.getByRole("button", { name: "Retry", exact: true }).click();

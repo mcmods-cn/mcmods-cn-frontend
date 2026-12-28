@@ -62,18 +62,20 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
     return () => window.clearTimeout(timer);
   }, [expires, preview]);
 
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (data) return;
+    const controller = new AbortController();
     let cancelled = false;
-    apiRequest<RetentionResponse>("/api/v1/admin/activity-logs/retention", {}, token)
+    apiRequest<RetentionResponse>("/api/v1/admin/activity-logs/retention", { signal: controller.signal }, token)
       .then((value) => { if (!cancelled) {
         setData(value);
         setConfig(value.config);
         setSelectedActions((current) => deletableCleanupActions(current, value.config));
       } })
       .catch((error) => { if (!cancelled) setMessage(error instanceof Error ? error.message : translation.current("admin.activityRetention.loadFailed")); });
-    return () => { cancelled = true; };
-  }, [token, data]);
+    return () => { cancelled = true; controller.abort(); };
+  }, [token, data, attempt]);
 
   useEffect(() => {
     const query = userQuery.trim();
@@ -184,7 +186,9 @@ export function AdminActivityRetentionPanel({ token, canWrite, canReadUsers }: {
     } catch (error) { setMessage(String(error)); }
   }
 
-  if (!data || !config) return <section className="surface mt-4 p-5 text-sm text-[var(--muted)]">{message || t("common.loading")}</section>;
+  if (!data || !config) return <section className="surface mt-4 p-5 text-sm text-[var(--muted)]">{message ? <div role="alert" className="flex items-center gap-3">
+    {message}<button className="button-secondary" type="button" onClick={() => { setMessage(""); setAttempt(value => value + 1); }}>{t("common.retry")}</button>
+  </div> : t("common.loading")}</section>;
   return (
     <section className="surface mt-4 grid min-w-0 grid-cols-1 gap-6 p-5 wrap-anywhere [&_fieldset]:min-w-0">
       <div><AdminPanelHeading className="text-xl font-semibold">{t("admin.activityRetention.title")}</AdminPanelHeading><p className="mt-1 text-sm text-[var(--muted)]">{t("admin.activityRetention.description")}</p></div>

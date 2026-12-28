@@ -80,7 +80,7 @@ test("skin list retry preserves the submitted filter and only re-reads the list"
     await query.fill("synthetic retry filter");
     failed = true;
     await page.getByRole("button", { name: "Search", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "Synthetic skin list unavailable" }).waitFor();
+    await page.getByRole("alert").filter({ hasText: "Failed to load the skin library." }).waitFor();
     if (await page.getByRole("alertdialog").count()) await page.getByRole("alertdialog").getByRole("button", { name: "Close", exact: true }).click();
     failed = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();

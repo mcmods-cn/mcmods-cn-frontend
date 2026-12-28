@@ -642,7 +642,8 @@ test("Repeated introductions share a read, heading anchors stay unique, temporar
   let introductions = 0, recipes = 0;
   const browser = await openBlueprint(async ({ path: endpoint }) => {
     if (endpoint === path) return { data: { ...blueprint, description: "## Shared\n\n[intro:source001]\n\n[intro:source001]\n\n[recipe:recipe001]\n\n![picture](https://api.example.test/photo.png)" } };
-    if (endpoint === "/photo.png") return { status: 204 };
+    if (endpoint === "/photo.png") return { contentType: "image/png",
+      bytes: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64") };
     if (endpoint === "/api/v1/content/source001") {
       introductions++;
       await new Promise(resolve => setTimeout(resolve, 250));
@@ -659,7 +660,7 @@ test("Repeated introductions share a read, heading anchors stay unique, temporar
   const { page } = browser;
   try {
     await page.locator("#shared").scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => Array.from(document.querySelectorAll("h2[id]")).filter(h => h.textContent === "Shared").length === 4);
+    await page.waitForFunction(() => Array.from(document.querySelectorAll("main :is(h1,h2,h3,h4,h5,h6)[id]")).filter(h => h.textContent === "Shared").length === 4);
     const headings = await page.getByRole("heading", { name: "Shared", exact: true }).evaluateAll(nodes => nodes.map(node => node.id));
     assert.equal(new Set(headings).size, 4);
     assert.equal(introductions, 1);
@@ -865,7 +866,10 @@ test("M-1313 blueprint bytes, registration, metadata retry and public reuse resp
     await submit.click();
     await page.waitForURL("**/blueprints/" + id);
     assert.deepEqual([signs, uploads, writes], [1, 1, 2]);
+    const leave = page.waitForEvent("dialog");
+    page.once("dialog", dialog => dialog.accept());
     await upload("publicduplicate");
+    assert.equal((await leave).type(), "confirm");
     await page.waitForURL("**/blueprints/" + id);
     assert.deepEqual([signs, uploads, writes], [2, 1, 2]);
   } finally { completed.resolve(); metadata.resolve(); await browser.close(); }

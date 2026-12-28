@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { apiRequest } from "../_lib/api";
+import { readCollection } from "../_lib/collection-api";
 import { useI18n } from "../_lib/i18n-provider";
 import type { ServerDetail } from "../_lib/server-api";
 import { IconButton } from "./ui/icon-button";
@@ -25,8 +25,8 @@ export function ServerAddress({ address, id }: { address?: string; id: string })
     const request = pending.current = new AbortController();
     setState("pending");
     try {
-      const text = value || (await apiRequest<Pick<ServerDetail, "address">>(
-        `/api/v1/servers/${encodeURIComponent(id)}`, { signal: request.signal, cache: "no-store" },
+      const text = value || (await readCollection<Pick<ServerDetail, "address">>(
+        `/api/v1/servers/${encodeURIComponent(id)}`, ["modLimit"], { signal: request.signal, cache: "no-store" },
       )).address?.trim();
       if (!text) throw new Error("Missing server address");
       request.signal.throwIfAborted();

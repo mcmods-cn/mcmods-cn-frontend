@@ -319,7 +319,7 @@ export function ServerSubmissionWizard({
   }
 
   async function submit() {
-    if (!settings || operationInFlight.current || editorInFlight.current || (!editing && !probe)) return;
+    if (!autoDraft.canSubmit || !settings || operationInFlight.current || editorInFlight.current || (!editing && !probe)) return;
     const validationError = validateStepTwo();
     setIssue(validationError);
     if (validationError) { setStep(2); return; }
@@ -402,6 +402,9 @@ export function ServerSubmissionWizard({
               <Heading className="text-xl font-semibold" id="server-submission-title">{t(editing ? "servers.wizard.editTitle" : "servers.wizard.title")}</Heading>
               {settings ? <p className="mt-1 text-sm text-[var(--muted)]">{t(editing ? "servers.wizard.editHint" : `servers.wizard.step${step}Hint`)}</p> : null}
               <DraftAutosaveStatus delay={autoDraft.delay} retry={autoDraft.retry} error={autoDraft.error} savedAt={autoDraft.savedAt} status={autoDraft.status} restoreChoice={autoDraft.restoreChoice} />
+              {autoDraft.recovery === "failed" && <button type="button" className="button-secondary focus-ring" onClick={autoDraft.continuePublished}>
+                {t("editorFlow.continuePublished")}
+              </button>}
             </div>
             <IconButton icon="close" disabled={busy} onClick={close} label={t(presentation === "page" ? "common.cancel" : "common.close")} />
           </div>
@@ -603,9 +606,9 @@ export function ServerSubmissionWizard({
           {(message || issue) && <p className="max-h-16 w-full overflow-auto text-sm font-bold text-[var(--red)]" role="alert">{issue ? t("interaction.checkField") : message}</p>}
           <button className="button-secondary focus-ring" disabled={busy || step === 1 || editing} type="button" onClick={() => { setIssue(undefined); setMessage(""); setStep((current) => Math.max(1, current - 1)); }}>{t("common.previous")}</button>
           {step === 2 && !editing && reviewRequired ? <button className="button-primary focus-ring" disabled={busy} type="button" onClick={goToProof}>{t("common.next")}</button> : null}
-          {step === 2 && !editing && !reviewRequired ? <button className="button-primary focus-ring" disabled={busy} type="button" onClick={() => void submit()}>{busy ? t("servers.wizard.submitting") : t("common.submit")}</button> : null}
-          {step === 2 && editing ? <button className="button-primary focus-ring" disabled={busy} type="button" onClick={() => void submit()}>{busy ? t("servers.wizard.saving") : t("servers.wizard.save")}</button> : null}
-          {step === 3 ? <button className="button-primary focus-ring" disabled={busy} type="button" onClick={() => void submit()}>{busy ? t("servers.wizard.submitting") : t("servers.wizard.submit")}</button> : null}
+          {step === 2 && !editing && !reviewRequired ? <button className="button-primary focus-ring" disabled={busy || !autoDraft.canSubmit} type="button" onClick={() => void submit()}>{busy ? t("servers.wizard.submitting") : t("common.submit")}</button> : null}
+          {step === 2 && editing ? <button className="button-primary focus-ring" disabled={busy || !autoDraft.canSubmit} type="button" onClick={() => void submit()}>{busy ? t("servers.wizard.saving") : t("servers.wizard.save")}</button> : null}
+          {step === 3 ? <button className="button-primary focus-ring" disabled={busy || !autoDraft.canSubmit} type="button" onClick={() => void submit()}>{busy ? t("servers.wizard.submitting") : t("servers.wizard.submit")}</button> : null}
           {step === 1 ? <span /> : null}
         </footer> : null}
     </section>
