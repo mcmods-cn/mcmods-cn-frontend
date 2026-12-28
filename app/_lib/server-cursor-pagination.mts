@@ -26,7 +26,9 @@ export async function loadServerCursorPage<T>(
   parameters.set("order", query.order);
   parameters.set("limit", String(query.limit));
   if (cursor) parameters.set("cursor", cursor);
-  return request(`/api/v1/servers?${parameters}`, signal);
+  const page = await request(`/api/v1/servers?${parameters}`, signal);
+  if (!Array.isArray(page?.items)) throw new Error("Invalid server catalog page");
+  return page;
 }
 
 export function mergeServerCursorItems<T extends { id: string }>(current: T[], incoming: T[]) {

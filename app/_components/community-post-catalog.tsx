@@ -6,11 +6,13 @@ import { communityCategoryLabel } from "../_lib/community-category.mts";
 import Image from "next/image";
 import Link from "next/link";
 import { useRotatingValue } from "./rotating-resource";
+import { ReadError } from "./read-failure";
 import { useCursorCollection } from "./use-cursor-collection";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { readFailure, type ReadFailure } from "../_lib/api-error.mts";
 import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { communityPostCollection, communityPostCoverURL, communityProjectTypes, loadCommunityPosts, type CommunityPostKind, type CommunityPostReference, type CommunityPostSummary, type CommunityProjectType } from "../_lib/community-post-api";
-import { type CatalogPreferences, useCatalogControls } from "../_lib/catalog-state";
+import { type CatalogPreferences, updatedCatalogQuery, useCatalogControls } from "../_lib/catalog-state";
 import { type CatalogSortField, coreCatalogSortFields, normalizeCatalogSortDirection, normalizeCatalogSortField } from "../_lib/catalog-sort";
 import { catalogResourceIconURL } from "../_lib/editor-api";
 import type { CatalogResourceRef } from "../_lib/editor-types";
@@ -47,11 +49,11 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
   const [categories, setCategories] = useState<string[]>([]);
   const [page, setPage] = useState<{ cursor: string; hasMore: boolean; nextCursor: string } | null>(null);
   const [cursorPage, setCursorPage] = useState<{ scope: string; history: string[] }>({ scope: "", history: [] });
-  const [message, setMessage] = useState("");
+  const [failure, setFailure] = useState<ReadFailure>();
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
   const {
-    paramsKey, preferences, mobileFiltersOpen, setMobileFiltersOpen, queryDraft, setQueryDraft,
+    paramsKey, preferences, preferencesReady, mobileFiltersOpen, setMobileFiltersOpen, queryDraft, setQueryDraft,
     replaceParams, clearFilters, submitSearch, changePreference,
   } = useCatalogControls<CatalogSortField>({
     preferenceStorageKey: `mcmods-community-${kind}-catalog-preferences`,
@@ -62,7 +64,10 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
     defaultSort: "published",
     onPageChange: () => resultsTopRef.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" }),
   });
-  const filters = useMemo(() => parseCommunityFilters(new URLSearchParams(paramsKey), preferences), [paramsKey, preferences]);
+  // The cursor drives pagination. Mirroring its position in the URL must not
+  // rebuild the project and version arrays and start the same request again.
+  const filterKey = updatedCatalogQuery(paramsKey, { page: null });
+  const filters = useMemo(() => parseCommunityFilters(new URLSearchParams(filterKey), preferences), [filterKey, preferences]);
   const filterScope = JSON.stringify([kind, user?.id, generation, filters]);
   const communityPostCursorHistory = cursorPage.scope === filterScope ? cursorPage.history : [];
   const currentCursor = communityPostCursorHistory.at(-1) ?? "";
@@ -88,15 +93,15 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
   }, [filterScope]);
 
   useEffect(() => {
-    if (loading || message || !page || page.cursor !== currentCursor || focusRequest.current !== currentCursor) return;
+    if (loading || failure || !page || page.cursor !== currentCursor || focusRequest.current !== currentCursor) return;
     focusRequest.current = null;
     const heading = resultsTopRef.current?.querySelector("h2");
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: "start" });
-  }, [page, loading, message, currentCursor]);
+  }, [page, loading, failure, currentCursor]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !preferencesReady) return;
     let cancelled = false;
     const controller = new AbortController();
     queueMicrotask(() => { if (!cancelled) setLoading(true); });
@@ -116,13 +121,13 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
           setItems(result.items);
           setPage({ cursor: currentCursor, hasMore: result.hasMore, nextCursor: result.nextCursor });
           setCategories(result.categories ?? []);
-          setMessage("");
+          setFailure(undefined);
         }
       })
-      .catch((error) => { if (!cancelled) setMessage(error instanceof Error ? error.message : String(error)); })
+      .catch((error) => { if (!cancelled) setFailure(readFailure(error)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; controller.abort(); };
-  }, [ready, generation, user?.id, currentCursor, filters.category, filters.pageSize, filters.projects, filters.query, filters.sort, filters.sortDirection, filters.versionMode, filters.versions, kind, reload, token]);
+  }, [ready, preferencesReady, generation, user?.id, currentCursor, filters, kind, reload, token]);
 
   const canCreate = hasPermission(user, `community.${kind}.create`);
   const filterPanel = (onClose?: () => void) => <CatalogFilterPanel
@@ -169,11 +174,11 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
             <button className="button-secondary lg:hidden" type="button" aria-haspopup="dialog" onClick={() => setMobileFiltersOpen(true)}>{t("communityPosts.catalog.filters")}</button>
             <h2 tabIndex={-1} aria-live="polite" className="scroll-mt-24">{t("communityPosts.catalog.pageItems", { count: items.length })}</h2>
             <CatalogSortControl direction={filters.sortDirection} field={filters.sort} fields={communityCatalogSorts} onDirectionChange={(sortDirection) => changePreference({ sortDirection })} onFieldChange={(sort) => changePreference({ sort })} /></div>
-          {message ? <div className="mt-4 rounded-lg border border-[var(--red)] bg-[var(--panel)] p-5"><p className="font-bold text-[var(--red)]">{message}</p><button className="button-secondary focus-ring mt-3" type="button" onClick={() => setReload((value) => value + 1)}>{t("communityPosts.catalog.retry")}</button></div> : null}
+          {!loading && failure ? <ReadError error={failure} retry={() => setReload(value => value + 1)} /> : null}
           {loading ? <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label={t("common.loading")}>{Array.from({ length: 6 }, (_, index) => <div className="ui-skeleton h-72" key={index} />)}</div> : null}
-          {!loading && !message && items.length ? <div className="mt-4 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{items.map((item) => <CommunityPostCard item={item} key={item.id} />)}</div> : null}
-          {!loading && !message && !items.length ? <CatalogEmptyState clearLabel={t("communityPosts.catalog.clear")} description={t("communityPosts.catalog.emptyHint")} title={t("communityPosts.empty")} onClear={clearFilters} /> : null}
-          {!loading && !message && page && (communityPostCursorHistory.length > 0 || page.hasMore) ? <div className="mt-6 flex items-center justify-between gap-3"><IconButton icon="left" label={t("common.previous")} disabled={communityPostCursorHistory.length === 0} onClick={() => navigate(communityPostCursorHistory.slice(0, -1))} /><span className="text-sm font-bold text-[var(--muted)]">{t("communityPosts.catalog.cursorPage", { page: communityPostCursorHistory.length + 1 })}</span><IconButton icon="right" label={t("common.next")} disabled={!page.hasMore || !page.nextCursor} onClick={() => navigate([...communityPostCursorHistory, page.nextCursor])} /></div> : null}
+          {!loading && !failure && items.length ? <div className="mt-4 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{items.map((item) => <CommunityPostCard item={item} key={item.id} />)}</div> : null}
+          {!loading && !failure && !items.length ? <CatalogEmptyState clearLabel={t("communityPosts.catalog.clear")} description={t("communityPosts.catalog.emptyHint")} title={t("communityPosts.empty")} onClear={clearFilters} /> : null}
+          {!loading && !failure && page && (communityPostCursorHistory.length > 0 || page.hasMore) ? <div className="mt-6 flex items-center justify-between gap-3"><IconButton icon="left" label={t("common.previous")} disabled={communityPostCursorHistory.length === 0} onClick={() => navigate(communityPostCursorHistory.slice(0, -1))} /><span className="text-sm font-bold text-[var(--muted)]">{t("communityPosts.catalog.cursorPage", { page: communityPostCursorHistory.length + 1 })}</span><IconButton icon="right" label={t("common.next")} disabled={!page.hasMore || !page.nextCursor} onClick={() => navigate([...communityPostCursorHistory, page.nextCursor])} /></div> : null}
         </section>
       </div>
     </div>

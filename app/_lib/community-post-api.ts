@@ -115,6 +115,7 @@ export async function loadCommunityPosts(kind: CommunityPostKind, options: { que
   if (options.resourceId) parameters.set("resourceId", options.resourceId);
   if (options.cursor) parameters.set("cursor", options.cursor);
   const result = await apiRequest<{ items: CommunityPostSummaryResponse[] | null; limit: number; hasMore: boolean; nextCursor: string; categories?: string[] }>(`/api/v1/community/posts?${parameters}`, { cache: "no-store", signal }, token || undefined);
+  if (!result || (result.items !== null && !Array.isArray(result.items))) throw new Error("Invalid community post page");
   return { ...result, items: (result.items ?? []).map(normalizeCommunityPost) };
 }
 

@@ -240,7 +240,12 @@ function subscribeAuthSnapshot(subscriber: (snapshot: AuthSnapshot) => void) {
     // One listener set belongs to the browser module for its window lifetime.
     // Hook subscriptions are removed independently on component unmount.
     window.addEventListener("storage", synchronizeAuthTabs);
-    window.addEventListener("mcmods-auth-expired", expireAuthSnapshot);
+    window.addEventListener("mcmods-auth-expired", () => {
+      // Optional-auth reads keep reporting the same invalid cookie. Re-expiring
+      // a settled guest would restart every read keyed by the session revision.
+      if (identity.ready && !identity.user && !identity.token && !bootstrapRequest) return;
+      expireAuthSnapshot();
+    });
     window.addEventListener("mcmods-permissions-changed", refreshAuthPermissions);
     window.addEventListener("focus", () => {
       if (permissionsStale && !bootstrapRequest) void retryAuthentication();

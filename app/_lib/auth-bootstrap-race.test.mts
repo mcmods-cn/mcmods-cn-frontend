@@ -15,7 +15,7 @@ const isLogout = (url: string) => url.endsWith("/auth/logout") || url.endsWith("
 async function fixture(logout = async () => new Response(JSON.stringify({ data: { ok: true } })), storage = new Map<string, string>()) {
   const pending: Array<(value: Response) => void> = [];
   const harnessKey = `mcmods-auth-test-${crypto.randomUUID()}`;
-  const states: Array<{ value: { ready: boolean; token: string; user: User | null; permissionsStale?: boolean; logoutStatus?: string } }> = [];
+  const states: Array<{ value: { ready: boolean; generation: number; loginRevision: number; token: string; user: User | null; permissionsStale?: boolean; logoutStatus?: string } }> = [];
   const effects: Array<() => void | (() => void)> = [];
   const requests: string[] = [];
   const headers: Headers[] = [];
@@ -183,6 +183,39 @@ test("current invalid headers still expire the session", async () => {
     assert.equal(f.states.at(-1)!.value.user, null);
   } finally { unmount(); f.cleanup(); }
 });
+
+for (const signedIn of [false, true]) {
+  test(`repeated invalid cookie responses settle on one guest snapshot after ${signedIn ? "revocation" : "a guest bootstrap"}`, async () => {
+    const f = await fixture();
+    const unmount = f.mount(2);
+    try {
+      f.pending.shift()!(signedIn ? response(user("current")) : new Response(null, { status: 401 }));
+      await f.auth.bootstrapAuth();
+      const initial = f.states[0].value;
+      const session = f.auth.captureAuthenticatedSession(initial.token, "current");
+      assert.equal(session.isCurrent(), signedIn);
+
+      const readPublicPage = async (path: string) => {
+        const page = f.api.apiRequest(path);
+        const data = { items: [], hasMore: false, nextCursor: "" };
+        f.pending.shift()!(Response.json({ data }, { headers: { "X-MCMods-Auth-State": "invalid" } }));
+        assert.deepEqual(await page, data);
+      };
+      await readPublicPage("/api/v1/community/posts?kind=tutorial");
+      const guest = f.states[0].value;
+      assert.ok(guest.ready && !guest.user && !guest.token);
+      assert.equal(session.signal.aborted, signedIn);
+      assert.equal(guest.generation, initial.generation + Number(signedIn));
+      assert.equal(guest.loginRevision, initial.loginRevision + Number(signedIn));
+      await readPublicPage("/api/v1/servers");
+      const protectedRead = f.api.apiRequest("/api/v1/me/unread-summary");
+      f.pending.shift()!(new Response(null, { status: 401 }));
+      await assert.rejects(protectedRead, { status: 401 });
+      for (const state of f.states) assert.equal(state.value, guest, "no repeated publication to subscribers");
+      assert.equal(f.requests.filter(url => url.endsWith("/auth/me")).length, 1);
+    } finally { unmount(); f.cleanup(); }
+  });
+}
 
 test("a transient 429 exposes recovery and retries only the identity read", async () => {
   const f = await fixture();
