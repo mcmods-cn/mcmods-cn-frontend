@@ -303,6 +303,17 @@ async function snapshot(page: Page) { return page.evaluate(() => structuredClone
 async function frames(page: Page, count = 3) {
   await page.evaluate(async count => { for (let i = 0; i < count; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); }, count);
 }
+async function leaveViewer(page: Page, via: "click" | "keyboard") {
+  // Verify the selector before navigating. The login scene has its own 2D canvas.
+  const canvas = page.locator('canvas[data-engine^="three.js"]');
+  await canvas.waitFor({ state: "attached" });
+  const login = page.locator('a[href^="/login"]').first();
+  if (via === "keyboard") await login.press("Enter");
+  else await login.click();
+  // Client navigation keeps the GL observations and may leave a held PNG request pending.
+  await page.waitForURL("**/login?**", { waitUntil: "domcontentloaded" });
+  await canvas.waitFor({ state: "detached" });
+}
 async function waitDraw(page: Page, context: number, instances: number, afterSequence = 0, options: { requireTexture?: boolean } = {}) {
   await page.waitForFunction(({ context, instances, afterSequence, requireTexture }) => {
     const record = window.oct03RenderObservation.contexts[context];
@@ -447,13 +458,11 @@ test("PERF069 real production renderer submits 600k instances, slices layers and
         const allRestoreMs = performance.now() - allStarted;
         assertFlatFacePassCount((await snapshot(browser.page)).contexts[0], 600000, 1, layered.contexts[0].instancedDraws);
         recordStage("production-600k-admission-and-layers", "all layers restored", started);
-        // Client navigation preserves this instrumentation window and unmounts the real viewer.
-        await browser.page.locator('a[href^="/login"]').first().press("Enter");
-        await browser.page.waitForURL("**/login?**");
-        await browser.page.locator("canvas").waitFor({ state: "detached" });
+        await leaveViewer(browser.page, "keyboard");
         const afterUnmount = await snapshot(browser.page);
         await frames(browser.page);
         const disposed = await snapshot(browser.page);
+        assert.equal(disposed.contexts.length, 1);
         disposed.contexts.forEach(assertReleased);
         recordStage("production-600k-admission-and-layers", "actual viewer unmounted and application resources released", started);
         assert.equal(disposed.contexts.at(-1)?.instancedDraws, afterUnmount.contexts.at(-1)?.instancedDraws, "Unmount must stop this viewer's animation");
@@ -511,18 +520,14 @@ test("FS016 real production renderer releases three consecutive 100k builds", { 
       // Exercise real mount/dispose cycles independently of the display toggle.
       for (let cycle = 1; cycle <= 2; cycle++) {
         const rebuilt = performance.now();
-        await browser.page.locator('a[href^="/login"]').first().click();
-        await browser.page.waitForURL("**/login?**");
-        await browser.page.locator("canvas").waitFor({ state: "detached" });
+        await leaveViewer(browser.page, "click");
         assertReleased((await snapshot(browser.page)).contexts[cycle - 1]);
         await browser.page.goBack();
         await waitForScene(cycle);
         buildSamplesMs.push(performance.now() - rebuilt);
         assertReleased((await snapshot(browser.page)).contexts[cycle - 1]);
       }
-      await browser.page.locator('a[href^="/login"]').first().click();
-      await browser.page.waitForURL("**/login?**");
-      await browser.page.locator("canvas").waitFor({ state: "detached" });
+      await leaveViewer(browser.page, "click");
       const afterUnmount = await snapshot(browser.page);
       await frames(browser.page);
       const disposed = await snapshot(browser.page);
@@ -718,11 +723,7 @@ test("PERF070 production unfinished load aborts on unmount and ignores late nati
       assert.equal(pending.contexts[0].instancedDraws, 0, "The held model keeps production load unfinished");
       assert.equal(pending.encodedCovers, 0, "onLoaded/capture must not run while scene building is unfinished");
       assert.equal(await browser.page.evaluate(() => window.oct03MarkerImagesLoaded), 0);
-      await browser.page.locator('a[href^="/login"]').first().press("Enter");
-      // The original document intentionally still owns a held PNG request.
-      // Observe route/DOM readiness; its load event is not an unmount signal.
-      await browser.page.waitForURL("**/login?**", { waitUntil: "domcontentloaded" });
-      await browser.page.locator("canvas").waitFor({ state: "detached" });
+      await leaveViewer(browser.page, "keyboard");
       await frames(browser.page);
       const unmounted = await snapshot(browser.page);
       const imageReadsAtUnmount = await browser.page.evaluate(() => window.oct03OpaqueProbeReads);

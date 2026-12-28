@@ -379,6 +379,7 @@ test("Pause, tab visibility, intersection, forced colors, keyboard and reduced-m
     await frozen(page);
     assert.equal(await pause.isVisible(), false);
     await page.getByRole("tab", { name: "Register" }).click();
+    await page.locator('input[autocomplete="new-password"]').waitFor();
     await page.mouse.move(1000, 700);
     assert.equal((await pose(page)).x, 0);
     for (const name of ["username", "email", "code", "country", "locale", "password"]) {
@@ -403,9 +404,16 @@ test("Pause, tab visibility, intersection, forced colors, keyboard and reduced-m
     await page.keyboard.press("Space");
     assert.equal((await pose(page)).privacy, 0);
     await page.keyboard.press("Space");
+    assert.equal(await page.locator("#auth-password").getAttribute("type"), "text");
     await page.getByRole("tab", { name: "Log in", exact: true }).click();
-    assert.equal((await pose(page)).mood, "idle");
-    assert.equal(await page.locator("#auth-password").getAttribute("type"), "password");
+    // Both forms use #auth-password. The URL can change before React replaces the registration form.
+    const loginPassword = page.locator('#auth-password[autocomplete="current-password"]');
+    await loginPassword.waitFor();
+    const idle = await pose(page);
+    assert.equal(idle.mood, "idle");
+    assert.equal(idle.privacy, 0);
+    assert.equal(idle.lean, 0);
+    assert.equal(await loginPassword.getAttribute("type"), "password");
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await settle(page, "[data-active=true]");
     assert.deepEqual(images, []);

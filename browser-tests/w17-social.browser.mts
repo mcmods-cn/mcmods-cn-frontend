@@ -857,9 +857,13 @@ test("creation respects character visibility, removing an unsaved skin restores 
     await panel.getByLabel("Skin slot").selectOption(skins[0].publicId);
     await panel.getByText("Unsaved preview").waitFor();
     await panel.getByRole("button", { name: "My wardrobe" }).click();
-    assert.equal(await panel.locator("article").count(), 12);
-    await panel.getByRole("button", { name: "Load more wardrobe items" }).click();
+    const loadMore = panel.getByRole("button", { name: "Load more wardrobe items" });
+    await loadMore.waitFor();
+    const items = panel.locator("article");
+    assert.equal(await items.count(), 12);
+    await loadMore.click();
     await panel.getByText("Candidate 12", { exact: true }).waitFor();
+    assert.equal(await items.count(), 13);
     page.once("dialog", dialog => dialog.accept());
     await panel.locator("article").filter({ hasText: "Candidate 0" }).getByRole("button", { name: "Delete" }).click();
     await dismiss();
