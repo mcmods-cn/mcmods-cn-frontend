@@ -1,5 +1,7 @@
 "use client";
 
+import { MissingPage } from "./missing-page";
+
 import { TicketAction } from "./ticket-action";
 import { ProgressBar } from "./ui/progress-bar";
 import { pollDelay, scheduleVisible, terminalPollError } from "../_lib/job-polling.mts";
@@ -79,14 +81,14 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
       setLoadError("");
     } catch (error) {
       if (controller.signal.aborted || generation !== loadGeneration.current) return;
+      const absent = error instanceof ApiError && error.status === 404;
+      setNotFound(absent);
+      if (!absent) setLoadError(cleanError(error));
       if (terminalPollError(error)) {
         setRecord(null);
         materialRequest.current?.abort();
-        if (error instanceof ApiError && error.status === 404) setNotFound(true);
-        else setLoadError(cleanError(error));
         return -1;
       }
-      setLoadError(cleanError(error));
       return pollDelay(++failures.current, error instanceof ApiError ? error.retryAfter : 0);
     } finally {
       if (loadController.current === controller) loadController.current = null;
@@ -174,7 +176,7 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
     URL.revokeObjectURL(url);
   }
 
-  if (notFound) return <main className="grid min-h-[65vh] place-items-center px-4 text-center"><div><h1 className="text-3xl font-black">{t("blueprints.notFound")}</h1><Link className="button-primary focus-ring mt-6 inline-flex" href={library}>{t("blueprints.title")}</Link></div></main>;
+  if (notFound) return <MissingPage title={t("blueprints.notFound")} />;
   if (!record && loadError) return <PageFeedback tone="danger" title={t("blueprints.loadFailed")} description={loadError} action={<button className="button-secondary focus-ring" type="button" onClick={() => void load()}>{t("common.retry")}</button>} />;
   if (!record) return <main className="grid min-h-[65vh] place-items-center text-[var(--muted)]">{t("common.loading")}</main>;
   const visibleMaterials = record.materials.slice(0, 12);

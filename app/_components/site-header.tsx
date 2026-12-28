@@ -153,7 +153,7 @@ export function SiteHeader({ unread }: { unread?: UnreadSummary }) {
   return <header ref={headerRef} className="site-header">
     <BackendStatusBanner />
     <div className="header-row" key={path + "?" + query.toString()}>
-      <Link className="header-brand" href="/" aria-label={t("common.home")}>
+      <Link className="header-brand" data-nf-home href="/" aria-label={t("common.home")}>
         <BrandLogo src={brand.logoUrl} />
         <span className="hidden max-w-44 truncate lg:block">{brand.siteName}</span>
       </Link>

@@ -109,7 +109,8 @@ for (const locale of ["zh-CN", "en-US"]) {
       colorScheme: zh ? "dark" : "light", reducedMotion: zh ? "reduce" : "no-preference" });
     try {
       await page.goto(fixture.origin + "/login?next=%2Fmodpacks%2Fnew");
-      const logo = page.locator('main svg[viewBox="0 0 1024 1024"]');
+      await page.locator('[data-mc-scene][data-cloud-clock]').waitFor();
+      const logo = page.locator('.header-brand svg[viewBox="0 0 1024 1024"]');
       assert.deepEqual(await logo.locator("path").evaluateAll(paths => paths.map(p => getComputedStyle(p).fill)),
         ["rgb(123, 183, 54)", zh ? "rgb(230, 236, 233)" : "rgb(29, 32, 36)", "rgb(123, 183, 54)"]);
       assert.equal(await page.locator('link[rel="icon"]').last().getAttribute("href"), "/favicon.svg");
@@ -243,8 +244,9 @@ test("F09 Header, authentication and admin use the same three faces as the site 
     assert.deepEqual([...svg.matchAll(/<path [^>]*d="(M[^"]+)"/g)].map(match => match[1]), paths);
     assert.equal(svg.match(/fill="#7BB736"/g)?.length, 2);
     assert.match(svg, /prefers-color-scheme:\s*dark[^}]*#E6ECE9/);
-    for (const [route, parent] of [["/mods", ".header-brand"], ["/login", "main"], ["/admin", ".admin-brand"]]) {
+    for (const [route, parent] of [["/mods", ".header-brand"], ["/login", ".header-brand"], ["/admin", ".admin-brand"]]) {
       await page.goto(fixture.origin + route);
+      if (route === "/login") assert.equal(await page.locator('main svg[viewBox="0 0 1024 1024"]').count(), 0);
       const mark = page.locator(parent + ' svg[viewBox="0 0 1024 1024"]');
       await mark.waitFor();
       for (const colorScheme of ["light", "dark"] as const) {

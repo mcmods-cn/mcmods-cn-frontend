@@ -1,0 +1,156 @@
+@layer components {
+  .mcmods-login {
+    position: relative;
+    isolation: isolate;
+    min-height: var(--mcl-height, calc(100dvh - var(--site-header-height, 4rem)));
+    background: #96c1fa;
+    --mcl-u: 1px;
+    --mcl-step: 6px;
+    --mcl-block:polygon(0 calc(var(--mcl-step)*2),var(--mcl-step) calc(var(--mcl-step)*2),var(--mcl-step) var(--mcl-step),calc(var(--mcl-step)*2) var(--mcl-step),calc(var(--mcl-step)*2) 0,calc(100% - var(--mcl-step)*2) 0,calc(100% - var(--mcl-step)*2) var(--mcl-step),calc(100% - var(--mcl-step)) var(--mcl-step),calc(100% - var(--mcl-step)) calc(var(--mcl-step)*2),100% calc(var(--mcl-step)*2),100% calc(100% - var(--mcl-step)*2),calc(100% - var(--mcl-step)) calc(100% - var(--mcl-step)*2),calc(100% - var(--mcl-step)) calc(100% - var(--mcl-step)),calc(100% - var(--mcl-step)*2) calc(100% - var(--mcl-step)),calc(100% - var(--mcl-step)*2) 100%,calc(var(--mcl-step)*2) 100%,calc(var(--mcl-step)*2) calc(100% - var(--mcl-step)),var(--mcl-step) calc(100% - var(--mcl-step)),var(--mcl-step) calc(100% - var(--mcl-step)*2),0 calc(100% - var(--mcl-step)*2));
+  }
+
+  .dark .mcmods-login { background: #0f1c45; }
+
+  .mcmods-login [data-mc-scene] {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .mcmods-login [data-mc-hero] {
+    position: absolute;
+    top: var(--mcl-copyY, 2rem);
+    left: var(--mcl-copyX, 50%);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(32vw, var(--mcl-copyX, 50%));
+    color: #071718;
+    text-align: center;
+    text-shadow: 0 2px #ffffff55;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+
+  .mcmods-login [data-mc-hero] h1 {
+    font-size: calc(48 * var(--mcl-u));
+    font-weight: 900;
+    line-height: 1.18;
+    letter-spacing: -.025em;
+    margin-bottom: calc(10 * var(--mcl-u));
+  }
+  .mcmods-login [data-mc-hero] p {
+    font-size: calc(22 * var(--mcl-u));
+    line-height: 1.45;
+    font-weight: 500;
+  }
+
+  .mcmods-login[data-mc-night=true] [data-mc-hero],
+  .dark .mcmods-login:not([data-mc-night]) [data-mc-hero] {
+    color: #fff;
+    text-shadow: 0 2px 6px #06143197;
+  }
+
+  .mcmods-login [data-mc-panel] {
+    position: relative;
+    width: var(--mcl-cardW, min(28rem, 100% - 2rem));
+    overflow-wrap: anywhere;
+    border: none;
+    --mcl-field: max(44px, calc(51 * var(--mcl-u)));
+    background: var(--panel);
+    border-radius: 0;
+    clip-path: var(--mcl-block);
+    isolation: isolate;
+  }
+  .mcmods-login [data-mc-panel]::before,
+  .mcmods-login [data-mc-panel]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--line);
+    clip-path: var(--mcl-block);
+  }
+  .mcmods-login [data-mc-panel]::after { inset: 2px; background: var(--panel); }
+
+  .mcmods-login:not([data-mc-small]) { padding: 11rem 0 1.25rem; }
+  .mcmods-login:not([data-mc-small]) [data-mc-panel] { margin: auto; }
+  .mcmods-login[data-mc-small] [data-mc-panel] {
+    position: absolute;
+    left: min(var(--mcl-cardX), 100% - var(--mcl-cardW) - 15px);
+    top: var(--mcl-cardY);
+  }
+  /* Constrain the DOM immediately, even before the next resize callback. */
+  @media (width < 64rem) {
+    .mcmods-login[data-mc-small] [data-mc-panel] {
+      width: min(475px, 100% - 30px);
+      left: max(15px, 50% - 237.5px);
+    }
+    .mcmods-login [data-mc-hero] { left: 50%; }
+  }
+  .mcmods-login [data-mc-panel] :is(input, select, button) { min-width: 0; }
+  .mcmods-login [data-mc-panel] .button-secondary { white-space: normal; }
+  .mcmods-login [data-mc-panel] .choice-tabs button {
+    min-height: max(44px, calc(54 * var(--mcl-u)));
+    font-size: max(.875rem, calc(19 * var(--mcl-u)));
+    font-weight: 700;
+  }
+  .mcmods-login [data-mc-panel] button[type=submit] {
+    min-height: max(44px, calc(56 * var(--mcl-u)));
+    font-size: max(1rem, calc(21 * var(--mcl-u)));
+    white-space: normal;
+  }
+  .mcmods-login [data-mc-panel] button[type=submit]:not(:focus-visible) {
+    --mcl-step: 3px;
+    border-radius: 0;
+    clip-path: var(--mcl-block);
+    box-shadow: inset 0 -3px rgb(0 0 0 / 16%), inset 0 3px rgb(255 255 255 / 12%);
+  }
+  .mcmods-login [data-mc-panel] .field { --field-height: var(--mcl-field); }
+  .mcmods-login .mc-field-icon {
+    position: absolute;
+    left: .75rem;
+    bottom: calc(var(--mcl-field) / 2 - 9px);
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .mcmods-login :focus-within > .mc-field-icon { color: var(--accent); }
+  .mcmods-login .mc-field-icon + .field { padding-inline-start: 2.5rem; }
+  .mcmods-login .mc-pause { top: .75rem; right: max(.75rem, env(safe-area-inset-right)); }
+  .mcmods-login:not([data-mc-small]) .mc-pause { display: none; }
+
+  @media (min-width: 64rem) {
+    .mcmods-login [data-mc-panel] :is(label, .field) { font-size: max(.875rem, calc(18 * var(--mcl-u))); }
+    .mcmods-login .mc-pause { top: auto; right: auto; bottom: 1rem; left: 1rem; }
+  }
+  @media (pointer: fine) and (hover: hover) {
+    .mcmods-login .mc-pause { opacity: 0; }
+    .mcmods-login:hover .mc-pause, .mcmods-login .mc-pause:focus-visible { opacity: 1; }
+  }
+  .mcmods-login[data-mc-small=true] [data-mc-hero] { max-width: 92%; }
+  .mcmods-login[data-mc-small=true] [data-mc-hero] h1 {
+    font-size: clamp(1.55rem, 6vw, 2.5rem);
+    margin-bottom: .25rem;
+  }
+  .mcmods-login[data-mc-small=true] [data-mc-hero] p { font-size: clamp(.8125rem, 3.2vw, 1.125rem); }
+  @media (max-height: 530px) and (orientation: landscape) {
+    .mcmods-login[data-mc-small=true] [data-mc-hero] h1 { font-size: 1.5rem; }
+    .mcmods-login[data-mc-small=true] [data-mc-hero] p { font-size: .875rem; }
+  }
+  @media (max-width: 40rem) and (prefers-reduced-motion: no-preference) {
+    .mcmods-login .mc-pause { top: .5rem; right: max(.5rem, env(safe-area-inset-right)); }
+    .mcmods-login[data-mc-small=true] [data-mc-hero] h1 {
+      max-width: calc(100vw - 7rem);
+      margin-inline: auto;
+      font-size: clamp(1.125rem, 6vw, 1.55rem);
+    }
+  }
+  @media (forced-colors: active) {
+    .mcmods-login [data-mc-hero] { background: Canvas; color: CanvasText; }
+    .mcmods-login [data-mc-panel] { background: Canvas; filter: none; }
+  }
+}

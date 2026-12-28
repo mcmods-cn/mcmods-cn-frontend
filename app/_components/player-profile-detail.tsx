@@ -1,5 +1,8 @@
 "use client";
 
+import { ApiError } from "../_lib/api-error.mts";
+import { MissingPage } from "./missing-page";
+
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -25,6 +28,7 @@ function PlayerProfileDetailContent({ publicId }: { publicId: string }) {
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [missing, setMissing] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
@@ -32,13 +36,19 @@ function PlayerProfileDetailContent({ publicId }: { publicId: string }) {
     let cancelled = false;
     queueMicrotask(() => { if (!cancelled) setLoading(true); });
     loadPlayerProfile(publicId, token || undefined)
-      .then((result) => { if (!cancelled) { setProfile(result); setError(""); } })
-      .catch((reason: unknown) => { if (!cancelled) setError(reason instanceof Error ? reason.message : t("skins.profileLoadFailed")); })
+      .then((result) => { if (!cancelled) { setProfile(result); setError(""); setMissing(false); } })
+      .catch((reason: unknown) => {
+        if (cancelled) return;
+        const absent = reason instanceof ApiError && reason.status === 404;
+        setMissing(absent);
+        if (!absent) setError(reason instanceof Error ? reason.message : t("skins.profileLoadFailed"));
+      })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [loadAttempt, publicId, ready, t, token]);
 
   if (loading) return <ProfileState text={t("common.loading")} />;
+  if (missing) return <MissingPage title={t("skins.notFound")} />;
   if (!profile) return <ProfileState text={error || t("skins.notFound")} action={error ? <button className="button-secondary focus-ring mt-4" type="button" onClick={() => setLoadAttempt((value) => value + 1)}>{t("common.retry")}</button> : undefined} />;
   const ownerName = profile.owner?.username || t("skins.anonymous");
   const own = Boolean(user && profile.owner?.id === user.id);

@@ -13,9 +13,10 @@ test("only explicit missing and gone API statuses become not found", () => {
 
 test("public short links expose retry and cancel obsolete navigation", async () => {
   const entry = await readFile(new URL("../[publicId]/page.tsx", import.meta.url), "utf8");
-  assert.match(entry, /if \(!id\) notFound\(\)/);
+  assert.match(entry, /if \(!id\) return <MissingShortLink \/>/);
   assert.match(entry, /status === 404 \|\| status === 410/);
   const source = await readFile(new URL("../_components/short-link-recovery.tsx", import.meta.url), "utf8");
+  assert.match(source, /function MissingShortLink\(\)[^]*useServerInsertedHTML[^]*notFound\(\)/);
   assert.match(source, /new AbortController\(\)/);
   assert.match(source, /signal: controller\.signal/);
   assert.match(source, /return \(\) => controller\.abort\(\)/);
