@@ -1,4 +1,6 @@
 "use client";
+
+import { MissingPage } from "./missing-page";
 import { SubmissionReceipt } from "./submission-receipt";
 
 import { useLibraryReturn } from "./use-library-location";
@@ -175,10 +177,8 @@ function CreatorDetailContent({ kind, publicId }: { kind: CreatorKind; publicId:
   }
   if (loading) return <CreatorPageState text={t("common.loading")} />;
   if (!record) {
-    const text =
-      loadError instanceof ApiError && loadError.status === 404
-        ? t("creators.notFound")
-        : apiErrorMessage(loadError, t, t("creators.loadFailed"));
+    if (loadError instanceof ApiError && loadError.status === 404) return <MissingPage title={t("creators.notFound")} />;
+    const text = apiErrorMessage(loadError, t, t("creators.loadFailed"));
     return (
       <CreatorPageState
         text={text}

@@ -1,10 +1,16 @@
-"use client";
+import type { Metadata } from "next";
+import { MissingDocument } from "./_components/missing-page";
+import { metadataMessages } from "./_lib/page-metadata";
 
-import Link from "next/link";
-import { PageFeedback } from "./_components/page-feedback";
-import { useI18n } from "./_lib/i18n-provider";
+export async function generateMetadata(): Promise<Metadata> {
+  const { label } = await metadataMessages();
+  return {
+    title: "404 · " + label("common.pageMissing"),
+    description: label("missingScene.description"),
+    robots: { index: false, follow: false },
+  };
+}
 
 export default function NotFound() {
-  const { t } = useI18n();
-  return <PageFeedback title={t("common.pageMissing")} action={<Link className="button-primary" href="/">{t("common.home")}</Link>} />;
+  return <MissingDocument />;
 }

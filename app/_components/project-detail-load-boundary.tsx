@@ -1,5 +1,7 @@
 "use client";
 
+import { MissingPage } from "./missing-page";
+
 import { useCallback, useEffect, useState } from "react";
 import type { AuthSnapshot } from "../_lib/auth";
 import { classifyProjectDetailFailure } from "../_lib/project-detail-state.mts";
@@ -64,7 +66,7 @@ export function ProjectDetailLoadFeedback({
 }) {
   const { t } = useI18n();
   if (state.status === "loading") return <PageFeedback title={t("common.loading")} />;
-  if (state.status === "not_found") return <PageFeedback title={notFoundTitle} />;
+  if (state.status === "not_found") return <MissingPage title={notFoundTitle} />;
   return (
     <PageFeedback
       action={<button className="button-primary focus-ring" onClick={onRetry} type="button">{t("common.retry")}</button>}

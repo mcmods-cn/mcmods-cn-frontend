@@ -1,5 +1,7 @@
 "use client";
 
+import { MissingPage } from "./missing-page";
+
 import { ApiError, readFailure, type ReadFailure } from "../_lib/api-error.mts";
 import { ReadError } from "./read-failure";
 import { IconButton } from "./ui/icon-button";
@@ -95,10 +97,12 @@ function LogShareViewerSession({ code }: { code: string }) {
     } catch { setCopy(current => current === request ? { chunk, status: "error" } : current); }
   }
   if (error) {
-    const missing = error.cause instanceof ApiError && [404, 410].includes(error.cause.status);
+    if (error.cause instanceof ApiError && [404, 410].includes(error.cause.status)) {
+      return <MissingPage title={t("logShare.missing")} />;
+    }
     return <main className="mx-auto min-h-[60vh] max-w-xl p-8">
-      <h1>{t(missing ? "logShare.missing" : "logShare.loadFailed")}</h1>
-      {missing ? <Link className="target-link" href="/">{t("common.home")}</Link> : <ReadError error={error} retry={() => setAttempt(n => n + 1)} />}
+      <h1>{t("logShare.loadFailed")}</h1>
+      <ReadError error={error} retry={() => setAttempt(n => n + 1)} />
     </main>;
   }
   if (!share) return <LogShareLoading />;

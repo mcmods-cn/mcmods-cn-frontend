@@ -1,14 +1,12 @@
 ﻿"use client";
 
+import { Icon } from "./ui/icon";
 import { PasswordInput } from "./ui/password-input";
 import { OAuthProviderIcon } from "./ui/oauth-provider-icon";
 import { Tooltip } from "./ui/tooltip";
 import { OAuthCallback } from "./oauth-callback";
-import { LoginPixelScene } from "./login-pixel-scene";
-import type { FocusPoint } from "./login-scene/motion";
-import styles from "./login-pixel-scene.module.css";
+import { useLoginScene } from "./login-pixel-scene";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AuthResult, canAccessAdmin, clearAuth, hasUnconfirmedLogout, reconcileAuthentication, saveAuth } from "../_lib/auth";
@@ -21,9 +19,7 @@ import { normalizeInternalPath } from "../_lib/navigation";
 import { retryAt, useDeadline } from "../_lib/use-deadline";
 import { usernameValidationKey } from "../_lib/username-validation";
 import { MinecraftLanguagePicker } from "./minecraft-language-picker";
-import { useSiteBrand } from "./site-brand-provider";
 import { TimezonePicker } from "./timezone-picker";
-import { BrandLogo } from "./ui/brand-logo";
 import { ChoiceTabs } from "./ui/choice-tabs";
 
 type Registration = { token: string; expires: number };
@@ -31,15 +27,6 @@ type AuthMode = "login" | "register";
 type LoginMethod = "password" | "emailCode";
 
 const subscribeOnce = () => () => undefined;
-
-// Only disclose a point relative to the artwork, even when a password
-// input switches type. Both rectangles move together when the page scrolls.
-function focusPoint(form: HTMLFormElement, control: Element): FocusPoint {
-  // Picker controls can be portaled to document.body outside the stage.
-  const stage = form.closest("main")!.getBoundingClientRect();
-  const field = control.getBoundingClientRect();
-  return { x: field.left - stage.left + field.width * .55, y: field.top - stage.top + field.height / 2 };
-}
 
 function useRegistrationDefaults(locale: string) {
   const hydrated = useSyncExternalStore(subscribeOnce, () => true, () => false);
@@ -69,7 +56,6 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { t, locale } = useI18n();
-  const brand = useSiteBrand();
   const mode = searchParams.get("mode") === "register" ? "register" : "login";
   const loginMethod = mode === "login" && searchParams.get("method") === "emailCode" ? "emailCode" : "password";
   const nextPath = searchParams.getAll("next").length === 1 ? normalizeInternalPath(searchParams.get("next")) : "";
@@ -81,7 +67,7 @@ function LoginForm() {
   const [emailCode, setEmailCode] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [focus, setFocus] = useState<FocusPoint | null>(null);
+  const { stage, scene, beforeReveal } = useLoginScene(showPassword);
   const defaults = useRegistrationDefaults(locale);
   const [country = defaults.country, setCountry] = useState<string>();
   const [timezone = defaults.timezone, setTimezone] = useState<string>();
@@ -110,17 +96,6 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [sendingCode, setSendingCode] = useState(false);
   const [message, setMessage] = useState("");
-
-  useLayoutEffect(() => {
-    const element = form.current!;
-    const observer = new ResizeObserver(() => {
-      const control = document.activeElement;
-      if (control?.matches("input, select, button") && element.contains(control)) setFocus(focusPoint(element, control));
-    });
-    observer.observe(element);
-    observer.observe(element.closest("main")!);
-    return () => observer.disconnect();
-  }, [view]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -172,7 +147,6 @@ function LoginForm() {
     resetCodeFields();
     setPassword("");
     setShowPassword(false);
-    setFocus(null);
     setAmbiguous(false);
     setAccountType("");
     if (mode !== "register") setRegistration(undefined);
@@ -337,8 +311,11 @@ function LoginForm() {
   const passwordField = (
     <div className="grid gap-2">
       <label className="text-sm font-semibold" htmlFor="auth-password">{t("login.password")}</label>
-      <PasswordInput {...describe("password")} id="auth-password" name="password" required
-        visible={showPassword} onToggle={() => setShowPassword(value => !value)}
+      <PasswordInput data-mc-secret {...describe("password")} id="auth-password" name="password" required
+        visible={showPassword} onToggle={() => {
+          if (!showPassword) beforeReveal();
+          setShowPassword(!showPassword);
+        }}
         value={password} onChange={event => setPassword(event.target.value)}
         autoComplete={mode === "register" ? "new-password" : "current-password"} />
       {mode === "register" && <PasswordStrength password={password} />}
@@ -373,20 +350,14 @@ function LoginForm() {
   );
 
   return (
-    <main className={styles.stage}>
-      <LoginPixelScene focus={focus} passwordVisible={showPassword} />
-      <div className={styles.intro}>
-        <div data-login-hero className={styles.hero}>
-          <Link className={`${styles.brand} max-w-full items-center gap-3 rounded-lg`} href="/">
-            <BrandLogo src={brand.logoUrl} size={44} />
-            <span className="truncate font-bold" translate="no">{brand.siteName}</span>
-          </Link>
-          <h1>{t(mode === "login" ? "login.title" : "login.createAccount")}</h1>
-          <p>{t("login.subtitle")}</p>
-        </div>
+    <main ref={stage} className="mcmods-login">
+      {scene}
+      <div data-mc-hero data-login-hero>
+        <h1>{t(mode === "login" ? "login.title" : "login.createAccount")}</h1>
+        <p>{t("login.subtitle")}</p>
       </div>
 
-      <section data-login-card className={`${styles.card} surface min-w-0 p-4 sm:p-6 lg:p-8`}>
+      <section data-mc-panel data-login-card className="surface min-w-0 p-4 sm:p-6 lg:p-8">
         <ChoiceTabs<AuthMode> label={t("login.modeLabel")} variant="segmented" value={mode}
           disabled={loading} onChange={switchForm} options={[
             { value: "login", label: t("common.login"), icon: "login" },
@@ -399,11 +370,7 @@ function LoginForm() {
               const field = input.name;
               const key = field === "email" ? "login.validEmailRequired" : field === "code" ? "login.invalidCode" : "social.required";
               setInvalid({ field, key });
-            }} className={mode === "login" ? "mt-3 lg:mt-4" : "mt-5"} onSubmit={handleSubmit}
-            onFocus={event => {
-              if (event.target.matches("input, select, button")) setFocus(focusPoint(event.currentTarget, event.target));
-            }}
-            onBlur={() => setFocus(null)}>
+            }} className={mode === "login" ? "mt-3 lg:mt-4" : "mt-5"} onSubmit={handleSubmit}>
             <fieldset className={`min-w-0 space-y-4 ${mode === "login" ? "lg:space-y-6" : ""}`} disabled={loading}>
               {mode === "register" ? registrationFields : (
                 <ChoiceTabs<LoginMethod> label={t("login.methodLabel")} variant="underline" value={loginMethod}
@@ -441,7 +408,7 @@ function LoginForm() {
             </button></> : t("common.loading")}
         </div>}
         {visibleProviders.length > 0 && <>
-          <div className="my-5 flex items-center gap-3 text-xs font-semibold text-[var(--muted)] lg:my-6">
+          <div className="my-3 flex items-center gap-3 text-xs font-semibold text-[var(--muted)] lg:my-6">
             <span className="h-px flex-1 bg-[var(--line)]" />{t("login.thirdParty")}<span className="h-px flex-1 bg-[var(--line)]" />
           </div>
           <div className="flex flex-wrap justify-center gap-3 lg:gap-4">
@@ -467,8 +434,9 @@ function LoginForm() {
 function Field({ validation, label, value, onChange, placeholder, type = "text", required = false }: { validation?: React.AriaAttributes; label: string; value: string; onChange: (value: string) => void; placeholder?: string; type?: string; required?: boolean }) {
   const name = type === "email" ? "email" : required ? "username" : "country";
   return (
-    <label className="block text-sm font-semibold">
+    <label className="relative block text-sm font-semibold">
       {label}
+      {name === "username" && <Icon name="user" className="mc-field-icon" />}
       <input {...validation} className="field mt-2" name={name} autoComplete={name} spellCheck={false} autoCapitalize="none" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={type} required={required} />
     </label>
   );

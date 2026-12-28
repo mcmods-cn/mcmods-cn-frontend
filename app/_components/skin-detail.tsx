@@ -1,5 +1,8 @@
 "use client";
 
+import { ApiError } from "../_lib/api-error.mts";
+import { MissingPage } from "./missing-page";
+
 import { IconButton, IconLink } from "./ui/icon-button";
 import { skinPreviewAppearance } from "../_lib/skin-preview.mts";
 import dynamic from "next/dynamic";
@@ -67,6 +70,7 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [profileError, setProfileError] = useState("");
+  const [missing, setMissing] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   const canWriteProfile = hasPermission(user, "skin.profile.write");
@@ -84,9 +88,12 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
     if (!ready) return;
     const controller = new AbortController();
     loadSkin(publicId, token || undefined, controller.signal).then(value => {
-      if (!controller.signal.aborted) { setTexture(value); setError(""); }
+      if (!controller.signal.aborted) { setTexture(value); setError(""); setMissing(false); }
     }).catch(reason => {
-      if (!controller.signal.aborted) showFailure(reason, false);
+      if (controller.signal.aborted) return;
+      const absent = reason instanceof ApiError && reason.status === 404;
+      setMissing(absent);
+      if (!absent) showFailure(reason, false);
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [loadAttempt, publicId, ready, token]);
@@ -180,6 +187,7 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
   }
 
   if (loading) return <StatePanel text={t("common.loading")} />;
+  if (missing) return <MissingPage title={t("skins.notFound")} />;
   if (!texture) return <StatePanel text={error || t("skins.notFound")} action={error ? <button className="button-secondary focus-ring mt-4" type="button" onClick={() => { setLoading(true); setLoadAttempt(value => value + 1); }}>{t("common.retry")}</button> : undefined} />;
 
   const textureURL = skinTextureURL(texture);

@@ -1,0 +1,97 @@
+@layer components {
+  .mcmods-not-found {
+    --mnf-cx: 50%;
+    --mnf-title: 30%;
+    --mnf-headline: clamp(1.5rem, 4vw, 3.25rem);
+    --mnf-blurb: 1rem;
+    --mnf-btnH: 48px;
+    position: relative;
+    isolation: isolate;
+    width: 100%;
+    height: calc(100dvh - var(--site-header-height, 4rem));
+    min-height: 480px;
+    background: #ade1ff;
+    color: #171930;
+  }
+  .dark .mcmods-not-found:not([data-nf-night]),
+  .mcmods-not-found[data-nf-night=true] {
+    background: #101839;
+    color: #fffaff;
+  }
+  .mcmods-not-found [data-nf=stage] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  .mcmods-not-found .mnf-tools {
+    position: absolute;
+    right: max(var(--mnf-side), env(safe-area-inset-right));
+    top: var(--mnf-headerY);
+    z-index: 1;
+  }
+  .mcmods-not-found .mnf-tools button {
+    --target: max(44px, calc(1.1 * var(--mnf-headerH)));
+    background: var(--panel);
+    border-color: var(--line);
+    color: var(--foreground);
+  }
+
+  .mcmods-not-found .mnf-copy {
+    position: absolute;
+    left: var(--mnf-cx);
+    top: var(--mnf-title);
+    transform: translateX(-50%);
+    text-align: center;
+    width: 45%;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .mcmods-not-found h1 {
+    font-size: var(--mnf-headline);
+    line-height: 1.16;
+    font-weight: 900;
+    letter-spacing: -.02em;
+  }
+  .mcmods-not-found p {
+    margin-top: calc(.32 * var(--mnf-blurb));
+    font-size: max(.8125rem, var(--mnf-blurb));
+    line-height: 1.46;
+    font-weight: 500;
+  }
+  .mcmods-not-found .mnf-actions {
+    display: flex;
+    gap: calc(.31 * var(--mnf-btnH));
+    justify-content: center;
+    margin-top: calc(.72 * var(--mnf-btnH));
+  }
+  .mcmods-not-found .mnf-action {
+    min-height: var(--mnf-btnH);
+    width: min(45%, calc(3.16 * var(--mnf-btnH)));
+    padding: .25em .45em;
+    font-size: max(.875rem, calc(.35 * var(--mnf-btnH)));
+    line-height: 1.22;
+  }
+  .mcmods-not-found .mnf-home { border-color: var(--accent-strong); }
+  .mcmods-not-found .mnf-action svg { width: 1.09em; height: 1.09em; flex: none; }
+  .mcmods-not-found[data-nf-tall=true] { min-height: 620px; }
+  .mcmods-not-found[data-nf-tall=true] .mnf-copy,
+  .mcmods-not-found:not([data-nf-ready]) .mnf-copy { width: min(94%, 38rem); }
+  .mcmods-not-found[data-nf-tall=true] .mnf-actions { margin-top: 1rem; }
+  .mcmods-not-found:not([data-nf-ready]) .mnf-tools,
+  .mcmods-not-found:not([data-nf-ready]) [data-nf=retry],
+  .mcmods-not-found[data-nf-ready] .mnf-code { display: none; }
+  @media (max-height: 530px) and (orientation: landscape) {
+    .mcmods-not-found { min-height: 350px; }
+    .mcmods-not-found .mnf-actions { margin-top: .75rem; }
+  }
+  @media (forced-colors: active) {
+    .mcmods-not-found .mnf-copy { background: Canvas; }
+    .mcmods-not-found [data-nf=stage] { display: none; }
+    .mcmods-not-found[data-nf-ready] .mnf-code { display: inline; }
+    .mcmods-not-found .mnf-action, .mcmods-not-found button { border: 1px solid ButtonText; }
+  }
+}

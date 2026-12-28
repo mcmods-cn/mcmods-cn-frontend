@@ -409,7 +409,8 @@ test("a transient log failure preserves the link and only 404 and 410 show missi
     status = 404;
     await page.reload();
     await page.getByRole("heading", { name: missing, exact: true }).waitFor();
-    assert.equal(await page.locator("main button").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Retry", exact: true }).count(), 0);
+    await page.locator('main[data-nf-ready] [data-nf="retry"]').waitFor();
   } finally { await close(); }
 });
 

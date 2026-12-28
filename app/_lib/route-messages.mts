@@ -17,6 +17,7 @@ export const messageBundles = {
     "home browse.searchHint browse.loginToSubmit largeProjects.create.mod communityPosts.categories.tutorial mods.card.updated mods.card.siteDownloads mods.card.favorites servers.online servers.offline servers.tags servers.players servers.modded servers.noSummary interaction.copyAddress interaction.copied",
     ...pluginLoaders.map(loader => "largeProjects.options." + loader),
   ].join(" "),
+  dialogue: "loginDialogue",
   login: "login oauth social.required apiErrors antiAbuse.challengeDescription contentLanguage.selectPrimary minecraftLanguagePicker timezonePicker",
   logs: "logShare apiErrors uploadBatch interaction.continueSearch interaction.matches interaction.deleted interaction.copied",
   tools: "tools apiErrors social.undo interaction.proxy interaction.longDiagram interaction.diagramError",
@@ -42,7 +43,7 @@ export type MessageBundle = keyof typeof messageBundles;
 export function bundleForPath(path: string, editingCatalog = false): MessageBundle {
   const [, root, child] = path.split("/");
   if (!root) return "home";
-  if (root === "login") return "login";
+  if (root === "login") return !child || path === "/login/provider" ? "login" : "short";
   if (root === "admin") return "admin";
   if (root === "user") return "accounts";
   if (root === "messages") return "messages";
@@ -60,6 +61,8 @@ export function bundleForPath(path: string, editingCatalog = false): MessageBund
 export function projectMessages(messages: Messages, bundle: MessageBundle): Messages {
   const output: Messages = {};
   const namespaces = new Set((shell + " " + messageBundles[bundle]).split(" "));
+  // A missing detail or an unmatched URL can be served under any section.
+  if (bundle !== "home" && bundle !== "login" && bundle !== "dialogue") namespaces.add("missingScene");
   for (const path of namespaces) {
     const parts = path.split(".");
     if (parts.some((_, i) => i > 0 && namespaces.has(parts.slice(0, i).join(".")))) continue;
