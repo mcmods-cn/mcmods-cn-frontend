@@ -1,4 +1,5 @@
 "use client";
+import { ProgressBar } from "./ui/progress-bar";
 
 import { useDraftWarning } from "./use-draft-warning";
 import { Button, Input, Textarea } from "./ui/controls";
@@ -567,21 +568,21 @@ function useMessageDrafts() {
   const { token, user } = useAuthSnapshot();
   const { t } = useI18n();
   const [drafts, setDrafts] = useState(new Map<string, Draft>());
-  useDraftWarning([...drafts.values()].some(draft => !!draft.body.trim()));
-  const [results, setResults] = useState<Record<string, { sending?: boolean; status?: string; denied?: boolean }>>({});
+  useDraftWarning([...drafts.values()].some(draft => !!draft.body.trim()), true);
+  const [results, setResults] = useState<Record<string, { key?: string; sending?: boolean; status?: string; denied?: boolean }>>({});
   const sending = useRef(new Set<string>());
 
   function edit(id: string, body: string) {
     const key = crypto.randomUUID();
     setDrafts(current => new Map(current).set(id, { body, key }));
-    setResults(current => ({ ...current, [id]: { sending: current[id]?.sending } }));
+    setResults(current => ({ ...current, [id]: { key, sending: current[id]?.sending, denied: !!body && current[id]?.denied } }));
   }
 
   async function send(id: string, acknowledge: (id: string, message: DirectMessage) => void) {
     const draft = drafts.get(id);
     if (!draft?.body.trim() || !user || !token || sending.current.has(id)) return;
     sending.current.add(id);
-    setResults(current => ({ ...current, [id]: { sending: true } }));
+    setResults(current => ({ ...current, [id]: { key: draft.key, sending: true } }));
     let message: DirectMessage;
     try {
       const response = await apiRequest<{ message: DirectMessage }>(
@@ -590,12 +591,12 @@ function useMessageDrafts() {
       message = response.message;
     } catch (error) {
       const denied = error instanceof ApiError && error.status === 403;
-      setResults(current => ({ ...current, [id]: { denied, status: denied ? t("social.unavailable") : error instanceof Error ? error.message : t("messages.sendFailed") } }));
+      setResults(current => ({ ...current, [id]: current[id]?.key !== draft.key ? { key: current[id]?.key, denied } : { key: draft.key, denied, status: denied ? t("social.unavailable") : error instanceof Error ? error.message : t("messages.sendFailed") } }));
       return;
     } finally {
       sending.current.delete(id);
     }
-    setResults(current => ({ ...current, [id]: { status: t("social.sent") } }));
+    setResults(current => ({ ...current, [id]: current[id]?.key === draft.key ? { status: t("social.sent") } : { key: current[id]?.key } }));
     setDrafts(current => {
       if (current.get(id) !== draft) return current;
       const next = new Map(current);
@@ -605,7 +606,10 @@ function useMessageDrafts() {
     acknowledge(id, message);
     realtimeQueryCoordinator.invalidate(realtimeQueryKeys.conversations(user.id));
   }
-  return { drafts, edit, send, results };
+  function allow(id: string) {
+    setResults(current => ({ ...current, [id]: { key: current[id]?.key } }));
+  }
+  return { drafts, edit, send, results, allow };
 }
 
 function Composer({ conversation, drafts, acknowledge }: {
@@ -620,7 +624,7 @@ function Composer({ conversation, drafts, acknowledge }: {
     loadPublicUserProfile(partnerId, token, signal), [partnerId, token]), allowed);
   const result = drafts.results[id];
   const body = drafts.drafts.get(id)?.body ?? "";
-  const canSend = allowed && eligibility.data?.canMessage && eligibility.data.id === partnerId && !result?.denied && !eligibility.error;
+  const canSend = allowed && eligibility.data?.canMessage && eligibility.data.id === partnerId && !result?.denied && !eligibility.error && !eligibility.loading;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!body.trim()) {
@@ -632,6 +636,16 @@ function Composer({ conversation, drafts, acknowledge }: {
   return <div className="shrink-0 border-t border-[var(--line)] p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
     {allowed && <SectionStatus {...eligibility} retry={eligibility.refresh} />}
     {result?.status && <p role="status" className="text-sm">{result.status}</p>}
+    {!canSend && body && <div className="grid gap-2">
+      <Textarea aria-label={t("messages.messagePlaceholder")} value={body} readOnly rows={3} />
+      <div className="flex gap-2">
+        {allowed && <Button disabled={eligibility.loading} onClick={async () => {
+          const partner = await eligibility.refresh();
+          if (partner?.id === partnerId && partner.canMessage) drafts.allow(id);
+        }}>{t("common.retry")}</Button>}
+        <Button onClick={() => { if (window.confirm(t("common.discardChangesConfirm"))) drafts.edit(id, ""); }}>{t("common.clear")}</Button>
+      </div>
+    </div>}
     {canSend ? <form className="flex items-end gap-2" onSubmit={submit}>
       <Textarea name="body" aria-label={t("messages.messagePlaceholder")} className="min-w-0 flex-1"
         rows={3} required maxLength={4000} value={body} autoComplete="off"
@@ -1028,7 +1042,9 @@ function AIBalanceCard({ balance }: { balance: AITokenBalance }) {
   return (
     <div className="mt-4 border-t border-[var(--line)] pt-4 text-xs">
       <div className="flex justify-between gap-2 font-semibold"><span>{t("messages.aiBalance")}</span><span>{balance.unlimited ? t("user.unlimited") : `${balance.remainingTokens}`}</span></div>
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--panel-subtle)]"><div className="h-full bg-[var(--accent)]" style={{ width: balance.unlimited ? "100%" : `${percent}%` }} /></div>
+      {!balance.unlimited && <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--panel-subtle)]">
+        <ProgressBar label={t("messages.aiBalance")} value={percent} />
+      </div>}
       <div className="mt-1 text-[var(--muted)]">{t("messages.tokensUsed", { used, limit: balance.unlimited ? "∞" : balance.limitTokens })}</div>
     </div>
   );

@@ -17,13 +17,15 @@ export async function POST(request: Request) {
       status: foreignOrigin ? 403 : 401, headers: versionHeaders,
     });
   }
-  const denied = await checkLogoUploadAccess(credentials, versionHeaders);
+  const denied = await checkLogoUploadAccess(credentials, versionHeaders, request.signal);
   if (denied) return denied;
   const contentType = request.headers.get("content-type") ?? "";
   if (!/^multipart\/form-data\s*;/i.test(contentType)) {
     return Response.json({ error: "multipart form data is required" }, { status: 415, headers: versionHeaders });
   }
-  const body = await readBoundedRequestBody(request).catch(() => null);
+  const readSignal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
+  const body = await readBoundedRequestBody(request, undefined, readSignal).catch(() => null);
+  if (readSignal.aborted) return upstreamFailure(readSignal.reason, versionHeaders);
   if (!body) {
     return Response.json({ error: "logo request body is too large or invalid" }, { status: 413, headers: versionHeaders });
   }
@@ -39,16 +41,18 @@ export async function POST(request: Request) {
     return Response.json({ error: "invalid logo file" }, { status: 422, headers: versionHeaders });
   }
   const bytes = Buffer.from(await file.arrayBuffer());
+  if (request.signal.aborted) return upstreamFailure(request.signal.reason, versionHeaders);
   const safeLogo = await createSafeSiteLogo(bytes).catch(() => null);
   if (!safeLogo) {
     return Response.json({ error: "logo must be a safe PNG, JPEG, WebP, or GIF image" }, { status: 422, headers: versionHeaders });
   }
   try {
+    request.signal.throwIfAborted();
     const response = await fetch(serverAPIURL("/api/v1/admin/config/general/logo"), {
       method: "POST",
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]),
       headers: new Headers([...credentials, ["Content-Type", "image/webp"]]),
       body: Uint8Array.from(safeLogo).buffer,
     });
@@ -98,12 +102,12 @@ function copyAuthorizationVersions(source: Headers, destination: Headers) {
   }
 }
 
-async function checkLogoUploadAccess(credentials: Headers, versionHeaders: Headers) {
+async function checkLogoUploadAccess(credentials: Headers, versionHeaders: Headers, signal: AbortSignal) {
   try {
     const response = await fetch(serverAPIURL("/api/v1/admin/config/general/logo-upload-access"), {
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
       headers: credentials,
     });
     copyAuthorizationVersions(response.headers, versionHeaders);

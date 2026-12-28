@@ -1,3 +1,4 @@
+import { contentPath } from "./navigation.ts";
 import type { UserDraftSummary } from "./draft-api.ts";
 
 export function modDraftProject(publicId: string, publishedSiteId: string) {
@@ -14,5 +15,5 @@ export function draftProjectURL(draft: Pick<UserDraftSummary, "kind" | "status" 
     const original = /^(\/mods\/[a-z0-9_-]+)\/edit(?:[?#]|$)/.exec(draft.editUrl);
     if (original) return original[1];
   }
-  return draft.targetUrl;
+  return contentPath(draft.targetUrl);
 }

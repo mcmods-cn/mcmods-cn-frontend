@@ -270,7 +270,10 @@ test("Leaving an existing recipe cancels its pending deletion and keeps the chos
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Archive", exact: true }).click();
     await started.promise;
+    const exit = page.waitForEvent("dialog");
+    page.once("dialog", dialog => dialog.accept());
     await page.getByRole("link", { name: "Back to recipe methods", exact: true }).click();
+    assert.equal((await exit).type(), "confirm");
     await page.waitForURL(url => url.search === `?publicId=${typeId}`);
     await page.waitForFunction(() => document.documentElement.dataset.recipeDelete === "cancelled", undefined, { timeout: 5_000 });
     reply.resolve({ data: { objectPublicId: recipeId, reviewStatus: "approved" } });

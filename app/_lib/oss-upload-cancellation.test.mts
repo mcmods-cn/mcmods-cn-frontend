@@ -269,3 +269,56 @@ test("uploaded file labels round-trip as one Markdown image or link", async () =
     }
   }
 });
+
+test("F02 preparing and media pressure retry only the issued completion with the provider delay", async t => {
+  const oldWindow = Reflect.get(globalThis, "window");
+  const key = crypto.randomUUID();
+  const delays: number[] = [];
+  const bodies: string[] = [];
+  const { ApiError } = await import("./api-error.mts");
+  t.after(() => {
+    if (oldWindow === undefined) Reflect.deleteProperty(globalThis, "window");
+    else Reflect.set(globalThis, "window", oldWindow);
+    Reflect.deleteProperty(globalThis, key);
+  });
+  Reflect.set(globalThis, "window", { setTimeout(callback: () => void, delay: number) {
+    delays.push(delay);
+    return setTimeout(callback, 0);
+  }, clearTimeout });
+  Reflect.set(globalThis, key, async (_url: string, options: RequestInit) => {
+    bodies.push(String(options.body));
+    if (bodies.length === 1) throw new ApiError("", 409, "OSS_PREPARING");
+    if (bodies.length === 2) throw new ApiError("", 429, "OSS_MEDIA_BUSY", 4);
+    return { id: "published", objectKey: "private/blob/transformed.webp" };
+  });
+  const { completeOSSUpload } = await loadUploadModule(`export const apiRequest=globalThis[${JSON.stringify(key)}]`);
+  const original = { objectKey: "raw/staging.png", originalName: "原始.png", category: "gallery", sizeBytes: 3,
+    source: "mod-gallery:draft", sha256: "a".repeat(64), contentType: "image/png", url: "https://store.invalid/?temporary" };
+  const receipt = await completeOSSUpload("/complete", original, "cookie-session");
+  assert.deepEqual(delays, [2000, 4000]);
+  assert.equal(bodies.length, 3);
+  assert.equal(new Set(bodies).size, 1);
+  const payload = JSON.parse(bodies[0]);
+  for (const [name, value] of Object.entries(original)) if (name !== "url") assert.equal(payload[name], value);
+  assert.equal(payload.url, undefined);
+  assert.equal(receipt.id, "published");
+  assert.notEqual(receipt.objectKey, original.objectKey);
+});
+
+test("F02 staged cover receipts do not bind a blueprint or invent access links, and media budgets fence both sides", async t => {
+  const key = crypto.randomUUID();
+  const file = new File(["abc"], "cover.png", { type: "image/png" });
+  let maxOutputBytes = 10;
+  Reflect.set(globalThis, key, async () => ({ uploadRequired: false, coverDisposition: "staged", maxOutputBytes,
+    blueprintId: "not-yet-bound", file: { id: "file1", objectKey: "opaque", sizeBytes: 5, blueprintId: "unverified" } }));
+  t.after(() => { Reflect.deleteProperty(globalThis, key); });
+  const api = await loadUploadModule(`export const apiRequest=globalThis[${JSON.stringify(key)}]`, 'export const computeFileSHA256=async()=>"b".repeat(64)');
+  const send = () => api.uploadUserFileToOSS(file, "session", "blueprint_cover:example");
+  const receipt = await send();
+  assert.equal(receipt.id, "file1");
+  assert.equal(receipt.coverDisposition, "staged");
+  for (const key of ["accessUrl", "storageUrl", "blueprintId"]) assert.equal(receipt[key], undefined);
+  maxOutputBytes = 4;
+  await assert.rejects(send(), { status: 413, code: "OSS_RASTER_LIMIT" });
+  await assert.rejects(api.putFileToOSS({ maxInputBytes: 2 }, file), { status: 413 });
+});

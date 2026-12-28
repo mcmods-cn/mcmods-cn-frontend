@@ -103,3 +103,23 @@ test("switching accounts prevents old background and completion writes", async (
   await assert.rejects(queue.complete(async () => assert.fail("Wrong account")), { name: "AbortError" });
   assert.deepEqual(writes, ["B"]);
 });
+
+test("M-402 a failed draft completion leaves one recovery write available on exit", async () => {
+  const writes: string[] = [];
+  const queue = createDraftSaveQueue(snapshot("original"), {
+    isCurrent: () => true,
+    save: async (value, keepalive) => {
+      assert.equal(keepalive, true);
+      writes.push(value.title);
+      return "saved";
+    },
+    saved() {}, failed(error) { throw error; },
+  });
+  queue.update(snapshot("committed resource"));
+  await assert.rejects(queue.complete(async () => { throw new Error("receipt offline"); }), /receipt offline/);
+  assert.ok(queue.dirty());
+  await queue.flush(true);
+  await queue.flush(true);
+  assert.deepEqual(writes, ["committed resource"]);
+  assert.equal(queue.dirty(), false);
+});

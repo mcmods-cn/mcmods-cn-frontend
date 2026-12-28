@@ -127,7 +127,7 @@ test("FP051 imported recipe edit opens its actual type and preserves the draft t
     const popup = await opened;
     popup.setDefaultTimeout(5000);
     popup.on("pageerror", error => popupErrors.push(error.message));
-    await popup.getByText("Controlled recipe resolution failure", { exact: true }).waitFor();
+    await popup.getByText("The editor data could not be loaded. Try again.", { exact: true }).waitFor();
     await popup.getByRole("button", { name: "Retry", exact: true }).click();
     assert.equal(new URL(popup.url()).searchParams.get("recipePublicId"), recipeId);
     const name = popup.getByLabel("Localized name", { exact: true });
@@ -589,14 +589,14 @@ test("skin results retain the confirmed cursor on a failed next page and reset w
     await page.getByRole("heading", { name: "First texture" }).waitFor();
     const next = page.getByRole("navigation", { name: "Skin library pages" }).getByRole("button", { name: "Next" });
     await next.click();
-    await page.getByRole("alert").getByText("Fixture skin page unavailable").waitFor();
+    await page.getByRole("alert").getByText("Failed to load the skin library.").waitFor();
     assert.equal(await page.getByRole("heading", { name: "First texture" }).isVisible(), true);
     assert.equal(await next.isDisabled(), true);
     failNext = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await page.getByRole("heading", { name: "Second texture" }).waitFor();
     await page.locator('select').filter({ has: page.locator('option[value="cape"]') }).selectOption("cape");
-    await page.getByRole("alert").getByText("Fixture skin page unavailable").waitFor();
+    await page.getByRole("alert").getByText("Failed to load the skin library.").waitFor();
     assert.equal(await page.getByRole("heading", { name: "Second texture" }).count(), 0);
     assert.equal(await next.count(), 0);
     assert.deepEqual(queries, [":", ":after-first", ":after-first", "cape:"]);

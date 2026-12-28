@@ -37,7 +37,8 @@ test("SEC-001 browser surfaces contain no built-in public PlantUML egress", asyn
   for (const content of [tool, renderer, admin, policy]) {
     assert.doesNotMatch(content, /https?:\/\/(?:www\.)?plantuml\.com/i);
   }
-  assert.match(tool, /PLANTUML_PROXY_PATH\}\/svg\//);
+  assert.match(tool, /plantUmlPreview/);
+  assert.match(await readFile(new URL("./plantuml-preview.mts", import.meta.url), "utf8"), /PLANTUML_PROXY_PATH \+ "\/svg\/"/);
   assert.match(admin, /readOnly/);
   assert.match(readme, /\/plantuml/);
   assert.match(readme, /self-hosted|自建/);

@@ -21,6 +21,11 @@ type ImportRevision = {
   package: { sha256: string; archiveName: string };
   counts: Record<string, number>;
   previousRevisionId?: string;
+  capturedRevisionId?: string;
+  currentRevisionId?: string;
+  canApprove?: boolean;
+  canReject?: boolean;
+  stale?: boolean;
   resourceChanges?: Record<string, number>;
 };
 
@@ -54,6 +59,9 @@ function ImportRevisionDetail({ siteId, revisionId }: { siteId: string; revision
       <dl className="mt-5 grid gap-3 rounded border border-[var(--line)] p-5 sm:grid-cols-2">
         {[["revision", `${revision.id} · #${revision.revisionNo}`], ["status", t(`contentHistory.statuses.${revision.status}`) === `contentHistory.statuses.${revision.status}` ? revision.status : t(`contentHistory.statuses.${revision.status}`)], ["published", t(revision.isActive ? "common.yes" : "common.no")], ["source", `${revision.sourceKind} · ${revision.namespace}`], ["target", `${revision.targetVersionLabel || revision.targetVersionPublicId} · ${revision.minecraftVersion} · ${revision.loader}`], ["archive", revision.package?.archiveName || ""], ["hash", revision.package?.sha256 || ""]].map(([key, value]) => <div className="min-w-0" key={key}><dt className="text-sm text-[var(--muted)]">{t(`modImportHistory.${key}`)}</dt><dd className="break-all font-mono text-sm">{value}</dd></div>)}
       </dl>
+      {revision.stale && <p role="status" className="mt-4 text-sm text-[var(--warning)]">
+        {t("drafts.revisionConflict")} · {revision.capturedRevisionId || "—"} → {revision.currentRevisionId || "—"}
+      </p>}
       {revision.targetVersionPublicId && <div className="mt-4">
         <p className="text-sm">{t("editorFlow.historical")}</p>
         <Link className="button-secondary focus-ring mt-2 inline-block" href={`/mods/${encodeURIComponent(siteId)}?tab=data&version=${encodeURIComponent(revision.targetVersionPublicId)}`}>{t("editorFlow.targetVersion")}</Link>

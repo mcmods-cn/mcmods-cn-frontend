@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, type ComponentPropsWithoutRef } from "react";
+import { useLayoutEffect, useRef, type PointerEvent, type ComponentPropsWithoutRef } from "react";
 import { keepFocusInDialog, usePickerDialog } from "./picker-dialog-focus";
 
 const viewportClasses = "fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-transparent text-inherit";
@@ -11,7 +11,7 @@ const layouts = {
   panel: "",
 };
 
-type Props = Pick<ComponentPropsWithoutRef<"dialog">, "id" | "aria-label" | "aria-labelledby" | "aria-busy" | "className" | "children"> & {
+type Props = Pick<ComponentPropsWithoutRef<"dialog">, "id" | "role" | "aria-describedby" | "aria-label" | "aria-labelledby" | "aria-busy" | "className" | "children"> & {
   onDismiss: () => void;
   dismissOnBackdrop?: boolean;
   layout?: keyof typeof layouts;
@@ -19,6 +19,13 @@ type Props = Pick<ComponentPropsWithoutRef<"dialog">, "id" | "aria-label" | "ari
 
 export function PickerDialog({ onDismiss, dismissOnBackdrop = true, layout = "centered", className = "", ...props }: Props) {
   const ref = usePickerDialog(true);
+  const pressed = useRef<number | null>(null);
+  function outside(event: PointerEvent<HTMLDialogElement>) {
+    if (event.currentTarget !== event.target) return false;
+    if (layout === "centered" || layout === "drawer") return true;
+    const rect = event.currentTarget.getBoundingClientRect();
+    return event.clientX < rect.left || event.clientX >= rect.right || event.clientY < rect.top || event.clientY >= rect.bottom;
+  }
   useLayoutEffect(() => {
     const viewport = window.visualViewport;
     const dialog = ref.current;
@@ -50,7 +57,13 @@ export function PickerDialog({ onDismiss, dismissOnBackdrop = true, layout = "ce
       }
     }}
     onCancel={(event) => { event.preventDefault(); event.stopPropagation(); onDismiss(); }}
-    onMouseDown={(event) => { if (dismissOnBackdrop && event.target === event.currentTarget) onDismiss(); }}
+    onPointerDown={event => { pressed.current = event.button === 0 && outside(event) ? event.pointerId : null; }}
+    onPointerCancel={() => { pressed.current = null; }}
+    onPointerUp={event => {
+      const dismiss = dismissOnBackdrop && pressed.current === event.pointerId && outside(event);
+      pressed.current = null;
+      if (dismiss) onDismiss();
+    }}
   />;
 }
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
+import { updateLocation } from "../_lib/page-location.mts";
 import { useCallback, useState } from "react";
 import { statisticsCache } from "../_lib/statistics-cache.mts";
 import { useSectionData } from "./use-section-data";
@@ -57,11 +59,12 @@ const counters = ["total", "existing", "approved", "pending", "rejected"] as con
 export function UserStatisticsPanel({ token }: { token: string }) {
   const { t } = useI18n();
   const [cache] = useState(createCache);
-  const [range, setRange] = useState<(typeof ranges)[number]>("all");
+  const query = useSearchParams();
+  const range = ranges.find(value => value === query.get("statsRange")) ?? "all";
   return <section className="grid gap-4">
     <div className="surface flex flex-wrap items-center justify-between gap-3 rounded-lg p-4">
       <div><h2 className="text-xl font-black">{t("user.statistics")}</h2><p className="text-sm text-[var(--muted)]">{t("user.statisticsDescription")}</p></div>
-      <label className="text-sm font-semibold">{t("user.statisticsRange")} <select className="field ml-2 w-auto" value={range} onChange={(event) => setRange(event.target.value as typeof range)}>{ranges.map(value => <option key={value} value={value}>{t(`user.statisticsRanges.${value}`)}</option>)}</select></label>
+      <label className="text-sm font-semibold">{t("user.statisticsRange")} <select className="field ml-2 w-auto" value={range} onChange={(event) => updateLocation({ statsRange: event.target.value })}>{ranges.map(value => <option key={value} value={value}>{t(`user.statisticsRanges.${value}`)}</option>)}</select></label>
     </div>
     <StatisticsRange cache={cache} key={range} range={range} token={token} />
   </section>;

@@ -22,7 +22,7 @@ export function TimezonePicker({
   const { locale, t } = useI18n();
   const [open, setOpen] = useState(false);
   return <div className={className}>
-    <button className="field focus-ring flex min-h-11 w-full items-center justify-between gap-3 text-left" disabled={disabled} type="button" onClick={() => setOpen(true)}>
+    <button className="field focus-ring flex min-h-11 w-full items-center justify-between gap-3 text-left" disabled={disabled} aria-expanded={open} aria-haspopup="dialog" type="button" onClick={() => setOpen(true)}>
       <span className="min-w-0 truncate">{value ? timezoneLabel(value, locale) : t("timezonePicker.select")}</span>
       <span aria-hidden="true" className="shrink-0 text-[var(--muted)]">…</span>
     </button>
@@ -73,16 +73,27 @@ function OpenTimezonePickerDialog({
   const [now, setNow] = useState(() => new Date());
   const [limit, setLimit] = useState(36);
   useEffect(() => {
-    const tick = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(tick);
+    let timer = 0;
+    const update = () => {
+      clearInterval(timer);
+      if (!document.hidden) {
+        setNow(new Date());
+        timer = window.setInterval(() => setNow(new Date()), 60_000);
+      }
+    };
+    if (!document.hidden) timer = window.setInterval(() => setNow(new Date()), 60_000);
+    document.addEventListener("visibilitychange", update);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", update); };
   }, []);
-  const zones = useMemo(() => supportedTimezones([value, detectedZone].filter(Boolean)), [detectedZone, value]);
+  const options = useMemo(() => supportedTimezones([value, detectedZone].filter(Boolean))
+    .map(zone => timezoneOption(zone, locale, now)), [detectedZone, value, locale, now]);
   const filtered = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
-    return query ? zones.filter(zone => timezoneOption(zone, locale, now).searchText.includes(query)) : zones;
-  }, [locale, now, zones, search]);
-  const filteredOptions = useMemo(() => filtered.slice(0, limit)
-    .map(zone => timezoneOption(zone, locale, now)), [filtered, limit, locale, now]);
+    if (query) return options.filter(option => option.searchText.includes(query));
+    if (!detectedZone) return options;
+    return [...options.filter(o => o.timezone === detectedZone), ...options.filter(o => o.timezone !== detectedZone)];
+  }, [detectedZone, options, search]);
+  const filteredOptions = filtered.slice(0, limit);
 
   function detectTimezone() {
     const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -90,7 +101,7 @@ function OpenTimezonePickerDialog({
     setSearch("");
     setSelected(detected);
     setDetectedZone(detected);
-    setLimit(Math.max(36, supportedTimezones([value, detected].filter(Boolean)).indexOf(detected) + 1));
+    setLimit(36);
     requestAnimationFrame(() => {
       const row = results.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
       row?.focus();
@@ -113,7 +124,7 @@ function OpenTimezonePickerDialog({
           event.stopPropagation();
           results.current?.querySelector<HTMLButtonElement>("button")?.focus();
         }}>
-          <input aria-label={t("timezonePicker.search")} autoFocus className="field" placeholder={t("timezonePicker.search")} type="search" value={search} onChange={(event) => { setSearch(event.target.value); setLimit(36); }} />
+          <input aria-label={t("timezonePicker.search")} data-initial-focus className="field" placeholder={t("timezonePicker.search")} type="search" value={search} onChange={(event) => { setSearch(event.target.value); setLimit(36); }} />
           <button className="button-primary focus-ring" type="submit">{t("common.search")}</button>
           <button className="button-secondary focus-ring" type="button" onClick={detectTimezone}>{t("timezonePicker.detect")}</button>
         </form>
@@ -126,7 +137,7 @@ function OpenTimezonePickerDialog({
           {filteredOptions.map((option) => {
             const active = option.timezone === selected;
             return <button aria-pressed={active} className={`focus-ring flex min-h-16 items-center gap-3 rounded-lg border px-3 py-2 text-left ${active ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] hover:border-[var(--accent)]"}`} key={option.timezone} type="button" onClick={() => setSelected(option.timezone)}>
-              <span aria-hidden="true" className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border text-xs font-black ${active ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--line)]"}`}>{active ? "✓" : ""}</span>
+              <span aria-hidden="true" className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border text-xs font-black ${active ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--control-line)]"}`}>{active ? "✓" : ""}</span>
               <span className="min-w-0">
                 <strong className="block truncate">{option.name}</strong>
                 <small className="mt-0.5 block truncate text-[var(--muted)]">{option.offset} · {option.timezone}</small>

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { apiRequest } from "../_lib/api";
+import { readCollection } from "../_lib/collection-api";
 import { canAccessAdmin, canAccessReviewQueue, captureAuthenticatedSession, clearAuth, type AuthUser } from "../_lib/auth";
 import type { EconomyOverview } from "../_lib/community-api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -56,7 +56,7 @@ function AccountControl({ user, token, unread, wide }: Props & { wide: boolean }
     if (!session.isCurrent()) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, session.signal]);
-    void apiRequest<EconomyOverview>("/api/v1/users/me/economy", { signal }, token).then(result => {
+    void readCollection<EconomyOverview>("/api/v1/users/me/economy", ["balanceLimit", "inventoryLimit", "pendingLimit"], { signal }, token).then(result => {
       if (signal.aborted || !session.isCurrent() || !Number.isFinite(result.level)) return;
       setEconomy({ level: result.level, balance: result.balances?.[0], updated: Date.now() });
     }).catch(() => { /* Optional metrics. Keep account actions available. */ });

@@ -20,5 +20,7 @@ export type StickerDraft = {
 export function stickerSnapshot(locales: readonly string[], draft: StickerDraft) {
   const { translations, errors } = stickerNames(locales, draft.names);
   if (!locales.length || errors.size) return;
-  return { sortOrder: Number(draft.order) || 0, translations };
+  const sortOrder = Number(draft.order);
+  if (!draft.order.trim() || !Number.isInteger(sortOrder) || sortOrder < -2147483648 || sortOrder > 2147483647) return;
+  return { sortOrder, translations };
 }

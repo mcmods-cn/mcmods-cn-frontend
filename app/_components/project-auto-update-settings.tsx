@@ -1,5 +1,6 @@
 "use client";
 
+import { scheduleVisible } from "../_lib/job-polling.mts";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { withAdminWriteLock } from "../_lib/checked-admin-write.mts";
 import { apiRequest } from "../_lib/api";
@@ -226,6 +227,7 @@ function ProjectAutoUpdateSettingsSession({
           : {}),
       };
     });
+    if (!items.length) throw new Error(t("drafts.revisionConflict"));
     const saved = await apiRequest<AutomationData>(
       base,
       { method: "PUT", body: JSON.stringify({ items }), signal },
@@ -246,18 +248,16 @@ function ProjectAutoUpdateSettingsSession({
     return result;
   }
 
+  const changedKinds = data?.settings.filter(item => needsSave(item.updateKind)).map(item => item.updateKind) ?? [];
   async function save() {
-    if (!data || !canWrite) return;
+    if (!data || !canWrite || !changedKinds.length) return;
     const request = mutation.beginWrite();
     if (!request) return;
     setMessage("");
     setSaving(true);
     try {
       await withAdminWriteLock(base, () =>
-        persistSettings(
-          data.settings.filter((item) => needsSave(item.updateKind)).map((item) => item.updateKind),
-          request.signal,
-        ),
+        persistSettings(changedKinds, request.signal),
       );
       if (request.signal.aborted) return;
       setMessage(t("projectAutomation.saved"));
@@ -269,7 +269,8 @@ function ProjectAutoUpdateSettingsSession({
   }
 
   function needsSave(kind: UpdateKind) {
-    return Boolean(drafts[kind]) || data?.settings.find((setting) => setting.updateKind === kind)?.updatedAt === null;
+    const stored = data?.settings.find(setting => setting.updateKind === kind);
+    return !!stored && (stored.updatedAt === null || JSON.stringify({ ...stored, ...drafts[kind] }) !== JSON.stringify(stored));
   }
 
   async function run(kind: UpdateKind) {
@@ -442,7 +443,7 @@ function ProjectAutoUpdateSettingsSession({
                       disabled={
                         saving ||
                         loading ||
-                        !!conflicts.length ||
+              !!conflicts.length ||
                         invalidSetting(item, data.sources, canOverride) ||
                         !canRun ||
                         !item.sourceType ||
@@ -551,6 +552,7 @@ function ProjectAutoUpdateSettingsSession({
               saving ||
               loading ||
               !canWrite ||
+              !changedKinds.length ||
               !!conflicts.length ||
               data.settings.some((item) =>
                 invalidSetting({ ...item, ...drafts[item.updateKind] }, data.sources, canOverride),
@@ -561,6 +563,7 @@ function ProjectAutoUpdateSettingsSession({
           >
             {saving ? t("common.saving") : t("common.save")}
           </button>
+          {!changedKinds.length && canWrite && <p role="status" className="mt-2 text-sm text-[var(--muted)]">{t("editorFlow.currentSettings")}</p>}
         </>
       )}
       {!canRead && canRun && (
@@ -642,7 +645,7 @@ function RunPages({ base, token }: { base: string; token: string }) {
   useEffect(() => {
     const controller = new AbortController();
     let remaining = 20;
-    let timer: number;
+    let cancel: () => void;
     async function read() {
       setBusy(true);
       try {
@@ -660,17 +663,17 @@ function RunPages({ base, token }: { base: string; token: string }) {
           Array.from(new Map([...(cursor ? old : []), ...page.items].map((run) => [run.id, run])).values()),
         );
         if (page.items.some((run) => ["pending", "running"].includes(run.status)) && remaining-- > 0)
-          timer = window.setTimeout(read, 5000);
+          cancel = scheduleVisible(read, 5000);
       } catch (e) {
         if (!controller.signal.aborted) setError(errorMessage(e));
       } finally {
         if (!controller.signal.aborted) setBusy(false);
       }
     }
-    timer = window.setTimeout(read, 0);
+    cancel = scheduleVisible(read, 0);
     return () => {
       controller.abort();
-      window.clearTimeout(timer);
+      cancel();
     };
   }, [base, token, attempt, cursor]);
   return (

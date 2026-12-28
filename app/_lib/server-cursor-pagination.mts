@@ -53,16 +53,24 @@ export function serverReturnHref(raw: string | null, id: string) {
 
 export async function restoreServerPages<T extends { id: string }>(
   source: URLSearchParams, read: (cursor: string) => Promise<ServerCursorPage<T>>, signal: AbortSignal,
+  publish?: (page: ServerCursorPage<T> & { loadedPages: number }) => void,
+  checkpoint?: ServerCursorPage<T> & { loadedPages: number },
 ) {
   const pages = Number(source.get("pages"));
   const limit = Number.isSafeInteger(pages) ? Math.min(pages, 50) : 1;
-  let page = await read("");
+  signal.throwIfAborted();
+  let page = checkpoint ?? { ...await read(""), loadedPages: 1 };
+  signal.throwIfAborted();
+  publish?.(page);
   const seen = new Set<string>();
-  for (let i = 1; i < limit && page.hasMore && page.nextCursor && !seen.has(page.nextCursor); i++) {
+  while (page.loadedPages < limit && page.hasMore && page.nextCursor) {
     signal.throwIfAborted();
+    if (seen.has(page.nextCursor)) return { ...page, hasMore: false, nextCursor: "" };
     seen.add(page.nextCursor);
     const next = await read(page.nextCursor);
-    page = { ...next, items: mergeServerCursorItems(page.items, next.items) };
+    signal.throwIfAborted();
+    page = { ...next, items: mergeServerCursorItems(page.items, next.items), loadedPages: page.loadedPages + 1 };
+    publish?.(page);
   }
-  return { ...page, loadedPages: seen.size + 1 };
+  return page;
 }

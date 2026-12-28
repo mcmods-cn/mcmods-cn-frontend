@@ -53,10 +53,12 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
   const [selectedProfile, setSelectedProfile] = useState("");
   const [view3D, setView3D] = useState(true);
   const [outerLayer, setOuterLayer] = useState(true);
-  const [autoRotate, setAutoRotate] = useState(false);
+  const [rotationEnabled, setAutoRotate] = useState(true);
+  const [reduced, setReduced] = useState(true);
+  const autoRotate = rotationEnabled && !reduced;
   useEffect(() => {
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => setAutoRotate(!motion.matches);
+    const sync = () => setReduced(motion.matches);
     sync();
     motion.addEventListener("change", sync);
     return () => motion.removeEventListener("change", sync);
@@ -203,7 +205,7 @@ function SkinDetailContent({ publicId }: { publicId: string }) {
                 <button className={`focus-ring rounded-md px-3 py-2 text-sm font-bold ${!view3D ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--panel-subtle)]"}`} type="button" aria-pressed={!view3D} onClick={() => setView3D(false)}>{t("skins.preview2D")}</button>
                 <button className={`focus-ring rounded-md px-3 py-2 text-sm font-bold ${view3D ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--panel-subtle)]"}`} type="button" aria-pressed={view3D} onClick={() => setView3D(true)}>{t("skins.preview3D")}</button>
                 {view3D ? <label className="ml-auto flex items-center gap-2 text-sm font-bold"><input checked={outerLayer} type="checkbox" onChange={(event) => setOuterLayer(event.target.checked)} />{t("skins.outerLayer")}</label> : null}
-                {view3D ? <label className="flex items-center gap-2 text-sm font-bold"><input checked={autoRotate} type="checkbox" onChange={(event) => setAutoRotate(event.target.checked)} />{t("skins.autoRotate")}</label> : null}
+                {view3D ? <label className="flex items-center gap-2 text-sm font-bold"><input checked={autoRotate} disabled={reduced} type="checkbox" onChange={(event) => setAutoRotate(event.target.checked)} />{t("skins.autoRotate")}</label> : null}
               </div>
             </section>
 

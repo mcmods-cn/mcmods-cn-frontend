@@ -35,7 +35,17 @@ async function startPreview(autoRotate = true) {
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
     .replace('from "react/jsx-runtime"', `from ${JSON.stringify(import.meta.resolve("react/jsx-runtime"))}`);
   const original = new Map<string, unknown>();
-  for (const [name, value] of Object.entries({ window: { devicePixelRatio: 1 }, ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: (fn: FrameRequestCallback) => { frames.set(++sequence, fn); return sequence; }, cancelAnimationFrame: (id: number) => frames.delete(id) })) {
+  let intersect: (value: boolean) => void = () => {};
+  const motion = Object.assign(new EventTarget(), { matches: false });
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  for (const [name, value] of Object.entries({ window: { devicePixelRatio: 1, matchMedia: () => motion },
+    document: page, IntersectionObserver: class {
+      constructor(callback: (items: { isIntersecting: boolean }[]) => void) {
+        intersect = isIntersecting => callback([{ isIntersecting }]);
+      }
+      observe() { intersect(true); }
+      disconnect() {}
+    }, ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: (fn: FrameRequestCallback) => { frames.set(++sequence, fn); return sequence; }, cancelAnimationFrame: (id: number) => frames.delete(id) })) {
     original.set(name, Reflect.get(globalThis, name));
     Reflect.set(globalThis, name, value);
   }
@@ -43,7 +53,7 @@ async function startPreview(autoRotate = true) {
     const { SkinViewerCanvas } = await import(dataModule(output));
     SkinViewerCanvas({ skinUrl: "skin", capeUrl: "cape", autoRotate });
     const cleanups = effects.map((effect) => effect());
-    return { skin, cape, gpu, frames, tick(time: number) {
+    return { skin, cape, gpu, frames, page, motion, intersect: (value: boolean) => intersect(value), tick(time: number) {
       const pending = [...frames.values()];
       frames.clear();
       pending.forEach(callback => callback(time));
@@ -105,6 +115,27 @@ test("auto rotation keeps scheduling frames until the avatar is disposed", async
     await setImmediate();
     for (let frame = 0; frame < 5; frame++) preview.tick(frame * 16);
     assert.equal(preview.gpu.draws, 5);
+    preview.intersect(false);
+    preview.tick(100);
+    assert.equal(preview.frames.size, 0);
+    assert.equal(preview.gpu.draws, 5);
+    preview.intersect(true);
+    preview.tick(120);
+    assert.equal(preview.gpu.draws, 6);
+    preview.page.hidden = true;
+    preview.page.dispatchEvent(new Event("visibilitychange"));
+    preview.tick(150);
+    assert.equal(preview.frames.size, 0);
+    preview.page.hidden = false;
+    preview.motion.matches = true;
+    preview.page.dispatchEvent(new Event("visibilitychange"));
+    preview.tick(220);
+    assert.equal(preview.gpu.draws, 7);
+    assert.equal(preview.frames.size, 0);
+    preview.motion.matches = false;
+    preview.motion.dispatchEvent(new Event("change"));
+    preview.tick(310);
+    assert.equal(preview.frames.size, 1);
   } finally { preview.close(); }
   assert.equal(preview.frames.size, 0);
 });

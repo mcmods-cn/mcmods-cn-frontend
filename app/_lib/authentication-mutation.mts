@@ -5,6 +5,7 @@ const paths = new Set(["/api/v1/auth/login", "/api/v1/auth/email-login", "/api/v
 const unavailableMessage = "Sign-in could not be coordinated between browser tabs. Enable browser storage and reload, or use a browser with Web Locks or SharedWorker support. Your form has been preserved.";
 
 export type AuthenticationMutation = {
+  signal: AbortSignal;
   fetch: typeof fetch;
   assertCurrent: () => void;
 };
@@ -82,7 +83,7 @@ function checkedRequest(input: RequestInfo | URL, init: RequestInit | undefined,
 /**
  * Queue the intent synchronously, before clearAuth broadcasts its guest state.
  * The lock includes parsing and saveAuth, so a later successful write cannot
- * publish before an earlier reply. There is deliberately no lease or timeout.
+ * publish before an earlier reply. Deadlines cancel I/O, never release a lock by racing a timer.
  */
 export function runAuthenticationMutation<T>(apiBaseURL: string, operation: (context: AuthenticationMutation) => Promise<T>, lifetime?: AbortSignal): Promise<T> {
   if (!globalThis.crypto?.randomUUID) return Promise.reject(new Error(unavailableMessage));
@@ -127,9 +128,11 @@ export function runAuthenticationMutation<T>(apiBaseURL: string, operation: (con
     });
   };
   observeSignal(lifetime);
+  const timeout = window.setTimeout(cancel, 30_000);
+  signalCleanups.push(() => window.clearTimeout(timeout));
   if (controller.signal.aborted) { finish(); return Promise.reject(abortError()); }
   if (navigator.locks?.request) {
-    return Promise.resolve(navigator.locks.request(lockName, { mode: "exclusive", signal: controller.signal }, () => operation({ fetch: fetchUnderLock, assertCurrent }))).then(value => value).finally(finish);
+    return Promise.resolve(navigator.locks.request(lockName, { mode: "exclusive", signal: controller.signal }, () => operation({ signal: controller.signal, fetch: fetchUnderLock, assertCurrent }))).then(value => value).finally(finish);
   }
 
   try {
@@ -156,7 +159,7 @@ export function runAuthenticationMutation<T>(apiBaseURL: string, operation: (con
     return acquired.then(reply => {
       assertCurrent();
       canOmitCookies = reply.canOmitCookies === true;
-      return operation({ fetch: workerFetch, assertCurrent });
+      return operation({ signal: controller.signal, fetch: workerFetch, assertCurrent });
     }).finally(finish);
   } catch (error) {
     finish();

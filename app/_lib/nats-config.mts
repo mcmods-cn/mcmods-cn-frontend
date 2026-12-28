@@ -62,6 +62,13 @@ export type NATSStatus = {
   tasks: NATSTaskConfig[] | null;
   generation?: number;
   dispatchPaused?: boolean;
+  expectedTasks?: number;
+  boundTasks?: number;
+  localReady?: boolean;
+  deliveryReady?: boolean;
+  pendingACKs?: number;
+  broadcastRejected?: number;
+  broadcastLate?: number;
   realtimeReady?: boolean;
   recovering?: boolean;
   realtime?: boolean;

@@ -186,7 +186,11 @@ test("FP060 FP058 template slots can be created and moved by keyboard while writ
   const writes: Array<Record<string, unknown>> = [];
   const browser = await controlled(({ path, method, body }) => {
     if (path === "/api/v1/recipe-templates/template1") {
-      if (method === "PUT") { writes.push(JSON.parse(body)); started.resolve(); return write.promise; }
+      if (method === "PUT") {
+        writes.push(JSON.parse(body));
+        started.resolve();
+        return writes.length === 1 ? write.promise : { data: { reviewStatus: "pending", revisionId: "pending001" } };
+      }
       return { data: { publicId: "template1", recipeTypePublicId: "recipetype1", templateKey: "keyboard_template", defaultLocale: "en-US", localizations: [{ locale: "en-US", name: "Keyboard template", summary: "", contentMarkdown: "", provenance: "human", reviewStatus: "approved" }], canvas: { width: 176, height: 166, imageScale: 1 }, definition: { protectedExtension: { a: [1, 2] } }, slots: [] } };
     }
   });
@@ -230,6 +234,17 @@ test("FP060 FP058 template slots can be created and moved by keyboard while writ
     await page.getByText("Controlled template write failure", { exact: true }).waitFor();
     assert.equal(await slot.count(), 3);
     assert.equal(await page.getByLabel("Template key", { exact: true }).inputValue(), "keyboard_template");
+    const leave = page.waitForEvent("dialog");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("link", { name: "Back to recipe methods", exact: true }).click();
+    assert.equal((await leave).type(), "confirm");
+    assert.equal(await slot.count(), 3);
+    await save.click();
+    await page.getByText("The change was submitted. It will be published after review.", { exact: true }).waitFor();
+    assert.equal(await save.count(), 0);
+    assert.equal(await page.getByLabel("Template key", { exact: true }).count(), 0);
+    assert.ok(await page.getByRole("button", { name: "Refresh", exact: true }).isEnabled());
+    assert.equal(writes.length, 2);
   } finally { write.resolve({ data: {} }); await browser.close(); }
 });
 
@@ -275,7 +290,10 @@ test("Leaving the template editor cancels its pending save and keeps the selecte
     await page.getByLabel("Localized name", { exact: true }).fill("Navigation template");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await started.promise;
+    const exit = page.waitForEvent("dialog");
+    page.once("dialog", dialog => dialog.accept());
     await page.getByRole("link", { name: "Back to recipe methods", exact: true }).click();
+    assert.equal((await exit).type(), "confirm");
     await page.waitForURL(url => url.search === "?publicId=recipetype1");
     await page.waitForFunction(() => document.documentElement.dataset.templateSave === "cancelled", undefined, { timeout: 5_000 });
     reply.resolve({ data: { objectPublicId: "template1", reviewStatus: "approved" } });
@@ -345,4 +363,34 @@ test("BUG047 conversation switches reject late initial and older-page bodies wit
       assert.equal(await page.getByPlaceholder("Write a private message").inputValue(), mode === "send" ? "B independent draft" : "");
     } finally { held.resolve({ data: { items: [], hasMore: false, nextCursor: "" } }); await browser.close(); }
   }
+});
+
+test("F06 contribution reload uses the micro opacity curve and responds to live reduced motion", async () => {
+  const release = Promise.withResolvers<void>();
+  const contribution = { year: 2025, years: [2025, 2024], from: "2025-01-01", to: "2025-12-31", total: 0,
+    days: [], recentActivity: [], recentActivityTruncated: false };
+  const { page, close } = await controlled(async ({ path }) => {
+    if (path.endsWith("/showcase")) return { data: { claimedAuthors: [], developerProjects: [], editorProjects: [], uploads: [], posts: [], contributions: contribution } };
+    if (path.endsWith("/favorite-collections")) return { data: { items: [], hasMore: false, nextCursor: "" } };
+    if (path.endsWith("/contributions")) {
+      await release.promise;
+      return { data: { ...contribution, year: 2024, from: "2024-01-01", to: "2024-12-31" } };
+    }
+  });
+  try {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(fixture.origin + "/user?section=overview");
+    const chart = page.locator(".profile-opacity");
+    const motion = () => chart.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.transitionProperty, style.transitionDuration, style.transitionTimingFunction];
+    });
+    assert.deepEqual(await motion(), ["opacity", "0.14s", "cubic-bezier(0.2, 0.8, 0.2, 1)"]);
+    await page.getByRole("button", { name: "2024", exact: true }).click();
+    await page.locator('.profile-opacity[aria-busy="true"]').waitFor();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal((await motion())[1], "0s");
+    release.resolve();
+    await page.locator('.profile-opacity[aria-busy="false"]').waitFor();
+  } finally { release.resolve(); await close(); }
 });

@@ -97,7 +97,7 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
   }, [query]);
   const params = new URLSearchParams();
   if (search) params.set("q", search);
-  if (panel === "users" && cursors.length) params.set("cursor", cursors[cursors.length - 1]);
+  if (cursors.length) params.set("cursor", cursors[cursors.length - 1]);
   const userPath = "/api/v1/admin/users" + (params.size ? "?" + params : "");
   const catalog = usePanelRead<PermissionCatalog>("/api/v1/admin/permissions", canReadCatalog ? token : undefined, normalizePermissionCatalog);
   const users = usePanelRead<{ items: User[]; hasMore: boolean; nextCursor: string }>(userPath, showSearch ? token : undefined);
@@ -115,7 +115,7 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
   switch (panel) {
     case "roles": editor = <PermissionGroupEditor canWrite={canWrite} catalog={permissions} token={token} refreshCatalog={catalog.refresh} />; break;
     case "user-roles": editor = <UserRolePanel canWrite={canWrite} catalog={permissions} token={token} users={list} refreshUsers={users.refresh} />; break;
-    case "role-tracks": editor = <RoleTracksPanel canWrite={canWrite} catalog={permissions} token={token} users={list} refreshUsers={users.refresh} />; break;
+    case "role-tracks": editor = <RoleTracksPanel canReadUsers={canReadUsers} usersReady={!!users.value && !users.error} canWrite={canWrite} catalog={permissions} token={token} users={list} refreshUsers={users.refresh} />; break;
     case "permission-list": editor = <PermissionCatalogEditor canWrite={canWrite} canTranslate={canTranslate} catalog={permissions} token={token} />; break;
     case "permission-settings": editor = <PermissionSettingsPanel canWrite={canWrite} canReadLevels={canReadLevels} canWriteLevels={canWriteLevels} catalog={permissions} token={token} />; break;
     case "users": editor = <UsersPanelV2
@@ -141,10 +141,17 @@ export function AdminAccessEditor({ panel, token, canReadUsers, canReadCatalog, 
     {catalog.error ? <ReadStatus error={catalog.error} retry={catalog.refresh} /> : null}
     {showSearch && panel !== "users" && <div className="mb-3 flex flex-wrap items-end gap-2">
       {searchControl}
+      {(cursors.length > 0 || users.value?.hasMore) && <div className="flex items-center gap-3 tabular-nums">
+        <button className="button-secondary focus-ring" type="button" disabled={!cursors.length} onClick={() => setCursors(current => current.slice(0, -1))}>{t("common.previous")}</button>
+        <span aria-current="page">{cursors.length + 1}</span>
+        <button className="button-secondary focus-ring" type="button"
+          disabled={!users.value?.hasMore || !users.value.nextCursor || cursors.includes(users.value.nextCursor) || query.trim() !== search}
+          onClick={() => setCursors([...cursors, users.value!.nextCursor])}>{t("common.next")}</button>
+      </div>}
       {query && <button type="button" className="button-secondary focus-ring" onClick={() => setQuery("")}>{t("common.clear")}</button>}
     </div>}
     {users.error ? <ReadStatus error={users.error} retry={users.refresh} /> : null}
-    {panel === "user-roles" && !users.value && !users.error && <ReadStatus retry={users.refresh} />}
+    {showSearch && panel !== "users" && !users.value && !users.error && <ReadStatus retry={users.refresh} />}
     {editor}
   </>;
 }

@@ -167,7 +167,7 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
         method: "POST",
         body: JSON.stringify({ code: packCode, status: "active", ...snapshot }),
       }, token);
-      setSelectedPack(packCode);
+      if (!stickerCode && !image && !Object.values(stickerNames).some(Boolean)) setSelectedPack(packCode);
       setPackCode("");
       setPackNames({});
       setPackRevision(value => value + 1);
@@ -309,7 +309,7 @@ export function AdminStickerPanel({ token, canUploadImages, limits }: { limits: 
         data-sticker-editor={key} onSubmit={event => { event.preventDefault(); void saveEdit(pack, key, draft, sticker); }}>
         <div className="grid items-start gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
           <label>{t("admin.stickers.sortOrder")}
-            <Input density="compact" name="sortOrder" type="number" inputMode="numeric" step={1}
+            <Input density="compact" name="sortOrder" required min={-2147483648} max={2147483647} type="number" inputMode="numeric" step={1}
               value={draft.order} onChange={event => update({ order: event.target.value })} />
           </label>
           {sticker && canUploadImages && <label>{t("admin.stickers.replaceImage")}

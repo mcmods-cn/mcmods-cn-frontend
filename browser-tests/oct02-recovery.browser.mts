@@ -145,7 +145,7 @@ test("OCT02 recipe template actor changes immediately discard the previous priva
   const second = Promise.withResolvers<APIReply>();
   const started = Promise.withResolvers<void>();
   const browser = await controlled(({ path }) => {
-    if (path === "/api/v1/auth/me") return { data: { id: actor, username: actor, email: `${actor}@example.invalid`, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [] } };
+    if (path === "/api/v1/auth/me") return { data: { id: actor, username: actor, email: `${actor}@example.invalid`, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [{ code: "content.write", allow: true, priority: 100 }] } };
     if (path === "/api/v1/notifications") return { data: pageOf([]) };
     if (path === "/api/v1/recipe-templates/template1") {
       if (actor === "actor-b") { started.resolve(); return second.promise; }
@@ -163,7 +163,7 @@ test("OCT02 recipe template actor changes immediately discard the previous priva
     assert.equal(await page.getByLabel("Template key", { exact: true }).count(), 0);
     assert.equal(await page.getByText("Private template A", { exact: true }).count(), 0);
     second.resolve({ status: 403, error: "New actor cannot read the template" });
-    await page.getByText("New actor cannot read the template", { exact: true }).waitFor();
+    await page.getByText("The editor data could not be loaded. Try again.", { exact: true }).waitFor();
     assert.equal(await page.getByLabel("Template key", { exact: true }).count(), 0);
   } finally { second.resolve({ status: 403, error: "New actor cannot read the template" }); await browser.close(); }
 });
@@ -332,7 +332,10 @@ test("OCT02 rating mutations are exclusive, keep the pending dialog and recover 
     assert.equal(writes, 1);
     assert.equal(await dialog.getByRole("textbox").inputValue(), "Keep this review after failure");
     assert.equal(await dialog.getByRole("textbox").isDisabled(), false);
+    const discard = page.waitForEvent("dialog");
+    page.once("dialog", response => response.accept());
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal((await discard).type(), "confirm");
     await dialog.waitFor({ state: "hidden" });
     assert.equal(await trigger.evaluate(node => node === document.activeElement), true);
   } finally { pending.resolve({ status: 503, error: "Controlled rating write failure" }); await browser.close(); }

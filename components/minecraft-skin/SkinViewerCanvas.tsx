@@ -63,15 +63,30 @@ export function SkinViewerCanvas({
     let controls: OrbitControls | undefined;
     let observer: ResizeObserver | undefined;
     let ground: THREE.Mesh | undefined;
+    let layer: THREE.Group | undefined;
+    let intersection: IntersectionObserver | undefined;
+    let inView = false;
+    let released = false;
+    let previousTime: number | undefined;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function resume() {
+      previousTime = undefined;
+      if (!released && inView && !document.hidden) frames?.request();
+    }
     const release = () => {
+      if (released) return;
+      released = true;
+      document.removeEventListener("visibilitychange", resume);
+      motion.removeEventListener("change", resume);
+      intersection?.disconnect();
       if (frames) {
         controls?.removeEventListener("change", frames.request);
         frames.dispose();
-        renderRequest.current = undefined;
+        if (renderRequest.current === frames.request) renderRequest.current = undefined;
       }
       observer?.disconnect();
       controls?.dispose();
-      outer.current = undefined;
+      if (outer.current === layer) outer.current = undefined;
       if (avatar) { disposeGroup(avatar); avatar = undefined; }
       ground?.geometry.dispose();
       if (ground) (ground.material as THREE.Material).dispose();
@@ -128,23 +143,32 @@ export function SkinViewerCanvas({
         observer = new ResizeObserver(resize);
         observer.observe(host);
         resize();
-        outer.current = new THREE.Group();
+        layer = new THREE.Group();
+        outer.current = layer;
         outer.current.visible = visible.current;
         avatar = buildAvatar(skinTexture, capeTexture, model, outer.current);
         avatar.rotation.y = -0.34;
         scene.add(avatar);
-        let previousTime: number | undefined;
         frames = createRenderFrames(time => {
+          if (released || !inView || document.hidden) return false;
+          const rotating = autoRotateRef.current && !motion.matches;
+          activeControls.enableDamping = !motion.matches;
           const delta = previousTime === undefined ? 0 : Math.min((time - previousTime) / 1000, 0.1);
           previousTime = time;
-          if (avatar && autoRotateRef.current) avatar.rotation.y += delta * 0.18;
+          if (avatar && rotating) avatar.rotation.y += delta * 0.18;
           const changed = activeControls.update();
           activeRenderer.render(scene, camera);
-          return autoRotateRef.current || changed;
+          return rotating || changed;
         });
         activeControls.addEventListener("change", frames.request);
         renderRequest.current = frames.request;
-        frames.request();
+        intersection = new IntersectionObserver(entries => {
+          inView = entries.at(-1)?.isIntersecting ?? false;
+          resume();
+        });
+        intersection.observe(host);
+        document.addEventListener("visibilitychange", resume);
+        motion.addEventListener("change", resume);
         setLoading(false);
       })
       .catch(() => {

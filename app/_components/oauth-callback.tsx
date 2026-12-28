@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { API_BASE_URL, ApiError, apiRequest } from "../_lib/api";
-import { acceptOAuthSession, canAccessAdmin, captureAuthenticatedSession, hasUnconfirmedLogout, useAuthSnapshot } from "../_lib/auth";
+import { acceptOAuthSession, canAccessAdmin, captureAuthenticatedSession, hasUnconfirmedLogout, reconcileAuthentication, useAuthSnapshot } from "../_lib/auth";
 import { runAuthenticationMutation } from "../_lib/authentication-mutation.mts";
+import { useDeadline, retryAt } from "../_lib/use-deadline";
 import { useI18n } from "../_lib/i18n-provider";
 import { normalizeInternalPath } from "../_lib/navigation";
 import { withVerifiedSession } from "../_lib/verified-session-write";
@@ -47,16 +48,17 @@ export function OAuthCallback() {
     } catch { /* The server response is authoritative, even without a display hint. */ }
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (mode !== "success") return;
+    const lifetime = new AbortController();
     let cancelled = false;
-    void runAuthenticationMutation(API_BASE_URL, async ({ assertCurrent }) => {
-      const user = await acceptOAuthSession(() => { assertCurrent(); return !cancelled; });
+    void runAuthenticationMutation(API_BASE_URL, async ({ assertCurrent, signal }) => {
+      const user = await acceptOAuthSession(() => { assertCurrent(); return !cancelled; }, signal);
       if (cancelled) return;
       if (!user) router.replace("/login");
       else router.replace(next && (next !== "/admin" || canAccessAdmin(user)) ? next : "/user");
-    }).catch(() => { if (!cancelled) setFailed(true); });
-    return () => { cancelled = true; };
+    }, lifetime.signal).catch(() => { if (!cancelled) setFailed(true); });
+    return () => { lifetime.abort(); cancelled = true; };
   }, [next, router, mode]);
 
   if (mode === "success" && !failed) return <OAuthTransition provider={provider} title={t("oauth.verifying")} description={t("oauth.wait")} />;
@@ -91,14 +93,19 @@ function ChoiceForm({ provider, flow, token, user }: {
   const [error, setError] = useState("");
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
-  const [delay, setDelay] = useState(0);
+  const [deadline, setDeadline] = useState(0);
+  const delay = useDeadline(deadline);
+  const query = useSearchParams();
+  const destination = query.getAll("next").length === 1 ? normalizeInternalPath(query.get("next")) : "";
+  const invalid = error === "login.invalidCredentials";
   const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
+  useLayoutEffect(() => () => {
+    pending.current?.abort();
+    pending.current = null;
+  }, []);
   useEffect(() => {
-    if (!delay) return;
-    const timer = window.setTimeout(() => setDelay(delay - 1), 1000);
-    return () => window.clearTimeout(timer);
-  }, [delay]);
+    if (invalid && !busy) document.getElementById("oauth-password")?.focus();
+  }, [invalid, busy]);
 
   async function finish(event: FormEvent) {
     event.preventDefault();
@@ -115,32 +122,47 @@ function ChoiceForm({ provider, flow, token, user }: {
       };
       if (user) {
         const session = captureAuthenticatedSession(token, user.id);
-        const result = await withVerifiedSession(token, session, () => apiRequest<ChoiceReply>(base + "/link", {
-          method: "POST", body: JSON.stringify({ flow, password }), redirect: "error", signal: controller.signal,
+        const result = await withVerifiedSession(token, session, (_, signal) => apiRequest<ChoiceReply>(base + "/link", {
+          method: "POST", body: JSON.stringify({ flow, password }), redirect: "error", signal,
         }, token), controller.signal);
+        controller.signal.throwIfAborted();
         const next = finishChoice(result);
         router.replace(next && (next !== "/admin" || canAccessAdmin(user)) ? next : "/user");
       } else {
         // Only create issues a new session. Serialize its cookie write and
         // confirmation in the same queue as ordinary password sign-ins.
-        await runAuthenticationMutation(API_BASE_URL, async ({ fetch: send, assertCurrent }) => {
+        await runAuthenticationMutation(API_BASE_URL, async ({ fetch: send, assertCurrent, signal }) => {
           assertCurrent();
           if (hasUnconfirmedLogout()) throw new Error();
-          const next = finishChoice(await apiRequest<ChoiceReply>(base + "/create", {
-            method: "POST", body: JSON.stringify({ flow }),
-          }, undefined, send));
-          assertCurrent();
-          const actor = await acceptOAuthSession(() => { assertCurrent(); return true; });
-          if (!actor) throw new Error();
-          router.replace(next && (next !== "/admin" || canAccessAdmin(actor)) ? next : "/user");
+          let created = false;
+          try {
+            const result = await apiRequest<ChoiceReply>(base + "/create", {
+              method: "POST", body: JSON.stringify({ flow }),
+            }, undefined, send);
+            created = true;
+            const next = finishChoice(result);
+            assertCurrent();
+            const actor = await acceptOAuthSession(() => { assertCurrent(); return true; }, signal);
+            assertCurrent();
+            if (!actor) throw new Error();
+            router.replace(next && (next !== "/admin" || canAccessAdmin(actor)) ? next : "/user");
+          } catch (error) {
+            // A cancelled response may have committed a cookie. Keep reconciliation
+            // inside the same queue, without redirecting from a departed view.
+            const rejected = error instanceof ApiError && error.status >= 400 && error.status < 500;
+            if ((created || !rejected) && !(error instanceof ApiError && error.code === "API_RESPONSE_EMPTY" && created)) {
+              await reconcileAuthentication();
+            }
+            throw error;
+          }
         }, controller.signal);
       }
     } catch (cause) {
       if (controller.signal.aborted) return;
       pending.current = null;
       const code = cause instanceof ApiError ? cause.code : "";
-      if (cause instanceof ApiError) setDelay(cause.retryAfter);
-      setError(code === "INVALID_CREDENTIALS" ? "login.invalidCredentials" :
+      setDeadline(retryAt(cause));
+      setError(cause instanceof ApiError && cause.status === 429 ? "apiErrors.HTTP_429" : code === "INVALID_CREDENTIALS" ? "login.invalidCredentials" :
         code === "OAUTH_STATE" ? "oauth.expired" : code === "OAUTH_CONFLICT" ? "oauth.conflict" : "oauth.unavailable");
       setBusy(false);
     }
@@ -148,12 +170,12 @@ function ChoiceForm({ provider, flow, token, user }: {
 
   if (busy) return <OAuthTransition provider={provider} title={user ? t("oauth.linking", { provider: t(`oauth.providers.${provider.key}`) }) : t("oauth.verifying")}
     description={t("oauth.wait")} />;
-  const retry = error && error !== "login.invalidCredentials" && !delay;
+  const retry = (error === "oauth.expired" || error === "oauth.conflict") && !delay;
   if (retry) return <OAuthTransition provider={provider} state="error" title={t("oauth.failed")} description={t(error)}>
-    <a className="button-secondary mt-5 w-full" href={oauthProviderStartPath(provider.key, "")}>{t("common.retry")}</a>
+    <a className="button-secondary mt-5 w-full" href={oauthProviderStartPath(provider.key, destination)}>{t("common.retry")}</a>
   </OAuthTransition>;
 
-  const resume = "/login?oauth=choose&provider=" + provider.key + "&flow=" + flow;
+  const resume = "/login?oauth=choose&provider=" + provider.key + "&flow=" + flow + (destination ? "&next=" + encodeURIComponent(destination) : "");
   const values = { provider: t(`oauth.providers.${provider.key}`) };
   const submitLabel = delay ? t("login.retryAfter", { seconds: delay }) : t(user ? "oauth.link" : "oauth.create");
   return <OAuthTransition provider={provider} state="choice" title={t("oauth.choice", values)}
@@ -161,10 +183,10 @@ function ChoiceForm({ provider, flow, token, user }: {
     <form className="mt-5 grid gap-3 text-left" onSubmit={finish}>
       {user && <div className="grid gap-2">
         <label className="text-sm font-medium" htmlFor="oauth-password">{t("login.password")}</label>
-        <PasswordInput id="oauth-password" name="password" autoComplete="current-password" required
+        <PasswordInput aria-invalid={invalid} aria-describedby={invalid ? "oauth-error" : undefined} id="oauth-password" name="password" autoComplete="current-password" required
           visible={visible} onToggle={() => setVisible(!visible)} value={password} onChange={event => setPassword(event.target.value)} />
       </div>}
-      {error && <p role="alert" className="text-sm text-[var(--danger)]">{t(error)}</p>}
+      {error && <p id="oauth-error" role="alert" className="text-sm text-[var(--danger)]">{t(error)}</p>}
       {user ? <Button type="submit" variant="primary" disabled={!!delay}>{submitLabel}</Button> : <>
         <Button type="submit" variant="primary" className="py-3 text-left [&_.ui-button-label]:w-full"
           disabled={!!delay} aria-label={submitLabel} aria-describedby="oauth-create-hint">

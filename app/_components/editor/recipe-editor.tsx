@@ -33,6 +33,7 @@ import type {
   RecipeTemplateSlot,
   RecipeTypeOption,
 } from "../../_lib/recipe-editor-types";
+import { useDraftWarning } from "../use-draft-warning";
 import { type Locale, useI18n } from "../../_lib/i18n-provider";
 import { MinecraftVersionPicker } from "../minecraft-version-picker";
 import { ContentLanguageSwitcher } from "./content-language-switcher";
@@ -175,6 +176,10 @@ export function RecipeEditor({
   const { beginWrite, finishWrite } = useEditorWrite();
   const [deleting, setDeleting] = useState(false);
   const [pendingReview, setPendingReview] = useState(initialValue?.reviewStatus === "pending");
+  const [accepted, setAccepted] = useState(draft);
+  const changed = dirtyLocales.size > 0 || !!reason.trim() || JSON.stringify(draft) !== JSON.stringify(accepted);
+  const release = useDraftWarning(!pendingReview && (changed || saving || deleting));
+
   const [failure, setFailure] = useState("");
   const [message, setMessage] = useState("");
   const [typeQuery, setTypeQuery] = useState("");
@@ -466,6 +471,9 @@ export function RecipeEditor({
         definition,
         publishedRevisionId: result.reviewStatus === "approved" ? result.revisionId : draft.publishedRevisionId,
       };
+      release();
+      setAccepted(next);
+      setReason("");
       setDraft(next);
       setPendingReview(result.reviewStatus === "pending");
       if (result.reviewStatus === "approved") {
@@ -490,6 +498,7 @@ export function RecipeEditor({
     try {
       const result = await deleteRecipe(draft.publicId, draft.publishedRevisionId, reason, token, request.signal);
       if (request.signal.aborted) return;
+      release();
       setPendingReview(true);
       setMessage(result.reviewStatus === "pending" ? labels.reviewPending : labels.deleted);
       onDeleted?.(result);
@@ -502,6 +511,11 @@ export function RecipeEditor({
 
   const pickerValue =
     selectedBinding?.candidates.map((candidate) => candidate.resource).filter((resource) => resource.publicId) ?? [];
+
+  if (pendingReview) return <section className="surface grid justify-items-start gap-3 p-5">
+    <p role="status" className="font-semibold">{message || labels.reviewPending}</p>
+    <button type="button" className="button-secondary focus-ring" onClick={() => window.location.reload()}>{t("common.refresh")}</button>
+  </section>;
 
   return (
     <fieldset disabled={saving || deleting} className="grid min-w-0 gap-5">
@@ -900,7 +914,7 @@ export function RecipeEditor({
             className="button-secondary focus-ring"
             disabled={saving || deleting}
             type="button"
-            onClick={onCancel}
+            onClick={() => { if (!changed || window.confirm(t("common.discardChangesConfirm"))) { release(); onCancel(); } }}
           >
             {labels.cancel}
           </button>

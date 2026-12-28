@@ -115,7 +115,7 @@ function SimpleProjectEditorForm({
     uploadGallery,
     galleryUploading,
     galleryUploadTasks,
-    retryGalleryUpload,
+    retryGalleryUpload, removeGalleryUpload,
   } = useProjectImages({
     token,
     iconSource: `simple_project_icon:${projectType}:${siteId || "draft"}`,
@@ -247,7 +247,7 @@ function SimpleProjectEditorForm({
   const blocked = loading ||
       importing ||
       conflict ||
-      autoDraft.recovery !== "ready" ||
+      !autoDraft.canSubmit ||
       !recordLoaded ||
       iconUploading ||
       galleryUploading ||
@@ -338,7 +338,7 @@ function SimpleProjectEditorForm({
             </div>
             <div className="grid justify-items-end gap-2">
               <DraftAutosaveStatus
-                retry={autoDraft.retry}
+                delay={autoDraft.delay} retry={autoDraft.retry}
                 error={autoDraft.error}
                 savedAt={autoDraft.savedAt}
                 status={autoDraft.status}
@@ -472,7 +472,7 @@ function SimpleProjectEditorForm({
               title={t("mods.submission.actions.uploadGallery")}
               onFiles={(files) => void uploadGallery(files)}
             />
-            <OSSUploadBatchStatus busy={galleryUploading} tasks={galleryUploadTasks} onRetry={retryGalleryUpload} />
+            <OSSUploadBatchStatus busy={galleryUploading} tasks={galleryUploadTasks} onRetry={retryGalleryUpload} onRemove={removeGalleryUpload} />
             <GalleryEditor
               token={token}
               images={draft.galleryImages}

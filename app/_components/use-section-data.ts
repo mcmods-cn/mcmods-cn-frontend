@@ -14,7 +14,7 @@ export function useSectionData<T>(read: (signal: AbortSignal) => Promise<T>, ena
     setResult(previous => ({ data: previous.data, loading: true }));
     try {
       const data = await read(controller.signal);
-      if (!controller.signal.aborted) setResult({ data, loading: false });
+      if (!controller.signal.aborted) { setResult({ data, loading: false }); return data; }
     } catch (error) {
       if (!controller.signal.aborted) setResult(previous => ({ ...previous, error, loading: false }));
     }

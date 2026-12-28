@@ -28,6 +28,7 @@ npm run dev
 | `NEXT_PUBLIC_SITE_URL` | 必填。站点的协议、主机和可选端口 |
 | `NEXT_PUBLIC_YGGDRASIL_API_ROOT` | 可选。游戏认证服务的发现地址 |
 | `NEXT_PUBLIC_ICONFONT_SYMBOL_URL`、`NEXT_PUBLIC_ICONFONT_SYMBOL_INTEGRITY` | 可选。图标脚本地址和 SHA-384 完整性摘要一起填写 |
+| `NEXT_PUBLIC_DRAWIO_ORIGIN` | 可选的独立 HTTPS 图表服务来源，必须加入 PUBLIC_ORIGIN_ALLOWLIST。默认使用 https://embed.diagrams.net |
 | `NEXT_PUBLIC_CSP_CONNECT_ORIGINS` | CSP 额外连接来源，含直传文件的目标 |
 | `NEXT_PUBLIC_CSP_IMAGE_ORIGINS` | CSP 额外图片来源 |
 | `NEXT_PUBLIC_CSP_MEDIA_ORIGINS` | CSP 额外音视频来源 |

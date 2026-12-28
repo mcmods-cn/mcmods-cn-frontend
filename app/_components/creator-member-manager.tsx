@@ -1,4 +1,5 @@
 "use client";
+import { useDraftWarning } from "./use-draft-warning";
 
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -57,6 +58,7 @@ function CreatorMemberManagerContent({ publicId }: { publicId: string }) {
   const [customRole, setCustomRole] = useState("");
   const [creatingRole, setCreatingRole] = useState(false);
   const [saving, setSaving] = useState(false);
+  useDraftWarning(saving || (!!detail && !sameTeamMemberships(members, teamMembers(detail))));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const initialized = useRef(false);

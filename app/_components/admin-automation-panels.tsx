@@ -1,6 +1,7 @@
 "use client";
 
 import { IconButton } from "./ui/icon-button";
+import { ReadStatus } from "./admin-panel-read";
 import { useAdminDirty } from "./admin-navigation";
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -8,7 +9,7 @@ import { runSeedCrawler } from "../_lib/verified-intent";
 import { ApiError, apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
 import {
-  Empty,
+
   Notice,
   PanelHeader,
   RecordTable,
@@ -88,41 +89,44 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
   const [busy, setBusy] = useState(false);
   const mutationInFlight = useRef(false);
   const detailRequest = useRef<AbortController | null>(null);
+  type Part = "settings" | "runs" | "candidates";
+  const [errors, setErrors] = useState<Partial<Record<Part, unknown>>>({});
+  const [reading, setReading] = useState<Partial<Record<Part, boolean>>>({});
+  const read = useCallback(async (part: Part, signal: AbortSignal) => {
+    setReading(current => ({ ...current, [part]: true }));
+    setErrors(current => ({ ...current, [part]: undefined }));
+    const path = "/api/v1/admin/seed-crawler";
+    try {
+      if (part === "settings") {
+        const { config } = await apiRequest<{ config: SeedConfig }>(path, { signal }, token);
+        if (!config) throw new Error("Missing settings");
+        if (!signal.aborted) { setSaved(config); setConfig(config); }
+      } else if (part === "runs") {
+        const page = await apiRequest<SeedCrawlerPage<SeedCrawlerRunSummary>>(path + "/runs", { signal }, token);
+        if (!signal.aborted) setRuns(page);
+      } else {
+        const page = await apiRequest<SeedCrawlerPage<SeedCrawlerCandidateSummary>>(path + "/candidates?order=id", { signal }, token);
+        if (!signal.aborted) { setCandidates(page); setCandidateDetail(undefined); }
+      }
+    } catch (error) {
+      if (!signal.aborted) setErrors(current => ({ ...current, [part]: error }));
+    } finally {
+      if (!signal.aborted) setReading(current => ({ ...current, [part]: false }));
+    }
+  }, [token]);
   const load = useCallback(async (includeConfig = true) => {
     generation.current?.abort(); detailRequest.current?.abort();
     const controller = new AbortController();
     generation.current = controller;
-    const { signal } = controller;
     setLoadingMoreRuns(false); setLoadingMoreCandidates(false);
-    try {
-      const [cfg, runData, candidateData] = await Promise.all([
-        includeConfig && apiRequest<{ config: SeedConfig }>(
-          "/api/v1/admin/seed-crawler",
-          { signal },
-          token,
-        ),
-        apiRequest<SeedCrawlerPage<SeedCrawlerRunSummary>>(
-          "/api/v1/admin/seed-crawler/runs",
-          { signal },
-          token,
-        ),
-        apiRequest<SeedCrawlerPage<SeedCrawlerCandidateSummary>>(
-          "/api/v1/admin/seed-crawler/candidates",
-          { signal },
-          token,
-        ),
-      ]);
-      if (signal.aborted) return;
-      if (cfg) { setSaved(cfg.config); setConfig(cfg.config); }
-      setRuns(runData);
-      setCandidates(candidateData);
-      detailRequest.current?.abort();
-      setCandidateDetail(undefined);
-      setMessage("");
-    } catch (error) {
-      if (!signal.aborted) setMessage(errorMessage(error));
-    }
-  }, [token]);
+    const parts: Part[] = includeConfig ? ["settings", "runs", "candidates"] : ["runs", "candidates"];
+    await Promise.all(parts.map(part => read(part, controller.signal)));
+  }, [read]);
+  function status(part: Part) {
+    return <ReadStatus error={errors[part]} retry={() => {
+      if (generation.current && !reading[part]) void read(part, generation.current.signal);
+    }} />;
+  }
   useEffect(() => {
     const timer = setTimeout(() => void load(needsConfig()), 0);
     return () => { clearTimeout(timer); generation.current?.abort(); detailRequest.current?.abort(); };
@@ -195,7 +199,7 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
       const page = await apiRequest<
         SeedCrawlerPage<SeedCrawlerCandidateSummary>
       >(
-        `/api/v1/admin/seed-crawler/candidates?limit=${candidates.limit}&cursor=${encodeURIComponent(candidates.nextCursor)}`,
+        `/api/v1/admin/seed-crawler/candidates?order=id&limit=${candidates.limit}&cursor=${encodeURIComponent(candidates.nextCursor)}`,
         { signal },
         token,
       );
@@ -226,7 +230,7 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
       if (!controller.signal.aborted) setMessage(errorMessage(error));
     }
   }
-  if (!config) return <Empty text={message || t("common.loading")} />;
+
   return (
     <section>
       <PanelHeader
@@ -235,6 +239,7 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
       />
       {message ? <Notice text={message} /> : null}
       {receipt && <p role="status" className="wrap-anywhere">{receipt}</p>}
+      {!config ? status("settings") : <>
       {server && <div role="alert">
         <pre className="max-h-48 overflow-auto">{JSON.stringify(server, null, 2)}</pre>
         <button type="button" className="button-secondary" onClick={() => { setSaved(server); setConfig(server); setServer(undefined); }}>{t("admin.ai.discardEdits")}</button>
@@ -329,8 +334,10 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
           </button>
         </div>
       ) : null}
+      </>}
+      {errors.runs || reading.runs ? status("runs") : null}
       <RecordTable title={t("admin.automation.runs")} items={runs.items} fields={runs.summaryFields} labels={runs.labels} />
-      {runs.hasMore ? (
+      {runs.hasMore && !reading.runs ? (
         <button
           className="button-secondary focus-ring mt-3"
           disabled={busy || loadingMoreRuns}
@@ -342,6 +349,7 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
             : t("admin.automation.loadMore")}
         </button>
       ) : null}
+      {errors.candidates || reading.candidates ? status("candidates") : null}
       <RecordTable
         title={t("admin.automation.candidates")}
         fields={candidates.summaryFields} labels={candidates.labels}
@@ -351,7 +359,7 @@ export function SeedCrawlerAdminPanel({ token, canWrite, canRun }: { token: stri
         onSelect={(item) => void selectSeedCandidate(item)}
         selectLabel={t("admin.automation.details")}
       />
-      {candidates.hasMore ? (
+      {candidates.hasMore && !reading.candidates ? (
         <button
           className="button-secondary focus-ring mt-3"
           disabled={busy || loadingMoreCandidates}

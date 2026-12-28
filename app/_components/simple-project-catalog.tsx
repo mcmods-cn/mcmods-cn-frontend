@@ -128,7 +128,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
     () => parseFilters(new URLSearchParams(paramsKey), preferences, config),
     [config, paramsKey, preferences],
   );
-  const { data, loading, message, retry } = useProjectCatalogPage<SimpleProjectList>({
+  const { data, loading, message, retry, delay } = useProjectCatalogPage<SimpleProjectList>({
     endpoint: `/api/v1/content-projects/${projectType}`, paramsKey, filters, locale,
     ready: ready && preferencesReady, token, replaceParams, fallback: t("largeProjects.catalog.loadFailed"),
   });
@@ -247,7 +247,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
             {message ? (
               <div role="alert" className="surface mt-4 flex items-center justify-between gap-3 p-4">
                 <p className="font-bold text-[var(--red)]">{message}</p>
-                <IconButton icon="refresh" label={t("common.retry")} onClick={retry} />
+                <IconButton icon="refresh" label={t("common.retry")} disabled={!!delay} onClick={retry} />
               </div>
             ) : null}
             {!loading && !message && visibleItems.length > 0 ? (

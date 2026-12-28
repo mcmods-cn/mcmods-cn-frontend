@@ -1,5 +1,7 @@
 "use client";
 
+import { useTextureAvailability } from "./use-texture-availability";
+import { ReadError } from "./read-failure";
 import { IconButton } from "./ui/icon-button";
 import { markLibraryCard, useLibraryLocation, useLibraryPosition } from "./use-library-location";
 import Link from "next/link";
@@ -24,6 +26,7 @@ export function SkinLibrary() {
 function SkinLibraryContent({ location }: { location: ReturnType<typeof useLibraryLocation> }) {
   const { t } = useI18n();
   const { ready, token, user } = useAuthSnapshot();
+  const service = useTextureAvailability(token, hasPermission(user, "skin.library.upload"));
   const { q: submittedQuery, sort, order: sortDirection, change } = location;
   const [query, setQuery] = useState(submittedQuery);
   const [searchRevision, setSearchRevision] = useState(0);
@@ -40,9 +43,9 @@ function SkinLibraryContent({ location }: { location: ReturnType<typeof useLibra
       <CatalogHero
         actions={user ? <>
           <Link className="button-secondary" href="/user?section=players">{t("skins.manageProfiles")}</Link>
-          {hasPermission(user, "skin.library.upload") &&
-            <Link className="button-primary" href="/skins/upload">{t("skins.upload")}</Link>}
-        </> : <CatalogLoginLink nextPath="/skins/upload" />}
+          {service.failure && <ReadError error={service.failure} retry={service.refresh} />}
+          {service.available && <Link className="button-primary" href="/skins/upload">{t("skins.upload")}</Link>}
+        </> : ready && <CatalogLoginLink nextPath="/skins/upload" />}
         description={t("skins.subtitle")}
         kicker={t("skins.kicker")}
         title={t("skins.title")}

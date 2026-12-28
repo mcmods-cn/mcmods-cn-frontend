@@ -19,6 +19,7 @@ import type {
   RecipeTemplateSlot,
 } from "../../_lib/recipe-editor-types";
 import type { LocalizationVersion } from "../../_lib/editor-types";
+import { useDraftWarning } from "../use-draft-warning";
 import { type Locale, useI18n } from "../../_lib/i18n-provider";
 import { ContentLanguageSwitcher } from "./content-language-switcher";
 
@@ -112,6 +113,10 @@ export function RecipeTemplateEditor({
   const { beginWrite, finishWrite } = useEditorWrite();
   const [deleting, setDeleting] = useState(false);
   const [pendingReview, setPendingReview] = useState(initialValue?.reviewStatus === "pending");
+  const [accepted, setAccepted] = useState(draft);
+  const changed = dirtyLocales.size > 0 || !!reason.trim() || JSON.stringify(draft) !== JSON.stringify(accepted);
+  const release = useDraftWarning(!pendingReview && (changed || saving || deleting || uploading));
+
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -306,6 +311,9 @@ export function RecipeTemplateEditor({
         publicId: result.objectPublicId || draft.publicId,
         publishedRevisionId: result.reviewStatus === "approved" ? result.revisionId : draft.publishedRevisionId,
       };
+      release();
+      setAccepted(next);
+      setReason("");
       setDraft(next);
       setPendingReview(result.reviewStatus === "pending");
       if (result.reviewStatus === "approved") {
@@ -336,6 +344,7 @@ export function RecipeTemplateEditor({
         request.signal,
       );
       if (request.signal.aborted) return;
+      release();
       setPendingReview(true);
       setMessage(result.reviewStatus === "pending" ? labels.reviewPending : labels.deleted);
       onDeleted?.(result);
@@ -348,6 +357,11 @@ export function RecipeTemplateEditor({
 
   const background = backgroundPreview || safeImageURL(draft.backgroundUrl);
   const activeSlot = draft.slots[selectedSlot];
+
+  if (pendingReview) return <section className="surface grid justify-items-start gap-3 p-5">
+    <p role="status" className="font-semibold">{message || labels.reviewPending}</p>
+    <button type="button" className="button-secondary focus-ring" onClick={() => window.location.reload()}>{t("common.refresh")}</button>
+  </section>;
 
   return (
     <fieldset disabled={saving || deleting || uploading} className="grid min-w-0 gap-5">

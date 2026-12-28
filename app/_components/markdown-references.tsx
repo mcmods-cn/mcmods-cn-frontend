@@ -9,7 +9,8 @@ import { loadGlobalRecipe } from "../_lib/global-catalog-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { minecraftLocale } from "../_lib/mod-export-api";
 import { loadRecipe, loadRecipeTemplate } from "../_lib/recipe-editor-api";
-import { BlueprintViewer } from "./blueprint-viewer";
+import dynamic from "next/dynamic";
+import { contentPath, resourcePath } from "../_lib/navigation";
 import { CanonicalRecipeCard } from "./canonical-recipe-card";
 import { GlobalRecipeCard } from "./global-recipe-card";
 
@@ -43,6 +44,10 @@ function coalesced<T>() {
     return current.task;
   };
 }
+const BlueprintViewer = dynamic(() => import("./blueprint-viewer").then(module => module.BlueprintViewer), {
+  loading: () => <div aria-hidden="true" className="ui-skeleton aspect-video" />,
+});
+
 const readIntro = coalesced<Awaited<ReturnType<typeof loadResolvedContent>>>();
 const readBlueprint = coalesced<BlueprintDetailRecord>();
 const readRecipe = coalesced<Awaited<ReturnType<typeof loadGlobalRecipe>>>();
@@ -125,9 +130,13 @@ function MarkdownIntroReference({ publicId, referencePath }: { publicId: string;
   if (recursive) return <MarkdownReferenceError kind={t("markdown.references.intro")} message={t("markdown.references.recursive")} publicId={publicId} />;
   if (error) return <MarkdownReferenceError kind={t("markdown.references.intro")} message={error} publicId={publicId} />;
   if (!content) return <MarkdownReferenceLoading label={t("markdown.references.intro")} />;
+  const fallback = contentReferenceHref(content.entityType, publicId);
+  const canonical = content.entityType === "resource" ? resourcePath(content.canonicalPath) : contentPath(content.canonicalPath);
+  const href = canonical && (!fallback || canonical.split(/[/?]/)[1] === fallback.split(/[/?]/)[1] || content.entityType === "resource")
+    ? canonical : fallback;
   const name = content.localization?.fields.name || publicId;
   const markdown = content.localization?.fields.contentMarkdown || "";
-  return <section className="my-5 overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]"><header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-3 text-sm"><strong>{t("markdown.references.source")}</strong><Link className="font-bold text-[var(--accent)] hover:underline" href={content.canonicalPath || contentReferenceHref(content.entityType, publicId)}>{name} ↗</Link></header><div className="p-4"><MarkdownRenderer emptyText={t("markdown.references.noIntroduction")} markdown={markdown} referencePath={[...referencePath, publicId]} /></div></section>;
+  return <section className="my-5 overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]"><header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--panel-subtle)] px-4 py-3 text-sm"><strong>{t("markdown.references.source")}</strong>{href ? <Link className="target-link font-bold text-[var(--accent)] hover:underline" href={href}>{name} ↗</Link> : <span>{name}</span>}</header><div className="p-4"><MarkdownRenderer emptyText={t("markdown.references.noIntroduction")} markdown={markdown} referencePath={[...referencePath, publicId]} /></div></section>;
 }
 
 function MarkdownRecipeReference({ publicId }: { publicId: string }) {
@@ -194,7 +203,7 @@ function contentReferenceHref(entityType: string, publicId: string) {
     case "tag": return `/mods-tag?publicId=${encodeURIComponent(publicId)}`;
     case "recipe_type": return `/recipe-types?publicId=${encodeURIComponent(publicId)}`;
     case "resource": return `/admin/global-resources?publicId=${encodeURIComponent(publicId)}`;
-    default: return `/content/${encodeURIComponent(publicId)}`;
+    default: return "";
   }
 }
 

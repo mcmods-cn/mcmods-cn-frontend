@@ -188,7 +188,7 @@ test("W05 catalog waits for identity and saved sort without losing early input o
       if (url.pathname === "/api/v1/mods" && request.method() === "GET") requests.push(url);
     });
     await page.goto(fixture.origin + "/mods", { waitUntil: "domcontentloaded" });
-    const search = page.locator("main .catalog-search input");
+    const search = page.locator("main .catalog-search input:visible");
     await page.locator('main select option[value="views"]:checked').first().waitFor({ state: "attached" });
     await search.fill("mekanism");
     assert.equal(requests.length, 0);
@@ -277,7 +277,7 @@ test("M-211 M-360 M-735 M-361 mobile Chrome validates patterns and keeps focus, 
     assert((await contrast(page.locator("#mod-errors button").first())).ratio >= 4.5);
     await site.fill("new-site");
     const submits = page.locator('main form button[type="submit"]');
-    assert.equal(await submits.count(), 2);
+    assert.equal(await submits.count(), 1);
     await submits.last().click();
     await page
       .locator("#mod-errors")
@@ -781,7 +781,7 @@ test("M-708 M-1387 M-1519 binding failures retire old rows, preserve catalog sea
     await input.fill("new");
     await input.press("Enter");
     await page
-      .getByText(/Binding read failed/)
+      .getByRole("alert").filter({ hasText: "Unable to load. Please try again." })
       .first()
       .waitFor();
     assert.equal(await page.getByText("Old mod").count(), 0);
@@ -1589,5 +1589,30 @@ test("W05 failed token preparation can be retried, replaces the trap and respect
     assert.equal(await site.inputValue(), "keep-site");
     assert.equal(await verify.locator('[name="trap2"]').count(), 0);
     assert.doesNotMatch(await page.locator("#mod-errors").innerText(), /permission/);
+  } finally { await close(); }
+});
+
+test("M-388 a failed cropped icon stays staged and blocks submission until explicitly discarded", async () => {
+  let tickets = 0;
+  const { page, close } = await fixture.page(req => {
+    if (req.path.endsWith("/oss/uploads/presign")) { tickets++; return { status: 422, code: "OSS_RASTER_INVALID", error: "Bad upload" }; }
+    return common(req);
+  });
+  try {
+    await page.goto(fixture.origin + "/mods/new");
+    const submit = page.locator("main form button[type=submit]");
+    const field = page.locator(".editor-icon");
+    const buffer = await sharp({create: {width:256, height:256, channels:4, background:"#146a4a"}}).png().toBuffer();
+    await field.locator("input[type=file]").setInputFiles({name:"square.png", mimeType:"image/png", buffer});
+    await page.locator("dialog.crop-dialog footer .button-primary").click();
+    await field.getByRole("alert").waitFor();
+    assert.ok(await submit.isDisabled());
+    await field.getByRole("button", {name:"Retry", exact:true}).click();
+    await field.getByRole("alert").waitFor();
+    assert.ok(await submit.isDisabled());
+    assert.equal(tickets, 2);
+    await field.getByRole("button", {name:"Discard this upload", exact:true}).click();
+    await field.getByRole("alert").waitFor({state:"hidden"});
+    assert.ok(await submit.isEnabled());
   } finally { await close(); }
 });

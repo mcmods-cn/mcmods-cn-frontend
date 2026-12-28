@@ -7,6 +7,7 @@ import { keepFocusInDialog, usePickerDialog } from "./picker-dialog-focus";
 
 type Turnstile = {
   render: (element: HTMLElement, options: {
+    action: string;
     sitekey: string;
     callback: (token: string) => void;
     "error-callback": () => void;
@@ -30,9 +31,11 @@ function loadTurnstile(): Promise<Turnstile> {
       const script = document.createElement("script");
       script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
       script.async = true;
-      const fail = () => { script.remove(); reject(new Error("Turnstile did not load")); };
+      const timeout = window.setTimeout(() => fail(), 10_000);
+      const fail = () => { clearTimeout(timeout); script.remove(); reject(new Error("Turnstile did not load")); };
       script.addEventListener("error", fail, { once: true });
       script.addEventListener("load", () => {
+        clearTimeout(timeout);
         script.removeEventListener("error", fail);
         if (window.turnstile) resolve(window.turnstile);
         else fail();
@@ -74,6 +77,7 @@ export function AntiAbuseChallengeDialog({ challenge, busy, onCancel, onSubmit }
     void loadTurnstile().then((turnstile) => {
       if (cancelled || !widget.current) return;
       const id = turnstile.render(widget.current, {
+        action: challenge.action || "write",
         sitekey: siteKey,
         callback: (token) => {
           if (!cancelled) { setWidgetError(false); setWidgetToken(token); }
@@ -113,7 +117,7 @@ export function AntiAbuseChallengeDialog({ challenge, busy, onCancel, onSubmit }
             <input autoFocus className="field mt-2" inputMode="numeric" value={answer} onChange={(event) => setAnswer(event.target.value)} />
           </label>
         ) : <div className="mt-4" ref={widget} />}
-        {widgetError || (challenge.provider === "turnstile" && !challenge.siteKey) ? <p className="mt-3 text-sm font-bold text-red-600" role="alert">{t("antiAbuse.verificationUnavailable")} {challenge.siteKey && <button type="button" className="button-secondary focus-ring" disabled={busy} onClick={() => { setWidgetToken(""); setWidgetError(false); setAttempt(value => value + 1); }}>{t("common.retry")}</button>}</p> : null}
+        {widgetError || (challenge.provider === "turnstile" && !challenge.siteKey) ? <p className="mt-3 text-sm font-bold text-[var(--danger)]" role="alert">{t("antiAbuse.verificationUnavailable")} {challenge.siteKey && <button type="button" className="button-secondary focus-ring" disabled={busy} onClick={() => { setWidgetToken(""); setWidgetError(false); setAttempt(value => value + 1); }}>{t("common.retry")}</button>}</p> : null}
         <div className="mt-5 flex justify-end gap-2">
           <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={onCancel}>{t("common.cancel")}</button>
           <button className="button-primary focus-ring disabled:cursor-not-allowed disabled:opacity-50" disabled={busy || (challenge.provider === "proof" ? !answer.trim() : !widgetToken)} type="submit">

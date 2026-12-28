@@ -11,6 +11,8 @@ import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
 import { aiTranslationTaskTypes, runAITranslationTask } from "../_lib/admin-ai-tasks";
 import { FormEvent, type ReactNode, use, useEffect, useId, useRef, useState } from "react";
 import { CatalogPagination } from "./catalog-list-ui";
+import { commitOverrides } from "../_lib/i18n-provider";
+import { balanceAfterRead, pendingEdit } from "../_lib/editor-state.mts";
 import { AdminPanelHeading, updateAdminQuery, useAdminDirty, useAdminFormDraft, useAdminLanguage, useAdminQuery } from "./admin-navigation";
 import { usePickerDialog, keepFocusInDialog } from "./picker-dialog-focus";
 import { usePanelRead, ReadStatus } from "./admin-panel-read";
@@ -141,7 +143,7 @@ function UsersPanelV2({
   const detailRequest = useRef<AbortController | null>(null);
   useEffect(() => () => detailRequest.current?.abort(), []);
 
-  async function openUserDetails(userID: string, statusSaved = false) {
+  async function openUserDetails(userID: string) {
     detailRequest.current?.abort();
     const controller = new AbortController();
     detailRequest.current = controller;
@@ -150,7 +152,7 @@ function UsersPanelV2({
     try {
       const details = await apiRequest<AdminUserDetails>(`/api/v1/admin/users/${userID}`, { signal: controller.signal }, token);
       if (details.user.id !== userID) throw new Error(t("admin.userDetailsLoadFailed"));
-      if (!controller.signal.aborted) setSelectedUserDetails({ data: details, request: controller, statusSaved });
+      if (!controller.signal.aborted) setSelectedUserDetails({ data: details, request: controller, statusSaved: false });
     } catch (error) {
       if (!controller.signal.aborted) notifyAdminNotice(cleanError(error), t("admin.userDetailsLoadFailed"), "danger");
     } finally {
@@ -293,10 +295,16 @@ function UsersPanelV2({
           canAdjustBalances={canAdjustBalances}
           token={token}
           onClose={() => { detailRequest.current?.abort(); setSelectedUserDetails(null); }}
-          onStatusChanged={async () => {
+          onStatusChanged={async status => {
             const request = selection.request;
-            await refreshUsers();
-            if (!request.signal.aborted && request === detailRequest.current) await openUserDetails(selectedUserDetails.user.id, true);
+            const userID = selectedUserDetails.user.id;
+            const update = (data: AdminUserDetails) => setSelectedUserDetails(current =>
+              current?.request === request && !request.signal.aborted ? { request, data, statusSaved: true } : current);
+            update({ ...selectedUserDetails, user: { ...selectedUserDetails.user, status } });
+            void refreshUsers();
+            const data = await apiRequest<AdminUserDetails>(`/api/v1/admin/users/${userID}`, { signal: request.signal }, token);
+            if (data.user.id !== userID || data.user.status !== status) throw new Error(t("admin.userDetailsLoadFailed"));
+            update(data);
           }}
         />
       ) : null}
@@ -335,13 +343,18 @@ function AdminUserDetailsDialog({
   canAdjustBalances: boolean;
   token: string;
   onClose: () => void;
-  onStatusChanged: () => Promise<void>;
+  onStatusChanged: (status: User["status"]) => Promise<void>;
 }) {
   const { t } = useI18n();
   const user = details.user;
   const [status, setStatus] = useState(user.status);
   const [savedStatus, setSavedStatus] = useState(user.status);
-  useAdminDirty(status !== savedStatus);
+  const [balanceDirty, setBalanceDirty] = useState(false);
+  const dirty = status !== savedStatus || balanceDirty;
+  useAdminDirty(dirty);
+  function dismiss() {
+    if (!dirty || window.confirm(t("common.discardChangesConfirm"))) onClose();
+  }
   const [savingStatus, setSavingStatus] = useState(false);
   const dialog = usePickerDialog(true);
   const [diagnostics, setDiagnostics] = useState<Partial<AdminUserDetails> & { email: string }>();
@@ -369,7 +382,7 @@ function AdminUserDetailsDialog({
       await apiRequest(`/api/v1/admin/users/${user.id}/status`, { method: "PUT", body: JSON.stringify({ status }) }, token);
       if (lifetime.aborted) return;
       setSavedStatus(status);
-      await onStatusChanged();
+      await onStatusChanged(status);
     } catch (error) {
       if (!lifetime.aborted) setError(cleanError(error));
     } finally {
@@ -379,7 +392,7 @@ function AdminUserDetailsDialog({
 
   return (
     <dialog ref={dialog} className="m-auto w-[min(64rem,94vw)] max-w-none rounded-lg bg-transparent text-[var(--foreground)] backdrop:bg-black/50"
-      aria-labelledby="admin-user-details-title" onKeyDown={keepFocusInDialog} onCancel={onClose}>
+      aria-labelledby="admin-user-details-title" onKeyDown={keepFocusInDialog} onCancel={event => { event.preventDefault(); dismiss(); }}>
       <section
         className="surface flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-[var(--line)] shadow-2xl"
 
@@ -390,7 +403,7 @@ function AdminUserDetailsDialog({
             <h2 id="admin-user-details-title" className="text-xl font-bold">{user.username}</h2>
             <p className="mt-1 text-sm text-[var(--muted)]">{user.email}</p>
           </div>
-          <button className="focus-ring grid h-10 w-10 shrink-0 place-items-center rounded-md text-xl hover:bg-[var(--panel-subtle)]" title={t("common.close")} type="button" onClick={onClose}>
+          <button className="focus-ring grid h-10 w-10 shrink-0 place-items-center rounded-md text-xl hover:bg-[var(--panel-subtle)]" title={t("common.close")} type="button" onClick={dismiss}>
             ×
           </button>
         </header>
@@ -440,7 +453,7 @@ function AdminUserDetailsDialog({
             </>}
           </form>}
 
-          {canReadBalances && <AdminUserBalanceEditor token={token} userID={user.id} canWrite={canAdjustBalances} />}
+          {canReadBalances && <AdminUserBalanceEditor onDirty={setBalanceDirty} token={token} userID={user.id} canWrite={canAdjustBalances} />}
 
           <section className="border-t border-[var(--line)] px-5 py-5">
             <h3 className="font-bold">{t("admin.roleList")}</h3>
@@ -494,7 +507,7 @@ function AdminUserDetailsDialog({
   );
 }
 
-function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; userID: string; canWrite: boolean }) {
+function AdminUserBalanceEditor({ token, userID, canWrite, onDirty }: { token: string; userID: string; canWrite: boolean; onDirty: (value: boolean) => void }) {
   const { locale, t } = useI18n();
   const [balances, setBalances] = useState<AdminUserBalance[]>([]);
   const [currencyCode, setCurrencyCode] = useState("");
@@ -507,7 +520,10 @@ function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; us
   const [saving, setSaving] = useState(false);
 
   const selected = balances.find((item) => item.code === currencyCode);
-  useAdminDirty(!!reason || (!!selected && amount !== (mode === "set" ? String(selected.balance) : "")));
+  const [reviewed, setReviewed] = useState(false);
+  const [reconcile, setReconcile] = useState<{ code: string; conflict?: number }>();
+  const changed = saving || !!reason || (!!amount && amount !== (mode === "set" ? String(selected?.balance) : ""));
+  useEffect(() => { onDirty(changed); }, [changed, onDirty]);
 
   useEffect(() => {
     let cancelled = false;
@@ -517,8 +533,9 @@ function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; us
         const items = result.items ?? [];
         setReadError(null);
         setBalances(items);
-        setCurrencyCode(items[0]?.code || "");
-        setAmount(items[0] ? String(items[0].balance) : "");
+        const form = balanceAfterRead(items, reconcile?.code);
+        setCurrencyCode(form.code);
+        setAmount(form.amount);
       })
       .catch((error) => {
         if (!cancelled) setReadError(error);
@@ -527,11 +544,11 @@ function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; us
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [attempt, token, userID]);
+  }, [attempt, reconcile, token, userID]);
 
   async function saveBalance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canWrite || saving || !reason.trim() || !amount.trim() || !currencyCode) return;
+    if (!canWrite || saving || loading || readError || !reason.trim() || !amount.trim() || !currencyCode) return;
     const parsedAmount = Number(amount);
     if (!selected || !Number.isSafeInteger(parsedAmount) || (mode === "adjust" ? parsedAmount === 0 : parsedAmount < 0 || parsedAmount > 1e14) || new TextEncoder().encode(reason.trim()).length > 500) {
       notifyAdminNotice(t("admin.invalidBalanceAmount"), t("admin.noticeTitle"), "danger");
@@ -548,8 +565,16 @@ function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; us
       notifyAdminNotice(t("admin.userBalanceSaved"));
     } catch (error) {
       if (error instanceof ApiError && ["BALANCE_CHANGED", "RECEIPT_ARCHIVED"].includes(error.code ?? "")) {
+        setAmount("");
+        const archived = error.code === "RECEIPT_ARCHIVED";
+        if (archived) setReason("");
+        setReviewed(false);
+        setReconcile({ code: currencyCode, conflict: archived ? undefined : selected.balance });
         setLoading(true);
-        setAttempt(value => value + 1);
+        if (archived) {
+          notifyAdminNotice(t("social.archived"));
+          return;
+        }
       }
       notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
     } finally {
@@ -566,13 +591,16 @@ function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; us
         </div>
         {selected ? <strong className="rounded-lg bg-[var(--panel-subtle)] px-4 py-2 text-lg tabular-nums">{new Intl.NumberFormat(locale).format(selected.balance)} {selected.code}</strong> : null}
       </div>
+      {!loading && !readError && !reviewed && reconcile && reconcile.code === selected?.code &&
+        <p role="status" className="mt-2 text-sm font-semibold tabular-nums">{reconcile.conflict === undefined
+          ? t("social.archived") : t("admin.flow.remote") + " · " + selected.code + " " + reconcile.conflict + " → " + selected.balance}</p>}
       {loading ? <p className="mt-4 text-sm text-[var(--muted)]">{t("common.loading")}</p> : readError ? (
         <div role="alert" className="mt-4 flex items-center gap-3">
           <span>{apiErrorMessage(readError, t, t("admin.userBalancesLoadFailed"))}</span>
           <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setLoading(true); setAttempt(value => value + 1); }} />
         </div>
       ) : balances.length === 0 ? <p className="mt-4 text-sm text-[var(--muted)]">{t("admin.noActiveCurrencies")}</p> : (
-        <form className="mt-4 grid items-end gap-3 xl:grid-cols-[minmax(0,1fr)_140px_minmax(0,1fr)_minmax(0,2fr)_auto]" onSubmit={saveBalance}>
+        <form className="mt-4 grid items-end gap-3 xl:grid-cols-[minmax(0,1fr)_140px_minmax(0,1fr)_minmax(0,2fr)_auto]" onChange={() => setReviewed(true)} onSubmit={saveBalance}>
           <label className="text-sm font-semibold">{t("admin.currency")}
             <select className="field mt-2" disabled={saving} value={currencyCode} onChange={(event) => {
               const nextCode = event.target.value;
@@ -580,7 +608,8 @@ function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; us
               const nextBalance = balances.find((item) => item.code === nextCode)?.balance ?? 0;
               setAmount(mode === "set" ? String(nextBalance) : "");
             }}>
-              {balances.map((item) => <option key={item.publicId} value={item.code}>{item.name || item.code} ({item.code})</option>)}
+              {!selected && <option value="" disabled>{t("admin.currency")}</option>}
+            {balances.map((item) => <option key={item.publicId} value={item.code}>{item.name || item.code} ({item.code})</option>)}
             </select>
           </label>
           {canWrite && <fieldset className="contents" disabled={saving}>
@@ -600,7 +629,7 @@ function AdminUserBalanceEditor({ token, userID, canWrite }: { token: string; us
           <label className="text-sm font-semibold">{t("admin.adjustmentReason")}
             <input className="field mt-2" maxLength={500} required value={reason} onChange={(event) => setReason(event.target.value)} />
           </label>
-          <button className="button-primary focus-ring self-end" disabled={saving || !currencyCode || !reason.trim()} type="submit">{saving ? t("admin.saving") : t("common.save")}</button>
+          <button className="button-primary focus-ring self-end" disabled={saving || !selected || !amount.trim() || !reason.trim()} type="submit">{saving ? t("admin.saving") : t("common.save")}</button>
           </fieldset>}
         </form>
       )}
@@ -705,9 +734,48 @@ type NotificationTemplateDefinition = {
   translations: Record<string, NotificationTemplateTranslation>;
 };
 
+type LocaleConflict = NotificationTemplateDefinition & { locale: string };
+
 function NotificationTemplatePanel({ token }: { token: string }) {
   const { locale, t } = useI18n();
   const [original, setOriginal] = useState<NotificationTemplateDefinition[]>([]);
+  const [collision, setCollision] = useState<LocaleConflict>();
+  const [repairs, setRepairs] = useState<NotificationTemplateDefinition[]>([]);
+  function handleCollision(error: unknown) {
+    if (!(error instanceof ApiError) || error.code !== "TEMPLATE_LOCALE_CONFLICT") return false;
+    const value = error.details as LocaleConflict;
+    if (!value?.code || !value.locale || !value.version || !value.translations) return false;
+    setCollision(value);
+    return true;
+  }
+  async function resolveCollision(item: LocaleConflict, choice: NotificationTemplateTranslation) {
+    if (savePending.current) return;
+    const edits = [...repairs];
+    const index = edits.findIndex(row => row.code === item.code);
+    const row = { code: item.code, version: item.version, translations: { ...edits[index]?.translations, [item.locale]: choice } };
+    if (index === -1) edits.push(row); else edits[index] = row;
+    savePending.current = true;
+    setSaving(true);
+    try {
+      const data = await apiRequest<{ templates: NotificationTemplateDefinition[] }>("/api/v1/admin/config/notifications",
+        { method: "PUT", body: JSON.stringify({ templates: edits }) }, token);
+      setOriginal(data.templates);
+      setTemplates(data.templates.map(template => {
+        const local = changes.find(change => change.code === template.code);
+        return local ? { ...template, translations: { ...template.translations, ...local.translations } } : template;
+      }));
+      setLoadedToken(token);
+      setCollision(undefined);
+      setRepairs([]);
+      setLoadError("");
+    } catch (error) {
+      if (handleCollision(error)) setRepairs(edits);
+      else notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
+    } finally {
+      savePending.current = false;
+      setSaving(false);
+    }
+  }
   const [remote, setRemote] = useState<NotificationTemplateDefinition>();
   const [templates, setTemplates] = useState<NotificationTemplateDefinition[]>([]);
   const [sourceLocale, setSourceLocale] = useAdminLanguage("zh-CN", "source");
@@ -738,7 +806,7 @@ function NotificationTemplatePanel({ token }: { token: string }) {
         if (!Array.isArray(result.templates)) throw new Error("Invalid notification templates response");
         if (!cancelled) { setTemplates(result.templates); setOriginal(result.templates); setLoadedToken(token); setLoadError(""); }
       })
-      .catch((error) => { if (!cancelled) setLoadError(cleanError(error)); });
+      .catch((error) => { if (!cancelled && !handleCollision(error)) setLoadError(cleanError(error)); });
     return () => { cancelled = true; };
   }, [loadAttempt, token, loadedToken]);
 
@@ -764,6 +832,7 @@ function NotificationTemplatePanel({ token }: { token: string }) {
       setTemplates(result.templates);
       notifyAdminNotice(t("admin.notificationTemplates.saved"));
     } catch (error) {
+      if (handleCollision(error)) return;
       if (error instanceof ApiError && error.code === "TEMPLATE_VERSION_CONFLICT") {
         setRemote(error.details as NotificationTemplateDefinition);
         return;
@@ -775,6 +844,17 @@ function NotificationTemplatePanel({ token }: { token: string }) {
     }
   }
 
+  if (collision) return <section className="surface grid gap-4 p-5">
+    <h2 className="text-xl font-bold">{t("admin.notificationTemplates.title")}</h2>
+    <p role="alert">{t("admin.flow.templateConflict")} · {collision.code} · {collision.locale} · v{collision.version}</p>
+    {Object.entries(collision.translations).filter(([key]) => key.replaceAll("_", "-").toLowerCase() === collision.locale.toLowerCase())
+      .map(([key, value]) => <article key={key} className="grid gap-2 border-t border-[var(--line)] pt-3">
+        <strong>{key} · {value.title}</strong>
+        <p className="whitespace-pre-wrap wrap-anywhere">{value.body}</p>
+        <button type="button" disabled={saving} className="button-secondary justify-self-start"
+          onClick={() => void resolveCollision(collision, value)}>{t("common.save")} · {key}</button>
+      </article>)}
+  </section>;
   if (loadedToken !== token) return <section className="surface rounded-lg p-5" role="status"><p>{loadError || t("common.loading")}</p>{loadError ? <IconButton icon="refresh" label={t("common.retry")} onClick={() => { setLoadError(""); setLoadAttempt((value) => value + 1); }} /> : null}</section>;
 
   if (!template) return <p role="status">{t("admin.emptyTranslation")}</p>;
@@ -884,9 +964,10 @@ type ReviewSettings = {
 
 function ReviewSettingsPanel({ token, canWrite }: { token: string; canWrite: boolean }) {
   const { t } = useI18n();
-  const read = usePanelRead<ReviewSettings>("/api/v1/admin/config/reviews", token);
+  type Snapshot = ReviewSettings & { revision?: number };
+  const read = usePanelRead<Snapshot>("/api/v1/admin/config/reviews", token);
   const [edits, setEdits] = useState<Partial<ReviewSettings>>({});
-  const [baseline, setBaseline] = useState<ReviewSettings>();
+  const [baseline, setBaseline] = useState<Snapshot>();
   const [saving, setSaving] = useState(false);
   const original = baseline ?? read.value;
   const settings = original && { ...original, ...edits };
@@ -896,11 +977,19 @@ function ReviewSettingsPanel({ token, canWrite }: { token: string; canWrite: boo
     if (!canWrite || !settings || saving) return;
     setSaving(true);
     try {
-      setBaseline(await apiRequest<ReviewSettings>("/api/v1/admin/config/reviews", { method: "PUT", body: JSON.stringify(settings) }, token));
+      const { revision, ...switches } = settings;
+      if (options.some(({ key }) => typeof switches[key] !== "boolean")) throw new Error(t("common.loadFailed"));
+      setBaseline(await apiRequest<Snapshot>("/api/v1/admin/config/reviews", { method: "PUT", body: JSON.stringify({ ...switches, expectedRevision: revision ?? 0 }) }, token));
       setEdits({});
       notifyAdminNotice(t("admin.reviewSettings.saved"));
     } catch (error) {
-      notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
+      const current = error instanceof ApiError && error.code === "SETTINGS_CHANGED"
+        ? (error.details as { current?: Snapshot })?.current : undefined;
+      if (current && Number.isSafeInteger(current.revision)) {
+        setBaseline(current);
+        setEdits(Object.fromEntries(changed.map(key => [key, edits[key as keyof ReviewSettings]])));
+      }
+      notifyAdminNotice(current ? t("admin.ai.configConflict") : cleanError(error), t("admin.noticeTitle"), "danger");
     } finally {
       setSaving(false);
     }
@@ -1025,38 +1114,54 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
     setSelected([]);
     setEditingKey("");
   }
-  const [batch, setBatch] = useState<{ locale: Locale; version: string; values: Record<string, string> }>();
+  type Edit = { locale: Locale; key: string; value: string; base?: string };
+  const [queue, setQueue] = useState<Record<string, Edit>>({});
+  const [writing, setWriting] = useState(false);
+  const batch = Object.keys(queue).length > 0 || writing;
   useAdminDirty(Object.keys(unsaved).length > 0);
   useEffect(() => {
-    if (!batch || !Object.keys(batch.values).length) return;
+    if (writing || !batch) return;
     const timer = window.setTimeout(async () => {
-      const saved = await setTranslationsIfUnchanged(batch.version, batch.locale, batch.values);
-      if (!saved) notifyAdminNotice(t("admin.ai.protectedEdits"));
-      else setUnsaved(current => {
-        const next = { ...current };
-        for (const [key, value] of Object.entries(batch.values)) {
-          const id = batch.locale + ":" + key;
-          if (next[id] === value) delete next[id];
-        }
-        return next;
-      });
-      setBatch(current => current === batch ? undefined : current);
+      setWriting(true);
+      // Check only edited keys under the storage lock so independent locales can commit.
+      for (const edits of Object.values(Object.groupBy(Object.values(queue), edit => edit.locale))) {
+        if (!edits) continue;
+        const saved = await commitOverrides(edits[0].locale,
+          Object.fromEntries(edits.map(edit => [edit.key, edit.value])),
+          Object.fromEntries(edits.map(edit => [edit.key, edit.base])));
+        if (saved !== true) notifyAdminNotice(t(saved || "admin.ai.protectedEdits"));
+        else setUnsaved(current => {
+          const next = { ...current };
+          for (const edit of edits) {
+            const id = edit.locale + ":" + edit.key;
+            if (next[id] === edit.value) delete next[id];
+          }
+          return next;
+        });
+        setQueue(current => {
+          const next = { ...current };
+          for (const edit of edits) {
+            const id = edit.locale + ":" + edit.key;
+            if (next[id] === edit) delete next[id];
+            else if (next[id] && saved === true) next[id] = { ...next[id], base: edit.value };
+          }
+          return next;
+        });
+      }
+      setWriting(false);
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [batch, setTranslationsIfUnchanged, t]);
+  }, [batch, queue, writing, t]);
 
   function saveTranslation(key: string, value: string) {
     completionGeneration.current++;
     setEditingValue(value);
-    setUnsaved(current => ({ ...current, [targetLocale + ":" + key]: value }));
-    const version = getTranslationEditVersion();
+    const id = targetLocale + ":" + key;
+    setUnsaved(current => ({ ...current, [id]: value }));
     const valid = validI18nOverride(readMessage(targetDictionary.default, key), value);
-    setBatch(current => {
-      const values = current?.locale === targetLocale ? { ...current.values } : {};
-      if (valid) values[key] = value;
-      else delete values[key];
-      return Object.keys(values).length ? { locale: targetLocale, version: current?.locale === targetLocale ? current.version : version, values } : undefined;
-    });
+    setQueue(current => pendingEdit(current, id, valid ? {
+      locale: targetLocale, key, value, base: current[id] ? current[id].base : overrides[targetLocale]?.[key],
+    } : undefined));
   }
   const candidates = (range === "page" ? pageKeys : range === "selected" ? filteredKeys.filter(key => selected.includes(key)) : filteredKeys)
     .filter(key => unsaved[targetLocale + ":" + key] === undefined && targetText(key).trim() === "" && sourceText(key).trim() !== "")
@@ -1102,9 +1207,10 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
         notifyAdminNotice(t("admin.ai.noUsableTranslations"), t("admin.noticeTitle"), "danger");
         return;
       }
-      if (await setTranslationsIfUnchanged(editVersion, targetLocale, translations)) {
+      const saved = await setTranslationsIfUnchanged(editVersion, targetLocale, translations);
+      if (saved === true) {
         notifyAdminNotice(t("admin.ai.translationCompleted", { count: Object.keys(translations).length }));
-      } else notifyAdminNotice(t("admin.ai.protectedEdits"));
+      } else notifyAdminNotice(t(saved || "admin.ai.protectedEdits"));
     } catch (error) {
       if (controller.signal.aborted) return;
       if (requestedGeneration === completionGeneration.current) notifyAdminNotice(cleanError(error), t("admin.noticeTitle"), "danger");
@@ -1138,7 +1244,7 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
       </div>
       <div className="min-w-0 p-4">
       <CompactLocaleTabs panelId={panelId} label={t("admin.targetLanguage")} defaultLocale={sourceLocale} value={targetLocale}
-        disabled={!!batch || aiCompleting} onChange={code => { updateAdminQuery({ page: undefined, lang: code }); }}
+        disabled={aiCompleting} onChange={code => { updateAdminQuery({ page: undefined, lang: code }); }}
         locales={supportedLocales.map(item => ({
           ...item, complete: translationProgress[item.code] === 100,
           hint: t("site.progress", { percent: translationProgress[item.code] }),
@@ -1204,19 +1310,17 @@ function TranslationManagerPanel({ token, canTranslate }: { token: string; canTr
                       placeholder={target ? "" : t("admin.missingTranslation")}
                       onChange={(event) => saveTranslation(key, event.currentTarget.value)}
                     />
+                    {unsaved[targetLocale + ":" + key] !== undefined && !queue[targetLocale + ":" + key] && !invalid &&
+                      <button type="button" className="button-secondary focus-ring" onClick={() => saveTranslation(key, unsaved[targetLocale + ":" + key])}>{t("admin.flow.unsaved")} · {t("common.retry")}</button>}
                     {invalid ? <span role="status">{t("admin.invalidOverride")}</span> : null}
                     {edited ? <span className="mt-1 block text-xs text-[var(--accent)]">{t("admin.editedLocally")}</span> : null}
                   </td>
                   <td className="border-b border-[var(--line)] px-4 py-4 align-top">
-                    <IconButton icon="reset" label={t("admin.resetTranslation") + " · " + key} onClick={async () => {
+                    <IconButton icon="reset" disabled={writing} label={t("admin.resetTranslation") + " · " + key} onClick={async () => {
                       if (!window.confirm(t("admin.resetTranslation") + " · " + key + "?")) return;
-                      setBatch(current => {
-                        if (!current) return current;
-                        const values = { ...current.values };
-                        delete values[key];
-                        return Object.keys(values).length ? { ...current, values } : undefined;
-                      });
-                      if (!await resetTranslation(targetLocale, key)) notifyAdminNotice(t("admin.ai.protectedEdits"));
+                      setQueue(current => pendingEdit(current, targetLocale + ":" + key));
+                      const saved = await resetTranslation(targetLocale, key);
+                      if (saved !== true) notifyAdminNotice(t(saved || "admin.ai.protectedEdits"));
                       else setUnsaved(current => {
                         const drafts = { ...current };
                         delete drafts[`${targetLocale}:${key}`];

@@ -41,6 +41,10 @@ function Preferences() {
   const { t } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const details = useRef<HTMLDetailsElement>(null);
+  function preserveLoginFocus(event: React.MouseEvent) {
+    // Pointer toggles should leave the caret and gaze on the current field.
+    if (document.activeElement?.closest("[data-login-card]")) event.preventDefault();
+  }
   useEffect(() => {
     const node = details.current!;
     const outside = (event: Event) => {
@@ -57,6 +61,7 @@ function Preferences() {
     <div className="hidden items-center gap-1 lg:flex">
       <LanguageSelect />
       <IconButton icon={theme === "dark" ? "sun" : "moon"} pressed={theme === "dark"}
+        onMouseDown={preserveLoginFocus}
         label={t("common.toggleTheme")} onClick={toggleTheme} />
     </div>
     <details className="relative lg:hidden" ref={details} onKeyDown={event => {
@@ -65,10 +70,10 @@ function Preferences() {
         event.currentTarget.querySelector("summary")?.focus();
       }
     }}>
-      <summary className="icon-button list-none" aria-label={t("user.settings")}><Icon name="settings" size={20} /></summary>
+      <summary className="icon-button list-none" onMouseDown={preserveLoginFocus} aria-label={t("user.settings")}><Icon name="settings" size={20} /></summary>
       <div className="header-preferences">
         <LanguageSelect />
-        <Button onClick={toggleTheme}>{t("common.toggleTheme")}</Button>
+        <Button onMouseDown={preserveLoginFocus} onClick={toggleTheme}>{t("common.toggleTheme")}</Button>
       </div>
     </details>
   </>;
@@ -133,7 +138,7 @@ export function SiteHeader({ unread }: { unread?: UnreadSummary }) {
   const { t } = useI18n();
   const path = usePathname();
   const query = useSearchParams();
-  const { token, user, loginRevision } = useAuthSnapshot();
+  const { token, user, loginRevision, ready, error } = useAuthSnapshot();
   const brand = useSiteBrand();
   const headerRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -155,7 +160,7 @@ export function SiteHeader({ unread }: { unread?: UnreadSummary }) {
       <MobileActions />
       <DesktopNavigation />
       <Preferences />
-      {user ? <HeaderAccount key={loginRevision} user={user} token={token} unread={unread} />
+      {!ready ? <span className="inline-flex size-11 shrink-0 items-center justify-center" role="status">{!error && <><Icon className="ui-spinner" name="loader" size={20} /><span className="sr-only">{t("common.loading")}</span></>}</span> : user ? <HeaderAccount key={loginRevision} user={user} token={token} unread={unread} />
         : <LoginReturnLink className="button-primary max-w-24 px-3 text-sm" nextPath={path || "/"} />}
     </div>
   </header>;

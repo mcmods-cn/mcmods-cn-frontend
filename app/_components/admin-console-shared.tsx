@@ -77,7 +77,7 @@ type AdminConfig = {
   oauth: OAuthConfig;
   mail: MailConfig;
   markdown: MarkdownRendererConfig;
-  profile: { signatureMaxBytes: number };
+  profile: { signatureMaxBytes: number; revision?: number };
   oss?: OSSConfig;
   permissions: Record<string, string | number | boolean>;
   database: Record<string, string>;
@@ -137,6 +137,7 @@ type OSSFile = {
   sizeBytes: number;
   sourceSizeBytes?: number;
   converted?: boolean;
+  storedSha256?: string;
   sha256: string;
   scanStatus: string;
   status: string;
@@ -259,6 +260,7 @@ const defaultOSSConfig: OSSConfig = {
 };
 
 type PermissionDefaults = {
+  revision?: number;
   registeredRole: string;
   bannedRole: string;
 };

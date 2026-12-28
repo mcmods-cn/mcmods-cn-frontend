@@ -24,3 +24,14 @@ export function parseChangelogQuery({ targetType, targetId }: ChangelogQuery) {
   if (!id || typeof targetType !== "string" || !Object.hasOwn(changelogCollections, targetType)) return null;
   return { targetId: id, targetType: targetType as ChangelogTargetType };
 }
+
+// Older import and comparison links can contain opaque revision identifiers.
+export function revisionId(value: Value) {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9_-]{5,63}$/i.test(value) ? value : null;
+}
+
+export function comparisonIds(query: { before?: Value; after?: Value }) {
+  const before = revisionId(query.before);
+  const after = revisionId(query.after);
+  return before && after && before !== after ? { before, after } : null;
+}

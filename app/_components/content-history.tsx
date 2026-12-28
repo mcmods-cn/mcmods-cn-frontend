@@ -81,7 +81,7 @@ function ContentHistoryPanel({
           <p className="mt-2 text-[var(--muted)]">{t("contentHistory.description")}</p>
         </header>
         {message ? (
-          <p className="mt-5 rounded-lg border border-[var(--red)] p-3 font-bold text-[var(--red)]">
+          <p role="alert" className="mt-5 rounded-lg border border-[var(--danger)] p-3 font-semibold text-[var(--danger)]">
             {message}
             <button className="button-secondary focus-ring ml-3" disabled={loading} onClick={retry} type="button">
               {t("common.retry")}

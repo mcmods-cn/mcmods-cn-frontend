@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "playwright";
 import sharp from "sharp";
@@ -24,7 +24,12 @@ async function mount(files: Record<string, string>, mocks: Record<string, string
   try {
     await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1">');
     const folder = new URL("../.next/static/chunks/", import.meta.url);
-    for (const name of await readdir(folder)) if (name.endsWith(".css")) await page.addStyleTag({ path: fileURLToPath(new URL(name, folder)) });
+    // Match the root layout. Route-specific CSS (including the login scene)
+  // must not define the components layer ahead of the global base layer.
+  for (const name of await readdir(folder)) if (name.endsWith(".css")) {
+    const path = fileURLToPath(new URL(name, folder));
+    if ((await readFile(path, "utf8")).includes("@layer base")) await page.addStyleTag({ path });
+  }
     await mountComponents(page, files, {
       "../_lib/i18n-provider": i18n, "../../_lib/i18n-provider": i18n, "next/link": 'module.exports="a"', ...mocks,
     }, setup);
@@ -115,14 +120,17 @@ test("Picker search is immediate and group toggles exclude locked and filtered v
   `, async page => {
     const dialog = page.locator("dialog[open]");
     await page.locator("#versions button").first().click();
-    assert(await dialog.getByRole("button", { name: /Locked/ }).isDisabled());
+    const locked = dialog.getByRole("button", { name: /Locked/ });
+    assert.equal(await locked.count(), 2);
+    for (const button of await locked.all()) assert(await button.isDisabled());
     await dialog.locator('input:not([type="checkbox"])').first().fill("1.21.1");
     const matching = dialog.getByRole("checkbox", { name: /Only 1/ });
     await matching.check();
     assert.equal(await dialog.getByRole("checkbox", { name: /All 3/ }).getAttribute("aria-checked"), "mixed");
     await dialog.getByRole("checkbox", { name: /All 3/ }).check();
     await dialog.getByRole("checkbox", { name: /All 3/ }).uncheck();
-    assert(await dialog.getByRole("button", { name: /Locked/ }).isDisabled());
+    assert.equal(await locked.count(), 1);
+    assert.ok(await locked.isDisabled());
     await page.keyboard.press("Escape");
     await page.locator("#langs button").first().click();
     await dialog.getByRole("searchbox").fill("fr_fr");

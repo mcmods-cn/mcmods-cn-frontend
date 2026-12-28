@@ -171,6 +171,9 @@ for (const sameActor of [false, true]) test(`OCT03 BUG126 a late restore cannot 
     assert.equal(await title.inputValue(), "Actor B unsaved input");
     releaseB();
     await page.getByText("Draft autosave failed", { exact: true }).waitFor();
+    await page.clock.runFor(15_001);
+    assert.deepEqual(titles, [], "A failed recovery remains fenced until the author explicitly continues");
+    await page.getByRole("button", { name: "Continue with published version" }).click();
     await autosaveTick(page);
     assert.deepEqual(titles, ["Actor B unsaved input"]);
     assert.equal(await title.inputValue(), "Actor B unsaved input");
@@ -292,7 +295,12 @@ test("the editor flushes unsampled input on in-app navigation before the fifteen
     const { page } = browser;
     await startEditing(page);
     await page.getByLabel("Title", { exact: true }).fill("Last keystrokes before navigation");
+    const guard = page.waitForEvent("dialog").then(async event => {
+      assert.equal(event.type(), "confirm");
+      await event.accept();
+    });
     await page.locator('main a[href="/news"]').first().click();
+    await guard;
     const receipt = await posted.promise;
     assert.match(receipt.draftKey, /^community:news:oct03edit~/);
     assert.equal(receipt.payload.title, "Last keystrokes before navigation");
@@ -311,7 +319,12 @@ test("a failed exit save can be recovered by its owner after reloading the edito
     await startEditing(page);
     await page.getByLabel("Title", { exact: true }).fill("Recover this copy");
     const failed = page.waitForResponse(reply => reply.status() === 503 && new URL(reply.url()).pathname === "/api/v1/users/me/drafts");
+    const guard = page.waitForEvent("dialog").then(async event => {
+      assert.equal(event.type(), "confirm");
+      await event.accept();
+    });
     await page.locator('main a[href="/news"]').first().click();
+    await guard;
     await failed;
     await page.goto(fixture.origin + editPath);
     await page.getByText("A local copy from an interrupted save is available.").waitFor();
@@ -351,4 +364,44 @@ test("ignoring a local recovery preserves it until a newer save is acknowledged"
     await title.waitFor();
     assert.equal(await keep.count(), 0);
   } finally { await browser.close(); }
+});
+
+test("F06 a 120-second draft cooldown covers hidden ticks, exit flushes and resume", { timeout: 30_000 }, async () => {
+  const titles: string[] = [];
+  const { page, close } = await fixture.page(request => {
+    if (request.path === "/api/v1/users/me/drafts" && request.method === "POST") {
+      titles.push(JSON.parse(request.body).payload.title);
+      if (titles.length === 1) return { status: 429, retryAfter: 120, error: "rate limited" };
+      return draftReceipt(request.body);
+    }
+    return providers(request);
+  });
+  const visibility = (hidden: boolean) => page.evaluate(state => {
+    Object.defineProperties(document, {
+      hidden: { configurable: true, value: state },
+      visibilityState: { configurable: true, value: state ? "hidden" : "visible" },
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  try {
+    await startEditing(page);
+    const title = page.getByLabel("Title", { exact: true });
+    await title.fill("first");
+    await autosaveTick(page);
+    await page.locator('[role="alert"] button:disabled').first().waitFor();
+    await title.fill("latest");
+    await visibility(true);
+    await page.clock.fastForward(60_000);
+    await visibility(false);
+    await page.clock.fastForward(20_000);
+    await visibility(true);
+    await page.clock.fastForward(50_000);
+    assert.deepEqual(titles, ["first"]);
+    const response = page.waitForResponse(r => r.url().endsWith("/users/me/drafts") && r.request().method() === "POST");
+    await visibility(false);
+    await response;
+    await page.getByText(/^Draft autosaved at /).waitFor();
+    await page.clock.fastForward(15_001);
+    assert.deepEqual(titles, ["first", "latest"]);
+  } finally { await close(); }
 });

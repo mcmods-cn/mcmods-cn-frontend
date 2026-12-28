@@ -252,7 +252,7 @@ test("overview requests only dashboard metrics, then retries feature flags witho
     await page.goto(`${fixture.origin}/admin`);
     await page.getByText("All projects", { exact: true }).waitFor();
     assert.deepEqual(requests, ["/api/v1/admin/dashboard"]);
-    const settings = page.locator("details").filter({ has: page.locator("summary") });
+    const settings = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: "System capabilities" }) });
     await settings.locator("summary").click();
     await settings.getByRole("button", { name: "Retry", exact: true }).click();
     await settings.getByText(/redis.*(Enabled|Disabled)/i).waitFor();

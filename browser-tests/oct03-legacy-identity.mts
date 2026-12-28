@@ -28,7 +28,7 @@ test("OCT03 LEGACY018 FP047 canonical multi-folder retry and cookie actor clear 
     await page.getByRole("heading", { name: /Synthetic mod/ }).first().waitFor();
     await favorite.click();
     const dialog = page.getByRole("dialog", { name: "Choose collections", exact: true });
-    await dialog.getByRole("alert").filter({ hasText:"Membership unavailable" }).waitFor();
+    await dialog.getByRole("alert").filter({ hasText: "Failed to load favorites." }).waitFor();
     assert(await dialog.getByRole("button", { name: "Save", exact: true }).isDisabled());
     assert.equal(writes.length, 0);
     membershipUnavailable = false;

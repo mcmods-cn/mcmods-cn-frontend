@@ -62,3 +62,39 @@ test("a late version read cannot restore the catalog from before an administrato
     Reflect.deleteProperty(globalThis, key);
   }
 });
+
+test("two version pickers share one refresh per visible invalidation", async t => {
+  const key = "picker-" + crypto.randomUUID();
+  let reads = 0;
+  const win = Object.assign(new EventTarget(), { setInterval, clearInterval });
+  const doc = Object.assign(new EventTarget(), { hidden: true });
+  const original = new Map([key, "document", "window"].map(k => [k, Reflect.get(globalThis, k)]));
+  t.after(() => { original.forEach((v, k) => { if (v) Reflect.set(globalThis, k, v); else Reflect.deleteProperty(globalThis, k); }); });
+  Reflect.set(globalThis, "window", win);
+  Reflect.set(globalThis, "document", doc);
+  Reflect.set(globalThis, key, async () => version("v" + (++reads)));
+  const source = (await readFile(new URL("./minecraft-version-api.ts", import.meta.url), "utf8")).replace(
+    'import { apiRequest } from "./api";', 'const apiRequest = globalThis["' + key + '"];',
+  );
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const catalog = await import("data:text/javascript;base64," + Buffer.from(compiled).toString("base64")) as typeof import("./minecraft-version-api");
+  const values: string[] = [];
+  const receive = (config?: MinecraftVersionConfig) => values.push(config!.versions[0].code);
+  const a = catalog.subscribeMinecraftVersions(true, receive);
+  const b = catalog.subscribeMinecraftVersions(true, config => receive(config));
+  const notify = (value: string) => win.dispatchEvent(Object.assign(new Event("storage"), { key: "mcmods-versions", newValue: value }));
+  try {
+    notify("a"); notify("b"); win.dispatchEvent(new Event("focus"));
+    assert.equal(reads, 0);
+    doc.hidden = false;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(values, ["v1", "v1"]);
+    notify("b"); notify("c"); notify("c");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reads, 2);
+    assert.deepEqual(values.slice(2), ["v2", "v2"]);
+  } finally { a(); b(); }
+  notify("d");
+  assert.equal(reads, 2);
+});

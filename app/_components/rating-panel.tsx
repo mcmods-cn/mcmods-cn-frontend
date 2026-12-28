@@ -1,4 +1,5 @@
 "use client";
+import { ProgressBar } from "./ui/progress-bar";
 
 import { loginReturnHref } from "../_lib/navigation";
 import { PickerDialog } from "./picker-dialog";
@@ -111,7 +112,7 @@ function RatingPanelContent({ targetType, targetId, targetName }: RatingPanelPro
       </div>
 
       {summary.ratingCount === 0 ? <p className="mt-5 rounded-lg border border-dashed border-[var(--line)] p-5 text-center text-sm font-bold text-[var(--muted)]">{t("ratings.empty")}</p> : null}
-      {editorOpen ? <RatingEditor summary={summary} targetName={targetName} onClose={() => setEditorOpen(false)} onSaved={loadSummary} token={token} /> : null}
+      {editorOpen ? <RatingEditor summary={summary} targetName={targetName} onClose={() => setEditorOpen(false)} onSaved={() => { setSummary(null); setEditorOpen(false); return loadSummary(); }} token={token} /> : null}
       {reviewsOpen ? <RatingReviews targetType={targetType} targetId={targetId} targetName={targetName} token={token} onClose={() => setReviewsOpen(false)} /> : null}
     </section>
   );
@@ -128,7 +129,11 @@ function RatingEditor({ summary, targetName, token, onClose, onSaved }: { summar
   const [error, setError] = useState("");
   const mutationInFlight = useRef(false);
 
-  function close() { if (!mutationInFlight.current) onClose(); }
+  const changed = overallScore !== (summary.myRating?.overallScore ?? 0) ||
+    message !== (summary.myRating?.message ?? "") || Object.keys(initialScores).some(key => scores[key] !== initialScores[key]);
+  function close() {
+    if (!mutationInFlight.current && (!changed || window.confirm(t("common.discardChangesConfirm")))) onClose();
+  }
 
   async function submit() {
     if (mutationInFlight.current) return;
@@ -181,7 +186,7 @@ function RatingEditor({ summary, targetName, token, onClose, onSaved }: { summar
       {error ? <p role="alert" className="rounded-md bg-[var(--danger-soft)] p-3 text-sm font-bold text-[var(--danger)]">{error}</p> : null}
       <div className="flex flex-wrap justify-between gap-3">
         <div>{summary.myRating ? <button className="button-secondary focus-ring text-[var(--danger)]" disabled={submitting} type="button" onClick={remove}>{t("common.delete")}</button> : null}</div>
-        <div className="flex gap-2"><button className="button-secondary focus-ring" disabled={submitting} type="button" onClick={onClose}>{t("common.cancel")}</button><button className="button-primary focus-ring" disabled={submitting} type="button" onClick={submit}>{submitting ? t("common.saving") : t("common.save")}</button></div>
+        <div className="flex gap-2"><button className="button-secondary focus-ring" disabled={submitting} type="button" onClick={close}>{t("common.cancel")}</button><button className="button-primary focus-ring" disabled={submitting} type="button" onClick={submit}>{submitting ? t("common.saving") : t("common.save")}</button></div>
       </div>
     </fieldset>
   </Modal>;
@@ -258,7 +263,7 @@ function RatingRadar({ dimensions }: { dimensions: RatingSummary["dimensions"] }
 
 function DimensionBar({ code, value, count }: { code: string; value: number; count: number }) {
   const { t } = useI18n();
-  return <div><div className="flex items-center justify-between gap-3 text-sm"><strong>{t(`ratings.dimensions.${code}`)}</strong><span className="font-bold text-[var(--muted)]">{count ? value.toFixed(2) : "—"} / 5</span></div><div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-[var(--panel-subtle)]"><span className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.max(0, Math.min(100, value * 20))}%` }} /></div></div>;
+  return <div><div className="flex items-center justify-between gap-3 text-sm"><strong>{t(`ratings.dimensions.${code}`)}</strong><span className="font-bold text-[var(--muted)]">{count ? value.toFixed(2) : "—"} / 5</span></div><div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-[var(--panel-subtle)]"><ProgressBar label={t(`ratings.dimensions.${code}`)} value={value} max={5} /></div></div>;
 }
 
 function StarInput({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
@@ -277,7 +282,7 @@ function StarInput({ label, value, onChange }: { label: string; value: number; o
 
 function ReadonlyStars({ value }: { value: number }) {
   const rounded = Math.round(value);
-  return <span aria-hidden="true" className="tracking-wider text-amber-500">{[1, 2, 3, 4, 5].map((score) => <span className={score <= rounded ? "" : "text-[var(--line)]"} key={score}>★</span>)}</span>;
+  return <span aria-hidden="true" className="tracking-wider text-[var(--warning)]">{[1, 2, 3, 4, 5].map((score) => <span className={score <= rounded ? "" : "text-[var(--muted)]"} key={score}>{score <= rounded ? "★" : "☆"}</span>)}</span>;
 }
 
 function Metric({ label, value }: { label: string; value: string }) {

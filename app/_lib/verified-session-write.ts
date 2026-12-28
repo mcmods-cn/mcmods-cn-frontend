@@ -7,11 +7,11 @@ import { runAuthenticationMutation } from "./authentication-mutation.mts";
 export function withVerifiedSession<T>(
   token: string,
   session: ReturnType<typeof captureAuthenticatedSession>,
-  write: (verify: () => Promise<void>) => Promise<T>,
+  write: (verify: () => Promise<void>, signal: AbortSignal) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
   const lifetime = signal ? AbortSignal.any([signal, session.signal]) : session.signal;
-  return runAuthenticationMutation(API_BASE_URL, async ({ assertCurrent }) => {
+  return runAuthenticationMutation(API_BASE_URL, async ({ assertCurrent, signal: owned }) => {
     function check() {
       lifetime.throwIfAborted();
       assertCurrent();
@@ -20,7 +20,7 @@ export function withVerifiedSession<T>(
     async function verify() {
       check();
       const identity = await apiRequest<{ id: string; sessionMarker?: string }>("/api/v1/auth/me", {
-        cache: "no-store", credentials: isBearerAccessToken(token) ? "omit" : "include", signal: lifetime,
+        cache: "no-store", credentials: isBearerAccessToken(token) ? "omit" : "include", signal: owned,
       }, token);
       check();
       if (identity.id !== session.subjectId || (session.sessionMarker && identity.sessionMarker !== session.sessionMarker)) {
@@ -28,7 +28,7 @@ export function withVerifiedSession<T>(
       }
     }
     await verify();
-    const result = await write(verify);
+    const result = await write(verify, owned);
     check();
     return result;
   }, lifetime);

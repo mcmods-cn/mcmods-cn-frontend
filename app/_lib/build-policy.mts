@@ -1,3 +1,4 @@
+import { diagramOrigin } from "./diagram-origin.mts";
 import { isPublicHostname, type PublicDeploymentConfig } from "./deployment-env.mts";
 import { resolveIconfontConfig } from "./iconfont-url.mts";
 import { buildContentSecurityPolicy } from "./csp-policy.mts";
@@ -5,7 +6,7 @@ import { buildContentSecurityPolicy } from "./csp-policy.mts";
 type Environment = Record<string, string | undefined>;
 
 const publicInputs = new Set([
-  "NEXT_PUBLIC_API_BASE_URL", "NEXT_PUBLIC_SITE_URL", "NEXT_PUBLIC_YGGDRASIL_API_ROOT",
+  "NEXT_PUBLIC_DRAWIO_ORIGIN", "NEXT_PUBLIC_API_BASE_URL", "NEXT_PUBLIC_SITE_URL", "NEXT_PUBLIC_YGGDRASIL_API_ROOT",
   "NEXT_PUBLIC_ICONFONT_SYMBOL_URL", "NEXT_PUBLIC_ICONFONT_SYMBOL_INTEGRITY",
   "NEXT_PUBLIC_CSP_IMAGE_ORIGINS", "NEXT_PUBLIC_CSP_CONNECT_ORIGINS",
   "NEXT_PUBLIC_CSP_FONT_ORIGINS", "NEXT_PUBLIC_CSP_MEDIA_ORIGINS",
@@ -25,7 +26,7 @@ export function checkPublicBuild(config: PublicDeploymentConfig, env: Environmen
     throw new Error("Unregistered NEXT_PUBLIC_ build input");
   }
   const registry = env.PUBLIC_ORIGIN_ALLOWLIST?.trim()
-    || "https://mcmods.cn,https://www.mcmods.cn,https://api.mcmods.cn,https://oss.mcmods.cn,https://api.example.test,https://www.example.test";
+    || "https://mcmods.cn,https://www.mcmods.cn,https://api.mcmods.cn,https://oss.mcmods.cn,https://embed.diagrams.net,https://api.example.test,https://www.example.test";
   const allowed = new Set(registry.split(",").map(entry => {
     const url = new URL(entry.trim());
     if (url.protocol !== "https:" || !isPublicHostname(url.hostname) || url.href !== url.origin + "/") {
@@ -33,7 +34,11 @@ export function checkPublicBuild(config: PublicDeploymentConfig, env: Environmen
     }
     return url.origin;
   }));
-  const targets = [config.apiBaseURL, config.siteURL, config.yggdrasilAPIRoot,
+  const diagram = diagramOrigin(env.NEXT_PUBLIC_DRAWIO_ORIGIN);
+  if ([config.siteURL, config.apiBaseURL].some(origin => new URL(origin).origin === diagram)) {
+    throw new Error("Diagram embeds require an isolated origin");
+  }
+  const targets = [env.NEXT_PUBLIC_DRAWIO_ORIGIN, config.apiBaseURL, config.siteURL, config.yggdrasilAPIRoot,
     ...origins.flatMap(list => list?.trim() ? list.split(",") : [])];
   for (const entry of targets) {
     if (!entry) continue;

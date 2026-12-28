@@ -17,6 +17,13 @@ test("OCT03 BUG139 server queue deduplicates bounded cursors and cancels stale s
       if (url.searchParams.get("cursor")) { assert.equal(url.searchParams.get("cursor"), "opaque+/next"); return { data: { items: [row("b"), row("c")], hasMore: false, nextCursor: "" } }; }
       return { data: { items: [row("a"), row("b")], hasMore: true, nextCursor: "opaque+/next" } };
     }
+    if (path === "/api/v1/admin/server-reviews/b") {
+      const offset = Number(url.searchParams.get("modOffset"));
+      if (offset) assert.equal(url.searchParams.get("modLimit"), "1");
+      return { data: { ...row("b"), bodyMarkdown: "Body", proofText: "", proofFiles: [], links: [], profileVersion: 27,
+        mods: [{ id: "mod" + offset, modName: "Associated " + offset }],
+        modPage: { offset, limit: 1, hasMore: offset === 0, nextOffset: 1 } } };
+    }
     if (path === "/api/v1/admin/server-reviews/a") { detailReads++; started.resolve(); return held.promise; }
   });
   try {
@@ -27,6 +34,9 @@ test("OCT03 BUG139 server queue deduplicates bounded cursors and cancels stale s
     await page.getByRole("button", { name: "Load more server reviews", exact: true }).click();
     await page.getByRole("heading", { name: "Server c", exact: true }).waitFor();
     assert.equal(await page.getByRole("heading", { name: "Server b", exact: true }).count(), 1);
+    await page.locator("article").filter({ hasText: "Server b" }).getByRole("button", { name: "Load review details" }).click();
+    await page.getByText("Associated 1", { exact: true }).waitFor();
+    assert.ok(await page.getByText("Associated 0", { exact: true }).isVisible());
     await page.locator("article").filter({ has: page.getByRole("heading", { name: "Server a", exact: true }) }).getByRole("button", { name: "Load review details", exact: true }).click();
     await started.promise;
     assert.equal(detailReads, 1);
@@ -41,7 +51,7 @@ test("OCT03 BUG139 server queue deduplicates bounded cursors and cancels stale s
 
 test("OCT03 BUG149 task reward rename rejects occupied currency and preserves both amounts", { timeout: 30_000 }, async () => {
   const writes: Record<string, unknown>[] = [];
-  const task = { publicId: "task00001", code: "synthetic-task", name: "Synthetic task", description: "", icon: "", translations: {}, refreshPeriod: "never", condition: { action: "view", objectType: "mod", metric: "count", target: 1, objectPublicId: "" }, rewards: { experience: 0, currencies: { gold: 7, diamond: 11 } }, status: "active" };
+  const task = { publicId: "task00001", code: "synthetic-task", name: "Synthetic task", description: "", icon: "", translations: {}, refreshPeriod: "never", condition: { action: "edit", objectType: "mod", metric: "count", target: 1, objectPublicId: "" }, rewards: { experience: 0, currencies: { gold: 7, diamond: 11 } }, status: "active" };
   const browser = await controlled(({ path, method, body }) => {
     if (path === "/api/v1/admin/tasks") return { data: { items: [task] } };
     if (path === "/api/v1/admin/economy/currencies") return { data: { items: ["gold", "diamond", "emerald"].map(code => ({ publicId: code, code, name: code, translations: {}, unit: "unit", precision: 0, status: "active" })) } };

@@ -37,6 +37,9 @@ export async function apiRequest<T>(
   fetcher?: typeof fetch,
 ): Promise<T> {
   const { parseJSON, onHeaders, ...request } = options;
+  // Include body consumption in the budget. Long-running jobs use separate polling reads.
+  const deadline = AbortSignal.timeout(60_000);
+  request.signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
   const headers = new Headers(request.headers);
   if (!headers.has("Accept")) headers.set("Accept", "application/json");
   if (typeof request.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -62,7 +65,7 @@ export async function apiRequest<T>(
 
   const body = parseJSON && response.ok ? response.text().then(parseJSON) : response.json();
   const envelope = (await body.catch((error: unknown) => {
-    options.signal?.throwIfAborted();
+    request.signal?.throwIfAborted();
     if (isAbortError(error)) throw error;
     return {};
   }) ?? {}) as ApiEnvelope<T>;

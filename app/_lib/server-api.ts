@@ -41,6 +41,7 @@ export type ServerProbeResult = {
   modded: boolean;
   loader?: string;
   modListComplete: boolean;
+  discoveryPartial?: boolean;
   mods: DetectedServerMod[];
   detectionDiagnostic?: string;
 };
@@ -59,8 +60,8 @@ export type ServerCatalogItem = {
   minecraftVersions: string[];
   online: boolean;
   latencyMs?: number;
-  playersOnline: number;
-  playersMax: number;
+  playersOnline: number | null;
+  playersMax: number | null;
   lastCheckedAt?: string;
 };
 
@@ -101,6 +102,7 @@ export type ServerDetail = ServerCatalogItem & {
   modListComplete: boolean;
   links: ServerLink[];
   mods: ServerMod[];
+  modPage?: import("./collection-pages.mts").CollectionWindow;
   declaredMods: ServerModDeclaration[];
   detectedMods: ServerMod[];
   profileVersion: number;

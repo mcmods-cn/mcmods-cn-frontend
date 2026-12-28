@@ -179,3 +179,24 @@ test("a live SharedWorker rechecks the same-origin deployment before the next qu
     await f.assertB();
   } finally { await f.close(); }
 });
+
+for (const fallback of [false, true]) test("a stalled write releases the queue after network cancellation with " + (fallback ? "SharedWorker" : "Web Locks"), { timeout: 20_000 }, async () => {
+  const f = new Fixture();
+  await f.start(fallback);
+  try {
+    const a = await f.page(), b = await f.page();
+    await a.evaluate(() => {
+      const timeout = window.setTimeout.bind(window);
+      window.setTimeout = ((handler: TimerHandler, ms: number, ...args: unknown[]) =>
+        timeout(handler, ms === 30000 ? 800 : ms, ...args)) as typeof window.setTimeout;
+    });
+    await f.startWrite(a, "/api/v1/auth/logout", "A");
+    await f.entered.promise;
+    await f.startWrite(b, "/api/v1/auth/login", "B");
+    assert.equal((await f.result(a)).ok, false);
+    await f.closed.promise;
+    assert.equal((await f.result(b)).value, "B");
+    await f.assertB();
+    assert.deepEqual(await b.evaluate(() => JSON.parse(localStorage.getItem("publications")!)), ["B"]);
+  } finally { await f.close(); }
+});

@@ -265,7 +265,10 @@ test("a pending project revision accepts one write and retires when another draf
     await started.promise;
     const aborted = page.waitForEvent("requestfailed", { predicate: req => req.method() === "PUT" && new URL(req.url()).pathname === endpoint });
     const nextRead = page.waitForResponse(res => new URL(res.url()).pathname === "/api/v1/users/me/drafts/other");
+    const confirm = page.waitForEvent("dialog");
+    page.once("dialog", dialog => dialog.accept());
     await page.evaluate(() => history.pushState(null, "", "?draft=other"));
+    assert.equal((await confirm).type(), "confirm");
     await Promise.all([aborted, nextRead]);
     held.resolve({ data: { siteId, status: "approved", changeRequestId: "change001" } });
     assert.equal(writes, 1);

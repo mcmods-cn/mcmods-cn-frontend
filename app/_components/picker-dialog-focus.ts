@@ -12,6 +12,7 @@ export function usePickerDialog(open: boolean) {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!dialog) return;
     dialog.showModal();
+    dialog.querySelector<HTMLInputElement>("[data-initial-focus]")?.focus({ preventScroll: true });
     if (modalCount++ === 0) {
       originalOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";

@@ -5,7 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { type Dispatch, type SetStateAction, FormEvent, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
-import { useAuthSnapshot } from "../_lib/auth";
+import { ModCreateAccess } from "./mod-create-access";
+import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { licenseOptions, maintenanceOptions, sourceOptions } from "../_lib/mod-catalog-data";
 import type { BackendModAuthor, BackendModCompatibility, MinecraftVersionConfig } from "../_lib/mod-api";
 import { loadMinecraftVersionConfig } from "../_lib/minecraft-version-api";
@@ -90,6 +91,9 @@ export function ModpackEditor({
   importURL?: string;
 }) {
   const editorKey = useProjectEditorKey("modpack", siteId, importMethod, importURL);
+  const { ready, user } = useAuthSnapshot();
+  if (ready && user && !siteId && !hasPermission(user, "modpack.create"))
+    return <main className="mx-auto max-w-3xl"><ModCreateAccess permission="modpack.create" /></main>;
   return <ModpackEditorForm key={editorKey} siteId={siteId} importMethod={importMethod} importURL={importURL} />;
 }
 
@@ -130,7 +134,7 @@ function ModpackEditorForm({
     uploadGallery,
     galleryUploading,
     galleryUploadTasks,
-    retryGalleryUpload,
+    retryGalleryUpload, removeGalleryUpload,
   } = useProjectImages({
     token,
     iconSource: `modpack_icon:${siteId || "draft"}`,
@@ -217,7 +221,7 @@ function ModpackEditorForm({
     loading ||
     importing ||
     conflict ||
-    autoDraft.recovery !== "ready" ||
+    !autoDraft.canSubmit ||
     !recordLoaded ||
     iconUploading ||
     galleryUploading ||
@@ -316,7 +320,7 @@ function ModpackEditorForm({
             </div>
             <div className="grid justify-items-end gap-2">
               <DraftAutosaveStatus
-                retry={autoDraft.retry}
+                delay={autoDraft.delay} retry={autoDraft.retry}
                 error={autoDraft.error}
                 savedAt={autoDraft.savedAt}
                 status={autoDraft.status}
@@ -327,7 +331,6 @@ function ModpackEditorForm({
                   {t("editorFlow.continuePublished")}
                 </button>
               )}
-              {submitButton}
             </div>
           </header>
           <ProjectImportState state={importState} origin={siteId ? undefined : draft.submissionMethod} />
@@ -460,7 +463,7 @@ function ModpackEditorForm({
               title={t("mods.submission.actions.uploadGallery")}
               onFiles={(files) => void uploadGallery(files)}
             />
-            <OSSUploadBatchStatus busy={galleryUploading} tasks={galleryUploadTasks} onRetry={retryGalleryUpload} />
+            <OSSUploadBatchStatus busy={galleryUploading} tasks={galleryUploadTasks} onRetry={retryGalleryUpload} onRemove={removeGalleryUpload} />
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               {draft.galleryImages.map((image, index) => (
                 <div className="rounded-lg border border-[var(--line)] p-2" key={`${image.fileId}-${index}`}>

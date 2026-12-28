@@ -6,12 +6,13 @@ import { useI18n } from "../_lib/i18n-provider";
 
 type Mod = { resolved: boolean; clientRequired?: boolean; serverRequired?: boolean };
 
-export function ProjectModList<T extends Mod>({ mods: initial, searchText, children, sides = false, total = initial.length, loadAll }: {
+export function ProjectModList<T extends Mod>({ mods: initial, searchText, children, sides = false, total = initial.length, hasMore = false, loadAll }: {
   mods: T[];
   searchText: (mod: T) => string;
   children: (mod: T, index: number) => ReactNode;
   sides?: boolean;
   total?: number;
+  hasMore?: boolean;
   loadAll?: (signal: AbortSignal) => Promise<T[]>;
 }) {
   const { t } = useI18n();
@@ -24,7 +25,7 @@ export function ProjectModList<T extends Mod>({ mods: initial, searchText, child
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState<number>();
   const showPages = !!(full || query.trim() || side || resolution);
-  const needsAll = showPages && total > initial.length && !loaded;
+  const needsAll = showPages && (hasMore || total > initial.length) && !loaded;
   useEffect(() => {
     if (!needsAll || !loadAll) return;
     const controller = new AbortController();
@@ -68,8 +69,8 @@ export function ProjectModList<T extends Mod>({ mods: initial, searchText, child
     {needsAll ? failed === attempt ? <div role="alert">{t("servers.detail.loadFailed")} <button type="button" className="button-secondary focus-ring" onClick={() => setAttempt(n => n + 1)}>{t("common.retry")}</button></div>
       : <p role="status">{t("common.loading")}</p> : <>
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-      <span role="status">{visible.length ? t("interaction.modCount", { total: count, start: start + 1, end: start + visible.length }) : t("interaction.noResults")}</span>
-      {count > pageSize && (showPages ? <div className="flex flex-wrap gap-2">
+      <span role="status">{visible.length ? t("interaction.modCount", { total: !loaded && hasMore ? count + "+" : count, start: start + 1, end: start + visible.length }) : t("interaction.noResults")}</span>
+      {(count > pageSize || (!loaded && hasMore)) && (showPages ? <div className="flex flex-wrap gap-2">
         <button type="button" className="button-secondary focus-ring" disabled={!start} onClick={() => setPage(page - 1)}>{t("common.previous")}</button>
         <button type="button" className="button-secondary focus-ring" disabled={start + pageSize >= matched.length} onClick={() => setPage(page + 1)}>{t("common.next")}</button>
         {full && !side && !query && !resolution && <button type="button" className="button-secondary focus-ring" onClick={() => { setPage(0); setFull(false); }}>{t("interaction.previewList")}</button>}

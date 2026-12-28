@@ -75,7 +75,7 @@ for (const level of [true, false]) for (const failedRead of ["primary","auxiliar
   const aux = level ? "/api/v1/admin/role-tracks" : "/api/v1/admin/economy/currencies";
   const pending = Promise.withResolvers<void>();
   let reads = 0;
-  let cfg: Record<string, unknown> = level ? { roleTrackCode: "levels", levelThresholds: [5] } :
+  let cfg: Record<string, unknown> = level ? { roleTrackCode: "levels", levelThresholds: [5], version: 3 } :
     { checkin: { enabled: true, currency: "coin", amount: 3, minimumHours: 24 }, downloadRewards: [] };
   const writes: Record<string, unknown>[] = [];
   const browser = await fixture.page(async req => {
@@ -109,6 +109,7 @@ for (const level of [true, false]) for (const failedRead of ["primary","auxiliar
     assert.equal((await saved).status(), 200);
     assert.equal(writes.length, 1);
     if (level) {
+      assert.equal(writes[0].version, 3);
       assert.deepEqual(writes[0].levelThresholds, [5, 31]);
       await panel(page,"level-config","progression");
       await page.waitForFunction(()=>Array.from(document.querySelectorAll<HTMLInputElement>('input[type="number"]')).some(el=>el.value==="31"));
@@ -260,11 +261,11 @@ test("favorite items show a scoped retry and a confirmed empty page only after a
     await page.goto(fixture.origin+"/user?section=favorites");
     await page.getByText("Alpha item",{exact:true}).waitFor();
     await page.locator("aside button").filter({hasText:"Folder Beta"}).first().click();
-    await page.getByText("Folder read failed",{exact:true}).waitFor();
+    await page.getByText("Failed to load favorites.",{exact:true}).waitFor();
     assert.equal(await page.getByText("Alpha item",{exact:true}).count(),0);
-    const section=page.getByText("Folder read failed",{exact:true}).locator("..");
+    const section=page.getByText("Failed to load favorites.",{exact:true}).locator("..");
     await section.getByRole("button",{name:"Retry",exact:true}).click();
-    await page.getByText("Folder read failed",{exact:true}).waitFor({state:"detached"});
+    await page.getByText("Failed to load favorites.",{exact:true}).waitFor({state:"detached"});
     held.resolve();
     await page.getByText("This collection is empty.", {exact:true}).waitFor();
     assert.equal(reads,2);
@@ -329,7 +330,7 @@ test("switching review queues ignores a late claims read and locks paginated edi
 
 test("layout login returns to the exact editor and permission and availability errors retry there", async () => {
   const url="/mods/workshop/data/sections/section01/arrange";
-  const user={id:"viewer001",username:"Layout viewer",email:"layout@example.invalid",sessionMarker:"m".repeat(43),roleCodes:[],permissionRules:[]};
+  const user={id:"viewer001",username:"Layout viewer",email:"layout@example.invalid",sessionMarker:"m".repeat(43),roleCodes:[],permissionRules:[],permissionVersion:1,rbacVersion:1};
   let loggedIn=false, reads=0;
   const browser=await fixture.page(({path})=>{
     if(path==="/api/v1/auth/me")return loggedIn?{data:user}:guest;

@@ -6,7 +6,7 @@ import { apiErrorMessage } from "../_lib/api-error.mts";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { apiRequest } from "../_lib/api";
-import { useAuthSnapshot } from "../_lib/auth";
+import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { type CatalogSortField, coreCatalogSortFields } from "../_lib/catalog-sort";
 import { CreatorSummary, creatorHref } from "../_lib/community-api";
 import { useCursorCollection } from "./use-cursor-collection";
@@ -73,7 +73,7 @@ function CreatorCatalogSession({ ready, token }: { ready: boolean; token: string
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <CatalogHero
         actions={user
-          ? <Link className="button-primary" href="/authors/new">{t("creators.create")}</Link>
+          ? hasPermission(user, "creator.create") && <Link className="button-primary" href="/authors/new">{t("creators.create")}</Link>
           : <CatalogLoginLink nextPath="/authors/new" />}
         description={t("creators.description")}
         kicker={t("creators.kicker")}

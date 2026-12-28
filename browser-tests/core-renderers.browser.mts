@@ -59,6 +59,13 @@ for (const deviceScaleFactor of [1, 2]) test(`native skin and ${deviceScaleFacto
       "@/lib/mcmods-exporter/renderer": 'Object.assign(exports,require("model"),require("./meshResources.mts"),{disposeStructureGroup:require("./meshResources.mts").disposeMeshResources});',
     }, `
       process.env.NEXT_PUBLIC_API_BASE_URL="${api}";
+      const draws = WebGL2RenderingContext.prototype.drawElements;
+      WebGL2RenderingContext.prototype.drawElements = function(...args) {
+        if (this.canvas === document.querySelector("canvas")) {
+          this.canvas.dataset.frames = String(Number(this.canvas.dataset.frames || 0) + 1);
+        }
+        return draws.apply(this, args);
+      };
       const files=["blockstates/test.json","models/block/test.json","textures/block/test.png"].map(path=>"assets/audit/"+path);
       const assets=()=>new (require("http").IndexedHttpAssetSource)(files,path=>"${api}/"+path);
       function Demo(){
@@ -66,7 +73,7 @@ for (const deviceScaleFactor of [1, 2]) test(`native skin and ${deviceScaleFacto
         const [source,setSource]=React.useState(assets);
         return h(React.Fragment,null,h("button",{onClick:()=>setOuter(!outer)},"Outer"),
           h("button",{onClick:()=>setSource(assets())},"Reload"),
-          h(require("skin").SkinViewerCanvas,{className:"preview",skinUrl:"${api}/skin.png",autoRotate:false,showOuterLayer:outer}),
+          h(require("skin").SkinViewerCanvas,{className:"preview",skinUrl:"${api}/skin.png",autoRotate:true,showOuterLayer:outer}),
           h(require("block").BlockModelCanvas,{className:"preview",assetSource:source,blockId:"audit:test"}));
       }
       root.render(h(Demo));
@@ -102,6 +109,24 @@ for (const deviceScaleFactor of [1, 2]) test(`native skin and ${deviceScaleFacto
     }
     assert.equal(await page.locator("[data-camera=retained]").count(), 1);
     assert.equal(reads.length, 4);
+    // The rotating skin stops submitting actual WebGL draws off screen or under reduced motion.
+    const frames = () => page.locator("canvas").first().evaluate(node => Number(node.dataset.frames));
+    const advancing = async () => page.waitForFunction(before => Number(document.querySelector("canvas")?.dataset.frames) > before, await frames());
+    const stopped = async () => {
+      await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      const baseline = await frames();
+      await page.waitForTimeout(180);
+      assert.equal(await frames(), baseline);
+    };
+    await advancing();
+    await page.evaluate(() => { document.body.style.height = "2500px"; window.scrollTo(0, 1400); });
+    await stopped();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await advancing();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await stopped();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await advancing();
     failNextTexture = true;
     await page.getByRole("button", { name: "Reload" }).click();
     const failed = page.getByRole("alert").filter({ hasText: "preview.texture" });

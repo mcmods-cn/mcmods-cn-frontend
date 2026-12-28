@@ -1,5 +1,6 @@
 "use client";
 
+import { readItemCollection } from "../_lib/collection-api";
 import { IconButton } from "./ui/icon-button";
 import { useAdminDirty } from "./admin-navigation";
 
@@ -26,7 +27,7 @@ export function EconomyConfigPanel({ token, canWrite }: { token: string; canWrit
     try {
       const [nextConfig, response] = await Promise.all([
         apiRequest<EconomyConfig>("/api/v1/admin/economy/config", {}, token),
-        apiRequest<{ items: Currency[] }>("/api/v1/admin/economy/currencies", {}, token),
+        readItemCollection<Currency>("/api/v1/admin/economy/currencies", {}, token),
       ]);
       setBase(nextConfig); setConfig(nextConfig);
       setCurrencies(response.items);

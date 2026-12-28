@@ -8,13 +8,13 @@ import { useI18n } from "../_lib/i18n-provider";
 import { PanelShell, PermissionCatalog, User, cleanError, notifyAdminNotice } from "./admin-console-shared";
 
 export function RoleTracksPanel({
-  canWrite,
+  canWrite, canReadUsers, usersReady,
   catalog,
   token,
   users,
   refreshUsers,
 }: {
-  canWrite: boolean;
+  canWrite: boolean; canReadUsers: boolean; usersReady: boolean;
   catalog: PermissionCatalog;
   token: string;
   users: User[];
@@ -25,7 +25,13 @@ export function RoleTracksPanel({
   const [selectedCode, setSelectedCode] = useState("");
   const [draft, setDraft] = useState<RoleTrack>({ code: "", name: "", description: "", roles: [] });
   const [baseline, setBaseline] = useState(draft);
-  useAdminDirty(JSON.stringify(draft) !== JSON.stringify(baseline));
+  const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
+  useAdminDirty(dirty);
+  function switchTo(code: string) {
+    if (saving || code === selectedCode || (dirty && !window.confirm(t("common.discardChangesConfirm")))) return;
+    if (code) selectTrack(code);
+    else newTrack();
+  }
   const [chosenUser, setChosenUser] = useState<User>();
   const selectedUser = chosenUser?.id || "";
   const options = chosenUser && !users.some((item) => item.id === selectedUser) ? [chosenUser, ...users] : users;
@@ -92,7 +98,7 @@ export function RoleTracksPanel({
   }
 
   async function moveUser(direction: "upgrade" | "downgrade") {
-    if (!canWrite || !selectedUser || !selectedTrack) return;
+    if (!canReadUsers || !usersReady || !canWrite || !selectedUser || !selectedTrack) return;
     setSaving(true);
     try {
       const result = await apiRequest<{ changed: boolean; roles: string[] }>(
@@ -127,10 +133,10 @@ export function RoleTracksPanel({
     <PanelShell title={t("admin.roleTracks.title")}>
       <section className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
         <aside className="border-r border-[var(--line)] pr-4">
-          <button className="button-primary focus-ring mb-3 w-full" disabled={!canWrite || saving} type="button" onClick={newTrack}>{t("admin.roleTracks.newTrack")}</button>
+          <button className="button-primary focus-ring mb-3 w-full" disabled={!canWrite || saving} type="button" onClick={() => switchTo("")}>{t("admin.roleTracks.newTrack")}</button>
           <div className="grid gap-1">
             {tracks.map((track) => (
-              <button disabled={saving} key={track.code} className={`focus-ring rounded-md px-3 py-2 text-left ${selectedCode === track.code ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"}`} type="button" onClick={() => selectTrack(track.code)}>
+              <button disabled={saving} key={track.code} className={`focus-ring rounded-md px-3 py-2 text-left ${selectedCode === track.code ? "bg-[var(--accent)] text-[var(--on-accent)]" : "hover:bg-[var(--panel-subtle)]"}`} type="button" aria-pressed={selectedCode === track.code} onClick={() => switchTo(track.code)}>
                 <span className="block font-semibold">{track.name}</span><span className="block font-mono text-xs opacity-75">{track.code}</span>
               </button>
             ))}
@@ -151,7 +157,7 @@ export function RoleTracksPanel({
             <label className="text-sm font-semibold md:col-span-2">{t("admin.description")}<textarea className="field min-h-20 resize-y" value={draft.description} onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))} /></label>
           </div>
           <div className="mt-5">
-            <div className="flex flex-wrap items-center justify-between gap-3"><h4 className="font-bold">{t("admin.roleTracks.orderedRoles")}</h4><button className="button-secondary focus-ring" type="button" onClick={() => setDraft((current) => ({ ...current, roles: [...current.roles, ""] }))}>{t("admin.roleTracks.addRole")}</button></div>
+            <div className="flex flex-wrap items-center justify-between gap-3"><h4 className="font-bold">{t("admin.roleTracks.orderedRoles")}</h4><button className="button-secondary focus-ring" type="button" disabled={draft.roles.length >= 256} onClick={() => setDraft((current) => ({ ...current, roles: [...current.roles, ""] }))}>{t("admin.roleTracks.addRole")}</button></div>
             <div className="mt-3 grid gap-2">
               {draft.roles.map((role, index) => (
                 <div key={`${index}-${role}`} className="grid grid-cols-[36px_minmax(0,1fr)] sm:grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--line)] py-2">
@@ -169,7 +175,7 @@ export function RoleTracksPanel({
             </div>
           </div>
 
-          <div className="mt-6 border-t border-[var(--line)] pt-5">
+          {canReadUsers && <fieldset disabled={!usersReady} className="mt-6 min-w-0 border-t border-[var(--line)] pt-5">
             <h4 className="font-bold">{t("admin.roleTracks.quickAdjust")}</h4>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.roleTracks.quickAdjustDescription")}</p>
             <div className="mt-3 grid grid-cols-1 items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
@@ -178,7 +184,7 @@ export function RoleTracksPanel({
               <button className="button-primary focus-ring" disabled={saving || !selectedUser || !selectedTrack} type="button" onClick={() => void moveUser("upgrade")}>{t("admin.roleTracks.upgrade")}</button>
               <button className="button-secondary focus-ring" disabled={saving || !selectedUser || !selectedTrack} type="button" onClick={() => void moveUser("downgrade")}>{t("admin.roleTracks.downgrade")}</button>
             </div>
-          </div>
+          </fieldset>}
         </fieldset>
       </section>
     </PanelShell>

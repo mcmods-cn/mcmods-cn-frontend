@@ -220,7 +220,11 @@ export function NATSConfigPanel({ initialConfig, token, canWrite }: { initialCon
             <h2 className="text-xl font-bold">{t("admin.nats.title")}</h2>
             <p className="mt-1 text-sm text-[var(--muted)]">{t("admin.nats.description")}</p>
             <p className={`mt-2 text-sm font-bold ${connected ? "text-[var(--accent)]" : "text-[var(--warning)]"}`}>
-              {t("admin.nats.local")} · {statusText} {observed?.status.dispatchPaused && t("admin.nats.paused")}
+              {t("admin.nats.local")} · {statusText}
+              {observed?.status.expectedTasks !== undefined && <span className="block font-mono text-xs tabular-nums">
+                {observed.status.boundTasks} / {observed.status.expectedTasks} · localReady {String(observed.status.localReady)} · deliveryReady {String(observed.status.deliveryReady)}
+                {" · "}pendingACKs {observed.status.pendingACKs} · broadcastRejected {observed.status.broadcastRejected} · broadcastLate {observed.status.broadcastLate}
+              </span>} {observed?.status.dispatchPaused && t("admin.nats.paused")}
             </p>
           </div>
           <button className="button-primary focus-ring" disabled={!writable || saving || invalidCapacity || merge.invalid} type="button" onClick={() => void save()}>

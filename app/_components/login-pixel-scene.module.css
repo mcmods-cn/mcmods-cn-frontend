@@ -1,201 +1,98 @@
 @layer components {
-  .scene {
+  .stage {
     position: relative;
-    container-type: inline-size;
-    aspect-ratio: 654 / 360;
-    /* Keep the sky and contact shadows with the illustration. The pause
-       control is a sibling and still uses the system's high-contrast colors. */
-    forced-color-adjust: none;
-    --zenith: #87beff;
-    --horizon: #cfe7ff;
-    --cloud: #fff;
-    --ridge: #91b9df;
-    --slope: #78a8be;
-    --bank: #578c76;
-    --leaves: #568e49;
-    --trunk: #765332;
-    --lake: #63a1e4;
-    --glint: #b4dcff;
-    --meadow: #85b65a;
-    --night: 0;
-    --glow: #d32eff99;
-    --aura: transparent;
-    background: radial-gradient(ellipse 22% 46% at 44% 17%, var(--aura), transparent),
-      linear-gradient(var(--zenith), var(--horizon) 66%);
+    isolation: isolate;
+    display: grid;
+    align-items: start;
+    align-content: start;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: calc(100dvh - var(--site-header-height, 4rem));
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
   }
 
-  :global(.dark) .scene {
-    --zenith: #0a1124;
-    --horizon: #182748;
-    --cloud: #27395d;
-    --ridge: #263c62;
-    --slope: #213352;
-    --bank: #193954;
-    --leaves: #143345;
-    --trunk: #101828;
-    --lake: #274575;
-    --glint: #6983b2;
-    --meadow: #31565a;
-    --night: .42;
-    --glow: #de43ff;
-    --aura: #7657bd54;
-  }
-
-  /* Clip only the outer frame. Each camera is a separate depth layer,
-     grounded at (x, y) on the 654 × 360 meadow. */
-  .camera {
+  .scene {
     position: absolute;
-    left: calc(var(--x) * 100cqw / 654);
-    top: calc(var(--y) * 100cqw / 654);
-    font-size: calc(var(--texel) * 100cqw / 654);
-    perspective: 220em;
-    perspective-origin: 0 -16em;
-    --roll: 0deg;
-    --tilt: 0deg;
-    --range-x: .46px;
-    --range-y: .11px;
-    --hips: -12em;
+    inset: 0;
+    z-index: -1;
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
   }
 
-  .camera::before {
-    content: "";
-    position: absolute;
-    left: -6em;
-    top: -1.6em;
-    width: 12em;
-    height: 3.2em;
-    background: radial-gradient(ellipse, #172609ab 12%, #1e300a66 46%, transparent 72%);
+  .intro {
+    padding: 1.5rem 21% calc(40vw + 2.5rem) max(7vw, env(safe-area-inset-left));
   }
 
-  .camera[data-mob=enderman] {
-    --x: 284;
-    --y: 270;
-    --texel: 4.6;
-    --facing: 11deg;
-    --tilt: 1deg;
-    --yaw: 15deg;
-    --roll: -5deg;
-    --range-x: .87px;
-    --hips: -30em;
-    --delay: -.2s;
-  }
-  .camera[data-mob=skeleton] {
-    --x: 219;
-    --y: 283;
-    --texel: 6.3;
-    --facing: 19deg;
-    --tilt: 3.3deg;
-    --yaw: 8deg;
-    --roll: 4deg;
-    --delay: -1.3s;
-  }
-  .camera[data-mob=zombie] {
-    --x: 371;
-    --y: 268;
-    --texel: 6.65;
-    --facing: 34deg;
-    --tilt: -2deg;
-    --yaw: -13deg;
-    --roll: -5deg;
-    --delay: -2.6s;
-  }
-  .camera[data-mob=creeper] {
-    --x: 413;
-    --y: 299;
-    --texel: 6.15;
-    --facing: 32deg;
-    --yaw: -5deg;
-    --roll: 3deg;
-    --range-y: .23px;
-    --hips: -6em;
-    --delay: -3.4s;
-  }
-  .camera[data-mob=creeper]::before { transform: scale(1.22, 1.85); }
-
-  .camera div {
-    position: absolute;
-    transform-style: preserve-3d;
-    transform-origin: 0 0;
+  .hero {
+    display: grid;
+    justify-items: start;
+    gap: .25rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--foreground);
+    text-shadow: 0 1px rgb(255 255 255 / 35%);
   }
 
-  .plane, .bow {
-    position: absolute;
-    transform-origin: center;
-    max-width: none;
-    backface-visibility: hidden;
+  :global(.dark) .hero { text-shadow: 0 2px 4px rgb(5 12 40 / 55%); }
+
+  .brand { display: none; }
+  .hero p { font-size: var(--type-ui); line-height: 1.5; font-weight: 500; text-wrap: balance; }
+  /* Keep the copy readable while the canvas catches up with the site theme. */
+  @media (forced-colors: none) {
+    .scene[data-ink=dark] ~ .intro .hero { color: #000; text-shadow: 0 1px rgb(255 255 255 / 35%); }
+    .scene[data-ink=light] ~ .intro .hero { color: #fff; text-shadow: 0 2px 4px rgb(5 12 40 / 55%); }
   }
 
-  .light { fill: #040619; opacity: .26; }
-  .plane[data-face=right] .light { opacity: .38; }
-  .plane[data-face=back] .light { opacity: .15; }
-  .plane[data-face=bottom] .light { opacity: .4; }
-  .plane[data-face=top] .light { fill: #fffcdc; opacity: .1; }
-  .camera[data-mob=enderman] .head { font-size: 108%; }
-  .camera[data-mob=enderman] [data-head] .light { fill: #000; }
-  .camera[data-mob=enderman] [data-eyes] { filter: drop-shadow(0 0 .42px var(--glow)); }
-
-  .lean { transform: rotateZ(var(--tilt)) rotateX(-16deg); }
-  .body { transform: rotateY(var(--facing)); }
-  .head {
-    transform: rotateY(calc(var(--yaw) + var(--dx, 0) * 15deg))
-      rotateX(calc(var(--dy, 0) * -10deg)) rotateZ(var(--roll));
+  .card {
+    width: min(28rem, 100% - 2 * max(1rem, env(safe-area-inset-left), env(safe-area-inset-right)));
+    justify-self: center;
+    border-radius: var(--radius-floating);
+    box-shadow: var(--shadow-floating);
+    overflow-wrap: anywhere;
   }
 
-  .pupils {
-    transform: translate(calc(var(--dx, 0) * var(--range-x)), calc(var(--dy, 0) * var(--range-y)));
+  .pause {
+    top: .75rem;
+    right: max(.75rem, env(safe-area-inset-right));
+    z-index: 1;
   }
 
-  .carry { --lift: -7deg; transform: rotateX(var(--lift)); }
-  .block { transform: rotateX(calc(-1 * var(--lift))) scale3d(.59, .59, .59); }
-  .bow {
-    width: 25em;
-    height: 25em;
-    transform: translate(-50%, -50%) translate3d(-2.65em, 7.8em, 2.1em) rotateX(-26deg) rotateY(-16deg) rotateZ(168deg) scale(.5);
+  @media (pointer: fine) and (hover: hover) {
+    .pause { opacity: 0; }
+    .pause:hover, .pause:focus-visible, .stage:has(.intro:hover) .pause { opacity: 1; }
   }
-  .reach { transform: rotateY(0deg) rotateX(80deg); }
-  .reach[data-arm="1"] { transform: rotateY(0deg) rotateX(85deg); }
 
-  .scene[data-scene-mood=peeking] .lean { transform: rotateZ(calc(var(--tilt) + 5deg)) rotateX(-10deg); }
-  .scene[data-scene-mood=peeking] [data-mob=enderman] .lean { transform: rotateZ(5deg) rotateX(-12deg); }
-  .scene[data-scene-mood=peeking] .head { transform: rotateY(calc(43deg - var(--facing))) rotateX(4deg) rotateZ(5deg); }
-  .scene[data-scene-mood=peeking] .pupils { transform: translateX(var(--range-x)); }
-
-  /* Real occlusion: keep the faces intact as the two shields rise and
-     turn the other two faces around their vertical axes. */
-  .scene[data-scene-mood=shy] .carry { --lift: 52deg; }
-  .scene[data-scene-mood=shy] [data-mob=enderman] .body { transform: rotateY(3deg); }
-  .scene[data-scene-mood=shy] [data-mob=enderman] .head { transform: rotateY(0deg); }
-  .scene[data-scene-mood=shy] [data-mob=skeleton] .head { transform: rotateY(-155deg); }
-  .scene[data-scene-mood=shy] [data-mob=creeper] .body { transform: rotateY(-148deg); }
-  .scene[data-scene-mood=shy] [data-mob=creeper] .head { transform: rotateY(0deg); }
-  .scene[data-scene-mood=shy] [data-mob=zombie] .body { transform: rotateY(-12deg); }
-  .scene[data-scene-mood=shy] [data-mob=zombie] .head { transform: rotateY(-15deg) rotateX(-4deg); }
-  .scene[data-scene-mood=shy] .reach { transform: rotateY(-28deg) rotateX(132deg); }
-  .scene[data-scene-mood=shy] .reach[data-arm="-1"] { transform: rotateY(28deg) rotateX(132deg); }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .scene[data-active=true] :is(.lean, .body, .head, .carry, .block, .reach) {
-      transition: transform 320ms var(--ease-ui);
+  @media (min-width: 64rem) and (min-aspect-ratio: 50/59) {
+    .stage {
+      --card-width: clamp(25rem, 30vw, 30rem);
+      --header: var(--site-header-height, 4rem);
+      grid-template-columns: minmax(0, 1fr) var(--card-width);
+      padding-right: max(6.5vw, 22.25vw - var(--card-width) / 2, env(safe-area-inset-right));
     }
-    .scene[data-active=true] .pupils { transition: transform var(--micro) var(--ease-ui); }
-    .clouds { animation: drift 32s ease-in-out infinite alternate; }
-    .wisps { animation: drift 24s ease-in-out infinite alternate-reverse; }
-    .stars { animation: twinkle 4s ease-in-out infinite alternate; }
-    .sparks { animation: sparkle 4s ease-in-out infinite; }
-    .sparks + .sparks { animation-delay: -2s; }
-    .camera .breathe {
-      transform-origin: 0 var(--hips);
-      animation: breathe 4.6s var(--delay) ease-in-out infinite;
+
+    .intro {
+      padding: clamp(2rem, 15.45svh - var(--header), 8rem) 10.5vw 0 8.1vw;
+      align-self: stretch;
     }
-    .scene[data-active=false] :is(.clouds, .wisps, .stars, .sparks, .breathe) { animation-play-state: paused; }
+
+    .hero {
+      width: min(39vw, 100%);
+      gap: .75rem;
+    }
+
+    .brand { display: inline-flex; font-size: var(--type-section); line-height: 1.25; }
+    .hero p { font-size: var(--type-body); line-height: 1.625; }
+
+    .card {
+      width: 100%;
+      margin-top: clamp(2rem, (100svh - var(--header) - 34rem) * .5, 15rem);
+    }
+
+    .pause { top: auto; right: auto; bottom: 1rem; left: 1rem; }
   }
 
-  @keyframes breathe { 50% { transform: scaleY(1.012); } }
-  @keyframes drift { from { transform: translateX(-3px); } to { transform: translateX(4px); } }
-  @keyframes twinkle { to { opacity: .32; } }
-  @keyframes sparkle {
-    0% { transform: translateY(5px); opacity: 0; }
-    25%, 65% { opacity: 1; }
-    100% { transform: translateY(-12px); opacity: 0; }
+  @media (forced-colors: active) {
+    .hero { background: Canvas; color: CanvasText; }
   }
 }

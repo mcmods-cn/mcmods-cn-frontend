@@ -72,7 +72,8 @@ test("a save reports draft completion failure before closing the server editor",
     }
     if (request.path === "/api/v1/users/me/drafts" && request.method === "POST") {
       events.push("save recovery draft");
-      return { data: { updatedAt: "2026-10-01T00:00:00Z" } };
+      const { generation, baseRevision, clientSequence } = JSON.parse(request.body);
+      return { data: { generation, revision: baseRevision + 1, clientSequence, updatedAt: "2026-10-01T00:00:00Z" } };
     }
     return relatedEndpoints(request);
   });
@@ -256,7 +257,7 @@ test("server directory retries its initial read with the current filters", { tim
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/servers?q=lantern`);
-    await page.getByRole("alert").filter({ hasText: "Directory briefly unavailable" }).getByRole("button", { name: "Retry" }).click();
+    await page.getByRole("alert").filter({ hasText: "Unable to load. Please try again." }).getByRole("button", { name: "Retry" }).click();
     await page.getByRole("heading", { name: serverName, exact: true }).waitFor();
     assert.deepEqual(queries, ["lantern", "lantern"]);
   } finally { await browser.close(); }

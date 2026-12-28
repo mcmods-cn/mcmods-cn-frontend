@@ -5,7 +5,11 @@ import { SecretField } from "./ui/password-input";
 import { Button, Badge } from "./ui/controls";
 import { IconButton } from "./ui/icon-button";
 import { ossSaveDiagnostic, type OSSDiagnostic } from "../_lib/api-error.mts";
-import { AdminPanelHeading, useAdminDirty, useAdminFormDraft } from "./admin-navigation";
+import { useLayoutEffect } from "react";
+import { pollDelay, scheduleVisible, terminalPollError } from "../_lib/job-polling.mts";
+import { pendingEdit } from "../_lib/editor-state.mts";
+import { ReadStatus, usePanelRead } from "./admin-panel-read";
+import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { captureAuthenticatedSession } from "../_lib/auth";
@@ -471,6 +475,11 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
 }
 
 type DownloadTicket = { url: string; expiresAt: string };
+type ScanDraft = { note: string; status: string; version: string };
+function scanVersion(file: OSSFile) {
+  return JSON.stringify([file.storedSha256, file.scanStatus, file.updatedAt]);
+}
+
 type FilePage = { items: OSSFile[]; hasMore: boolean; nextCursor: string };
 
 function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }) {
@@ -479,7 +488,15 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
   const [message, setMessage] = useState("");
   const [category, setCategory] = useState("project");
   const [source, setSource] = useState("admin");
-  const [allowedExtensions, setAllowedExtensions] = useState<string[]>([]);
+  const config = usePanelRead<OSSConfig>("/api/v1/admin/config/oss", canWrite ? token : undefined);
+  const allowedExtensions = config.value ? normalizeExtensionList(config.value.allowedExtensions) : [];
+  const [scanDrafts, setScanDrafts] = useState<Record<string, ScanDraft>>({});
+  const [uploadName, setUploadName] = useState("");
+  const [listError, setListError] = useState<{ error: unknown; cursor: string }>();
+  const [loaded, setLoaded] = useState(false);
+  useAdminDirty(!!Object.keys(scanDrafts).length);
+  const pinned = useRef(scanDrafts);
+  useLayoutEffect(() => { pinned.current = scanDrafts; }, [scanDrafts]);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [cursor, setCursor] = useState("");
@@ -499,24 +516,24 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
     try {
       const page = await apiRequest<FilePage>("/api/v1/admin/oss/files" + (next ? "?cursor=" + encodeURIComponent(next) : ""), { signal: controller.signal }, token);
       if (controller.signal.aborted) return;
-      setFiles(previous => next ? [...previous, ...page.items] : page.items);
+      const edits = new Set(Object.keys(pinned.current));
+      setFiles(previous => {
+        const rows = new Map(previous.filter(row => next || edits.has(row.id)).map(row => [row.id, row]));
+        for (const row of page.items) rows.set(row.id, row);
+        return [...rows.values()];
+      });
+      setListError(undefined);
+      setLoaded(true);
       setCursor(page.hasMore ? page.nextCursor : "");
     } catch (error) {
-      if (!controller.signal.aborted) setMessage(cleanOSSError(error, t));
+      if (!controller.signal.aborted) setListError({ error, cursor: next });
     } finally { if (!controller.signal.aborted) setReading(false); }
-  }, [token, t]);
+  }, [token]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void load();
-      if (!canWrite) return;
-      void apiRequest<OSSConfig>("/api/v1/admin/config/oss", { signal: controller.signal }, token)
-        .then(config => { if (!controller.signal.aborted) setAllowedExtensions(normalizeExtensionList(config.allowedExtensions)); })
-        .catch(error => { if (!controller.signal.aborted) setMessage(cleanOSSError(error, t)); });
-    }, 0);
+    const timer = window.setTimeout(() => void load(), 0);
     return () => {
-      window.clearTimeout(timer); controller.abort(); request.current?.abort(); uploadPending.current?.abort();
+      window.clearTimeout(timer); request.current?.abort(); uploadPending.current?.abort();
     };
   }, [canWrite, load, token, t]);
 
@@ -544,7 +561,7 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
       return;
     }
     const controller = new AbortController();
-    uploadPending.current = controller; setProgress(0);
+    uploadPending.current = controller; setUploadName(file.name); setProgress(0);
     setUploading(true);
     setMessage("");
     try {
@@ -587,9 +604,23 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
     finally { signing.current.delete(fileId); }
   }
 
+  async function refreshScan(file: OSSFile) {
+    const session = captureAuthenticatedSession(token);
+    if (!session.isCurrent()) return;
+    try {
+      const page = await apiRequest<FilePage>("/api/v1/admin/oss/files?fileId=" + encodeURIComponent(file.id),
+        { signal: session.signal, cache: "no-store" }, token);
+      const latest = page.items.find(row => row.id === file.id);
+      if (!latest) throw new Error(t("common.loadFailed"));
+      if (!session.isCurrent()) return;
+      setFiles(rows => rows.map(row => row.id === file.id ? latest : row));
+      setScanDrafts(current => current[file.id] ? { ...current, [file.id]: { ...current[file.id], version: "conflict" } } : current);
+    } catch (reason) { if (session.isCurrent()) setMessage(cleanOSSError(reason, t)); }
+  }
+
   async function review(event: FormEvent<HTMLFormElement>, file: OSSFile) {
     event.preventDefault();
-    if (!canWrite || reviewLock.current) return;
+    if (!canWrite || reviewLock.current || scanDrafts[file.id]?.version !== scanVersion(file)) return;
     const values = new FormData(event.currentTarget);
     const note = String(values.get("note")).trim(), status = String(values.get("status"));
     if (!note || new TextEncoder().encode(note).length > 1000) { setMessage(t("admin.oss.scanNote") + " · 1–1000 B"); return; }
@@ -597,10 +628,11 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
     const session = captureAuthenticatedSession(token);
     reviewLock.current = true; setReviewing(true); setReviewReceipt(undefined); setMessage("");
     try {
-      const receipt = await withVerifiedSession(token, session, () =>
+      const receipt = await withVerifiedSession(token, session, (_, signal) =>
         apiRequest<{ id: string; scanStatus: string; status: string }>("/api/v1/admin/oss/files/" + encodeURIComponent(file.id) + "/scan",
-          { method: "PATCH", signal: session.signal, body: JSON.stringify({ status, note }) }, token));
+          { method: "PATCH", signal, body: JSON.stringify({ status, note, expectedStoredSha256: file.storedSha256 || undefined }) }, token));
       if (receipt.id !== file.id || receipt.scanStatus !== status) throw new Error(t("common.loadFailed"));
+      setScanDrafts(current => pendingEdit(current, file.id));
       setTickets({}); setMessage(receipt.id + " · " + receipt.scanStatus);
       setFiles(current => current.map(item => item.id === receipt.id ? { ...item, ...receipt } : item));
       // The scan log lists engine reports by internal numeric ID. Manual
@@ -612,7 +644,15 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
       if (!updated) throw new Error(t("common.loadFailed"));
       setFiles(current => current.map(item => item.id === updated.id ? updated : item));
       setReviewReceipt({ ...receipt, previousStatus: file.scanStatus, note, currentStatus: updated.scanStatus, updatedAt: updated.updatedAt });
-    } catch (error) { setMessage(current => [current, cleanOSSError(error, t)].filter(Boolean).join(" · ")); }
+    } catch (error) {
+      if (!session.isCurrent()) return;
+      if (error instanceof ApiError && error.status === 409) {
+        setTickets({});
+        setScanDrafts(current => ({ ...current, [file.id]: { note, status, version: "" } }));
+        await refreshScan(file);
+      }
+      setMessage(current => [current, cleanOSSError(error, t)].filter(Boolean).join(" · "));
+    }
     finally { reviewLock.current = false; setReviewing(false); }
   }
 
@@ -622,6 +662,7 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
         <AdminPanelHeading>{t("admin.oss.filesTitle")}</AdminPanelHeading>
         <p className="text-sm text-[var(--muted)]">{t("admin.oss.filesDesc")}</p>
       </div>
+      {canWrite && !config.value && <ReadStatus error={config.error} retry={config.refresh} />}
       {canWrite && <form className="mb-4 grid grid-cols-1 items-end gap-3 lg:grid-cols-[minmax(0,1fr)_160px_160px_auto]" onSubmit={upload}>
         <fieldset className="contents" disabled={uploading}>
         <label>{t("adminUI.file")}<input className="field" accept={allowedExtensions.join(",")} name="file" required type="file" /></label>
@@ -631,7 +672,7 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
           {uploading ? t("admin.oss.uploading") : t("admin.oss.uploadFile")}
         </button>
         </fieldset>
-        {uploading && <div><progress max={100} value={progress} /> {progress}%
+        {uploading && <div><progress aria-label={t("admin.oss.uploading") + " · " + uploadName} max={100} value={progress} /> {progress}%
           <button type="button" className="button-secondary" onClick={() => uploadPending.current?.abort()}>{t("common.cancel")}</button></div>}
       </form>}
       {reviewReceipt && <RowsPanel title={t("admin.oss.scan")} rows={[reviewReceipt]} />}
@@ -659,7 +700,7 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
                   {file.converted ? <div className="mt-1 text-xs text-[var(--muted)]">{t("admin.oss.sourceFile")}: {file.sourceOriginalName}</div> : null}
                   <div className="font-mono text-xs text-[var(--muted)]">ID: {file.id}</div>
                   <div className="max-w-xl wrap-anywhere font-mono text-xs text-[var(--muted)]">{file.objectKey}</div>
-                  {file.sha256 ? <div className="max-w-xl wrap-anywhere font-mono text-xs text-[var(--muted)]">SHA-256: {file.sha256}</div> : null}
+                  {(file.storedSha256 || file.sha256) && <div className="max-w-xl wrap-anywhere font-mono text-xs text-[var(--muted)]">SHA-256 {file.storedSha256 || file.sha256}</div>}
                 </td>
                 <td className="border-b border-[var(--line)] py-2">{file.category}</td>
                 <td className="border-b border-[var(--line)] py-2">
@@ -671,9 +712,10 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
                   ) : formatBytes(file.sizeBytes)}
                 </td>
                 <td className="border-b border-[var(--line)] py-2">{file.scanStatus}
-                  {canWrite && file.status !== "deleted" && <details key={file.scanStatus}>
+                  {canWrite && file.status !== "deleted" && <details>
                     <summary className="focus-ring cursor-pointer">{t("admin.oss.scan")}</summary>
-                    <FileReviewForm file={file} reviewing={reviewing} review={review} />
+                    <FileReviewForm file={file} reviewing={reviewing || reading} review={review} draft={scanDrafts[file.id]} retry={() => void refreshScan(file)}
+                    update={draft => setScanDrafts(current => pendingEdit(current, file.id, draft))} />
                   </details>}
                 </td>
                 <td className="border-b border-[var(--line)] py-2">{formatDateTime(file.createdAt)}</td>
@@ -687,26 +729,43 @@ function OSSFilesPanel({ token, canWrite }: { token: string; canWrite: boolean }
           </tbody>
         </table>
         {cursor && <button type="button" className="button-secondary" disabled={reading} onClick={() => void load(cursor)}>{t("admin.logs.loadMore")}</button>}
-        {files.length === 0 && !reading ? <EmptyState text={t("admin.oss.noFiles")} /> : null}
+        {listError && !reading && <ReadStatus error={listError.error} retry={() => void load(listError.cursor)} />}
+        {loaded && !listError && files.length === 0 && !reading ? <EmptyState text={t("admin.oss.noFiles")} /> : null}
       </div>
     </section>
   );
 }
 
-function FileReviewForm({ file, reviewing, review }: {
+function FileReviewForm({ file, reviewing, review, draft, update, retry }: {
+  retry: () => void;
   file: OSSFile; reviewing: boolean; review: (event: FormEvent<HTMLFormElement>, file: OSSFile) => Promise<void>;
+  draft?: ScanDraft; update: (draft?: ScanDraft) => void;
 }) {
   const { t } = useI18n();
-  const draft = useAdminFormDraft();
-  return (
-    <form className="grid min-w-48 gap-2" {...draft} onSubmit={event => void review(event, file)}>
-      <label>{t("adminUI.newStatus")}<select className="field" name="status">
-        {["pending", "clean", "rejected"].filter(status => status !== file.scanStatus).map(status => <option key={status}>{status}</option>)}
+  const statuses = ["pending", "clean", "rejected"].filter(status => status !== file.scanStatus);
+  const version = scanVersion(file);
+  const value = draft ?? { note: "", status: statuses[0], version };
+  const stale = value.version !== version;
+  function change(next: ScanDraft) {
+    update(next.note || next.status !== statuses[0] ? next : undefined);
+  }
+  return <form className="grid min-w-48 gap-2" onSubmit={event => void review(event, file)}>
+    <fieldset className="grid min-w-0 gap-2" disabled={reviewing}>
+      {stale && <div role="alert">{t("drafts.revisionConflict")}
+        {value.version ? <button type="button" className="button-secondary"
+          onClick={() => change({ ...value, version, status: statuses.includes(value.status) ? value.status : statuses[0] })}>{t("admin.ai.applyEdits")}</button>
+          : <button type="button" className="button-secondary" onClick={retry}>{t("common.retry")}</button>}
+      </div>}
+      <label>{t("adminUI.newStatus")}<select className="field" name="status" value={value.status} disabled={stale}
+        onChange={event => change({ ...value, status: event.target.value })}>
+        {statuses.map(status => <option key={status}>{status}</option>)}
       </select></label>
-      <label>{t("admin.oss.scanNote")}<textarea className="field" required name="note" maxLength={1000} /></label>
-      <button className="button-secondary" type="submit" disabled={reviewing}>{t("common.save")}</button>
-    </form>
-  );
+      <label>{t("admin.oss.scanNote")}<textarea className="field" required name="note" maxLength={1000}
+        value={value.note} readOnly={stale} onChange={event => change({ ...value, note: event.target.value })} /></label>
+      <button className="button-secondary" type="submit" disabled={stale}>{t("common.save")}</button>
+      {draft && <button type="button" className="button-secondary" onClick={() => { if (window.confirm(t("common.discardChangesConfirm"))) update(); }}>{t("common.clear")}</button>}
+    </fieldset>
+  </form>;
 }
 
 function OSSRowsPanel({ token, title, endpoint }: { token: string; title: string; endpoint: string }) {
@@ -866,13 +925,17 @@ function RuntimeLogsPanel({ token, title }: { token: string; title: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
+    let cancel: () => void;
     let cursor = 0;
+    let failures = 0;
     let source: RuntimeLogResponse | undefined;
     let first = true;
     async function poll() {
+      let delay = 2500;
       try {
         const result = await request(cursor, controller.signal, source);
+        failures = 0;
+        if (result.hasMore && !result.resetNeeded && result.lastId > cursor) delay = 100;
         source = result;
         if (controller.signal.aborted) return;
         if (first || result.resetNeeded) setEntries(result.items);
@@ -885,15 +948,15 @@ function RuntimeLogsPanel({ token, title }: { token: string; title: string }) {
         first = false;
         setMessage("");
       } catch (error) {
-        if (!controller.signal.aborted) setMessage(cleanError(error));
-      } finally {
-        // Schedule only after completion; slow requests cannot overlap or
-        // replay the same cursor. Cleanup fences results from previous filters.
-        if (autoRefresh && !controller.signal.aborted) timer = setTimeout(() => void poll(), source?.hasMore ? 100 : 2500);
+        if (controller.signal.aborted) return;
+        setMessage(cleanError(error));
+        if (terminalPollError(error)) return;
+        delay = pollDelay(++failures, error instanceof ApiError ? error.retryAfter : 0);
       }
+      if (autoRefresh && !controller.signal.aborted) cancel = scheduleVisible(poll, delay);
     }
-    timer = setTimeout(() => void poll(), 300);
-    return () => { controller.abort(); clearTimeout(timer); };
+    cancel = scheduleVisible(poll, 300);
+    return () => { controller.abort(); cancel(); };
   }, [autoRefresh, limit, refreshAttempt, request]);
 
   useEffect(() => {
@@ -1017,14 +1080,15 @@ function LogCleanupPanel({ token, canWrite }: { token: string; canWrite: boolean
     lock.current = true; setCleaning(true); setReceipt(undefined);
     setMessage("");
     try {
-      const result = await apiRequest<{ config: LogRetentionConfig; deleted: Record<string, number> }>(
+      const result = await apiRequest<{ config: LogRetentionConfig; deleted: Record<string, number>; remainingCounts?: Record<string, number>; hasMore?: boolean }>(
         "/api/v1/admin/logs/cleanup",
         { method: "POST", body: JSON.stringify({ revision: published.revision }) },
         token,
       );
       setPublished(result.config); setRetention(result.config); setReceipt(result);
       const deletedCount = Object.values(result.deleted ?? {}).reduce((sum, value) => sum + Number(value || 0), 0);
-      setMessage(t("admin.logs.cleanupComplete", { count: deletedCount }));
+      const remaining = Object.entries(result.remainingCounts ?? {}).map(([name, count]) => name + " " + (count < 0 ? "—" : count));
+      setMessage(result.hasMore ? t("admin.logs.loadMore") + " · " + remaining.join(" · ") : t("admin.logs.cleanupComplete", { count: deletedCount }));
     } catch (error) {
       failed(error);
     } finally {

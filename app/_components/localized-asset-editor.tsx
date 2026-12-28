@@ -1,9 +1,10 @@
 "use client";
+import { useAssetDraft } from "./use-asset-draft";
 
 import { Button } from "./ui/controls";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { apiRequest } from "../_lib/api";
+import { ApiError, apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { normalizeResolvedContent } from "../_lib/editor-api";
 import type { LocalizedContentFields, LocalizationVersion } from "../_lib/editor-types";
@@ -35,7 +36,7 @@ export function LocalizedAssetEditor({ kind, publicId }: { kind: AssetKind; publ
 
 function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicId: string }) {
   const { locale, t } = useI18n();
-  const { ready, token } = useAuthSnapshot();
+  const { ready, token, user } = useAuthSnapshot();
   const [selectedLocale, setSelectedLocale] = useState<Locale>(locale);
   const [defaultLocale, setDefaultLocale] = useState<Locale>(locale);
   const [versions, setVersions] = useState<LocalizationVersion<LocalizedContentFields>[]>([]);
@@ -46,6 +47,7 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
   const [model, setModel] = useState<SkinModel>("default");
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
+  const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -113,6 +115,9 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
     };
   }, [kind, loadAttempt, locale, publicId, ready, t, token]);
 
+  const recovery = useAssetDraft(`${user?.id}:${kind}:${publicId}`, !!user && !loading && !!(skin || blueprint),
+    versions, defaultLocale, { tags: parseTags(tags), visibility, model, reason: reason.trim() }, false, saving || markdownBusy,
+    (items, language) => { setVersions(items); setDefaultLocale(language); setSelectedLocale(language); });
   const selected = versions.find((item) => item.locale === selectedLocale) ?? {
     locale: selectedLocale,
     fields: { name: "", summary: "", contentMarkdown: "" },
@@ -135,7 +140,7 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
   async function save() {
     if (
       !token ||
-      savingRef.current ||
+      recovery.pending || conflict || savingRef.current ||
       markdownBusyRef.current ||
       (!skin && !blueprint) ||
       !defaultVersion ||
@@ -168,7 +173,8 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
           {
             method: "PUT",
             body: JSON.stringify({
-              title: defaultVersion.fields.name.trim(),
+              baseRevisionId: blueprint.publishedRevisionId ?? "",
+            title: defaultVersion.fields.name.trim(),
               description: defaultVersion.fields.contentMarkdown,
               reason: reason.trim() || t("assetEditor.defaultReason"),
               ...content,
@@ -177,9 +183,16 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
           token,
         );
       }
+      if (blueprint && receipt && typeof receipt === "object" && "revisionId" in receipt &&
+          typeof receipt.revisionId === "string" && "updated" in receipt && receipt.updated)
+        setBlueprint({ ...blueprint, publishedRevisionId: receipt.revisionId });
+      recovery.accept();
       setMessage(t(assetReceiptMessage(receipt, kind, publicId)));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("assetEditor.saveFailed"));
+      if (error instanceof ApiError && error.code === "BLUEPRINT_METADATA_CHANGED") {
+        setConflict(true);
+        setMessage(t("drafts.revisionConflict"));
+      } else setMessage(error instanceof Error ? error.message : t("assetEditor.saveFailed"));
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -246,7 +259,9 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
             ))}
           </div>
         )}
-        <fieldset disabled={saving}>
+        {conflict && <button type="button" className="button-secondary" onClick={() => window.location.reload()}>{t("common.refresh")}</button>}
+        {recovery.notice}
+        <fieldset disabled={saving || recovery.pending}>
           <div className="mt-6">
             <ContentLanguageSwitcher defaultLocale={defaultLocale}
               errorIds={errorIds}
@@ -338,7 +353,7 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
           </label>
         </fieldset>
         <div className="editor-actions">
-          <Button variant="primary" busy={saving} disabled={markdownBusy || !namesValid}
+          <Button variant="primary" busy={saving} disabled={conflict || markdownBusy || !namesValid}
             onClick={() => void save()}>{t("assetEditor.submit")}</Button>
         </div>
         {message ? (

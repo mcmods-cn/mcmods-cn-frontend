@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
+import { PickerDialog } from "../picker-dialog";
+import { useEffect, useEffectEvent, useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { unresolvedPublicID, sameResourceIdentity, resolveSelectedResources, needsResourceHydration } from "../../_lib/resource-selection.mts";
 import { localizedCatalogResourceName } from "../../_lib/content-language";
@@ -74,13 +75,7 @@ function OpenResourcePickerDialog({
   onConfirm,
 }: Omit<ResourcePickerProps, "open"> & { open?: boolean }) {
   const { locale, t } = useI18n();
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  useEffect(() => {
-    const node = dialog.current;
-    node?.showModal();
-    return () => node?.close();
-  }, []);
   const [query, setQuery] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [kind, setKind] = useState(initialKind || (kindOptions.length === 1 ? kindOptions[0].value : ""));
@@ -227,7 +222,7 @@ function OpenResourcePickerDialog({
     cancelManual();
   }
 
-  return <dialog ref={dialog} aria-labelledby={titleId} className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-5xl rounded-lg border-0 bg-transparent p-0 text-[var(--foreground)] backdrop:bg-black/55" onCancel={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+  return <PickerDialog layout="panel" onDismiss={onClose} aria-labelledby={titleId} className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-5xl rounded-lg border-0 bg-transparent p-0 text-[var(--foreground)] backdrop:bg-black/55">
     <section className="surface flex h-[min(760px,90dvh)] w-full max-w-5xl flex-col overflow-hidden rounded-lg shadow-2xl">
       <header className="flex items-start justify-between gap-3 border-b border-[var(--line)] p-4">
         <div>
@@ -255,7 +250,7 @@ function OpenResourcePickerDialog({
         onReturn={returnFromManualMode}
       /> : <>
         <form className="flex flex-wrap gap-2 border-b border-[var(--line)] p-4 [&>select]:max-w-full [&>select]:flex-[1_1_10rem]" onSubmit={search}>
-          <input className="field min-w-0 flex-[3_1_14rem]" type="search" aria-label={labels.searchPlaceholder ?? t("common.search")} value={query} placeholder={labels.searchPlaceholder ?? t("common.search")} onChange={(event) => setQuery(event.target.value)} />
+          <input className="field min-w-0 flex-[3_1_14rem]" type="search" data-initial-focus aria-label={labels.searchPlaceholder ?? t("common.search")} value={query} placeholder={labels.searchPlaceholder ?? t("common.search")} onChange={(event) => setQuery(event.target.value)} />
           {kindOptions.length ? <select aria-label={labels.kind} className="field" value={kind} onChange={(event) => { setKind(event.target.value); }}><option value="">{labels.kind ?? t("common.all")}</option>{kindOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : null}
           {registryOptions.length ? <select aria-label={labels.registry} className="field" value={registry} onChange={(event) => { setRegistry(event.target.value); }}><option value="">{labels.registry ?? t("common.all")}</option>{registryOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : null}
           <button className="button-primary focus-ring" type="submit">{t("common.search")}</button>
@@ -314,7 +309,7 @@ function OpenResourcePickerDialog({
         </footer>
       </>}
     </section>
-  </dialog>;
+  </PickerDialog>;
 }
 
 function ManualIdentifierPanel({

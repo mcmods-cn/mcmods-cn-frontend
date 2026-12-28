@@ -315,7 +315,10 @@ test("F06 Home search and catalog filters never offer unlisted IDs", async () =>
 });
 
 for (const pack of [true, false]) test("F06 Authoring accepts an unlisted mod in " + (pack ? "a modpack" : "a relationship"), async () => {
-  const { page, close } = await fixture.page(api, { locale: "zh-CN", role: "creator" });
+  const { page, close } = await fixture.page(request => pack && request.path === "/api/v1/auth/me"
+    ? { data: { id: "test048u1", username: "Pack author", roleCodes: [], permissionVersion: 1, rbacVersion: 1,
+      permissionRules: [{ code: "modpack.create", allow: true, priority: 100 }] } }
+    : api(request), { locale: "zh-CN", role: "creator" });
   try {
     await page.goto(fixture.origin + (pack ? "/modpacks/new" : "/mods/new"));
     if (pack) await page.getByRole("button", { name: /选择.*Mod/ }).click();

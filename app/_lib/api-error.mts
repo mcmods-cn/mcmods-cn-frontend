@@ -31,6 +31,31 @@ export type ErrorTranslator = (key: string, params?: Record<string, string | num
 // These are presentation keys, not a second business-error authority. Keep the
 // server code, details and retry budget unchanged; never classify by prose.
 const errorTranslationKeys: Readonly<Record<string, string>> = {
+  OSS_CATEGORY_RETRY: "apiErrors.HTTP_503",
+  OSS_MEDIA_BUSY: "apiErrors.HTTP_429",
+  OSS_CAPACITY_EXHAUSTED: "editorFlow.imageUnavailable",
+  OSS_DRAIN_REQUIRED: "apiErrors.HTTP_409",
+  NATS_CONFIG_INVALID: "apiErrors.HTTP_400",
+  SERVER_DESTINATION_POLICY: "apiErrors.HTTP_422",
+  search_busy: "apiErrors.HTTP_503",
+  search_timeout: "apiErrors.HTTP_503",
+  SETTINGS_UNAVAILABLE: "apiErrors.HTTP_503",
+  BLUEPRINT_METADATA_CHANGED: "drafts.revisionConflict",
+  TAG_EDIT_LIMIT: "apiErrors.HTTP_413",
+  DUPLICATE_MODPACK_MEMBERS: "apiErrors.HTTP_409",
+  MODPACK_CONFLICT: "drafts.revisionConflict",
+  MODPACK_STORAGE_UNAVAILABLE: "apiErrors.HTTP_503",
+  MINECRAFT_DISCOVERY_FAILED: "apiErrors.HTTP_502",
+  MINECRAFT_STORAGE_UNAVAILABLE: "apiErrors.HTTP_503",
+  BLUEPRINT_LEGACY_UNMAPPED: "apiErrors.HTTP_422",
+  RESOURCE_DETAIL_TOO_LARGE: "apiErrors.HTTP_413",
+  INVALID_MOD_FILTER: "apiErrors.HTTP_400",
+  LEVEL_CONFIG_CHANGED: "admin.ai.configConflict",
+  WALLET_CAPACITY: "apiErrors.HTTP_409",
+  SHOP_LOOKUP_UNAVAILABLE: "apiErrors.HTTP_503",
+  COMMUNITY_REFERENCE_CHANGED: "drafts.revisionConflict",
+  STICKER_SORT_ORDER_INVALID: "apiErrors.HTTP_400",
+  NO_COMPATIBLE_RELEASE: "apiErrors.HTTP_422",
   API_RESPONSE_EMPTY: "apiErrors.emptyResponse",
   CONTENT_LANGUAGE_REQUEST_INVALID: "apiErrors.HTTP_400",
   CONTENT_LANGUAGE_TAG_INVALID: "apiErrors.invalidLanguageTag",
@@ -170,3 +195,9 @@ export function ossSaveDiagnostic(error: unknown, t: ErrorTranslator): OSSDiagno
   ].filter(Boolean).join(" ");
   return { text, uncertain, field, stage, reason };
 }
+
+export function readFailure(cause: unknown) {
+  const delay = cause instanceof ApiError ? cause.retryAfter : 0;
+  return { cause, deadline: delay ? Date.now() + delay * 1000 : 0 };
+}
+export type ReadFailure = ReturnType<typeof readFailure>;

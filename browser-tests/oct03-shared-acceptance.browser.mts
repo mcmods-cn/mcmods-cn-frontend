@@ -197,7 +197,7 @@ test("OCT03 FS021 limited reviewer, sticker and AI roles bootstrap without forbi
 });
 
 const role = { code: "fixture_role", name: "Synthetic role", description: "", weight: 0, parents: [], permissions: [], permissionEntries: [], translations: {} };
-const task = { publicId: "task001", code: "original_task", name: "Synthetic task", description: "Synthetic description", icon: "", translations: { "en-US": { name: "Synthetic task", description: "Synthetic description" } }, refreshPeriod: "daily", condition: { action: "view", metric: "count", target: 1 }, rewards: { experience: 1, currencies: {} }, status: "active" };
+const task = { publicId: "task001", code: "original_task", name: "Synthetic task", description: "Synthetic description", icon: "", translations: { "en-US": { name: "Synthetic task", description: "Synthetic description" } }, refreshPeriod: "daily", condition: { action: "edit", metric: "count", target: 1 }, rewards: { experience: 1, currencies: {} }, status: "active" };
 test("OCT03 FS003 permission settings wait for every initial snapshot before accepting edits", { timeout: 40_000 }, async () => {
   for (const heldPath of ["/api/v1/admin/permission-defaults", "/api/v1/admin/levels/config", "/api/v1/admin/role-tracks"]) {
     const started = Promise.withResolvers<void>();
@@ -213,7 +213,7 @@ test("OCT03 FS003 permission settings wait for every initial snapshot before acc
       if (path === heldPath) { started.resolve(); await release.promise; }
       if (path === "/api/v1/admin/permissions") return { data: { roles: [role, { ...role, code: "fixture_banned", name: "Synthetic banned role" }], permissions: [] } };
       if (path === "/api/v1/admin/permission-defaults") return { data: { registeredRole: "", bannedRole: "" } };
-      if (path === "/api/v1/admin/levels/config") return { data: { roleTrackCode: "", levelThresholds: [] } };
+      if (path === "/api/v1/admin/levels/config") return { data: { roleTrackCode: "", levelThresholds: [], version: 4 } };
       if (path === "/api/v1/admin/role-tracks") return { data: [{ code: "fixture_track", name: "Synthetic track", description: "", roles: [] }] };
     });
     try {
@@ -237,7 +237,7 @@ test("OCT03 FS003 permission settings wait for every initial snapshot before acc
       await page.getByRole("button", { name: /^Save ·/ }).last().click();
       await page.getByRole("status").filter({ hasText: "Synthetic permission save rejected" }).waitFor();
       assert.deepEqual(await selects.evaluateAll(nodes => nodes.map(node => (node as HTMLSelectElement).value)), ["fixture_role", "fixture_banned", "fixture_track"]);
-      assert.deepEqual(writes, [{ path: "/api/v1/admin/levels/config", body: { roleTrackCode: "fixture_track", levelThresholds: [] } }], "a failed level write must leave the default roles unchanged");
+      assert.deepEqual(writes, [{ path: "/api/v1/admin/levels/config", body: { roleTrackCode: "fixture_track", levelThresholds: [], version: 4 } }], "a failed level write must leave the default roles unchanged");
     } finally { release.resolve(); await browser.close(); }
   }
 });
@@ -1055,23 +1055,28 @@ test("different project downloads keep independent ticket locks through out-of-o
       calls[index]++;
       started[index].resolve();
       await tickets[index].promise;
-      return { data: { filename: ids[index] + ".jar", url: "data:application/octet-stream;base64,QQ==" } };
+      return { data: { filename: ids[index] + ".jar", url: index === 0 ? "https://api.example.test/d/first-file" : "data:application/octet-stream;base64,QQ==" } };
     }
   });
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/mods/upload-notice?tab=downloads`);
-    const rows = ids.map(id => page.getByText(id + " · 1", { exact: true }).locator("xpath=../../..").getByRole("button", { name: /Download|Preparing/ }));
+    const containers = ids.map(id => page.getByText(id + " · 1", { exact: true }).locator("xpath=../../.."));
+    const rows = containers.map(row => row.locator("button[aria-busy]"));
     await rows[0].click();
     await rows[1].click();
     await Promise.all(started.map(item => item.promise));
     assert.equal(await rows[0].isDisabled(), true);
     assert.equal(await rows[1].isDisabled(), true);
     tickets[0].resolve();
-    await page.getByRole("button", { name: "Download", exact: true }).first().waitFor();
+    const approved = containers[0].locator('a[download="first-file.jar"]');
+    assert.equal(await approved.getAttribute("href"), "https://api.example.test/d/first-file");
     assert.equal(await rows[1].isDisabled(), true);
     tickets[1].resolve();
-    await page.getByRole("button", { name: "Preparing...", exact: true }).waitFor({ state: "hidden" });
+    await containers[1].getByRole("alert").waitFor();
+    assert.equal(await containers[1].locator("a[download]").count(), 0);
+    assert.ok(await rows[1].isEnabled());
+    assert.ok(await approved.isVisible());
     assert.deepEqual(calls, [1, 1]);
   } finally { for (const ticket of tickets) ticket.resolve(); await browser.close(); }
 });

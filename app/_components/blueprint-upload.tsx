@@ -1,4 +1,5 @@
 "use client";
+import { useAssetDraft } from "./use-asset-draft";
 
 import { Button } from "./ui/controls";
 import { useDefaultLocaleName } from "./default-locale-name";
@@ -35,11 +36,15 @@ function BlueprintUploadContent() {
   const [cover, setCover] = useState<File>();
 	const [coverCropFile, setCoverCropFile] = useState<File>();
 	const [coverPreview, setCoverPreview] = useState("");
-  const initialLocale = locale as Locale;
+  const [initialLocale] = useState(locale as Locale);
   const [selectedLocale, setSelectedLocale] = useState<Locale>(initialLocale);
   const [defaultLocale, setDefaultLocale] = useState<Locale>(initialLocale);
   const [localizations, setLocalizations] = useState<LocalizationVersion<LocalizedContentFields>[]>(() => [createEmptyLocalizedContent(initialLocale)]);
   const [uploading, setUploading] = useState(false);
+  const recovery = useAssetDraft(`${user?.id}:blueprint-upload`, ready && !!user, localizations, defaultLocale,
+    null, !!blueprint || !!cover, uploading || !!coverCropFile, (items, language) => {
+      setLocalizations(items); setDefaultLocale(language); setSelectedLocale(language);
+    });
   const submitAbort = useRef<AbortController | null>(null);
   useEffect(() => () => submitAbort.current?.abort(), []);
   const [progress, setProgress] = useState<{ loaded: number; total: number; stalled: boolean; retryCount: number }>();
@@ -64,7 +69,7 @@ function BlueprintUploadContent() {
   }
 
   async function submit() {
-    if (!blueprint || !token || submitAbort.current || uploading || !defaultVersion.fields.name.trim()) return;
+    if (recovery.pending || !blueprint || !token || submitAbort.current || uploading || !defaultVersion.fields.name.trim()) return;
     const controller = new AbortController();
     submitAbort.current = controller;
     setUploading(true);
@@ -95,12 +100,13 @@ function BlueprintUploadContent() {
       setStage("interaction.savingMetadata");
       setProgress(undefined);
       const coverFileId = cover && uploadedCover.current?.file === cover ? uploadedCover.current.fileId : "";
-      const detail = coverFileId ? await apiRequest<{ coverFileId: string }>(`/api/v1/blueprints/${encodeURIComponent(publicId)}`, { signal: controller.signal }, token) : null;
+      const detail = await apiRequest<{ coverFileId: string; publishedRevisionId?: string }>(`/api/v1/blueprints/${encodeURIComponent(publicId)}`, { signal: controller.signal }, token);
       await apiRequest(`/api/v1/blueprints/${encodeURIComponent(publicId)}`, {
         method: "PUT",
         signal: controller.signal,
         body: JSON.stringify({
-          ...(detail && detail.coverFileId !== coverFileId ? { coverFileId, expectedCoverFileId: detail.coverFileId } : {}),
+          baseRevisionId: detail.publishedRevisionId ?? "",
+          ...(coverFileId && detail.coverFileId !== coverFileId ? { coverFileId, expectedCoverFileId: detail.coverFileId } : {}),
           title: defaultVersion.fields.name.trim(),
           description: defaultVersion.fields.contentMarkdown,
           ...localizedAssetContentPayload(defaultLocale, localizations),
@@ -108,6 +114,7 @@ function BlueprintUploadContent() {
       }, token);
       if (controller.signal.aborted) return;
       notifySite(t("blueprints.uploadQueuedNotice"), t("blueprints.title"), "success");
+      recovery.accept(true);
       router.push(`/blueprints/${publicId}`);
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -124,7 +131,8 @@ function BlueprintUploadContent() {
   return <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
     <header className="border-b border-[var(--line)] bg-[var(--panel)]"><div className="mx-auto max-w-6xl px-4 py-7"><Link className="text-sm font-bold text-[var(--accent)]" href="/blueprints">{t("blueprints.title")}</Link><h1 className="mt-2 text-3xl font-semibold">{t("blueprints.uploadPage.title")}</h1><p className="mt-2 text-[var(--muted)]">{t("blueprints.uploadPage.subtitle")}</p></div></header>
     <div className="mx-auto max-w-6xl px-4 py-8">
-      <fieldset disabled={uploading} className="space-y-6">
+      {recovery.notice}
+      <fieldset disabled={uploading || recovery.pending} className="space-y-6">
         <ContentLanguageSwitcher defaultLocale={defaultLocale} value={selectedLocale} versions={localizations} onChange={setSelectedLocale} />
         <label className="block font-semibold">{t("mods.submission.defaultLocale")}<select className="field mt-2" value={defaultLocale} onChange={(event) => { const next = event.target.value as Locale; setDefaultLocale(next); nameField.focus(next); setLocalizations((items) => ensureLocalizedContent(items, next)); }}>
           {supportedLocales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
@@ -147,10 +155,10 @@ function BlueprintUploadContent() {
         {uploading ? <div className="surface grid gap-2 rounded-lg p-5" role="status">
           <strong>{t(stage)}</strong>
           {progress && progress.total > 0 ? <>
-            <progress className="w-full" max={progress.total} value={progress.loaded} />
+            <progress aria-label={t(stage) + " · " + (stage === "blueprints.uploadPage.cover" ? cover?.name : blueprint?.name)} className="w-full" max={progress.total} value={progress.loaded} />
             <span>{formatBytes(progress.loaded)} / {formatBytes(progress.total)} · {Math.floor(progress.loaded * 100 / progress.total)}%</span>
             {progress.stalled ? t("interaction.stalled") : progress.retryCount ? t("common.retry") + " × " + progress.retryCount : null}
-          </> : <progress className="w-full" />}
+          </> : <progress aria-label={t(stage) + " · " + (stage === "blueprints.uploadPage.cover" ? cover?.name : blueprint?.name)} className="w-full" />}
         </div> : null}
           {nameField.hint}
           <Button variant="primary" className="w-full sm:col-start-2" busy={uploading}

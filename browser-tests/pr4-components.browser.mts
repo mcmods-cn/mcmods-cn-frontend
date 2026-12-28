@@ -37,6 +37,7 @@ test("StrictMode replays the real draft hook and restores the selected draft exa
       hook: "app/_lib/use-auto-draft.ts", "./auto-draft-save-state": "app/_lib/auto-draft-save-state.ts",
       "./auto-draft-recovery": "app/_lib/auto-draft-recovery.ts",
     }, {
+      "./i18n-provider": translate, "../_lib/i18n-provider": translate,
       "next/navigation": 'exports.useSearchParams=()=>new URLSearchParams("draft=chosen");',
       "./auth": 'exports.useAuthSnapshot=()=>({generation:1,user:{id:"A"}});exports.captureAuthenticatedSession=()=>({isCurrent:()=>true});',
       "./draft-api": 'exports.loadUserDraft=(id,token,signal)=>{window.reads.push({id,signal});return window.pending.promise};',
@@ -247,7 +248,7 @@ test("a late public log metadata read cannot replace the selected share code", a
   const {page,close}=await surface();
   try {
     await mountComponents(page,{share:"app/_components/log-share-viewer.tsx"},{
-      "next/link":'module.exports="a";',"../_lib/auth":'exports.useAuthSnapshot=()=>({ready:true});',"../_lib/i18n-provider":translate,"../_lib/api-error.mts":"",
+      "next/link":'module.exports="a";',"../_lib/auth":'exports.useAuthSnapshot=()=>({ready:true});',"../_lib/i18n-provider":translate,
       "../_lib/log-share-api":'exports.loadPublicLogShare=id=>{window.codes.push(id);return id==="A"?window.old.promise:Promise.resolve(window.record(id));};exports.loadPublicLogShareEntry=async()=>({text:"B chunk",characterOffset:0});',
     },`
       window.old=Promise.withResolvers();window.codes=[];
@@ -276,7 +277,7 @@ test("real locale dictionaries render compressed version groups, manual resource
     },{
       ...localeAliases,
       "../_lib/i18n-provider":'module.exports=require("provider");',"../../_lib/i18n-provider":'module.exports=require("provider");',
-      "./picker-dialog-focus":"exports.usePickerDialog=()=>{};","../_lib/minecraft-version-api":"exports.getCachedMinecraftVersionConfig=()=>undefined;",
+      "../_lib/minecraft-version-api":"exports.getCachedMinecraftVersionConfig=()=>undefined;exports.subscribeMinecraftVersions=()=>()=>{};",
       "../../_lib/content-language":"","../../_lib/editor-api":"","../../_lib/catalog-resource-identifiers":'module.exports=require("./catalog-resource-identifiers.ts");',"./selected-resource-list":"",
     },`
       const {I18nProvider,useI18n}=require("provider"),load=async()=>({items:[],total:0});
@@ -301,6 +302,8 @@ test("real locale dictionaries render compressed version groups, manual resource
           h(I18nProvider,{initialLocale:"en-US",initialMessages:en},h(Controls))),
         h(I18nProvider,{initialLocale:"ja-JP",initialMessages:partial},h(Inherited))));
     `);
+    await page.waitForFunction(() => !!document.getElementById("component-test")?.textContent);
+    assert.doesNotMatch((await page.locator("#component-test").innerText()).slice(0, 300), /Error:/);
     const version=page.locator('#component-test button[aria-haspopup="dialog"]');
     await version.waitFor({state:"attached"});
     assert.match(await version.innerText(),/Legacy versions/);

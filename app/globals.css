@@ -424,6 +424,11 @@
     .interactive-card:hover .card-media { transform: scale(1.02); }
     .card-media { transition: transform var(--reveal) var(--ease-ui); }
   }
+  .profile-opacity { transition: opacity var(--micro) var(--ease-ui); }
+  @media (prefers-reduced-motion: no-preference) {
+    .interactive-card:is(a[href], button:enabled, [role="link"]):not([aria-disabled="true"]):active { transform: scale(.98); }
+    .interactive-card:active .card-media { transform: none; }
+  }
   @keyframes ui-spin { to { transform: rotate(360deg); } }
   @keyframes ui-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
@@ -497,7 +502,7 @@
   @keyframes ui-sheet-in { from { opacity: 0; transform: translateY(24px); } }
   @keyframes ui-tooltip-in { from { opacity: 0; transform: translateY(var(--tip-offset, -3px)) scale(.96); } }
 
-  .editor-form :is(input, select, textarea, button, [tabindex]) {
+  .editor-form :is(input, select, textarea, button, [tabindex], [id]) {
     scroll-margin-block: calc(var(--site-header-height, 4rem) + 1rem) 6rem;
   }
   .editor-form :is(label, legend) { font-size: var(--type-ui); }

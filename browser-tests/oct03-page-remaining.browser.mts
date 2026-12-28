@@ -50,7 +50,7 @@ for (const section of ["changelogs", "blackroom"] as const) {
       const previous = page.getByRole("button", { name: "Previous", exact: true });
       await first.waitFor();
       await next.click();
-      await page.getByText("Next public page unavailable", { exact: true }).waitFor();
+      await page.getByText("Unable to load. Please try again.", { exact: true }).waitFor();
       assert.equal(await first.isVisible(), true);
       assert.equal(await previous.isDisabled(), true);
       await page.getByRole("button", { name: "Retry", exact: true }).click();

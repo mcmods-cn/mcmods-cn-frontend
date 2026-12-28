@@ -48,13 +48,14 @@ export function useProjectImages<T extends ProjectImages>({
       url: image.url?.startsWith("/api/") ? image.url : undefined,
     })),
   };
+  const [iconStaged, setStaged] = useState(false);
   const [iconUploading, setIconUploading] = useState(false);
   const [galleryUploading, setGalleryUploading] = useState(false);
   const [galleryUploadTasks, setGalleryUploadTasks] = useState<UploadTask[]>([]);
   const gallery = useEditorWrite();
   const iconField = {
     token, source: iconSource, identity: draft.iconUrl, fileId: iconFileId, url: iconPreviewUrl,
-    busy: iconUploading, setBusy: setIconUploading,
+    busy: iconUploading, setStaged, setBusy: setIconUploading,
     commit(identity: string, id = "", url = "") {
       setDraft(current => ({ ...current, iconUrl: identity }));
       setPreview({ identity, id, url });
@@ -71,7 +72,7 @@ export function useProjectImages<T extends ProjectImages>({
       const result = await processOSSUploadBatch<File, OSSFileRecord>(tasks, {
         signal: request.signal,
         upload: (file) => uploadUserFileToOSS(file, token, gallerySource, undefined, request.signal),
-        shouldProcess: retryKey ? (task) => task.key === retryKey : undefined,
+        shouldProcess: (task) => retryKey ? task.key === retryKey : task.stage === "pending",
         onChange: setGalleryUploadTasks,
         onUploaded: (task, record) =>
           setDraft((current) => {
@@ -94,14 +95,15 @@ export function useProjectImages<T extends ProjectImages>({
   }
 
   function uploadGallery(files: File[]) {
-    return processGallery(
-      createOSSUploadBatchTasks<File, OSSFileRecord>(files, {
-        capacity: Math.max(0, 32 - gallerySize),
+    const failed = galleryUploadTasks.filter(task => task.stage === "failed");
+    return processGallery([...failed,
+      ...createOSSUploadBatchTasks<File, OSSFileRecord>(files, {
+        capacity: Math.max(0, 32 - gallerySize - failed.length),
         capacityError: t("uploadBatch.capacityReached"),
-        identity: (file, index) => `${file.name}:${file.size}:${file.lastModified}:${index}`,
+        identity: () => crypto.randomUUID(),
         validate: (file) => (file.type.startsWith("image/") ? "" : t("uploadBatch.imageOnly")),
       }),
-    );
+    ]);
   }
 
   return {
@@ -110,10 +112,11 @@ export function useProjectImages<T extends ProjectImages>({
     restoreIcon,
     iconField,
     setIconPreviewUrl,
-    iconUploading,
+    iconUploading: iconUploading || iconStaged,
     uploadGallery,
     galleryUploading,
     galleryUploadTasks,
+    removeGalleryUpload: (key: string) => setGalleryUploadTasks(current => current.filter(task => task.key !== key)),
     retryGalleryUpload: (key: string) => processGallery(galleryUploadTasks, key),
   };
 }

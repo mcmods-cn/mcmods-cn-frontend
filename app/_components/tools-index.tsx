@@ -6,21 +6,21 @@ import { useSiteMarkdownConfig } from "../_lib/site-markdown-config";
 import { IconFont } from "./iconfont";
 
 const tools = [
-  { key: "plantuml", href: "/tools/plantuml", accent: "bg-violet-700" },
+  { key: "plantuml", href: "/tools/plantuml", symbol: "◇" },
   {
     key: "logs",
     href: "/tools/logs",
-    accent: "bg-sky-600",
+    symbol: "≡",
   },
   {
     key: "playground",
     href: "/tools/playground",
-    accent: "bg-emerald-500",
+    symbol: "¶",
   },
   {
     key: "permissions",
     href: "/permissions/compare",
-    accent: "bg-amber-600",
+    symbol: "⌘",
   },
 ];
 
@@ -33,7 +33,7 @@ export function ToolsIndex() {
       <section className="mx-auto max-w-7xl px-4 py-8">
         <div className="mb-6">
           <p className="text-sm font-semibold text-[var(--accent)]">{t("tools.index.kicker")}</p>
-          <h1 className="text-3xl font-bold">{t("tools.index.title")}</h1>
+          <h1>{t("tools.index.title")}</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("tools.index.description")}</p>
         </div>
 
@@ -44,8 +44,8 @@ export function ToolsIndex() {
               className="surface focus-ring group flex min-h-44 flex-col justify-between rounded-lg p-5 interactive-card hover:border-[var(--accent)]"
               href={tool.href}
             >
-              <span className={`grid h-12 w-12 place-items-center rounded-lg ${tool.accent} font-bold text-white`}>
-                <IconFont className="text-2xl" name={tool.key} fallback={t(`tools.cards.${tool.key}.short`)} />
+              <span aria-hidden="true" className="grid size-12 place-items-center overflow-hidden rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+                <IconFont className="text-2xl" name={tool.key} fallback={tool.symbol} />
               </span>
               <span>
                 <span className="block text-xl font-bold group-hover:text-[var(--accent)]">

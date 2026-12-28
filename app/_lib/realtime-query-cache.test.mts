@@ -191,3 +191,18 @@ test("logout forgets only the departed user's lists, including invalidated in-fl
   assert.equal(await coord.readQuery(other, async () => 11, { maxAgeMs: 10_000 }), 10);
   assert.equal(await coord.readQuery(key, async () => 12), 12);
 });
+
+test("F05 repeated empty sync.required hints refresh the viewer’s complete inbox once and never another session", () => {
+  const scheduler = controlledScheduler();
+  const coordinator = createRealtimeQueryCoordinator({ schedule: scheduler.schedule });
+  const reads: string[] = [];
+  const keys = (owner: string) => [
+    realtimeQueryKeys.unreadSummary(owner), realtimeQueryKeys.conversations(owner),
+    realtimeQueryKeys.notifications(owner, "system"), realtimeQueryKeys.notifications(owner, "review"),
+    realtimeQueryKeys.messages(owner, "current"),
+  ];
+  for (const key of [...keys("alice"), ...keys("alice2")]) coordinator.subscribe(key, () => reads.push(key));
+  for (let i = 0; i < 5; i++) coordinator.routeRealtimeEvent("alice", { type: "sync.required", data: {} });
+  scheduler.flush();
+  assert.deepEqual(reads.sort(), keys("alice").sort());
+});

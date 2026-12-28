@@ -1,5 +1,9 @@
 "use client";
 
+import { readFailure, type ReadFailure } from "../_lib/api-error.mts";
+import { ReadError } from "./read-failure";
+import { updateLocation } from "../_lib/page-location.mts";
+import { useSearchParams } from "next/navigation";
 import { PasswordInput } from "./ui/password-input";
 
 import dynamic from "next/dynamic";
@@ -87,10 +91,11 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   const [newProfileName, setNewProfileName] = useState("");
   const [visibility, setVisibility] = useState<SkinVisibility>("private");
   const [changes, setChanges] = useState<Record<string, Changes>>({});
-  const [panel, setPanel] = useState("profiles");
+  const search = useSearchParams();
+  const panel = ["wardrobe", "launcher"].find(v => v === search.get("playerTab")) ?? "profiles";
+  const setPanel = (id: string) => updateLocation({ playerTab: id });
   const tabs = useRef<HTMLElement>(null);
   useSlidingIndicator(tabs, panel, 3);
-  const [sessionError, setSessionError] = useState("");
   const selected = profiles.find(profile => profile.publicId === selectedId) ?? null;
   const saved = profileFields(selected);
   const edits = changes[selectedId] ?? { base: {}, patch: {} };
@@ -117,7 +122,11 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   const [launcherPassword, setLauncherPassword] = useState("");
   const passwordId = useId();
   const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(true);
+  type Part = "service" | "profiles" | "wardrobe" | "sessions";
+  const [errors, setErrors] = useState<Partial<Record<Part, ReadFailure>>>({});
+  const [pendingReads, setPendingReads] = useState<Partial<Record<Part, boolean>>>({});
+  const loading = !!pendingReads.profiles;
+  const requests = useRef(new Map<Part, AbortController>());
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [copied, setCopied] = useState("");
@@ -129,45 +138,57 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   const validPassword = passwordBytes >= 12 && passwordBytes <= 256;
   const canCreate = canAdd && readable.profiles && readable.service && (!service?.profileLimit || profiles.length < service.profileLimit) && playerProfileNamePattern.test(newProfileName.trim());
   const inFlight = useRef(false);
-  const refreshing = useRef(false);
-
-  const load = useCallback(async () => {
-    if (inFlight.current || refreshing.current) return;
-    refreshing.current = true;
-    setLoading(true);
-    const results = await Promise.allSettled([
-      loadSkinService(token),
-      loadMyPlayerProfiles(token),
-      loadWardrobe(token, { limit: 12 }),
-      loadLauncherSessions(token),
+  const load = useCallback((only?: Part) => {
+    const read = async <T,>(part: Part, fetch: (signal: AbortSignal) => Promise<T>, commit: (value: T) => void) => {
+      if (only && only !== part) return;
+      requests.current.get(part)?.abort();
+      const controller = new AbortController();
+      requests.current.set(part, controller);
+      const current = () => alive.current && requests.current.get(part) === controller && !controller.signal.aborted;
+      setPendingReads(old => ({ ...old, [part]: true }));
+      setErrors(old => ({ ...old, [part]: undefined }));
+      try {
+        const value = await fetch(AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]));
+        if (!current()) return;
+        commit(value);
+        setReadable(old => ({ ...old, [part]: true }));
+      } catch (reason) {
+        if (!current()) return;
+        setReadable(old => ({ ...old, [part]: false }));
+        setErrors(old => ({ ...old, [part]: readFailure(reason) }));
+      } finally {
+        if (current()) {
+          requests.current.delete(part);
+          setPendingReads(old => ({ ...old, [part]: false }));
+        }
+      }
+    };
+    return Promise.all([
+      read("service", signal => loadSkinService(token, signal), setService),
+      read("profiles", signal => loadMyPlayerProfiles(token, signal), values => {
+        setProfiles(values);
+        setChanges(current => reconcileEdits(current, values));
+        setSelectedId(current => values.some(item => item.publicId === current) ? current : values[0]?.publicId || "");
+      }),
+      read("wardrobe", signal => loadWardrobe(token, { limit: 12 }, signal), page => {
+        setWardrobe(page.items);
+        setWardrobeTotal(page.total);
+        setWardrobeHasMore(page.hasMore);
+        setWardrobeNextCursor(page.nextCursor);
+      }),
+      read("sessions", signal => loadLauncherSessions(token, signal), setSessions),
     ]);
-    if (!alive.current) { refreshing.current = false; return; }
-    const [serviceResult, profileResult, wardrobeResult, sessionResult] = results;
-    setReadable({ service: serviceResult.status === "fulfilled", profiles: profileResult.status === "fulfilled", wardrobe: wardrobeResult.status === "fulfilled", sessions: sessionResult.status === "fulfilled" });
-    if (serviceResult.status === "fulfilled") setService(serviceResult.value);
-    if (profileResult.status === "fulfilled") {
-      setProfiles(profileResult.value);
-      setChanges(current => reconcileEdits(current, profileResult.value));
-      setSelectedId((current) => profileResult.value.some((item) => item.publicId === current) ? current : profileResult.value[0]?.publicId || "");
-    }
-    if (wardrobeResult.status === "fulfilled") {
-      setWardrobe(wardrobeResult.value.items);
-      setWardrobeTotal(wardrobeResult.value.total);
-      setWardrobeHasMore(wardrobeResult.value.hasMore);
-      setWardrobeNextCursor(wardrobeResult.value.nextCursor);
-    }
-    if (sessionResult.status === "fulfilled") { setSessions(sessionResult.value); setSessionError(""); }
-    const failure = results.find((result) => result.status === "rejected");
-    if (failure?.status === "rejected") setMessage(errorMessage(failure.reason, t("skins.profileLoadFailed")));
-    else setMessage("");
-    refreshing.current = false;
-    setLoading(false);
-  }, [t, token]);
+  }, [token]);
 
-  const initialLoad = useEffectEvent(() => { void load(); });
+  const initialLoad = useEffectEvent(() => { if (!inFlight.current) setBusy(""); void load(); });
   useEffect(() => {
+    const active = requests.current;
     const timer = window.setTimeout(initialLoad, 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      active.forEach(controller => controller.abort());
+      active.clear();
+    };
   }, [token]);
 
   const skins = wardrobeTextureOptions(wardrobe, selected?.skin, "skin");
@@ -179,25 +200,20 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
 
   async function refreshSessions() {
     setSessions([]);
-    setSessionError("");
     setReadable(current => ({ ...current, sessions: false }));
-    try {
-      const next = await loadLauncherSessions(token);
-      if (!alive.current) return;
-      setSessions(next);
-      setReadable(current => ({ ...current, sessions: true }));
-    } catch (error) {
-      if (alive.current) setSessionError(errorMessage(error, t("skins.profileLoadFailed")));
-    }
+    await load("sessions");
   }
 
   async function loadMoreWardrobe() {
-    if (!wardrobeHasMore || !wardrobeNextCursor || busy || inFlight.current || refreshing.current) return;
+    if (pendingReads.wardrobe || !wardrobeHasMore || !wardrobeNextCursor || busy || inFlight.current) return;
     inFlight.current = true;
     setBusy("wardrobe:more");
     try {
-      const page = await loadWardrobe(token, { limit: 12, cursor: wardrobeNextCursor });
-      if (!alive.current) return;
+      const controller = new AbortController();
+      requests.current.get("wardrobe")?.abort();
+      requests.current.set("wardrobe", controller);
+      const page = await loadWardrobe(token, { limit: 12, cursor: wardrobeNextCursor }, AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]));
+      if (!alive.current || controller.signal.aborted) return;
       setWardrobe((items) => {
         const byID = new Map(items.map((item) => [item.publicId, item]));
         for (const item of page.items) byID.set(item.publicId, item);
@@ -216,7 +232,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   }
 
   async function createProfile() {
-    if (busy || inFlight.current || refreshing.current || !canCreate) return;
+    if (busy || inFlight.current || !canCreate) return;
     inFlight.current = true;
     setBusy("create");
     try {
@@ -236,7 +252,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   }
 
   async function saveProfile() {
-    if (!canWrite || busy || inFlight.current || refreshing.current || !selected || !dirtyInfo || conflicts.length || !validBio || !playerProfileNamePattern.test(draft.name.trim())) return;
+    if (!canWrite || busy || inFlight.current || !selected || !dirtyInfo || conflicts.length || !validBio || !playerProfileNamePattern.test(draft.name.trim())) return;
     inFlight.current = true;
     setBusy("profile");
     try {
@@ -262,7 +278,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   }
 
   async function saveTextures() {
-    if (!canWrite || !selected || !dirtyTextures || missingTexture || conflicts.length || busy || inFlight.current || refreshing.current) return;
+    if (!canWrite || !selected || !dirtyTextures || missingTexture || conflicts.length || busy || inFlight.current) return;
     inFlight.current = true;
     setBusy("textures");
     try {
@@ -284,7 +300,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   }
 
   async function removeProfile() {
-    if (!canWrite || busy || inFlight.current || refreshing.current || !selected || !window.confirm(t("skins.deleteProfileConfirm", { name: selected.name }))) return;
+    if (!canWrite || busy || inFlight.current || !selected || !window.confirm(t("skins.deleteProfileConfirm", { name: selected.name }))) return;
     inFlight.current = true;
     setBusy("delete-profile");
     try {
@@ -308,7 +324,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   }
 
   async function removeWardrobeItem(texture: SkinTexture) {
-    if (busy || inFlight.current || refreshing.current || !window.confirm(t("skins.removeWardrobeConfirm", { name: texture.name }))) return;
+    if (busy || inFlight.current || !window.confirm(t("skins.removeWardrobeConfirm", { name: texture.name }))) return;
     inFlight.current = true;
     setBusy(`wardrobe:${texture.publicId}`);
     try {
@@ -333,7 +349,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   }
 
   async function updateCredential() {
-    if (!canSetCredential || busy || inFlight.current || refreshing.current) return;
+    if (!canSetCredential || busy || inFlight.current) return;
     if (service?.enabled !== true) {
       setMessage(t("skins.launcherServiceUnavailable"));
       return;
@@ -370,7 +386,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   }
 
   async function revokeCredential() {
-    if (busy || inFlight.current || refreshing.current || !window.confirm(t("skins.revokeCredentialConfirm"))) return;
+    if (busy || inFlight.current || !window.confirm(t("skins.revokeCredentialConfirm"))) return;
     inFlight.current = true;
     setBusy("revoke-credential");
     try {
@@ -392,7 +408,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   }
 
   async function revokeSession(session: LauncherSession) {
-    if (busy || inFlight.current || refreshing.current) return;
+    if (busy || inFlight.current) return;
     inFlight.current = true;
     setBusy(`session:${session.id}`);
     try {
@@ -409,15 +425,7 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   }
 
   async function reloadProfiles() {
-    try {
-      const fresh = await loadMyPlayerProfiles(token);
-      if (alive.current) {
-        setProfiles(fresh);
-        setChanges(current => reconcileEdits(current, fresh));
-      }
-    } catch (error) {
-      if (alive.current) setMessage(errorMessage(error, t("skins.profileLoadFailed")));
-    }
+    await load("profiles");
   }
 
   function replaceProfile(updated: PlayerProfile) {
@@ -440,11 +448,16 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
   const authlibValue = `authlib-injector:yggdrasil-server:${encodeURIComponent(apiRoot)}`;
 
   return (
-    <fieldset className="grid min-w-0 gap-4" disabled={loading || Boolean(busy)}>
+    <fieldset className="grid min-w-0 gap-4" disabled={Boolean(busy)}>
       <nav className="project-tabs flex flex-wrap gap-2" ref={tabs} aria-label={t("skins.playerProfiles")}>
         {Object.entries({ profiles: "skins.playerProfiles", wardrobe: "skins.wardrobe", launcher: "skins.launcherLogin" }).map(([id, label]) =>
           <button key={id} type="button" className="button-secondary focus-ring" aria-pressed={panel === id} onClick={() => setPanel(id)}>{t(label)}</button>)}
       </nav>
+      {(["service", "profiles", "wardrobe", "sessions"] as const).map(part => {
+        const label = t(part === "profiles" ? "skins.playerProfiles" : part === "wardrobe" ? "skins.wardrobe" : "skins.launcherLogin");
+        if (errors[part]) return <div key={part}><strong>{label}</strong><ReadError error={errors[part]} retry={() => void load(part)} /></div>;
+        return pendingReads[part] ? <span key={part} className="sr-only" role="status">{label} · {t("common.loading")}</span> : null;
+      })}
       {message && <p role="status" className="text-sm">{message}</p>}
       {panel === "profiles" && <div className="surface min-w-0 rounded-lg p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -546,7 +559,6 @@ export function UserPlayerProfilesPanel({ user, token }: { user: AuthUser; token
           </div>
           <div>
             <h3 className="font-black">{t("skins.launcherSessions")}</h3>
-            {sessionError && <p role="alert">{sessionError} <button type="button" onClick={() => void refreshSessions()}>{t("common.retry")}</button></p>}
             <div className="mt-3 grid gap-2">{sessions.map((session) => <div className="rounded-lg border border-[var(--line)] p-3" key={String(session.id)}><div className="flex items-start justify-between gap-3"><span className="min-w-0"><strong className="block truncate">{session.deviceName || session.userAgent || t("skins.unknownDevice")}</strong><span className="mt-1 block text-xs text-[var(--muted)]">{t("skins.lastSeen")}: {formatTime(session.lastSeenAt || session.updatedAt || session.createdAt, locale)}{session.ip ? ` · ${session.ip}` : ""}</span></span><button className="text-xs font-bold text-[var(--red)]" disabled={busy === `session:${session.id}`} type="button" onClick={() => void revokeSession(session)}>{t("skins.revokeSession")}</button></div></div>)}{readable.sessions && sessions.length === 0 ? <p className="rounded-lg border border-dashed border-[var(--line)] p-8 text-center text-sm text-[var(--muted)]">{t("skins.noSessions")}</p> : null}</div>
           </div>
         </div>

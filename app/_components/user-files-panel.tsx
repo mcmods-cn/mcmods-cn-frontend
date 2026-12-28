@@ -1,5 +1,6 @@
 "use client";
 
+import { TicketAction } from "./ticket-action";
 import { useCallback, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -38,16 +39,6 @@ export function UserFilesPanel({ token }: { token: string }) {
   }, [token]), t("user.readFilesFailed"));
   const quota = useSectionData(useCallback((signal: AbortSignal) => apiRequest<FileQuota>("/api/v1/users/me/files/quota", { signal }, token), [token]));
   const files = pages.committed?.items.filter(file => !deleted.has(file.id)) ?? [];
-
-  async function downloadFile(file: OSSFileRecord) {
-    if (!token) return;
-    try {
-      const result = await apiRequest<{ url: string }>("/api/v1/users/me/files/presign", { method: "POST", body: JSON.stringify({ objectKey: file.objectKey }) }, token);
-      window.open(result.url, "_blank", "noopener,noreferrer");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("user.downloadFailed"));
-    }
-  }
 
   async function deleteFile(file: OSSFileRecord) {
     if (!token || file.locked) return;
@@ -95,7 +86,8 @@ export function UserFilesPanel({ token }: { token: string }) {
       </div>
       <time>{file.createdAt && new Date(file.createdAt).toLocaleString(locale)}</time>
       <div className="flex flex-wrap gap-2">
-        <button className="button-secondary focus-ring" disabled={!file.canDownload} type="button" onClick={() => void downloadFile(file)}>{t("user.download")}</button>
+        <TicketAction token={token} disabled={!file.canDownload} objectKey={file.objectKey}
+          path="/api/v1/users/me/files/presign">{t("user.download")}</TicketAction>
         <button className="button-secondary focus-ring text-[var(--red)]" disabled={deleting || file.locked} type="button" onClick={() => void deleteFile(file)}>{t("common.delete")}</button>
       </div>
     </article>)}

@@ -1,5 +1,6 @@
 "use client";
 
+import { TicketAction } from "./ticket-action";
 import { IconButton } from "./ui/icon-button";
 import { resolveReport } from "../_lib/verified-intent";
 
@@ -44,6 +45,8 @@ type ReportDetail = ReportRow & {
   evidence: Array<Record<string, unknown>>;
   reviews: Array<Record<string, unknown>>;
   actions: Array<Record<string, unknown>>;
+  relatedNextCursor?: string;
+  relatedHasMore?: boolean;
   relatedReports: Array<Record<string, unknown>>;
 };
 
@@ -159,16 +162,16 @@ export function UnifiedReportAdminPanel({ token, canBan, canDeleteTarget, canVie
     setDetailError("");
   }
 
-  async function select(id: string, historyCursor = "") {
+  async function select(id: string, historyCursor = "", relatedCursor = "") {
     selectedReportId.current = id;
     detailLoadController.current?.abort();
     const controller = new AbortController();
     const requestGeneration = ++detailLoadGeneration.current;
     detailLoadController.current = controller;
-    if (!historyCursor) setDetail(undefined);
+    if (!historyCursor && !relatedCursor) setDetail(undefined);
     setDetailError("");
     try {
-      const query = historyCursor ? "?historyCursor=" + encodeURIComponent(historyCursor) : "";
+      const query = relatedCursor ? "?relatedCursor=" + encodeURIComponent(relatedCursor) : historyCursor ? "?historyCursor=" + encodeURIComponent(historyCursor) : "";
       const value = await apiRequest<ReportDetail>("/api/v1/admin/reports/" + encodeURIComponent(id) + query,
         { signal: controller.signal, cache: "no-store" }, token);
       if (!isCurrentReportDetailResponse({
@@ -176,10 +179,17 @@ export function UnifiedReportAdminPanel({ token, canBan, canDeleteTarget, canVie
         desiredReportId: selectedReportId.current, requestGeneration, requestedReportId: id, responseReportId: value.id,
       })) return;
       if (!Number.isSafeInteger(value.lockVersion) || value.lockVersion < 1) throw new Error("Invalid report version");
-      setDetail(current => historyCursor && current?.id === id && current.lockVersion === value.lockVersion
-        ? { ...value, history: [...current.history, ...value.history] } : value);
+      if (historyCursor || relatedCursor) {
+        if (value.lockVersion !== detail?.lockVersion) return void select(id);
+        setDetail(current => {
+          if (!current || current.id !== id || current.lockVersion !== value.lockVersion) return current;
+          return relatedCursor ? { ...current, relatedNextCursor: value.relatedNextCursor, relatedHasMore: value.relatedHasMore,
+            relatedReports: [...(current.relatedReports ?? []), ...(value.relatedReports ?? [])] }
+            : { ...current, historyNextCursor: value.historyNextCursor, history: [...(current.history ?? []), ...(value.history ?? [])] };
+        });
+      } else setDetail(value);
       if (titleOf(value)) setTitles(current => ({ ...current, [id]: titleOf(value) }));
-      if (!historyCursor) requestAnimationFrame(() => { if (!controller.signal.aborted) heading.current?.focus(); });
+      if (!historyCursor && !relatedCursor) requestAnimationFrame(() => { if (!controller.signal.aborted) heading.current?.focus(); });
     } catch (error) {
       if (!controller.signal.aborted && requestGeneration === detailLoadGeneration.current && selectedReportId.current === id) {
         setDetailError(errorMessage(error));
@@ -260,18 +270,6 @@ export function UnifiedReportAdminPanel({ token, canBan, canDeleteTarget, canVie
     void act("resolve");
   }
 
-  async function openEvidence(id: unknown) {
-    try {
-      const value = await apiRequest<{ url: string }>(
-        `/api/v1/reports/evidence/${String(id)}/access`,
-        { method: "POST", body: "{}" },
-        token,
-      );
-      window.open(value.url, "_blank", "noopener,noreferrer");
-    } catch (error) {
-      setMessage(errorMessage(error));
-    }
-  }
   function historyRows(rows: Record<string, unknown>[]) {
     return <ol className="grid gap-2">{rows.map((row, index) => {
       const line = [row.kind, row.action, row.action_type, row.conclusion && label("admin.governance", String(row.conclusion)),
@@ -328,8 +326,8 @@ export function UnifiedReportAdminPanel({ token, canBan, canDeleteTarget, canVie
     {detail.status === "in_review" && !detail.claimedByCurrentUser && detail.canTakeover &&
       <button type="button" className="button-primary focus-ring" onClick={() => void act("takeover")}>{t("admin.governance.takeover")}</button>}
     <p className="whitespace-pre-wrap">{detail.detail}</p>
-    {detail.evidence?.map(item => <button key={String(item.public_id)} disabled={item.status === "deleted"} className="button-secondary focus-ring"
-      type="button" onClick={() => void openEvidence(item.public_id)}>{String(item.original_name)} · {String(item.scan_status)}</button>)}
+    {detail.evidence?.map(item => <TicketAction key={String(item.public_id)} disabled={item.status === "deleted"} token={token} evidence
+          path={`/api/v1/reports/evidence/${encodeURIComponent(String(item.public_id))}/access`}>{String(item.original_name)} · {String(item.scan_status)}</TicketAction>)}
     {detail.snapshot ? <details><summary className="cursor-pointer py-2">{t("admin.governance.reportSnapshot")}</summary>
       <pre className="max-h-72 overflow-auto whitespace-pre-wrap">{JSON.stringify(detail.snapshot, null, 2)}</pre>
     </details> : <p>{t("admin.governance.snapshotRestricted")}</p>}
@@ -341,6 +339,8 @@ export function UnifiedReportAdminPanel({ token, canBan, canDeleteTarget, canVie
     {historyRows(detail.actions ?? [])}
     <h4 className="font-bold">{t("admin.flow.related")}</h4>
     {historyRows(detail.relatedReports ?? [])}
+        {detail.relatedHasMore && detail.relatedNextCursor && <button type="button" className="button-secondary"
+          onClick={() => void select(report, "", detail.relatedNextCursor)}>{t("admin.automation.loadMore")} · {t("admin.flow.related")}</button>}
     {detail.status === "in_review" && detail.claimedByCurrentUser && <form className="grid min-w-0 gap-3" onSubmit={resolve}>
       <select className="field" name="conclusion" aria-label={t("admin.governance.resolve")} value={draft.conclusion}
         onChange={event => {

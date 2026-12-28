@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { keepFocusInDialog, usePickerDialog } from "./picker-dialog-focus";
+import { PickerDialog } from "./picker-dialog";
 import {
   findMinecraftLanguage,
   minecraftLanguageLabel,
@@ -125,7 +125,6 @@ function OpenMinecraftLanguagePickerDialog({
   onConfirm,
 }: Omit<Parameters<typeof MinecraftLanguagePickerDialog>[0], "open">) {
   const { t } = useI18n();
-  const dialogRef = usePickerDialog(true);
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => { searchRef.current?.focus(); }, []);
   const [search, setSearch] = useState("");
@@ -153,12 +152,9 @@ function OpenMinecraftLanguagePickerDialog({
     });
   }
 
-  return <dialog ref={dialogRef} aria-label={title ?? t("minecraftLanguagePicker.title")}
-    className="fixed inset-0 z-[100] m-0 grid h-dvh max-h-none w-screen max-w-none place-items-center overflow-hidden border-0 bg-black/55 p-3 text-[var(--foreground)] sm:p-6"
-    onCancel={(event) => { event.preventDefault(); onClose(); }} onKeyDown={keepFocusInDialog} onMouseDown={onClose}>
-    <section
+  return <PickerDialog aria-label={title ?? t("minecraftLanguagePicker.title")} className="p-3 sm:p-6 backdrop:bg-black/55" onDismiss={onClose}>
+      <section
       className="surface flex h-[min(780px,92dvh)] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-[var(--line)] shadow-2xl"
-      onMouseDown={(event) => event.stopPropagation()}
     >
       <header className="border-b border-[var(--line)] p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
@@ -204,7 +200,7 @@ function OpenMinecraftLanguagePickerDialog({
               type="button"
               onClick={() => toggle(language.code)}
             >
-              <span aria-hidden="true" className={`grid h-5 w-5 shrink-0 place-items-center border text-xs font-black ${multiple ? "rounded" : "rounded-full"} ${active ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--line)]"}`}>{active ? "✓" : ""}</span>
+              <span aria-hidden="true" className={`grid h-5 w-5 shrink-0 place-items-center border text-xs font-black ${multiple ? "rounded" : "rounded-full"} ${active ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--control-line)]"}`}>{active ? "✓" : ""}</span>
               <span className="min-w-0 font-bold">{language.label}</span>
             </button>;
           })}
@@ -226,7 +222,7 @@ function OpenMinecraftLanguagePickerDialog({
         <button className="button-primary focus-ring" disabled={!allowEmpty && selected.length === 0} type="button" onClick={() => onConfirm(selected)}>{t("common.confirm")}</button>
       </footer>
     </section>
-  </dialog>;
+  </PickerDialog>;
 }
 
 function SelectedLanguages({ values, onRemove }: { values: readonly string[]; onRemove?: (code: string) => void }) {

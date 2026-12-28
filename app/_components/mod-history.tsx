@@ -1,5 +1,7 @@
 "use client";
 
+import { readFailure, type ReadFailure } from "../_lib/api-error.mts";
+import { ReadError } from "./read-failure";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "../_lib/api";
@@ -178,27 +180,22 @@ function ModRevisionCompareSession({ siteId, before, after }: { siteId: string; 
   const { ready, token } = useAuthSnapshot();
   const [changedOnly, setChangedOnly] = useState(true);
   const [comparison, setComparison] = useState<BackendModRevisionComparison | null>(null);
-  const [message, setMessage] = useState("");
+  const [failure, setFailure] = useState<ReadFailure>();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!ready) return;
-    let cancelled = false;
-    apiRequest<BackendModRevisionComparison>(
-      `/api/v1/mods/${encodeURIComponent(siteId)}/revisions/compare?before=${encodeURIComponent(before)}&after=${encodeURIComponent(after)}`,
-      {},
-      token,
-    )
-      .then((result) => {
-        if (!cancelled) setComparison(result);
-      })
-      .catch((error) => {
-        if (!cancelled) setMessage(error instanceof Error ? error.message : t("mods.history.compareFailed"));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [after, before, ready, siteId, t, token]);
-  if (!comparison)
-    return <main className="grid min-h-[60vh] place-items-center px-4">{message || t("common.loading")}</main>;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ before, after });
+    apiRequest<BackendModRevisionComparison>("/api/v1/mods/" + encodeURIComponent(siteId) + "/revisions/compare?" + query, { signal: controller.signal }, token)
+      .then(result => { if (!controller.signal.aborted) setComparison(result); })
+      .catch(error => { if (!controller.signal.aborted) setFailure(readFailure(error)); });
+    return () => controller.abort();
+  }, [after, before, ready, siteId, attempt, token]);
+  if (!comparison) return <main className="mx-auto min-h-[60vh] max-w-5xl space-y-4 px-4 py-8">
+    <h1>{t("mods.history.compareTitle", { before, after })}</h1>
+    <Link className="target-link" href={"/mods/" + encodeURIComponent(siteId) + "/history"}>{t("common.back")}</Link>
+    {failure ? <ReadError error={failure} retry={() => { setFailure(undefined); setAttempt(n => n + 1); }} /> : <p role="status">{t("common.loading")}</p>}
+  </main>;
   const fields = [
     ...new Set([...Object.keys(comparison.before.snapshot), ...Object.keys(comparison.after.snapshot)]),
   ] as (keyof CreateModPayload)[];

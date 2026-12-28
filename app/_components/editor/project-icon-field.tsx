@@ -23,13 +23,14 @@ type Props = {
   external: boolean;
   busy: boolean;
   setBusy: (value: boolean) => void;
+  setStaged: (value: boolean) => void;
   commit: (identity: string, id?: string, url?: string) => void;
   issue?: ProjectIssue;
   blocked: boolean;
   onClear: () => void;
 };
 
-export function ProjectIconField({ token, source, identity, fileId, url, external, busy, setBusy, commit,
+export function ProjectIconField({ token, source, identity, fileId, url, external, busy, setBusy, setStaged, commit,
   issue, blocked, onClear }: Props) {
   const { t } = useI18n();
   const id = useId();
@@ -65,6 +66,7 @@ export function ProjectIconField({ token, source, identity, fileId, url, externa
     discardReceipt.current?.();
     discardReceipt.current = undefined;
     setBusy(false);
+    setStaged(false);
     setPending(undefined);
     setUploadDisabled(false);
     setError("");
@@ -88,6 +90,7 @@ export function ProjectIconField({ token, source, identity, fileId, url, externa
       if (!record.id || !record.storageUrl) throw new Error("Missing upload reference");
       commit(record.storageUrl, record.id, record.accessUrl);
       discardReceipt.current = undefined;
+      setStaged(false);
       setPending(undefined);
       setUploadDisabled(false);
       onClear();
@@ -113,6 +116,7 @@ export function ProjectIconField({ token, source, identity, fileId, url, externa
     discard();
     setCropFile(undefined);
     const item = { file, source, preview: output.previewUrl };
+    setStaged(true);
     setPending(item);
     void upload(item);
   }
@@ -137,7 +141,8 @@ export function ProjectIconField({ token, source, identity, fileId, url, externa
     </div>
     <div className="grid min-w-0 gap-2">
       <h3 id={id}>{t("mods.submission.fields.icon")}</h3>
-      {!notice && <p className="text-sm text-[var(--muted)]" id={id + "-hint"}>
+      {pending && <p role="status" className="text-sm text-[var(--warning)]">{t("editorFlow.replacement")}</p>}
+      {!pending && !notice && <p className="text-sm text-[var(--muted)]" id={id + "-hint"}>
         {fileId && !pending ? t("editorFlow.iconUploaded") : external && identity ? t("editorFlow.iconExternal")
           : external ? t("editorFlow.iconRemoved") : t("mods.submission.hints.icon")}
       </p>}

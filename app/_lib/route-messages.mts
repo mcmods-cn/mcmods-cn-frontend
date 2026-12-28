@@ -17,22 +17,23 @@ export const messageBundles = {
     "home browse.searchHint browse.loginToSubmit largeProjects.create.mod communityPosts.categories.tutorial mods.card.updated mods.card.siteDownloads mods.card.favorites servers.online servers.offline servers.tags servers.players servers.modded servers.noSummary interaction.copyAddress interaction.copied",
     ...pluginLoaders.map(loader => "largeProjects.options." + loader),
   ].join(" "),
-  login: "login oauth apiErrors antiAbuse.challengeDescription contentLanguage.selectPrimary minecraftLanguagePicker timezonePicker",
+  login: "login oauth social.required apiErrors antiAbuse.challengeDescription contentLanguage.selectPrimary minecraftLanguagePicker timezonePicker",
   logs: "logShare apiErrors uploadBatch interaction.continueSearch interaction.matches interaction.deleted interaction.copied",
-  tools: "tools apiErrors social.undo interaction.proxy interaction.longDiagram",
+  tools: "tools apiErrors social.undo interaction.proxy interaction.longDiagram interaction.diagramError",
+  playground: [shared, recipeLabels, resourcePicker, pickers, "tools markdown preview stickers uploadBatch contentTranslation reviewLock blueprints globalCatalog mods.card.details mods.detail catalogEditor.resourceCreate"].join(" "),
   messages: shared + " messages user mods projectSubmission minecraftVersionPicker.title",
   accounts: [shared, pickers, "oauth oauthBind user commentWatches favorites login skins drafts projectFollows reports mods resourceEditor catalogEditor admin.saving admin.community"].join(" "),
   browse: [shared, catalog, pickers, recipeLabels, resourcePicker, "favorites"].join(" "),
   affairs: [shared, reading, recipeLabels, "siteAffairs communityPosts mods.card.details mods.comments mods.detail mods.pagination globalCatalog blueprints"].join(" "),
-  recipes: [shared, reading, recipeLabels, pickers, "globalCatalog catalogSort mods.card.details mods.comments mods.pagination mods.detail communityPosts blueprints modContent"].join(" "),
+  recipes: [shared, "markdown preview commentFeedback reports stickers user.showcaseTypes tools.playground.detailsTitle tools.playground.copyCode tools.playground.codeCopied tools.playground.tableOfContents tools.playground.stickerUnavailable contentTranslation uploadBatch reviewLock", recipeLabels, pickers, "globalCatalog catalogSort mods.card.details mods.comments mods.pagination mods.detail communityPosts blueprints modContent"].join(" "),
   article: [shared, reading, recipeLabels, resourcePicker, pickers, "communityPosts creators globalCatalog catalogSort largeProjects.types servers.title mods.card.details mods.applications mods.submission.relationshipPicker mods.submission.actions mods.comments mods.pagination mods.detail blueprints modContent changelog"].join(" "),
-  detail: [shared, catalog, reading, pickers, recipeLabels, resourcePicker, "modContent drafts resourceEditor projectAutomation changelog importReceipt modImportHistory admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody"].join(" "),
+  detail: [shared, catalog, reading, pickers, recipeLabels, resourcePicker, "modContent drafts user.downloadFailed resourceEditor projectAutomation changelog importReceipt modImportHistory admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody"].join(" "),
   editor: [shared, catalog, pickers, editing, "markdown stickers tools preview reviewLock uploadBatch contentTranslation contentHistory user"].join(" "),
-  admin: [shared, pickers, "admin adminUI oauth.providers siteAffairs permissions commentModeration creators servers mods catalogSort user.pending login.password",
+  admin: [shared, pickers, "admin adminUI drafts.revisionConflict user.downloadFailed oauth.providers siteAffairs permissions commentModeration creators servers mods catalogSort user.pending login.password",
     "communityPosts.resourceKinds user.showcaseTypes.tag login.showPassword login.hidePassword",
     "resourceEditor catalogEditor globalCatalog contentTranslation uploadBatch projectSubmission.invalidImportQuery",
     "markdown tools stickers blueprints"].join(" "),
-  review: [shared, catalog, pickers, recipeLabels, "admin adminUI siteAffairs permissions commentModeration uploadBatch"].join(" "),
+  review: [shared, catalog, pickers, recipeLabels, "admin adminUI siteAffairs permissions commentModeration uploadBatch user.downloadFailed drafts.revisionConflict"].join(" "),
   short: "blueprints apiErrors",
 } as const;
 
@@ -47,7 +48,7 @@ export function bundleForPath(path: string, editingCatalog = false): MessageBund
   if (root === "messages") return "messages";
   if (root === "site-affairs") return "affairs";
   if (root === "log" || path === "/tools/logs") return "logs";
-  if (root === "tools" && child !== "playground") return "tools";
+  if (root === "tools") return child === "playground" ? "playground" : "tools";
   if (root === "reviews" || root === "permissions" || path === "/comments/moderation") return "review";
   if (/\/(?:new|edit|upload|members)$/.test(path)) return "editor";
   if (root === "recipe-types" || root === "mods-tag") return editingCatalog ? "editor" : "recipes";

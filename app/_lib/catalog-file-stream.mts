@@ -132,9 +132,16 @@ export async function streamCatalogFiles(files: readonly File[], signal: AbortSi
         const data = [...tail, ...(chunk ?? [])];
         let i = 0;
         while (i < tail.length && (data[i] & 0xc0) === 0x80) i++;
+        let lead = i;
         try {
-          for (; i < data.length; i++) probe.decode(Uint8Array.of(data[i]), { stream: true });
-        } catch { /* i is the first invalid byte. */ }
+          for (; i < data.length; i++) {
+            if ((data[i] & 0xc0) !== 0x80) lead = i;
+            probe.decode(Uint8Array.of(data[i]), { stream: true });
+          }
+          probe.decode();
+        } catch {
+          if (i === data.length) i = lead;
+        }
         throw new Error(`${file.name} · byte ${bytes - tail.length + i + 1} · Invalid UTF-8. Convert the file to UTF-8.`);
       }
     };

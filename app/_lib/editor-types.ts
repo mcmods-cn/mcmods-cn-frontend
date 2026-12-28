@@ -78,6 +78,8 @@ export type CatalogResourceRef = {
   unresolved?: boolean;
   rawIdentifier?: string;
   source?: CatalogResourceSource;
+  detailUrl?: string;
+  versionCount?: number;
   versions?: CatalogResourceVersion[];
   bindingCount?: number;
 };

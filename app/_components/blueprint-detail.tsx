@@ -1,12 +1,15 @@
 "use client";
 
+import { TicketAction } from "./ticket-action";
+import { ProgressBar } from "./ui/progress-bar";
+import { pollDelay, scheduleVisible, terminalPollError } from "../_lib/job-polling.mts";
 import { IconButton, IconLink } from "./ui/icon-button";
 import Image from "next/image";
 import { useLibraryReturn } from "./use-library-location";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../_lib/api";
-import { pendingWrite } from "../_lib/write-intent.mts";
+
 import { PickerDialog } from "./picker-dialog";
 import { csvCell } from "../_lib/blueprint-csv.mts";
 import { retainBlueprintAssetIndex, type BlueprintDetailRecord, type BlueprintMaterial } from "../_lib/blueprint-api";
@@ -39,12 +42,19 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
   const [record, setRecord] = useState<BlueprintDetailRecord | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [materialBusy, setMaterialBusy] = useState(false);
+  const materialRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => materialRequest.current?.abort(), [publicId, locale, token]);
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [favoriteOpen, setFavoriteOpen] = useState(false);
   const favorites = useFavoriteStatus("blueprint", [publicId]);
-  const downloading = useRef(new Set<string>());
+
   const loadGeneration = useRef(0);
   const loadController = useRef<AbortController | null>(null);
+  const failures = useRef(0);
+  const retryRequest = useRef<AbortController | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  useEffect(() => () => retryRequest.current?.abort(), []);
   const processing = Boolean(record && ["uploading", "queued", "processing"].includes(record.status));
 
   const load = useCallback(async (polling = false) => {
@@ -64,12 +74,20 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
       if (controller.signal.aborted || generation !== loadGeneration.current) return;
       const localized = fields ? { ...result, title: fields.name || result.title, description: fields.contentMarkdown || result.description } : result;
       setRecord(previous => retainBlueprintAssetIndex(previous, localized));
+      failures.current = 0;
       setNotFound(false);
       setLoadError("");
     } catch (error) {
       if (controller.signal.aborted || generation !== loadGeneration.current) return;
-      if (error instanceof ApiError && error.status === 404) setNotFound(true);
-      else setLoadError(cleanError(error));
+      if (terminalPollError(error)) {
+        setRecord(null);
+        materialRequest.current?.abort();
+        if (error instanceof ApiError && error.status === 404) setNotFound(true);
+        else setLoadError(cleanError(error));
+        return -1;
+      }
+      setLoadError(cleanError(error));
+      return pollDelay(++failures.current, error instanceof ApiError ? error.retryAfter : 0);
     } finally {
       if (loadController.current === controller) loadController.current = null;
     }
@@ -87,37 +105,66 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
     return () => { cancelled = true; cancelLoad(); };
   }, [cancelLoad, load, ready]);
   useEffect(() => {
-    if (!processing) return;
-    const timer = window.setInterval(() => void load(true), 3000);
-    return () => window.clearInterval(timer);
-  }, [load, processing]);
+    if (!processing || notFound) return;
+    let stopped = false;
+    let cancel = scheduleVisible(refresh, 3000);
+    async function refresh() {
+      const delay = await load(true);
+      if (!stopped && delay !== -1) cancel = scheduleVisible(refresh, delay ?? 3000);
+    }
+    return () => { stopped = true; cancel(); };
+  }, [load, notFound, processing]);
 
   const availableFormats = useMemo(() => new Set(record?.variants.filter((item) => item.status === "ready").map((item) => normalizeBlueprintFormat(item.format)) ?? []), [record?.variants]);
 
   const convertible = record?.status === "ready" || record?.status === "partial";
 
   async function retry() {
-    if (!token) return;
-    try { await apiRequest(`/api/v1/blueprints/${encodeURIComponent(publicId)}/retry`, { method: "POST" }, token); await load(); }
-    catch (error) { notifySite(cleanError(error), t("blueprints.title"), "danger"); }
-  }
-
-  async function download(variantId: string) {
-    if (downloading.current.has(variantId)) return;
-    downloading.current.add(variantId);
+    if (!token || retryRequest.current || loadError || record?.status !== "failed" || !record.canEdit) return;
+    const controller = new AbortController();
+    retryRequest.current = controller;
+    setRetrying(true);
     try {
-      const path = `/api/v1/blueprints/${encodeURIComponent(publicId)}/variants/${encodeURIComponent(variantId)}/download`;
-      const intent = await pendingWrite(sessionStorage, user?.id || "guest", path, {});
-      const result = await apiRequest<{ url: string }>(path, { method: "POST", headers: { "Idempotency-Key": intent.key } }, token);
-      intent.settle();
-      window.location.assign(result.url);
-    } catch (error) { notifySite(cleanError(error), t("blueprints.title"), "danger"); }
-    finally { downloading.current.delete(variantId); }
+      await apiRequest(`/api/v1/blueprints/${encodeURIComponent(publicId)}/retry`, { method: "POST", signal: controller.signal }, token);
+      if (!controller.signal.aborted) await load();
+    } catch (error) {
+      if (!controller.signal.aborted) notifySite(cleanError(error), t("blueprints.title"), "danger");
+    } finally {
+      retryRequest.current = null;
+      if (!controller.signal.aborted) setRetrying(false);
+    }
   }
 
-  function exportMaterialsCSV() {
+  async function showMaterials(csv = false) {
+    if (!record || materialBusy) return;
+    const controller = materialRequest.current = new AbortController();
+    setMaterialBusy(true);
+    try {
+      let page = record;
+      const materials = [...record.materials];
+      while (page.materialsHasMore) {
+        controller.signal.throwIfAborted();
+        const offset = materials.length;
+        if (!page.materials.length || offset > 8192) throw new Error();
+        const query = new URLSearchParams({ locale: minecraftLocale(locale), materialLimit: String(page.materialLimit || 50), materialOffset: String(offset) });
+        page = await apiRequest<BlueprintDetailRecord>("/api/v1/blueprints/" + encodeURIComponent(publicId) + "?" + query, { signal: controller.signal }, token);
+        if (page.materialOffset !== offset || page.publishedRevisionId !== record.publishedRevisionId) throw new Error();
+        materials.push(...page.materials);
+      }
+      if (controller.signal.aborted) return;
+      setRecord(current => current === record ? { ...current, materials, materialsHasMore: false } : current);
+      if (csv) exportMaterialsCSV(materials);
+      else setMaterialsOpen(true);
+    } catch {
+      if (!controller.signal.aborted) notifySite(t("common.loadFailed"), t("blueprints.materials"), "danger");
+    } finally {
+      if (materialRequest.current === controller) { setMaterialBusy(false); materialRequest.current = null; }
+    }
+  }
+
+  function exportMaterialsCSV(materials: BlueprintDetailRecord["materials"]) {
     if (!record) return;
-    const rows = [[t("blueprints.materialName"), t("blueprints.materialId"), t("blueprints.materialCount")], ...record.materials.map((item) => [item.name || item.blockId, item.blockId, String(item.count)])];
+    const rows = [[t("blueprints.materialName"), t("blueprints.materialId"), t("blueprints.materialCount")], ...materials.map((item) => [item.name || item.blockId, item.blockId, String(item.count)])];
     const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
@@ -135,16 +182,17 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
   return <main className="min-h-screen overflow-x-hidden bg-[var(--background)] text-[var(--foreground)]">
     {loadError ? <p role="alert" className="mx-auto max-w-7xl p-4 text-[var(--red)]">{loadError}<button className="button-secondary focus-ring ml-3" type="button" onClick={() => void load()}>{t("common.retry")}</button></p> : null}
 <header className="border-b border-[var(--line)] bg-[var(--panel)]"><div className="mx-auto max-w-7xl px-4 py-7"><div className="flex flex-wrap items-start justify-between gap-4"><div><Link className="text-sm font-bold text-[var(--accent)]" href={library}>{t("blueprints.title")}</Link><h1 className="mt-2 text-3xl font-black">{record.title}</h1><div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-[var(--muted)]"><code>{record.id}</code><span>{record.sourceFormat.toUpperCase()}</span><span className="font-bold text-[var(--accent)]">{statusText(t, record.status)}</span></div></div><div className="flex flex-wrap gap-2">{token ? <FavoriteAction title={record.title} value={favorites.value(publicId)} onClick={() => setFavoriteOpen(true)} /> : null}<UnifiedReportButton targetAuthor={record.uploader.username} targetId={publicId} targetSummary={record.title} targetType="blueprint" /><ProjectEditorApplicationButton canEdit={record.canEdit} projectId={publicId} projectName={record.title} projectType="blueprint" returnPath={`/blueprints/${publicId}`} />{record.canEdit ? <IconLink icon="edit" label={t("blueprints.edit")} href={`/blueprints/${publicId}/edit`} target="_blank" rel="noopener noreferrer" /> : null}</div></div>{favorites.notice}<dl className="mt-6 grid gap-4 sm:grid-cols-3"><Metric label={t("blueprints.dimensions")} value={record.size.join(" × ")} /><Metric label={t("blueprints.blocks")} value={record.blockCount.toLocaleString()} /><Metric label={t("blueprints.uploader")} value={record.uploader.username} /></dl><BlueprintRequiredMods mods={record.requiredMods} /></div></header>
-    {processing ? <section className="mx-auto max-w-7xl px-4 py-8"><div className="surface rounded-lg border border-[var(--line)] p-6"><p className="font-bold">{t("blueprints.processing")}</p><div className="mt-4 h-1 overflow-hidden rounded bg-[var(--panel-subtle)]"><div className="h-full w-2/5 animate-pulse bg-[var(--accent)]" /></div></div></section> : null}
-    {record.status === "failed" ? <section className="mx-auto max-w-7xl px-4 py-8"><div className="rounded-lg border border-[var(--red)] p-6"><h2 className="text-xl font-black text-[var(--red)]">{t("blueprints.failed")}</h2><p className="mt-2 text-sm text-[var(--muted)]">{record.lastError}</p>{record.canEdit ? <button className="button-primary focus-ring mt-4" type="button" onClick={() => void retry()}>{t("blueprints.retry")}</button> : null}</div></section> : null}
+    {processing ? <section className="mx-auto max-w-7xl px-4 py-8"><div className="surface rounded-lg border border-[var(--line)] p-6"><p className="font-bold">{t("blueprints.processing")}</p><div className="mt-4 h-1 overflow-hidden rounded bg-[var(--panel-subtle)]"><ProgressBar label={t("blueprints.processing")} /></div></div></section> : null}
+    {record.status === "failed" ? <section className="mx-auto max-w-7xl px-4 py-8"><div className="rounded-lg border border-[var(--red)] p-6"><h2 className="text-xl font-black text-[var(--red)]">{t("blueprints.failed")}</h2><p className="mt-2 text-sm text-[var(--muted)]">{record.lastError}</p>{record.canEdit ? <button className="button-primary focus-ring mt-4" type="button" aria-busy={retrying} disabled={retrying || !!loadError} onClick={() => void retry()}>{t("blueprints.retry")}</button> : null}</div></section> : null}
 
     {record.renderAvailable ? <BlueprintViewer publicId={publicId} record={record} token={token} /> : null}
 
-    <div className="mx-auto grid max-w-7xl gap-10 px-4 py-10 lg:grid-cols-[minmax(0,1fr)_360px]"><div className="min-w-0"><section><h2 className="text-2xl font-black">{t("blueprints.introduction")}</h2><div className="mt-4 border-t border-[var(--line)] pt-5"><MarkdownRenderer markdown={record.description} emptyText={t("blueprints.noIntroduction")} /></div></section><section className="mt-10"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-black">{t("blueprints.materials")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materials.length })}</p></div><button className="button-secondary focus-ring" type="button" onClick={exportMaterialsCSV}>{t("blueprints.exportCSV")}</button></div><MaterialList items={visibleMaterials} />{record.materials.length > visibleMaterials.length ? <button className="button-secondary focus-ring mt-4 w-full" type="button" onClick={() => setMaterialsOpen(true)}>{t("blueprints.showAllMaterials", { count: record.materials.length })}</button> : null}</section></div>
+    <div className="mx-auto grid max-w-7xl gap-10 px-4 py-10 lg:grid-cols-[minmax(0,1fr)_360px]"><div className="min-w-0"><section><h2 className="text-2xl font-black">{t("blueprints.introduction")}</h2><div className="mt-4 border-t border-[var(--line)] pt-5"><MarkdownRenderer markdown={record.description} emptyText={t("blueprints.noIntroduction")} /></div></section><section className="mt-10"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-black">{t("blueprints.materials")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materialCount ?? record.materials.length })}</p></div><button className="button-secondary focus-ring" type="button" disabled={materialBusy} onClick={() => void showMaterials(true)}>{t("blueprints.exportCSV")}</button></div><MaterialList items={visibleMaterials} />{(record.materialsHasMore || record.materials.length > visibleMaterials.length) ? <button className="button-secondary focus-ring mt-4 w-full" type="button" disabled={materialBusy} onClick={() => void showMaterials()}>{t("blueprints.showAllMaterials", { count: record.materialCount ?? record.materials.length })}</button> : null}</section></div>
       <aside className="space-y-8">
         <section>
           <h2 className="text-xl font-black">{t("blueprints.downloadFormats")}</h2>
-          <div className="mt-3 grid gap-2">{record.variants.map((variant) => <div key={variant.id} className="surface rounded-lg border border-[var(--line)] p-4"><div className="flex items-start justify-between gap-2"><strong className="uppercase">{variant.format}</strong><div className="flex gap-1">{variant.original ? <Badge>{t("blueprints.original")}</Badge> : null}{variant.recommended ? <Badge>{t("blueprints.recommended")}</Badge> : null}</div></div><p className="mt-2 truncate text-xs text-[var(--muted)]">{variant.originalName} · {formatBytes(variant.sizeBytes)}</p>{variant.status === "ready" ? <button className="button-secondary focus-ring mt-3 w-full" type="button" onClick={() => void download(variant.id)}>{t("blueprints.download")}</button> : null}</div>)}</div>
+          <div className="mt-3 grid gap-2">{record.variants.map((variant) => <div key={variant.id} className="surface rounded-lg border border-[var(--line)] p-4"><div className="flex items-start justify-between gap-2"><strong className="uppercase">{variant.format}</strong><div className="flex gap-1">{variant.original ? <Badge>{t("blueprints.original")}</Badge> : null}{variant.recommended ? <Badge>{t("blueprints.recommended")}</Badge> : null}</div></div><p className="mt-2 truncate text-xs text-[var(--muted)]">{variant.originalName} · {formatBytes(variant.sizeBytes)}</p>{variant.status === "ready" ? <TicketAction token={token} stamped fileName={variant.originalName}
+            path={`/api/v1/blueprints/${encodeURIComponent(publicId)}/variants/${encodeURIComponent(variant.id)}/download`}>{t("blueprints.download")}</TicketAction> : null}</div>)}</div>
           {token && user ? <div className="mt-3 grid gap-2">
             {(["nbt", "schem", "litematic"] as const).map(format => (
               <ConversionAction key={format} format={format} publicId={publicId} actor={user.id} token={token}
@@ -157,7 +205,7 @@ function BlueprintDetailContent({ publicId }: { publicId: string }) {
       </aside></div>
     <div className="mx-auto max-w-7xl px-4 pb-10"><div className="mb-4"><ProjectFollowButton publicId={publicId} /></div><CommentSection targetKey={publicId} targetType="blueprint" /></div>
 
-    {materialsOpen ? <PickerDialog layout="form" aria-label={t("blueprints.materials")} className="max-w-5xl" onDismiss={() => setMaterialsOpen(false)}><header className="flex items-center justify-between gap-3 border-b border-[var(--line)] p-4"><div><h2 className="text-xl font-black">{t("blueprints.materials")}</h2><p className="text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materials.length })}</p></div><IconButton icon="close" label={t("common.close")} onClick={() => setMaterialsOpen(false)} /></header><div className="min-h-0 overflow-y-auto p-4"><MaterialList items={record.materials} /></div></PickerDialog> : null}
+    {materialsOpen ? <PickerDialog layout="form" aria-label={t("blueprints.materials")} className="max-w-5xl" onDismiss={() => setMaterialsOpen(false)}><header className="flex items-center justify-between gap-3 border-b border-[var(--line)] p-4"><div><h2 className="text-xl font-black">{t("blueprints.materials")}</h2><p className="text-sm text-[var(--muted)]">{t("blueprints.materialKinds", { count: record.materialCount ?? record.materials.length })}</p></div><IconButton icon="close" label={t("common.close")} onClick={() => setMaterialsOpen(false)} /></header><div className="min-h-0 overflow-y-auto p-4"><MaterialList items={record.materials} /></div></PickerDialog> : null}
     {favoriteOpen && token ? <FavoritePickerModal entityType="blueprint" entityPublicId={publicId} title={record.title} token={token} onClose={() => setFavoriteOpen(false)} onSaved={(selected) => { favorites.commit(publicId, selected); setFavoriteOpen(false); notifySite(t(selected ? "mods.notices.favorited" : "mods.notices.unfavorited"), t("blueprints.title"), "success"); }} /> : null}
   </main>;
 }
@@ -182,7 +230,7 @@ function readConversion(key: string): Conversion | null {
 
 function ConversionAction({ actor, publicId, token, format, available, enabled, load }: {
   actor: string; publicId: string; token: string; format: string;
-  available: boolean; enabled: boolean; load: (polling: boolean) => Promise<void>;
+  available: boolean; enabled: boolean; load: (polling: boolean) => Promise<number | undefined>;
 }) {
   const { t } = useI18n();
   const key = `blueprint-conversion:${actor}:${publicId}:${format}`;
@@ -204,21 +252,21 @@ function ConversionAction({ actor, publicId, token, format, available, enabled, 
     if (!job) return;
     let cancelled = false;
     let delay = 1500;
-    let timer: number;
+    let cancel: () => void;
     async function poll() {
       await load(true);
       delay = Math.min(delay * 2, 15000);
-      if (!cancelled) timer = window.setTimeout(poll, delay);
+      if (!cancelled) cancel = scheduleVisible(poll, delay);
     }
-    timer = window.setTimeout(poll, delay);
+    cancel = scheduleVisible(poll, delay);
     const timeout = window.setTimeout(() => {
       cancelled = true;
-      clearTimeout(timer);
+      cancel();
       setMessage(t("interaction.checkConversion", { id: job.jobId }));
       setJob(null);
       try { localStorage.removeItem(key); } catch { /* Optional persistence. */ }
     }, Math.max(0, job.started + 180000 - Date.now()));
-    return () => { cancelled = true; clearTimeout(timer); clearTimeout(timeout); };
+    return () => { cancelled = true; cancel(); clearTimeout(timeout); };
   }, [available, job, key, load, t]);
 
   function track(jobId: string) {

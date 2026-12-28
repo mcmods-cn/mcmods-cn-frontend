@@ -234,7 +234,7 @@ test("OCT02 account settings load failures remain visible, retryable and cannot 
     assert.equal(notifications, 2);
     assert.equal(writes, 0);
     await browser.page.getByRole("link", { name: "File manager", exact: true }).click();
-    await browser.page.getByRole("alert").filter({ hasText: "Account files fixture unavailable" }).waitFor();
+    await browser.page.getByRole("alert").filter({ hasText: "Failed to read files" }).waitFor();
   } finally { await browser.close(); }
 });
 

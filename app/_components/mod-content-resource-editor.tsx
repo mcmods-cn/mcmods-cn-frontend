@@ -169,7 +169,7 @@ function ModContentResourceEditorSession({
           loadModContentSections(siteId, requestToken, controller.signal),
           loadModContentTemplates(siteId, requestToken, controller.signal),
           mode === "edit"
-            ? loadModContentResource(siteId, resourceId, requestToken, controller.signal)
+            ? loadModContentResource(siteId, resourceId, requestToken, controller.signal, versionId)
             : Promise.resolve(undefined),
         ]);
         if (cancelled) return;
@@ -878,7 +878,7 @@ function ModContentResourceEditorSession({
         <>
           {originalDraft && <OriginalDraftLink draft={originalDraft} />}
           <DraftAutosaveStatus
-            retry={autoDraft.retry}
+            delay={autoDraft.delay} retry={autoDraft.retry}
             error={autoDraft.error}
             savedAt={autoDraft.savedAt}
             status={autoDraft.status}

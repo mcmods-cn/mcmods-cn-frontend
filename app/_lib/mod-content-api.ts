@@ -242,9 +242,25 @@ type ModContentSectionPayload = Omit<ModContentSection, "publicId" | "templateCo
 export function createModContentSection(siteId: string, payload: ModContentSectionPayload & { reason: string }, token: string, signal?: AbortSignal) { return apiRequest<ModContentMutationResult>(`${modPath(siteId)}/content-sections`, { method: "POST", body: JSON.stringify(payload), signal }, token); }
 export function archiveModContentSection(siteId: string, sectionId: string, token: string) { return apiRequest<ModContentMutationResult>(`${modPath(siteId)}/content-sections/${encodeURIComponent(sectionId)}`, { method: "DELETE" }, token); }
 export function patchModContentLayout(siteId: string, sectionId: string, payload: ModContentLayoutPatchPayload, token: string, signal?: AbortSignal) { return apiRequest<ModContentMutationResult>(`${modPath(siteId)}/content-sections/${encodeURIComponent(sectionId)}/layout`, { method: "PATCH", body: JSON.stringify(payload), signal }, token); }
-export function loadModContentResource(siteId: string, resourceId: string, token = "", signal?: AbortSignal) {
-  return apiRequest<ModContentResource>(`${modPath(siteId)}/content-resources/${encodeURIComponent(resourceId)}`, { signal }, token)
-    .then((value) => ({ ...value, capabilities: parseModContentCapabilities(value.capabilities) }));
+export async function loadModContentResource(siteId: string, resourceId: string, token = "", signal?: AbortSignal, version = "") {
+  const path = modPath(siteId) + "/content-resources/" + encodeURIComponent(resourceId);
+  const query = new URLSearchParams(version ? { version } : {});
+  type Page = ModContentResource & { nextCursor?: string; hasMore?: boolean; limit?: number };
+  const read = () => apiRequest<Page>(path + (query.size ? "?" + query : ""), { signal }, token);
+  const first = await read();
+  const versions = [...first.versions];
+  const seen = new Set<string>();
+  let page = first;
+  while (page.hasMore) {
+    signal?.throwIfAborted();
+    if (!page.nextCursor || seen.has(page.nextCursor)) throw new Error("Invalid resource continuation");
+    seen.add(page.nextCursor);
+    query.set("cursor", page.nextCursor);
+    if (page.limit) query.set("limit", String(page.limit));
+    page = await read();
+    versions.push(...page.versions);
+  }
+  return { ...first, versions, capabilities: parseModContentCapabilities(first.capabilities) };
 }
 export function loadModContentSimilarResources(siteId: string, resourceId: string, versionId: string, locale: string, token = "", signal?: AbortSignal) {
   const parameters = new URLSearchParams({ version: versionId, locale });

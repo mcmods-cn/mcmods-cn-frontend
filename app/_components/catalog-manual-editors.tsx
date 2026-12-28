@@ -49,6 +49,8 @@ export function CatalogRecipeTypeEditor(props: ManualProps) {
 }
 function CatalogSession(props: ManualProps & { kind: "tag" | "recipeType" }) {
   const { generation, user } = useAuthSnapshot();
+  const { t } = useI18n();
+  if (user && !hasPermission(user, "content.write")) return <PageFeedback title={t("editorFlow.writeDenied")} tone="danger" />;
   return (
     <CatalogDocumentEditor
       key={JSON.stringify([generation, user?.id, props.kind, props.mode, props.publicId])}
@@ -82,6 +84,7 @@ function CatalogDocumentEditor({ mode, publicId = "", kind }: ManualProps & { ki
   const [canonicalId, setCanonicalId] = useState("");
   const [definition, setDefinition] = useState<Record<string, unknown>>({});
   const [templateCount, setTemplateCount] = useState<number>();
+  const [maxMembers, setMaxMembers] = useState(131072);
   const [membersBaseline, setMembersBaseline] = useState("");
   const [resources, setResources] = useState<CatalogResourceRef[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -97,6 +100,7 @@ function CatalogDocumentEditor({ mode, publicId = "", kind }: ManualProps & { ki
         setCanonicalId(document.canonicalId);
         if ("registry" in document) {
           setRegistry(document.registry);
+          setMaxMembers(document.maxEditableMembers ?? 131072);
           setMembersBaseline(document.membersBaseline);
           setResources(document.members);
         } else {
@@ -116,7 +120,7 @@ function CatalogDocumentEditor({ mode, publicId = "", kind }: ManualProps & { ki
   }, [initialLocale, loadAttempt, loadDocument, mode, publicId, setError, setLoading, tag, token]);
 
   const valid = !!(
-    token &&
+    token && hasPermission(user, "content.write") && (!tag || resources.length <= maxMembers) &&
     loaded &&
     canonicalId.trim() &&
     (!tag || registry.trim()) &&
@@ -418,6 +422,8 @@ function CatalogFileField({
 
 export function CatalogResourceCreateEditor(props: { basePath: string }) {
   const { generation, user } = useAuthSnapshot();
+  const { t } = useI18n();
+  if (user && !hasPermission(user, "content.write")) return <PageFeedback title={t("editorFlow.writeDenied")} tone="danger" />;
   return <CatalogResourceCreateSession key={`${generation}:${user?.id || "guest"}`} {...props} />;
 }
 
