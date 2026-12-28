@@ -60,7 +60,7 @@ function Preferences() {
   return <>
     <div className="hidden items-center gap-1 lg:flex">
       <LanguageSelect />
-      <IconButton icon={theme === "dark" ? "sun" : "moon"} pressed={theme === "dark"}
+      <IconButton className="theme-toggle" icon={theme === "dark" ? "sun" : "moon"} pressed={theme === "dark"}
         onMouseDown={preserveLoginFocus}
         label={t("common.toggleTheme")} onClick={toggleTheme} />
     </div>
@@ -73,7 +73,9 @@ function Preferences() {
       <summary className="icon-button list-none" onMouseDown={preserveLoginFocus} aria-label={t("user.settings")}><Icon name="settings" size={20} /></summary>
       <div className="header-preferences">
         <LanguageSelect />
-        <Button onMouseDown={preserveLoginFocus} onClick={toggleTheme}>{t("common.toggleTheme")}</Button>
+        <Button className="theme-toggle" aria-pressed={theme === "dark"} onMouseDown={preserveLoginFocus} onClick={toggleTheme}>
+          <Icon name={theme === "dark" ? "sun" : "moon"} />{t("common.toggleTheme")}
+        </Button>
       </div>
     </details>
   </>;

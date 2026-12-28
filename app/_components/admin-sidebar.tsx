@@ -130,7 +130,8 @@ export function AdminSidebar({ user, panel, compact, setCompact, select, confirm
     <div className="admin-tools">
       {rail ? <IconLink {...homeLink} icon="home" label={t("adminUI.backHome")} />
         : <Link {...homeLink} className="admin-home target-link"><Icon name="home" size={16} />{t("adminUI.backHome")}</Link>}
-      <IconButton icon={theme === "dark" ? "sun" : "moon"} label={t("common.toggleTheme")} onClick={toggleTheme} />
+      <IconButton className="theme-toggle" icon={theme === "dark" ? "sun" : "moon"} pressed={theme === "dark"}
+        label={t("common.toggleTheme")} onClick={toggleTheme} />
       <IconButton icon="logout" label={t("common.logout")} onClick={logout} />
       {!drawer && <IconButton icon={compact ? "right" : "left"} label={t(compact ? "adminUI.expand" : "adminUI.collapse")}
         onClick={() => { setSearch(""); setCompact(!compact); }} />}

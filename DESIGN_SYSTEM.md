@@ -73,6 +73,7 @@ Keep Tailwind's general `transition` and `transition-all` utilities out of the c
 | Surface | Normal motion |
 | --- | --- |
 | Buttons, icon buttons and cards | Enabled press scales to 0.98. Lift a card by 2px on fine-pointer hover. Keep its media inside the reserved boundary. |
+| Theme switch | Reveal the new root snapshot with a 420ms Web Animations circle from the pointer or button center. Rotate, scale and fade the icon over `--micro`. Switch instantly under reduced motion or without View Transitions. |
 | Auth, locale, profile and detail tabs | Move the active marker on the track using `--reveal`. The selected text and its semantic state update immediately. Size the two equal auth choices in CSS. Measure variable tracks in local scroll coordinates with `useSlidingIndicator`. |
 | Navigation and account | A popover starts 5px above its resting position at 0.97 scale. Anchor at the top left or right, preserve the hover bridge and make the exiting surface inert. Tooltips use the edge nearest the trigger and 3px of travel. |
 | Dialogs and sheets | Fade the backdrop, bring panels up 8px from 0.98 scale and lift bottom sheets 24px. Native focus and dismissal never wait for an animation. |

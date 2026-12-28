@@ -139,6 +139,17 @@
 }
 
 @layer components {
+  html[data-theme-transition="active"]::view-transition { pointer-events: none; }
+  html[data-theme-transition="active"]::view-transition-group(root),
+  html[data-theme-transition="active"]::view-transition-image-pair(root),
+  html[data-theme-transition="active"]::view-transition-old(root),
+  html[data-theme-transition="active"]::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  html[data-theme-transition="active"]::view-transition-old(root) { z-index: 0; }
+  html[data-theme-transition="active"]::view-transition-new(root) { z-index: 1; }
+
   .iconfont-symbol { width: 1em; height: 1em; overflow: hidden; fill: currentColor; vertical-align: -.15em; }
   .surface { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-card); }
   .ui-progress { height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--reveal) var(--ease-ui); }
@@ -406,6 +417,11 @@
     .icon-button[data-tone=danger]:hover { color: var(--danger); background: var(--danger-soft); }
   }
   @media (prefers-reduced-motion: no-preference) {
+    html[data-theme-transition="active"] .theme-toggle svg {
+      transform-origin: center;
+      animation: ui-moon-in var(--micro) var(--ease-ui);
+    }
+    html[data-theme-transition="active"] .theme-toggle[aria-pressed=true] svg { animation-name: ui-sun-in; }
     :is(.button-primary, .button-secondary, .icon-button, .account-trigger, .mobile-menu-trigger):not(:disabled):active { transform: scale(.98); }
     .ui-spinner { animation: ui-spin .8s linear infinite; }
     .ui-skeleton::after {
@@ -429,6 +445,8 @@
     .interactive-card:is(a[href], button:enabled, [role="link"]):not([aria-disabled="true"]):active { transform: scale(.98); }
     .interactive-card:active .card-media { transform: none; }
   }
+  @keyframes ui-moon-in { from { opacity: .35; transform: rotate(35deg) scale(.72); } }
+  @keyframes ui-sun-in { from { opacity: .35; transform: rotate(-35deg) scale(.72); } }
   @keyframes ui-spin { to { transform: rotate(360deg); } }
   @keyframes ui-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
