@@ -5,6 +5,8 @@ import { OAuthProviderIcon } from "./ui/oauth-provider-icon";
 import { Tooltip } from "./ui/tooltip";
 import { OAuthCallback } from "./oauth-callback";
 import { LoginPixelScene } from "./login-pixel-scene";
+import type { FocusPoint } from "./login-scene/motion";
+import styles from "./login-pixel-scene.module.css";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -29,6 +31,15 @@ type AuthMode = "login" | "register";
 type LoginMethod = "password" | "emailCode";
 
 const subscribeOnce = () => () => undefined;
+
+// Only disclose a point relative to the artwork, even when a password
+// input switches type. Both rectangles move together when the page scrolls.
+function focusPoint(form: HTMLFormElement, control: Element): FocusPoint {
+  // Picker controls can be portaled to document.body outside the stage.
+  const stage = form.closest("main")!.getBoundingClientRect();
+  const field = control.getBoundingClientRect();
+  return { x: field.left - stage.left + field.width * .55, y: field.top - stage.top + field.height / 2 };
+}
 
 function useRegistrationDefaults(locale: string) {
   const hydrated = useSyncExternalStore(subscribeOnce, () => true, () => false);
@@ -70,7 +81,7 @@ function LoginForm() {
   const [emailCode, setEmailCode] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [fieldFocused, setFieldFocused] = useState(false);
+  const [focus, setFocus] = useState<FocusPoint | null>(null);
   const defaults = useRegistrationDefaults(locale);
   const [country = defaults.country, setCountry] = useState<string>();
   const [timezone = defaults.timezone, setTimezone] = useState<string>();
@@ -99,6 +110,17 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [sendingCode, setSendingCode] = useState(false);
   const [message, setMessage] = useState("");
+
+  useLayoutEffect(() => {
+    const element = form.current!;
+    const observer = new ResizeObserver(() => {
+      const control = document.activeElement;
+      if (control?.matches("input, select, button") && element.contains(control)) setFocus(focusPoint(element, control));
+    });
+    observer.observe(element);
+    observer.observe(element.closest("main")!);
+    return () => observer.disconnect();
+  }, [view]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -150,7 +172,7 @@ function LoginForm() {
     resetCodeFields();
     setPassword("");
     setShowPassword(false);
-    setFieldFocused(false);
+    setFocus(null);
     setAmbiguous(false);
     setAccountType("");
     if (mode !== "register") setRegistration(undefined);
@@ -295,7 +317,8 @@ function LoginForm() {
     }
   }
 
-  const codeFields = <div className="grid min-w-0 gap-4">
+  const fieldGap = mode === "login" ? "gap-4 lg:gap-6" : "gap-4";
+  const codeFields = <div className={`grid min-w-0 ${fieldGap}`}>
     <Field validation={describe("email")} label={t("login.email")} value={email} onChange={changeEmail} type="email" placeholder="name@example.com" required />
     {!registration && <div className="grid gap-2">
       <label className="text-sm font-semibold" htmlFor="auth-code">{t("login.code")}</label>
@@ -350,75 +373,78 @@ function LoginForm() {
   );
 
   return (
-    <main className="min-h-[calc(100dvh-var(--site-header-height,4rem))] px-4 py-6 lg:pt-[clamp(3rem,12vh,8rem)]">
-      <div className="mx-auto grid max-w-md grid-cols-1 items-start lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_448px] lg:gap-12">
-        <div className="contents min-w-0 lg:flex lg:flex-col lg:items-start">
-          <Link className="hidden max-w-full items-center gap-3 rounded-lg lg:inline-flex" href="/">
+    <main className={styles.stage}>
+      <LoginPixelScene focus={focus} passwordVisible={showPassword} />
+      <div className={styles.intro}>
+        <div data-login-hero className={styles.hero}>
+          <Link className={`${styles.brand} max-w-full items-center gap-3 rounded-lg`} href="/">
             <BrandLogo src={brand.logoUrl} size={44} />
-            <span className="truncate text-xl font-bold" translate="no">{brand.siteName}</span>
+            <span className="truncate font-bold" translate="no">{brand.siteName}</span>
           </Link>
-          <h1 className="max-lg:sr-only max-lg:w-auto lg:mt-4">{t(mode === "login" ? "login.title" : "login.createAccount")}</h1>
-          <p className="mt-1 hidden text-pretty text-[var(--muted)] lg:block">{t("login.subtitle")}</p>
-          <LoginPixelScene mood={showPassword ? "shy" : fieldFocused ? "peeking" : "idle"} />
+          <h1>{t(mode === "login" ? "login.title" : "login.createAccount")}</h1>
+          <p>{t("login.subtitle")}</p>
         </div>
+      </div>
 
-        <section className="surface min-w-0 p-4 sm:p-6">
-          <ChoiceTabs<AuthMode> label={t("login.modeLabel")} variant="segmented" value={mode}
-            disabled={loading} onChange={switchForm} options={[
-              { value: "login", label: t("common.login"), icon: "login" },
-              { value: "register", label: t("common.register"), icon: "userPlus" },
-            ]}>
-            <form ref={form} onInput={() => setInvalid(undefined)}
-              onInvalid={event => {
-                const input = event.target as HTMLInputElement;
-                if (input !== event.currentTarget.querySelector("input:invalid")) return;
-                const field = input.name;
-                const key = field === "email" ? "login.validEmailRequired" : field === "code" ? "login.invalidCode" : "social.required";
-                setInvalid({ field, key });
-              }} className={mode === "login" ? "mt-3" : "mt-5"} onSubmit={handleSubmit}
-              onFocus={event => setFieldFocused(event.target.matches("input, select, .focus-group > button"))}
-              onBlur={() => setFieldFocused(false)}>
-              <fieldset className="min-w-0 space-y-4" disabled={loading}>
-                {mode === "register" ? registrationFields : (
-                  <ChoiceTabs<LoginMethod> label={t("login.methodLabel")} variant="underline" value={loginMethod}
-                    disabled={loading} onChange={method => switchForm("login", method)} options={[
-                      { value: "password", label: t("login.passwordLogin") },
-                      { value: "emailCode", label: t("login.emailCodeLogin") },
-                    ]}>
-                    <div className="mt-4 grid gap-4">
-                      {loginMethod === "emailCode" ? codeFields : <>
-                        <Field validation={describe("username")} label={t("login.account")} value={account} onChange={setAccount} placeholder={t("login.accountPlaceholder")} required />
-                        {ambiguous && <select className="field" value={accountType} aria-label={t("login.account")} onChange={e => setAccountType(e.target.value)}>
-                          <option value="">{t("login.accountPlaceholder")}</option>
-                          <option value="username">{t("login.username")}</option><option value="email">{t("login.email")}</option><option value="publicId">ID</option>
-                        </select>}
-                        {passwordField}
-                      </>}
-                    </div>
-                  </ChoiceTabs>
-                )}
-                {invalid && <p role="alert" id="auth-validation" className="text-sm text-[var(--danger)]">{t(invalid.key)}</p>}
-                {message && <div role="alert" tabIndex={-1} className="rounded-lg bg-[var(--red-soft)] px-3 py-2 text-sm text-[var(--red)]">
-                  {message}
-                </div>}
-                <button className="button-primary w-full" disabled={loading || submitDelay > 0} type="submit">
-                  {submitDelay ? t("login.retryAfter", { seconds: submitDelay }) : loading ? t("login.processing") : mode === "login" ? t("common.login") : t("login.createAccount")}
-                </button>
-              </fieldset>
-            </form>
-          </ChoiceTabs>
+      <section data-login-card className={`${styles.card} surface min-w-0 p-4 sm:p-6 lg:p-8`}>
+        <ChoiceTabs<AuthMode> label={t("login.modeLabel")} variant="segmented" value={mode}
+          disabled={loading} onChange={switchForm} options={[
+            { value: "login", label: t("common.login"), icon: "login" },
+            { value: "register", label: t("common.register"), icon: "userPlus" },
+          ]}>
+          <form ref={form} onInput={() => setInvalid(undefined)}
+            onInvalid={event => {
+              const input = event.target as HTMLInputElement;
+              if (input !== event.currentTarget.querySelector("input:invalid")) return;
+              const field = input.name;
+              const key = field === "email" ? "login.validEmailRequired" : field === "code" ? "login.invalidCode" : "social.required";
+              setInvalid({ field, key });
+            }} className={mode === "login" ? "mt-3 lg:mt-4" : "mt-5"} onSubmit={handleSubmit}
+            onFocus={event => {
+              if (event.target.matches("input, select, button")) setFocus(focusPoint(event.currentTarget, event.target));
+            }}
+            onBlur={() => setFocus(null)}>
+            <fieldset className={`min-w-0 space-y-4 ${mode === "login" ? "lg:space-y-6" : ""}`} disabled={loading}>
+              {mode === "register" ? registrationFields : (
+                <ChoiceTabs<LoginMethod> label={t("login.methodLabel")} variant="underline" value={loginMethod}
+                  disabled={loading} onChange={method => switchForm("login", method)} options={[
+                    { value: "password", label: t("login.passwordLogin") },
+                    { value: "emailCode", label: t("login.emailCodeLogin") },
+                  ]}>
+                  <div className={`mt-4 grid lg:mt-5 ${fieldGap}`}>
+                    {loginMethod === "emailCode" ? codeFields : <>
+                      <Field validation={describe("username")} label={t("login.account")} value={account} onChange={setAccount} placeholder={t("login.accountPlaceholder")} required />
+                      {ambiguous && <select className="field" value={accountType} aria-label={t("login.account")} onChange={e => setAccountType(e.target.value)}>
+                        <option value="">{t("login.accountPlaceholder")}</option>
+                        <option value="username">{t("login.username")}</option><option value="email">{t("login.email")}</option><option value="publicId">ID</option>
+                      </select>}
+                      {passwordField}
+                    </>}
+                  </div>
+                </ChoiceTabs>
+              )}
+              {invalid && <p role="alert" id="auth-validation" className="text-sm text-[var(--danger)]">{t(invalid.key)}</p>}
+              {message && <div role="alert" tabIndex={-1} className="rounded-lg bg-[var(--red-soft)] px-3 py-2 text-sm text-[var(--red)]">
+                {message}
+              </div>}
+              <button className="button-primary w-full" disabled={loading || submitDelay > 0} type="submit">
+                {submitDelay ? t("login.retryAfter", { seconds: submitDelay }) : loading ? t("login.processing") : mode === "login" ? t("common.login") : t("login.createAccount")}
+              </button>
+            </fieldset>
+          </form>
+        </ChoiceTabs>
 
-          {!providers && <div className="mt-5 flex min-h-16 flex-wrap items-center justify-center gap-2 text-sm" role={providerFailure ? "alert" : "status"}>
-            {providerFailure ? <><span>{t("oauth.unavailable")}</span>
-              <button type="button" className="button-secondary" disabled={!!providerDelay} onClick={() => { setProviderFailure(undefined); setProviderAttempt(n => n + 1); }}>
-                {providerDelay ? t("login.retryAfter", { seconds: providerDelay }) : t("common.retry")}
-              </button></> : t("common.loading")}
-          </div>}
-          {visibleProviders.length > 0 && <>
-          <div className="my-5 flex items-center gap-3 text-xs font-semibold text-[var(--muted)]">
+        {!providers && <div className="mt-5 flex min-h-16 flex-wrap items-center justify-center gap-2 text-sm" role={providerFailure ? "alert" : "status"}>
+          {providerFailure ? <><span>{t("oauth.unavailable")}</span>
+            <button type="button" className="button-secondary" disabled={!!providerDelay} onClick={() => { setProviderFailure(undefined); setProviderAttempt(n => n + 1); }}>
+              {providerDelay ? t("login.retryAfter", { seconds: providerDelay }) : t("common.retry")}
+            </button></> : t("common.loading")}
+        </div>}
+        {visibleProviders.length > 0 && <>
+          <div className="my-5 flex items-center gap-3 text-xs font-semibold text-[var(--muted)] lg:my-6">
             <span className="h-px flex-1 bg-[var(--line)]" />{t("login.thirdParty")}<span className="h-px flex-1 bg-[var(--line)]" />
           </div>
-          <div className="flex flex-wrap justify-center gap-3">
+          <div className="flex flex-wrap justify-center gap-3 lg:gap-4">
             {visibleProviders.map(provider => <Tooltip key={provider.key} label={t(`oauth.providers.${provider.key}`)}>{trigger =>
               <a {...trigger} aria-label={t("oauth.signIn", { provider: t(`oauth.providers.${provider.key}`) })}
                 className="oauth-trigger inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--panel)] hover:border-[var(--control-line)] hover:bg-[var(--panel-subtle)]"
@@ -431,9 +457,9 @@ function LoginForm() {
                 <OAuthProviderIcon provider={provider.key} />
               </a>}
             </Tooltip>)}
-          </div></>}
-        </section>
-      </div>
+          </div>
+        </>}
+      </section>
     </main>
   );
 }

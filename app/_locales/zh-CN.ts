@@ -3661,7 +3661,7 @@ const zhCN = {
     timezone: "时区",
     primaryLanguage: "第一优先语言",
     secondaryLanguage: "界面语言",
-    createAccount: "创建账号",
+    createAccount: "创建你的账号",
     processing: "处理中",
     thirdParty: "第三方登录",
     oauthParseFailed: "第三方登录回调解析失败。",

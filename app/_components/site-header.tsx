@@ -41,6 +41,10 @@ function Preferences() {
   const { t } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const details = useRef<HTMLDetailsElement>(null);
+  function preserveLoginFocus(event: React.MouseEvent) {
+    // Pointer toggles should leave the caret and gaze on the current field.
+    if (document.activeElement?.closest("[data-login-card]")) event.preventDefault();
+  }
   useEffect(() => {
     const node = details.current!;
     const outside = (event: Event) => {
@@ -57,6 +61,7 @@ function Preferences() {
     <div className="hidden items-center gap-1 lg:flex">
       <LanguageSelect />
       <IconButton icon={theme === "dark" ? "sun" : "moon"} pressed={theme === "dark"}
+        onMouseDown={preserveLoginFocus}
         label={t("common.toggleTheme")} onClick={toggleTheme} />
     </div>
     <details className="relative lg:hidden" ref={details} onKeyDown={event => {
@@ -65,10 +70,10 @@ function Preferences() {
         event.currentTarget.querySelector("summary")?.focus();
       }
     }}>
-      <summary className="icon-button list-none" aria-label={t("user.settings")}><Icon name="settings" size={20} /></summary>
+      <summary className="icon-button list-none" onMouseDown={preserveLoginFocus} aria-label={t("user.settings")}><Icon name="settings" size={20} /></summary>
       <div className="header-preferences">
         <LanguageSelect />
-        <Button onClick={toggleTheme}>{t("common.toggleTheme")}</Button>
+        <Button onMouseDown={preserveLoginFocus} onClick={toggleTheme}>{t("common.toggleTheme")}</Button>
       </div>
     </details>
   </>;
