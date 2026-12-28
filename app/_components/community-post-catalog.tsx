@@ -45,12 +45,8 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
   const { t } = useI18n();
   const { ready, token, user, generation } = useAuthSnapshot();
   const resultsTopRef = useRef<HTMLElement | null>(null);
-  const [items, setItems] = useState<CommunityPostSummary[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
-  const [page, setPage] = useState<{ cursor: string; hasMore: boolean; nextCursor: string } | null>(null);
   const [cursorPage, setCursorPage] = useState<{ scope: string; history: string[] }>({ scope: "", history: [] });
-  const [failure, setFailure] = useState<ReadFailure>();
-  const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
   const {
     paramsKey, preferences, preferencesReady, mobileFiltersOpen, setMobileFiltersOpen, queryDraft, setQueryDraft,
@@ -71,6 +67,21 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
   const filterScope = JSON.stringify([kind, user?.id, generation, filters]);
   const communityPostCursorHistory = cursorPage.scope === filterScope ? cursorPage.history : [];
   const currentCursor = communityPostCursorHistory.at(-1) ?? "";
+  // A response can revoke the session before its body resolves. Only the
+  // current request may finish loading or publish rows, an empty page or an error.
+  const request = useMemo(() => ready && preferencesReady
+    ? { kind, filters, cursor: currentCursor, token, generation, userId: user?.id, reload }
+    : null, [ready, preferencesReady, kind, filters, currentCursor, token, generation, user?.id, reload]);
+  const [response, setResponse] = useState<{
+    request: NonNullable<typeof request>;
+    page?: Awaited<ReturnType<typeof loadCommunityPosts>>;
+    failure?: ReadFailure;
+  }>();
+  const current = response?.request === request ? response : undefined;
+  const loading = !current;
+  const page = current?.page;
+  const items = page?.items ?? [];
+  const failure = current?.failure;
   const focusRequest = useRef<string | null>(null);
   function navigate(history: string[]) {
     const next = { scope: filterScope, history };
@@ -93,18 +104,17 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
   }, [filterScope]);
 
   useEffect(() => {
-    if (loading || failure || !page || page.cursor !== currentCursor || focusRequest.current !== currentCursor) return;
+    if (!page || focusRequest.current !== currentCursor) return;
     focusRequest.current = null;
     const heading = resultsTopRef.current?.querySelector("h2");
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: "start" });
-  }, [page, loading, failure, currentCursor]);
+  }, [page, currentCursor]);
 
   useEffect(() => {
-    if (!ready || !preferencesReady) return;
-    let cancelled = false;
+    if (!request) return;
+    const { kind, filters, cursor, token } = request;
     const controller = new AbortController();
-    queueMicrotask(() => { if (!cancelled) setLoading(true); });
     loadCommunityPosts(kind, {
       query: filters.query,
       category: filters.category,
@@ -114,20 +124,18 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
       sort: filters.sort,
       order: filters.sortDirection,
       limit: filters.pageSize,
-      cursor: currentCursor,
+      cursor,
     }, token, controller.signal)
-      .then((result) => {
-        if (!cancelled) {
-          setItems(result.items);
-          setPage({ cursor: currentCursor, hasMore: result.hasMore, nextCursor: result.nextCursor });
-          setCategories(result.categories ?? []);
-          setFailure(undefined);
-        }
+      .then(page => {
+        if (controller.signal.aborted) return;
+        setResponse({ request, page });
+        setCategories(page.categories ?? []);
       })
-      .catch((error) => { if (!cancelled) setFailure(readFailure(error)); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; controller.abort(); };
-  }, [ready, preferencesReady, generation, user?.id, currentCursor, filters, kind, reload, token]);
+      .catch(error => {
+        if (!controller.signal.aborted) setResponse({ request, failure: readFailure(error) });
+      });
+    return () => controller.abort();
+  }, [request]);
 
   const canCreate = hasPermission(user, `community.${kind}.create`);
   const filterPanel = (onClose?: () => void) => <CatalogFilterPanel
@@ -172,7 +180,7 @@ function CommunityPostCatalogContent({ kind }: { kind: CommunityPostKind }) {
         <section className="min-w-0" ref={resultsTopRef}>
           <div className="catalog-controls border-b border-[var(--line)] pb-4">
             <button className="button-secondary lg:hidden" type="button" aria-haspopup="dialog" onClick={() => setMobileFiltersOpen(true)}>{t("communityPosts.catalog.filters")}</button>
-            <h2 tabIndex={-1} aria-live="polite" className="scroll-mt-24">{t("communityPosts.catalog.pageItems", { count: items.length })}</h2>
+            <h2 tabIndex={-1} aria-busy={loading} aria-live="polite" className="scroll-mt-24">{t("communityPosts.catalog.pageItems", { count: items.length })}</h2>
             <CatalogSortControl direction={filters.sortDirection} field={filters.sort} fields={communityCatalogSorts} onDirectionChange={(sortDirection) => changePreference({ sortDirection })} onFieldChange={(sort) => changePreference({ sort })} /></div>
           {!loading && failure ? <ReadError error={failure} retry={() => setReload(value => value + 1)} /> : null}
           {loading ? <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label={t("common.loading")}>{Array.from({ length: 6 }, (_, index) => <div className="ui-skeleton h-72" key={index} />)}</div> : null}

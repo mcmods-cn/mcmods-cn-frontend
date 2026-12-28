@@ -209,7 +209,7 @@ for (const mode of ["getter", "write"] as const) test("catalog, client identity,
     const theme = page.getByRole("button", { name: "Toggle theme", exact:true }).first();
     const dark = await page.locator("html").evaluate(el=>el.classList.contains("dark"));
     await theme.click();
-    assert.notEqual(await page.locator("html").evaluate(el=>el.classList.contains("dark")), dark);
+    await page.waitForFunction(wasDark => document.documentElement.classList.contains("dark") !== wasDark, dark);
     await page.goto(fixture.origin + "/login");
     await page.getByLabel("Account", { exact: true }).fill("gap-fixture");
     await page.locator('form input[type="password"]').fill("synthetic-invalid");

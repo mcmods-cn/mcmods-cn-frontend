@@ -249,6 +249,7 @@ test("a late public log metadata read cannot replace the selected share code", a
   try {
     await mountComponents(page,{share:"app/_components/log-share-viewer.tsx"},{
       "next/link":'module.exports="a";',"../_lib/auth":'exports.useAuthSnapshot=()=>({ready:true});',"../_lib/i18n-provider":translate,
+      "./missing-page":'exports.MissingPage=({title})=>require("react").createElement("h1",null,title);',
       "../_lib/log-share-api":'exports.loadPublicLogShare=id=>{window.codes.push(id);return id==="A"?window.old.promise:Promise.resolve(window.record(id));};exports.loadPublicLogShareEntry=async()=>({text:"B chunk",characterOffset:0});',
     },`
       window.old=Promise.withResolvers();window.codes=[];

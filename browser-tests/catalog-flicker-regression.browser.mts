@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import type { Page } from "playwright";
 import { ProductionBrowserFixture } from "./fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
@@ -19,6 +20,20 @@ const exposed = { "access-control-expose-headers": ["X-MCMods-Auth-State", ...Ob
 const emptyPage = { items: [], limit: 20, hasMore: false, nextCursor: "" };
 const posts = "/api/v1/community/posts";
 const servers = "/api/v1/servers";
+
+// Observe from before the first reply, including transitions between Playwright polls.
+async function observeEmptyState(page: Page, title: string) {
+  await page.evaluate(title => {
+    const states: string[] = [];
+    Reflect.set(window, "catalogStates", states);
+    new MutationObserver(() => {
+      const empty = Array.from(document.querySelectorAll("main h2")).some(node => node.textContent === title);
+      if (!empty && !states.length) return;
+      const state = document.querySelector("main .ui-skeleton") ? "loading" : empty ? "empty" : "missing";
+      if (states.at(-1) !== state) states.push(state);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
+  }, title);
+}
 
 for (const role of ["guest", "expired cookie", "reader", "admin"] as const) {
   const signedIn = role === "admin" || role === "reader";
@@ -59,17 +74,7 @@ for (const role of ["guest", "expired cookie", "reader", "admin"] as const) {
         const skeletons = page.locator(kind ? "main .ui-skeleton.h-72" : "main .ui-skeleton.h-32");
         await skeletons.first().waitFor();
         assert.equal(await skeletons.count(), kind ? 6 : 4);
-        // Observe from before the first reply, including transitions between Playwright polls.
-        await page.evaluate(title => {
-          const states: string[] = [];
-          Reflect.set(window, "catalogStates", states);
-          new MutationObserver(() => {
-            const empty = Array.from(document.querySelectorAll("main h2")).some(node => node.textContent === title);
-            if (!empty && !states.length) return;
-            const state = document.querySelector("main .ui-skeleton") ? "loading" : empty ? "empty" : "missing";
-            if (states.at(-1) !== state) states.push(state);
-          }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
-        }, title);
+        await observeEmptyState(page, title);
         release.resolve();
         const empty = page.locator("main").getByRole("heading", { name: title, exact: true });
         await empty.waitFor();
@@ -91,6 +96,34 @@ for (const [route, endpoint, title] of [
   ["tutorials", posts, "暂时没有符合条件的内容。"],
   ["servers", servers, "没有找到服务器"],
 ]) {
+  test(`/${route} waits for the guest page when the first response revokes the session`, async () => {
+    const first = Promise.withResolvers<void>();
+    const guest = Promise.withResolvers<void>();
+    let reads = 0;
+    const { page, close } = await fixture.page(async ({ path }) => {
+      if (path !== endpoint) return;
+      reads++;
+      await (reads === 1 ? first : guest).promise;
+      return { headers: { ...exposed, "X-MCMods-Auth-State": "invalid" }, data: emptyPage };
+    }, { role: "admin", locale: "zh-CN" });
+    try {
+      await page.goto(fixture.origin + "/" + route);
+      const create = page.locator(`main header a[href="/${route}/new"]`);
+      await create.waitFor();
+      await observeEmptyState(page, title);
+      first.resolve();
+      await page.locator('main header a[href^="/login"]').waitFor();
+      await page.locator("main .ui-skeleton").first().waitFor();
+      assert.deepEqual(await page.evaluate(() => Reflect.get(window, "catalogStates")), []);
+      guest.resolve();
+      await page.getByRole("heading", { name: title, exact: true }).waitFor();
+      await page.waitForTimeout(1600);
+      assert.equal(reads, 2, "one read per session");
+      assert.equal(await create.count(), 0);
+      assert.deepEqual(await page.evaluate(() => Reflect.get(window, "catalogStates")), ["empty"]);
+    } finally { first.resolve(); guest.resolve(); await close(); }
+  });
+
   test(`/${route} keeps an incomplete page retryable until a valid empty page arrives`, async () => {
     let reads = 0;
     const { page, close } = await fixture.page(({ path }) => {

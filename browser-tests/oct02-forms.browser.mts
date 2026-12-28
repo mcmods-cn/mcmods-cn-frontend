@@ -644,9 +644,13 @@ test("OCT02 community edit waits for its original record and supports an explici
 
 test("OCT02 expired login stops showing a previously loaded private player profile", { timeout: 30_000 }, async () => {
   let expired = false;
-  const browser = await formPage(({ path }) => {
+  const guestRead = Promise.withResolvers<void>();
+  const browser = await formPage(async ({ path }) => {
     if (path === "/api/v1/player-profiles/oct02private") {
-      if (expired) return { status: 404, code: "PLAYER_PROFILE_NOT_FOUND", error: "Profile is not visible" };
+      if (expired) {
+        await guestRead.promise;
+        return { status: 404, code: "PLAYER_PROFILE_NOT_FOUND", error: "Profile is not visible" };
+      }
       return { data: { publicId: "oct02private", uuid: "00000000-0000-4000-8000-000000000001", name: "Private synthetic profile", bio: "Synthetic private biography", visibility: "private", isDefault: true, owner: { id: "test048u1", username: "Test reviewer" }, createdAt: "2026-10-02T00:00:00Z", updatedAt: "2026-10-02T00:00:00Z" } };
     }
     if (path === "/api/v1/comment-targets/player_profile/oct02private/comments") return { data: { items: [], total: 0, nextCursor: "", capabilities: { canCreate: false } } };
@@ -654,11 +658,19 @@ test("OCT02 expired login stops showing a previously loaded private player profi
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/players/oct02private`);
-    await page.getByRole("heading", { name: "Private synthetic profile", exact: true }).waitFor();
+    const name = page.getByRole("heading", { name: "Private synthetic profile", exact: true });
+    const bio = page.getByText("Synthetic private biography", { exact: true });
+    await name.waitFor();
+    await bio.waitFor();
     expired = true;
     await page.evaluate(() => window.dispatchEvent(new Event("mcmods-auth-expired")));
-    await page.getByText("Profile is not visible", { exact: true }).waitFor();
-    assert.equal(await page.getByRole("heading", { name: "Private synthetic profile", exact: true }).count(), 0);
-    assert.equal(await page.getByText("Synthetic private biography", { exact: true }).count(), 0);
-  } finally { await browser.close(); }
+    // Private data must disappear before the guest request returns its 404.
+    await name.waitFor({ state: "detached" });
+    assert.equal(await bio.count(), 0);
+    guestRead.resolve();
+    await page.getByRole("heading", { level: 1, name: /player profile does not exist or is not visible to you/i }).waitFor();
+    assert.equal(await page.getByText("Profile is not visible", { exact: true }).count(), 0);
+    assert.equal(await name.count(), 0);
+    assert.equal(await bio.count(), 0);
+  } finally { guestRead.resolve(); await browser.close(); }
 });
