@@ -120,6 +120,26 @@ test("revoking a settings read removes the editor and ignores the actor's late r
   } finally { release.resolve(); await browser.close(); }
 });
 
+test("admin mail tests use the UI locale independently of the browser locale", async () => {
+  const { page, close } = await fixture.page(({ path }) => {
+    if (path === "/api/v1/admin/config/mail") return { data: {
+      enabled: true, host: "mail.example.invalid", port: 587, username: "fixture",
+      from: "admin@example.invalid", useTLS: true, hasPassword: false,
+    } };
+    if (path === "/api/v1/admin/mail/test") return { data: { sent: true } };
+  });
+  try {
+    await page.context().addCookies([{ name: "mcmods-ui-locale", value: "fr-FR", url: fixture.origin }]);
+    await page.goto(`${fixture.origin}/admin`);
+    await page.locator('[data-admin-group="system"]').click();
+    await page.locator('[data-admin-panel="mail"]').click();
+    await page.locator('input[name="testEmail"]').fill("reader@example.invalid");
+    const sent = page.waitForRequest(req => req.url().endsWith("/api/v1/admin/mail/test") && req.method() === "POST");
+    await page.locator('label:has(input[name="testEmail"]) + button').press("Enter");
+    assert.equal(await (await sent).headerValue("accept-language"), "fr-FR");
+  } finally { await close(); }
+});
+
 test("mail settings preserve disabled delivery on edit and confirm the saved state", { timeout: 30_000 }, async () => {
   const snapshot = { enabled: false, host: "mail.example.invalid", port: 587, username: "fixture", from: "admin@example.invalid", useTLS: true, hasPassword: false };
   const writes: Array<{ enabled: boolean; host: string }> = [];

@@ -11,7 +11,7 @@ import { oauthProviders } from "../app/_lib/oauth-navigation.mts";
 import { uiLocaleCodes } from "../app/_lib/ui-locale.mts";
 import {
   batchCanvasIntersections, checkDirt, checkFocusRing, checkMotionCSS, checkRounded,
-  clientNavigate, homeAPI, verifyUnmount, watchSceneRequests,
+  checkSystemOrbit, clientNavigate, homeAPI, verifyUnmount, watchNightEntry, watchSceneRequests,
 } from "./scene-checks.mts";
 import { contrast } from "./contrast.mts";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
@@ -32,7 +32,7 @@ const account = "main input[name=username]";
 const reveal = 'button[aria-controls="auth-password"]';
 
 async function capture(page: Page, name: string) {
-  const directory = process.env.MCMODS_INTEGRATION_SCREENSHOTS || process.env.MCMODS_LOGIN_SCREENSHOTS;
+  const directory = process.env.MCMODS_UPGRADE_SCREENSHOTS || process.env.MCMODS_INTEGRATION_SCREENSHOTS || process.env.MCMODS_LOGIN_SCREENSHOTS;
   if (!directory) return;
   await mkdir(directory, { recursive: true });
   // Include the whole registration form, without cropping it at the fold.
@@ -453,6 +453,73 @@ test("Pause, tab visibility, intersection, forced colors, keyboard and reduced-m
   } finally { await close(); }
 });
 
+for (const width of [1440, 390]) for (const saved of [false, true]) {
+  test(`Login first frame is night · ${saved ? "saved dark on light OS" : "system dark"} · ${width}`, async t => {
+    const { page, close } = await fixture.page(api, {
+      ...(width === 390 ? phone : { viewport: { width, height: 900 } }),
+      role: "guest", locale: "zh-CN", colorScheme: saved ? "light" : "dark", reducedMotion: "no-preference",
+    });
+    try {
+      const firstFrame = await watchNightEntry(page, "data-mc-night", saved);
+      await openLogin(page);
+      t.diagnostic(`Login ${width} · first frame night sky ${(await firstFrame() * 100).toFixed(2)}%`);
+      assert.equal((await pose(page)).night, 1);
+      if (!saved) {
+        await capture(page, "login-system-dark-entry-" + width);
+        await checkSystemOrbit(page);
+      }
+    } finally { await close(); }
+  });
+}
+
+async function checkDownwardPeek(page: Page) {
+  await page.waitForFunction(() => Number(document.querySelector("main canvas")?.getAttribute("data-gaze-y")) > .7);
+  const state = await settle(page, '[data-layout-mode="stacked"][data-scene-mood="peeking"]');
+  assert(state.y > .35 && Math.abs(state.x) < .35, JSON.stringify(state));
+  assert.equal(state.lean, 0);
+  assert.equal(state.privacy, 0);
+  return state;
+}
+
+test("Stacked controls look down with upright bodies at 390×844, including after a wide peek", async t => {
+  const { page, close } = await fixture.page(api, { ...phone, role: "guest", locale: "zh-CN", colorScheme: "light" });
+  try {
+    await openLogin(page);
+    await page.locator(account).tap();
+    const down = await checkDownwardPeek(page);
+    t.diagnostic(`390×844 · gazeX ${down.x.toFixed(3)} · gazeY ${down.y.toFixed(3)} · lean ${down.lean}`);
+    await capture(page, "mobile-login-focus-down-390");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const wide = await settle(page, '[data-layout-mode="wide"][data-lean="1"]');
+    assert(wide.x > .85);
+    await page.setViewportSize(phone.viewport);
+    await checkDownwardPeek(page);
+    await page.locator("#auth-password").tap();
+    await checkDownwardPeek(page);
+    await page.locator(reveal).tap();
+    await settle(page, '[data-scene-mood="shy"][data-privacy="1"][data-eyes-closed=true]');
+    await capture(page, "mobile-login-shy-390");
+    await page.locator(reveal).tap();
+    await settle(page, '[data-privacy="0"]');
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await settle(page, "[data-active=false]");
+    await page.getByRole("tablist").first().getByRole("tab").last().tap();
+    await page.locator('input[autocomplete="new-password"]').waitFor();
+    for (const field of await page.locator("main form :is(input,select,button):visible").all()) {
+      await field.focus();
+      await checkDownwardPeek(page);
+    }
+    for (const picker of await page.locator('main form button[aria-haspopup="dialog"]').all()) {
+      await picker.tap();
+      const dialog = page.getByRole("dialog");
+      await dialog.locator("input").first().focus();
+      await checkDownwardPeek(page);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+    }
+  } finally { await close(); }
+});
+
 test("Touch preferences, breakpoint changes and portaled registration pickers preserve privacy", async () => {
   const { page, close } = await fixture.page(api, { ...phone, role: "guest", colorScheme: "light" });
   try {
@@ -462,10 +529,11 @@ test("Touch preferences, breakpoint changes and portaled registration pickers pr
     const settings = page.locator("header summary:visible");
     const theme = page.getByRole("button", { name: "Toggle theme" });
     await password.fill("unsubmitted-test");
-    await settle(page, '[data-lean="1"]');
+    await checkDownwardPeek(page);
     await settings.tap();
     await theme.tap();
-    await settle(page, '[data-night="1"][data-scene-mood=peeking][data-lean="1"]');
+    await settle(page, '[data-night="1"][data-scene-mood=peeking][data-lean="0"]');
+    await checkDownwardPeek(page);
     assert(await password.evaluate(el => el === document.activeElement));
     await settings.tap();
     await page.locator(reveal).tap();
@@ -487,7 +555,8 @@ test("Touch preferences, breakpoint changes and portaled registration pickers pr
     await page.locator(reveal).tap();
     await settle(page, '[data-privacy="1"]');
     const pickers = page.locator('main form button[aria-haspopup=dialog]');
-    assert.equal(await pickers.count(), 2);
+    await pickers.nth(2).waitFor();
+    assert.equal(await pickers.count(), 3);
     for (const picker of await pickers.all()) {
       await picker.tap();
       const dialog = page.getByRole("dialog");
@@ -753,6 +822,25 @@ test("Five consecutive login entries release the scene and its listeners", async
       await verifyUnmount(page, "main canvas[data-mc-scene]");
     }
   } finally { await close(); }
+});
+
+test("login and registration email codes use the UI language even when Chrome uses English", async () => {
+  for (const purpose of ["login", "register"]) {
+    const { page, close } = await fixture.page(request =>
+      request.path === "/api/v1/auth/email-code"
+        ? { data: { sent: true, expiresInSeconds: 600, resendAfterSeconds: 30 } }
+        : api(request), { ...phone, role: "guest", locale: "en-US", reducedMotion: "reduce" });
+    try {
+      await page.context().addCookies([{ name: "mcmods-ui-locale", value: "ja-JP", url: fixture.origin }]);
+      await openLogin(page, purpose === "login" ? "?method=emailCode" : "?mode=register");
+      await page.locator("main input[name=email]").fill("reader@example.invalid");
+      const sent = page.waitForRequest(req => req.url().endsWith("/api/v1/auth/email-code") && req.method() === "POST");
+      await page.locator("#auth-code + button").tap();
+      const request = await sent;
+      assert.equal(request.postDataJSON().purpose, purpose);
+      assert.equal(await request.headerValue("accept-language"), "ja-JP");
+    } finally { await close(); }
+  }
 });
 
 test("Native form submissions, email cooldown, validation, server failure, retry and next redirect", async () => {

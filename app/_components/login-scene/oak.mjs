@@ -1,15 +1,10 @@
+import { createBrush, flowerPattern } from '../pixel-scene/terrain-primitives.ts';
+
 // One cached foreground oak, in the same 1600 × 900 coordinates as the terrain.
 // The trunk, leaves and dappled cast shadow line up across both palettes.
 function drawOak(ctx, night=false) {
   ctx.save();
-  let seed=291717;
-  function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
-  const pick=(day,dark)=>night?dark:day;
-  const swatches=(day,dark)=>pick(day,dark).split(' ').map(v=>'#'+v);
-  function rect(x,y,w,h,col){
-    ctx.fillStyle=col;
-    ctx.fillRect(Math.round(x),Math.round(y),Math.round(x+w)-Math.round(x),Math.round(y+h)-Math.round(y));
-  }
+  const { rand: rnd, select: pick, colors: swatches, rect, sprite } = createBrush(ctx, night, 291717);
   function tone(p,i){return p[Math.max(0,Math.min(p.length-1,Math.round(i)))]}
   // The patch on the grass is widest near the feet. Elliptical gaps and cutouts
   // leave islands of the existing ground texture visible between leaf shadows.
@@ -101,9 +96,8 @@ function drawOak(ctx, night=false) {
   const p=swatches('000000 183527 27552a 46852e 75a83d 8ac649 9aca51','000000 08182a 123041 1a4950 247069 388c86 479e94');
   function bloom(x,y,k,red){
     const a=p.slice(0,5).concat(red?swatches('b3261a e3402b ff5d36 ffa554','842143 ae3150 e6525e ff8471'):swatches('de7a0b f6ab1b ffda33 fff48a','9c522a d18535 fbbd53 ffec8a'));
-    const rows=['078000870','077878870','067777760','006666500','000555000','000020000','044020440','033420340','003223300','003212200','000110000','000010000'];
     rect(x-4*k,y-3,8*k,6,'#0b172d47');
-    rows.forEach((row,j)=>[...row].forEach((digit,i)=>{if(+digit)rect(x+(i-4.5)*k,y+(j-12)*k,k,k,a[+digit]);}));
+    sprite(x,y,k,flowerPattern,a);
   }
   for(let i=0;i<24;i++){
     const x=Math.floor(rnd()*29)*5,top=739+Math.floor(rnd()*5)*4,h=5+Math.floor(rnd()*5)*5;

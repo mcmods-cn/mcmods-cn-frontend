@@ -7,12 +7,14 @@ import { Tooltip } from "./ui/tooltip";
 import { OAuthCallback } from "./oauth-callback";
 import { useLoginScene } from "./login-pixel-scene";
 
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AuthResult, canAccessAdmin, clearAuth, hasUnconfirmedLogout, reconcileAuthentication, saveAuth } from "../_lib/auth";
 import { ApiError, apiErrorMessage } from "../_lib/api-error.mts";
 import { API_BASE_URL, apiRequest } from "../_lib/api";
 import { runAuthenticationMutation } from "../_lib/authentication-mutation.mts";
+import { getCountry } from "../_lib/countries.mts";
 import { oauthProviders, oauthProviderStartPath } from "../_lib/oauth-navigation.mts";
 import { supportedLocales, useI18n } from "../_lib/i18n-provider";
 import { normalizeInternalPath } from "../_lib/navigation";
@@ -21,6 +23,10 @@ import { usernameValidationKey } from "../_lib/username-validation";
 import { MinecraftLanguagePicker } from "./minecraft-language-picker";
 import { TimezonePicker } from "./timezone-picker";
 import { ChoiceTabs } from "./ui/choice-tabs";
+
+const CountryRegionPicker = dynamic(() => import("./country-region-picker").then(mod => mod.CountryRegionPicker), {
+  loading: () => <span className="field block min-h-11" aria-hidden="true" />,
+});
 
 type Registration = { token: string; expires: number };
 type AuthMode = "login" | "register";
@@ -31,7 +37,8 @@ const subscribeOnce = () => () => undefined;
 function useRegistrationDefaults(locale: string) {
   const hydrated = useSyncExternalStore(subscribeOnce, () => true, () => false);
   return useMemo(() => ({
-    country: new Intl.Locale(hydrated ? navigator.language || locale : locale).region ?? new Intl.Locale(locale).region ?? "",
+    country: getCountry(new Intl.Locale(hydrated ? navigator.language || locale : locale).region ?? "")?.code
+      ?? getCountry(new Intl.Locale(locale).region ?? "")?.code ?? "",
     timezone: hydrated ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" : "",
   }), [hydrated, locale]);
 }
@@ -272,6 +279,7 @@ function LoginForm() {
     try {
       const result = await apiRequest<{ sent: boolean; expiresInSeconds: number; resendAfterSeconds: number }>("/api/v1/auth/email-code", {
         method: "POST",
+        headers: { "Accept-Language": locale },
         signal: controller.signal,
         body: JSON.stringify({ email, purpose: mode === "register" ? "register" : "login" }),
       });
@@ -326,8 +334,11 @@ function LoginForm() {
     <div className="grid gap-4">
       <Field validation={describe("username")} label={t("login.username")} value={username} onChange={setUsername} required />
       {codeFields}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={t("login.country")} value={country} onChange={setCountry} />
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
+        <div className="grid min-w-0 gap-2">
+          <label htmlFor="auth-country" className="text-sm font-semibold">{t("login.country")}</label>
+          <CountryRegionPicker id="auth-country" value={country} onChange={setCountry} />
+        </div>
         <label className="block text-sm font-semibold">
           {t("login.timezone")}
           <TimezonePicker className="mt-2" title={t("timezonePicker.registrationTitle")} value={timezone} onChange={setTimezone} />
@@ -432,7 +443,7 @@ function LoginForm() {
 }
 
 function Field({ validation, label, value, onChange, placeholder, type = "text", required = false }: { validation?: React.AriaAttributes; label: string; value: string; onChange: (value: string) => void; placeholder?: string; type?: string; required?: boolean }) {
-  const name = type === "email" ? "email" : required ? "username" : "country";
+  const name = type === "email" ? "email" : "username";
   return (
     <label className="relative block text-sm font-semibold">
       {label}

@@ -14,7 +14,7 @@ function sameMailDestination(left: { host: string; port: string | number; userna
 
 export function MailPanelV2({ config: initialConfig, token }: { config: MailConfig; token: string }) {
   const [config, setConfig] = useState(initialConfig);
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [destination, setDestination] = useState({ host: initialConfig.host, port: String(initialConfig.port), username: initialConfig.username });
   const [draft, setDraft] = useState(initialConfig);
   const [password, setPassword] = useState("");
@@ -81,7 +81,11 @@ export function MailPanelV2({ config: initialConfig, token }: { config: MailConf
     setTesting(true);
     setMessage("");
     try {
-      await apiRequest<{ sent: boolean }>("/api/v1/admin/mail/test", { method: "POST", body: JSON.stringify({ to: testTo }) }, token);
+      await apiRequest<{ sent: boolean }>("/api/v1/admin/mail/test", {
+        method: "POST",
+        headers: { "Accept-Language": locale },
+        body: JSON.stringify({ to: testTo }),
+      }, token);
       setMessage(t("admin.saveSuccess"));
     } catch (error) {
       setMessage(cleanError(error));

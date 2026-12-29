@@ -4,7 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useSyncExternalStore,
@@ -22,7 +22,6 @@ type ThemeContextValue = {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 const themeEvent = "mcmods-theme-change";
-let temporaryTheme: Theme | undefined;
 
 function revealOrigin(event?: React.MouseEvent<HTMLElement>) {
   if (!event) return { x: window.innerWidth, y: 0 };
@@ -51,7 +50,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const theme = useSyncExternalStore(subscribeTheme, getInitialTheme, () => "light" as const);
   const activeTransition = useRef<ViewTransition | null>(null);
 
-  useEffect(() => {
+  // The server snapshot is light. Reapply the same live preference as the
+  // head script before a child can mount its canvas, including on hydration.
+  useLayoutEffect(() => {
     document.documentElement.classList.toggle("dark", getInitialTheme() === "dark");
   }, [theme]);
 
@@ -62,7 +63,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const commit = () => flushSync(() => {
       // Even skipped transitions run their callbacks. Count each click exactly once.
       const next = getInitialTheme() === "dark" ? "light" : "dark";
-      temporaryTheme = next;
       writeBrowserStorage("mcmods-theme", next);
       root.classList.toggle("dark", next === "dark");
       window.dispatchEvent(new Event(themeEvent));
@@ -127,7 +127,8 @@ function getInitialTheme(): Theme {
   if (typeof window === "undefined") {
     return "light";
   }
-  if (temporaryTheme) return temporaryTheme;
+  // The storage helper also keeps failed writes in memory. A successful write
+  // must not mask a later removal of the preference or a system theme change.
   const saved = readBrowserStorage("mcmods-theme");
   return resolveTheme(saved, window.matchMedia("(prefers-color-scheme: dark)").matches);
 }
@@ -136,7 +137,6 @@ function subscribeTheme(onChange: () => void) {
   const media = window.matchMedia("(prefers-color-scheme: dark)");
   const storage = (event: StorageEvent) => {
     if (event.key === "mcmods-theme" || event.key === null) {
-      temporaryTheme = undefined;
       onChange();
     }
   };

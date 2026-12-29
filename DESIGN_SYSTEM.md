@@ -21,6 +21,10 @@ Every page and component, including Waves 4–7, follows this contract and the [
 | `--on-accent` | #ffffff | #0c2219 | Text and icon on solid accent |
 | `--accent-strong` | #0e5239 | #91e6bd | Primary hover |
 | `--accent-soft` | #e4f4eb | #1a392d | Selection, success background |
+| `--map-ocean` | #edf3f8 | #12191d | World map water |
+| `--map-land` | #d8e4df | #24312d | World map land |
+| `--map-coast` | #9eb8ae | #425c52 | Decorative coastline |
+| `--map-dot` | #506d71 | #9db7bd | Country position, with `--accent` for nearby points |
 | `--focus` | #0868bf | #82c9ff | Keyboard halo |
 | `--blue` | #205d9f | #8dc4ff | Informational |
 | `--violet` | #69489f | #c4adf8 | Secondary category |
@@ -96,6 +100,7 @@ Import the named exports below from `app/_components/ui/`. Keep platform events,
 
 | Module | Contract |
 | --- | --- |
+| `country-flag.tsx` | `CountryFlag` takes an ISO region `code` and an optional `size` of 20 or 24. Pair the decorative inline SVG with a localized name. CN, HK, MO and TW share the same five-star flag while retaining their distinct form values. |
 | `brand-logo.tsx` | `BrandLogo` takes an optional validated `src` and square `size` in pixels. Default to 36px. Supply the accessible name on the enclosing link or label. The default artwork preserves the two #7BB736 faces and uses `--brand-logo-ink` for the M. Standalone SVGs follow the browser color scheme. Use the configured site logo for page branding and metadata. |
 | `choice-tabs.tsx` | `ChoiceTabs` takes a localized `label`, two `options`, controlled `value`, `onChange`, optional `disabled` and the active content. Use `segmented` with leading icons for login and registration, then `underline` for login methods. Keep both panel IDs mounted. Left, Right, Home and End move focus and select. The host owns URL state and drafts. Slide the card or 2px underline with transform and `--reveal`, snapping to its final position under reduced motion. |
 | `controls.tsx` | `Button` defaults to type button and secondary. Use variant primary for the main CTA, text plus optional icon, type submit for forms, busy while pending. `Input`, `Select`, `Textarea` forward native attributes and accept density regular, compact or touch. Use native options. `Card` is a passive padded surface. `Badge` accepts accent, danger or warning tone, otherwise neutral. `Skeleton` is decorative, size it to the final content and put an accessible loading status on the parent. |
