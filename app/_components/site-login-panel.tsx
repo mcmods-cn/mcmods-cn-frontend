@@ -279,6 +279,7 @@ function LoginForm() {
     try {
       const result = await apiRequest<{ sent: boolean; expiresInSeconds: number; resendAfterSeconds: number }>("/api/v1/auth/email-code", {
         method: "POST",
+        headers: { "Accept-Language": locale },
         signal: controller.signal,
         body: JSON.stringify({ email, purpose: mode === "register" ? "register" : "login" }),
       });

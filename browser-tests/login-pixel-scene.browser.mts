@@ -824,6 +824,25 @@ test("Five consecutive login entries release the scene and its listeners", async
   } finally { await close(); }
 });
 
+test("login and registration email codes use the UI language even when Chrome uses English", async () => {
+  for (const purpose of ["login", "register"]) {
+    const { page, close } = await fixture.page(request =>
+      request.path === "/api/v1/auth/email-code"
+        ? { data: { sent: true, expiresInSeconds: 600, resendAfterSeconds: 30 } }
+        : api(request), { ...phone, role: "guest", locale: "en-US", reducedMotion: "reduce" });
+    try {
+      await page.context().addCookies([{ name: "mcmods-ui-locale", value: "ja-JP", url: fixture.origin }]);
+      await openLogin(page, purpose === "login" ? "?method=emailCode" : "?mode=register");
+      await page.locator("main input[name=email]").fill("reader@example.invalid");
+      const sent = page.waitForRequest(req => req.url().endsWith("/api/v1/auth/email-code") && req.method() === "POST");
+      await page.locator("#auth-code + button").tap();
+      const request = await sent;
+      assert.equal(request.postDataJSON().purpose, purpose);
+      assert.equal(await request.headerValue("accept-language"), "ja-JP");
+    } finally { await close(); }
+  }
+});
+
 test("Native form submissions, email cooldown, validation, server failure, retry and next redirect", async () => {
   let sent = 0, registered = false;
   const writes: string[] = [];
