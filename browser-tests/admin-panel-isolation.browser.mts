@@ -123,7 +123,7 @@ test("revoking a settings read removes the editor and ignores the actor's late r
 test("admin mail tests use the UI locale independently of the browser locale", async () => {
   const { page, close } = await fixture.page(({ path }) => {
     if (path === "/api/v1/admin/config/mail") return { data: {
-      enabled: true, host: "mail.example.invalid", port: 587, username: "fixture",
+      revision: 1, enabled: true, host: "mail.example.invalid", port: 587, username: "fixture",
       from: "admin@example.invalid", useTLS: true, hasPassword: false,
     } };
     if (path === "/api/v1/admin/mail/test") return { data: { sent: true } };
@@ -140,16 +140,16 @@ test("admin mail tests use the UI locale independently of the browser locale", a
   } finally { await close(); }
 });
 
-test("mail settings preserve disabled delivery on edit and confirm the saved state", { timeout: 30_000 }, async () => {
-  const snapshot = { enabled: false, host: "mail.example.invalid", port: 587, username: "fixture", from: "admin@example.invalid", useTLS: true, hasPassword: false };
-  const writes: Array<{ enabled: boolean; host: string }> = [];
+test("first mail save sends revision zero and preserves disabled delivery", { timeout: 30_000 }, async () => {
+  const snapshot = { revision: 0, enabled: false, host: "", port: 587, username: "", from: "", useTLS: true, hasPassword: false };
+  const writes: Array<Record<string, unknown>> = [];
   let attempts = 0;
   const browser = await fixture.page(({ path, method, body }) => {
     if (path === "/api/v1/admin/config/mail") {
       if (method === "GET") return { data: snapshot };
-      const draft = JSON.parse(body) as typeof snapshot;
-      writes.push({ enabled: draft.enabled, host: draft.host });
-      return { data: { ...draft, hasPassword: false } };
+      const draft = JSON.parse(body);
+      writes.push(draft);
+      return { data: { ...snapshot, host: draft.host, revision: 1 } };
     }
     if (path === "/api/v1/admin/mail/test") { attempts++; return { data: { sent: true } }; }
   });
@@ -167,13 +167,42 @@ test("mail settings preserve disabled delivery on edit and confirm the saved sta
     await submit.click();
     await saved;
     await page.getByText("changed.example.invalid", { exact: true }).waitFor();
-    assert.deepEqual(writes, [{ enabled: false, host: "changed.example.invalid" }]);
+    assert.deepEqual(writes, [{
+      expectedRevision: 0, enabled: false, host: "changed.example.invalid", port: 587, username: "", from: "", useTLS: true,
+    }]);
     assert.equal(attempts, 0);
   } finally { await browser.close(); }
 });
 
-test("SMTP destination changes require an explicit saved password decision", { timeout: 30_000 }, async () => {
-  let config = { enabled: false, host: "mail.example.invalid", port: 587, username: "Sender", from: "", useTLS: true, hasPassword: true };
+test("mail settings require a revision before editing and keep the draft on a conflict", async () => {
+  const snapshot = { enabled: true, host: "mail.example.invalid", port: 465, username: "Sender", from: "admin@example.invalid", useTLS: true, hasPassword: true };
+  let reads = 0;
+  const writes: Array<Record<string, unknown>> = [];
+  const { page, close } = await fixture.page(({ path, method, body }) => {
+    if (path !== "/api/v1/admin/config/mail") return;
+    if (method === "GET") return { data: ++reads === 1 ? snapshot : { ...snapshot, revision: 4 } };
+    writes.push(JSON.parse(body));
+    return { status: 409, code: "MAIL_CONFIG_CHANGED", error: "SMTP settings changed", details: { current: { ...snapshot, revision: 5 } } };
+  });
+  try {
+    await page.goto(fixture.origin + "/admin");
+    await page.locator('[data-admin-group="system"]').click();
+    await page.locator('[data-admin-panel="mail"]').click();
+    const retry = page.getByRole("alert").getByRole("button", { name: "Retry", exact: true });
+    await retry.waitFor();
+    assert.equal(await page.locator('input[name="host"]').count(), 0);
+    await retry.click();
+    const sender = page.locator('input[name="from"]');
+    await sender.fill("draft@example.invalid");
+    await page.getByRole("button", { name: "Save mail config" }).press("Enter");
+    await page.getByText(/changed in another administrator session/).waitFor();
+    assert.equal(await sender.inputValue(), "draft@example.invalid");
+    assert.deepEqual(writes.map(write => write.expectedRevision), [4]);
+  } finally { await close(); }
+});
+
+test("SMTP destination changes require a password decision and only successful saves advance the revision", { timeout: 30_000 }, async () => {
+  let config = { revision: 7, enabled: false, host: "mail.example.invalid", port: 587, username: "Sender", from: "", useTLS: true, hasPassword: true };
   const writes: Array<Record<string, unknown>> = [];
   let mail = 0;
   const browser = await fixture.page(({ path, method, body }) => {
@@ -183,7 +212,7 @@ test("SMTP destination changes require an explicit saved password decision", { t
     const input = JSON.parse(body);
     writes.push(input);
     if (writes.length === 1) return { status: 400, code: "MAIL_PASSWORD_DECISION_REQUIRED", error: "Destination changed" };
-    config = { ...config, host: input.host, port: input.port, username: input.username, hasPassword: !input.clearPassword };
+    config = { ...config, revision: config.revision + 1, host: input.host, port: input.port, username: input.username, hasPassword: !input.clearPassword };
     return { data: config };
   });
   try {
@@ -214,6 +243,7 @@ test("SMTP destination changes require an explicit saved password decision", { t
     assert.equal(await password.isDisabled(), true);
     await save.click();
     await page.getByRole("checkbox", { name: "Clear the saved password" }).waitFor({ state: "detached" });
+    assert.deepEqual(writes.map(value => value.expectedRevision), [7, 7, 8]);
     assert.deepEqual(writes.map(value => [value.host, value.username, value.password, value.clearPassword]), [
       ["new.example.invalid","Sender","replacement-for-new-destination",undefined],
       ["new.example.invalid","Sender","replacement-for-new-destination",undefined],
@@ -235,7 +265,7 @@ test("partial Markdown settings cannot populate a writable form; a read-only acc
     if (path === "/api/v1/admin/config/markdown") { reads.push("markdown"); return { data: {} }; }
     if (path === "/api/v1/admin/config/mail") {
       reads.push("mail");
-      return { data: { enabled: false, host: "inspect.example.invalid", port: 587, username: "", from: "", useTLS: true, hasPassword: false } };
+      return { data: { revision: 2, enabled: false, host: "inspect.example.invalid", port: 587, username: "", from: "", useTLS: true, hasPassword: false } };
     }
   });
   try {

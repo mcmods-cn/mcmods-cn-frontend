@@ -28,7 +28,8 @@ function readSettings<T>(valid: (value: T) => boolean) {
 }
 
 const readGeneral = readSettings<AdminConfig["general"]>(isGeneralConfig);
-const readMail = readSettings((config: MailConfig) => typeof config.enabled === "boolean" && typeof config.host === "string"
+const readMail = readSettings((config: MailConfig) => Number.isSafeInteger(config.revision) && config.revision >= 0
+  && typeof config.enabled === "boolean" && typeof config.host === "string"
   && Number.isFinite(config.port) && typeof config.username === "string" && typeof config.from === "string" && typeof config.useTLS === "boolean");
 const readAuth = readSettings((config: AuthConfig) => hasCompleteOAuthConfig(config.oauth)
   && ["allowRegistration", "emailPasswordLogin", "usernamePasswordLogin", "userIDPasswordLogin", "emailCodeLogin", "requireEmailVerification"].every(key => typeof config.auth?.[key] === "boolean")

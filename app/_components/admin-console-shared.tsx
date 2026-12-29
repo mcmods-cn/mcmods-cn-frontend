@@ -61,6 +61,7 @@ type AdminUserBalance = {
 };
 
 type MailConfig = {
+  revision: number;
   enabled: boolean;
   host: string;
   port: number;

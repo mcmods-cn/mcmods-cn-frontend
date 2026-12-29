@@ -49,6 +49,7 @@ export function MailPanelV2({ config: initialConfig, token }: { config: MailConf
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const payload = {
+      expectedRevision: config.revision,
       enabled: form.get("enabled") === "on",
       host: destination.host.trim(),
       port: Number(destination.port),
@@ -70,6 +71,8 @@ export function MailPanelV2({ config: initialConfig, token }: { config: MailConf
       if (error instanceof ApiError && error.code === "MAIL_PASSWORD_DECISION_REQUIRED") {
         setServerDecision(true);
         setMessage(t("admin.mailPasswordDecision"));
+      } else if (error instanceof ApiError && error.code === "MAIL_CONFIG_CHANGED") {
+        setMessage(t("admin.governance.editConflict"));
       } else setMessage(cleanError(error));
     } finally {
       saveInFlight.current = false;
