@@ -32,6 +32,10 @@
     --on-accent: #ffffff;
     --accent-strong: #0e5239;
     --accent-soft: #e4f4eb;
+    --map-ocean: #edf3f8;
+    --map-land: #d8e4df;
+    --map-coast: #9eb8ae;
+    --map-dot: #506d71;
     --focus: #0868bf;
     --blue: #205d9f;
     --violet: #69489f;
@@ -79,6 +83,10 @@
     --on-accent: #0c2219;
     --accent-strong: #91e6bd;
     --accent-soft: #1a392d;
+    --map-ocean: #12191d;
+    --map-land: #24312d;
+    --map-coast: #425c52;
+    --map-dot: #9db7bd;
     --focus: #82c9ff;
     --blue: #8dc4ff;
     --violet: #c4adf8;
@@ -169,6 +177,13 @@
     font-variant-numeric: tabular-nums;
   }
   .ui-badge[data-tone=accent] { background: var(--accent-soft); color: var(--accent); }
+  .country-flag {
+    flex: none;
+    border-radius: 2px;
+    outline: 1px solid color-mix(in srgb, var(--foreground) 16%, transparent);
+    outline-offset: -1px;
+    forced-color-adjust: none;
+  }
   .ui-badge[data-tone=danger] { background: var(--danger-soft); color: var(--danger); }
   .ui-badge[data-tone=warning] { background: var(--warning-soft); color: var(--warning); }
 

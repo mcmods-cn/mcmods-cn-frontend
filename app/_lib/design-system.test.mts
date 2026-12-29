@@ -29,6 +29,9 @@ for (const scope of [":root", ".dark"]) {
       if (scope === ".dark") check("brand-green", surface, 3);
       for (const name of ["focus", "control-line"]) check(name, surface, 3);
     }
+    for (const surface of ["map-ocean", "map-land"]) {
+      for (const name of ["map-dot", "accent", "focus"]) check(name, surface, 3);
+    }
     for (const tone of ["accent", "warning", "red"]) check(tone, tone + "-soft");
     check("on-accent", "accent");
     check("on-accent", "accent-strong");

@@ -3,7 +3,11 @@ import { pluginLoaders } from "./simple-project-facets.mts";
 
 // Every route includes the header and its signed-in menu. Keep the projection
 // server-side so the browser never imports the source dictionary to filter it.
-const shell = "common nav site footer user.title user.settings user.fileManager user.accountSections user.economyAndProgression favorites.title skins.playerProfiles";
+const shell = "nav site footer user.title user.settings user.fileManager user.accountSections user.economyAndProgression favorites.title skins.playerProfiles";
+// Login also serves registration and OAuth. Include the common actions used by
+// these forms, the shell and locale recovery without the catalog/editor copy.
+const loginCommon = "admin appName cancel close confirm home language languageFailed loading login logout messages next notice pageMissing register retry search storageBlocked storageFull toggleTheme"
+  .split(" ").map(key => "common." + key).join(" ");
 const shared = "browse editorFlow interaction social apiErrors contentLanguage antiAbuse reviewStatuses";
 const pickers = "minecraftLanguagePicker minecraftVersionPicker timezonePicker admin.minecraftVersions.types";
 const catalog = "catalogSort mods modpacks largeProjects projectSubmission servers skins blueprints creators globalCatalog communityPosts home";
@@ -18,7 +22,7 @@ export const messageBundles = {
     ...pluginLoaders.map(loader => "largeProjects.options." + loader),
   ].join(" "),
   dialogue: "loginDialogue",
-  login: "login oauth social.required apiErrors antiAbuse.challengeDescription contentLanguage.selectPrimary minecraftLanguagePicker timezonePicker",
+  login: loginCommon + " login oauth social.required apiErrors antiAbuse.challengeDescription contentLanguage.selectPrimary minecraftLanguagePicker timezonePicker countryPicker",
   logs: "logShare apiErrors uploadBatch interaction.continueSearch interaction.matches interaction.deleted interaction.copied",
   tools: "tools apiErrors social.undo interaction.proxy interaction.longDiagram interaction.diagramError",
   playground: [shared, recipeLabels, resourcePicker, pickers, "tools markdown preview stickers uploadBatch contentTranslation reviewLock blueprints globalCatalog mods.card.details mods.detail catalogEditor.resourceCreate"].join(" "),
@@ -61,6 +65,7 @@ export function bundleForPath(path: string, editingCatalog = false): MessageBund
 export function projectMessages(messages: Messages, bundle: MessageBundle): Messages {
   const output: Messages = {};
   const namespaces = new Set((shell + " " + messageBundles[bundle]).split(" "));
+  if (bundle !== "login") namespaces.add("common");
   // A missing detail or an unmatched URL can be served under any section.
   if (bundle !== "home" && bundle !== "login" && bundle !== "dialogue") namespaces.add("missingScene");
   for (const path of namespaces) {

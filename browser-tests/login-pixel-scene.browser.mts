@@ -555,7 +555,8 @@ test("Touch preferences, breakpoint changes and portaled registration pickers pr
     await page.locator(reveal).tap();
     await settle(page, '[data-privacy="1"]');
     const pickers = page.locator('main form button[aria-haspopup=dialog]');
-    assert.equal(await pickers.count(), 2);
+    await pickers.nth(2).waitFor();
+    assert.equal(await pickers.count(), 3);
     for (const picker of await pickers.all()) {
       await picker.tap();
       const dialog = page.getByRole("dialog");

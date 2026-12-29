@@ -5,6 +5,7 @@ import { PasswordInput } from "./ui/password-input";
 import { UserAvatar } from "./user-avatar";
 import { Icon } from "./ui/icon";
 import { loadPublicUserCard } from "../_lib/user-api";
+import { formatCountryDisplay, getCountry } from "../_lib/countries.mts";
 import { Badge, Button, Input, Select, Textarea } from "./ui/controls";
 import { IconButton } from "./ui/icon-button";
 import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
@@ -345,7 +346,7 @@ function AdminUserDetailsDialog({
   onClose: () => void;
   onStatusChanged: (status: User["status"]) => Promise<void>;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const user = details.user;
   const [status, setStatus] = useState(user.status);
   const [savedStatus, setSavedStatus] = useState(user.status);
@@ -443,7 +444,7 @@ function AdminUserDetailsDialog({
             <button type="submit" className="button-secondary focus-ring" disabled={reading || new TextEncoder().encode(purpose.trim()).length < 3 || new TextEncoder().encode(purpose).length > 500}>{t("admin.flow.diagnostics")}</button>
             {diagnostics && <>
               <UserDetailValue label={t("admin.email")} value={diagnostics.email} />
-              <UserDetailValue label={t("admin.selectedCountry")} value={diagnostics.country || "-"} />
+              <UserDetailValue label={t("admin.selectedCountry")} value={selectedCountryLabel(diagnostics.country, locale)} />
               <UserDetailValue label={t("admin.registrationIp")} value={diagnostics.registrationIp || "-"} />
               <UserDetailValue label={t("admin.registrationLocation")} value={formatUserLocation(diagnostics.registrationCountryCode, diagnostics.registrationCity)} />
               <UserDetailValue label={t("admin.lastLoginAt")} value={formatDateTime(diagnostics.lastLogin?.at)} />
@@ -644,6 +645,11 @@ function UserDetailValue({ label, value, wide = false }: { label: string; value:
       <p className="mt-1 break-words text-sm font-semibold">{value}</p>
     </div>
   );
+}
+
+function selectedCountryLabel(value: string | undefined, locale: Locale) {
+  const country = value && getCountry(value);
+  return country ? `${formatCountryDisplay(country.code, locale)} (${country.code})` : value || "-";
 }
 
 function formatUserLocation(countryCode?: string, city?: string) {

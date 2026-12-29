@@ -1,0 +1,220 @@
+@layer components {
+  .country-code, .country-distance {
+    flex: none;
+    color: var(--muted);
+    white-space: nowrap;
+    font-size: .75rem;
+    line-height: 1.125rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .country-code { font-family: var(--font-mono); font-weight: 600; }
+  .country-distance { min-width: 4rem; text-align: right; }
+
+  .country-picker {
+    container: country / size;
+    max-width: 46rem;
+    height: min(62rem, 100dvh - 1.5rem);
+    overscroll-behavior: contain;
+    font-size: var(--type-ui);
+    line-height: 1.25rem;
+  }
+  .country-heading, .country-footer, .country-map-tools, .country-directory h3, .country-reference h3 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+  }
+  .country-heading {
+    flex: none;
+    padding: .5rem .75rem .5rem 1rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .country-heading h2 { font-size: var(--type-card); }
+  .country-heading p { margin-top: .25rem; color: var(--muted); }
+  .country-panes {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .country-directory, .country-results, .country-results [role=tabpanel]:not([hidden]) {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .country-directory h3, .country-reference h3 { font-size: var(--type-ui); }
+  .country-directory { border-right: 1px solid var(--line); }
+  .country-directory h3 { padding: 1.5rem 1.25rem 1rem; }
+
+  .country-list {
+    flex: 1;
+    min-height: 0;
+    padding: .25rem .5rem;
+    overflow-y: auto;
+    scroll-padding: var(--ring-space);
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--control-line) transparent;
+  }
+  .country-list button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: .625rem;
+    min-height: 2.75rem;
+    padding: .5rem .75rem;
+    border-radius: var(--radius-control);
+    text-align: left;
+    font-weight: 500;
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 2.75rem;
+  }
+  .country-name { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+  .country-results .country-list button { padding-block: .875rem; }
+  .country-list button:hover { background: var(--panel-subtle); }
+  .country-list [aria-selected=true] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .country-list [aria-selected=true] :is(.country-code, .country-distance) { color: inherit; }
+
+  .country-map { min-width: 0; padding: 0 .75rem; }
+  .country-map-tools { min-height: 3.25rem; }
+  .country-map-frame {
+    display: grid;
+    container-type: size;
+    place-items: center;
+    height: min(50cqw - .75rem, 34cqh);
+  }
+  .country-map-surface {
+    position: relative;
+    display: block;
+    width: min(100%, 200cqh);
+    aspect-ratio: 2;
+    border-radius: var(--radius-card);
+    background-color: var(--map-ocean);
+    cursor: crosshair;
+  }
+  .country-map-surface > svg {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    forced-color-adjust: none;
+  }
+  .country-map-label {
+    position: absolute;
+    display: flex;
+    max-width: min(10rem, 100%);
+    gap: .5rem;
+    align-items: center;
+    pointer-events: none;
+    transform: translate(-50%, calc(-100% - 1rem));
+    padding: .375rem .5rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--floating);
+    box-shadow: var(--shadow-floating);
+    font-size: var(--type-meta);
+    line-height: 1.125rem;
+    font-weight: 600;
+  }
+  .country-map-label[data-below=true] { transform: translate(-50%, 1rem); }
+  .country-map-note { display: none; }
+  @container (width < 30rem) {
+    .country-map-surface [data-country-pin], .country-map-surface [data-map-point] > g {
+      transform-box: fill-box;
+      transform-origin: center;
+      transform: scale(1.45);
+    }
+  }
+  .country-search {
+    position: relative;
+    margin: .75rem .75rem .5rem;
+    color: var(--muted);
+  }
+  .country-search > svg {
+    position: absolute;
+    top: 50%;
+    left: .75rem;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+  .country-search .field { padding-inline-start: 2.375rem; }
+  .country-search .field:not(:placeholder-shown) { padding-inline-end: 3rem; }
+  .country-search .field::-webkit-search-cancel-button { display: none; }
+  .country-search .icon-button { position: absolute; right: 2px; top: calc(50% - var(--target) / 2); }
+  .country-reference:empty { display: none; }
+  .country-reference {
+    padding: .25rem 1.25rem;
+    font-size: var(--type-meta);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .country-reference h3 { color: var(--foreground); }
+  .country-results .choice-tabs { order: -1; margin: 0 .75rem .25rem; }
+  .country-results .country-search { order: -2; }
+  .country-footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex: none;
+    padding: .75rem .75rem max(.75rem, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .country-footer > div {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: .625rem;
+    min-width: 0;
+    padding-bottom: .25rem;
+    white-space: nowrap;
+  }
+  .country-footer > div > :first-child { font-size: var(--type-meta); }
+  @media (min-width: 64rem) {
+    .country-picker { height: min(43rem, 100dvh - 3rem); max-width: min(82rem, 100dvw - 3rem); }
+    .country-heading { padding: 1.25rem 1.5rem; }
+    .country-heading h2 { font-size: var(--type-section); }
+    .country-panes { display: grid; grid-template-columns: 20% minmax(0, 1fr) max(24%, 17rem); grid-template-rows: minmax(0, 1fr); }
+    .country-map {
+      display: flex;
+      flex-direction: column;
+      padding: 0 1.25rem;
+      background: var(--background);
+    }
+    .country-map-tools { min-height: 4.5rem; }
+    .country-map-frame { flex: 1; height: auto; }
+    .country-map-note {
+      display: block;
+      padding: 1.25rem 0;
+      font-size: var(--type-meta);
+      color: var(--muted);
+    }
+    .country-results { border-left: 1px solid var(--line); }
+    .country-search { margin: 1rem; }
+    .country-reference { padding: .25rem 1.25rem .5rem; }
+    .country-reference > span { margin-top: .375rem; }
+    .country-footer { grid-template-columns: minmax(0, 1fr) auto auto; padding: 1rem 1.5rem; }
+    .country-footer > div { grid-column: auto; padding-bottom: 0; }
+    .country-footer button { min-width: 5rem; }
+  }
+  @media (width < 64rem) {
+    .country-picker { --target: 2.75rem; --field-height: 2.75rem; }
+    .country-search .field { font-size: 1rem; }
+    .country-map-tools h3 { font-size: var(--type-meta); }
+    .country-reference > span { justify-content: center; }
+    .country-map-label { font-size: .75rem; padding: .25rem .375rem; }
+    .country-map-surface { border-radius: var(--radius-control); }
+    @container country (height < 38rem) {
+      .country-map { display: none; }
+    }
+  }
+  @container country (height < 30rem) {
+    .country-map-note, .country-heading p { display: none; }
+    .country-heading, .country-footer { padding-block: .25rem; }
+    .country-search { margin-block: .5rem; }
+    .country-footer > div { padding-bottom: 0; }
+  }
+  @container country (height < 22rem) {
+    .country-heading, .country-footer > div, .country-reference { display: none; }
+    .country-picker .country-footer { grid-template-columns: 1fr 1fr; }
+  }
+}

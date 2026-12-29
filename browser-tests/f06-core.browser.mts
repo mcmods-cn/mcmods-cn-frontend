@@ -271,19 +271,25 @@ test("provider discovery retries once and email throttling survives a form switc
   } finally { await close(); }
 });
 
-test("registration errors focus their fields and both pickers return focus after one Escape", async () => {
+test("registration errors focus their fields and all three pickers return focus after one Escape", async () => {
   const { page, close } = await fixture.page(standard, { role: "guest", viewport: { width: 1280, height: 900 }, timezoneId: "Pacific/Tahiti" });
   try {
     await page.goto(fixture.origin + "/login?mode=register");
     const triggers = page.locator('main form button[aria-haspopup="dialog"]');
-    for (const index of [0, 1]) {
+    // Wait for hydration before counting. The streamed country button can
+    // briefly give way to the lazy field placeholder during startup.
+    await page.locator("main canvas[data-cloud-clock]").waitFor();
+    await triggers.nth(2).waitFor();
+    assert.equal(await triggers.count(), 3);
+    assert.equal(await triggers.first().getAttribute("name"), "country");
+    for (const index of [0, 1, 2]) {
       const trigger = triggers.nth(index);
       await trigger.click();
       const dialog = page.locator("dialog[open]");
       await dialog.locator("input:focus").waitFor();
       assert.equal(await trigger.getAttribute("aria-expanded"), "true");
-      await dialog.locator("section").click({ position: { x: 5, y: 10 } });
-      if (!index) {
+      await dialog.locator("section").first().click({ position: { x: 5, y: 10 } });
+      if (index === 1) {
         await dialog.getByRole("button", { name: "Use device timezone" }).click();
         const options = dialog.locator("button[aria-pressed]");
         assert((await options.count()) <= 36);
