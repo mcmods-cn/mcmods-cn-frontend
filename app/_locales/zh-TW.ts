@@ -1,7 +1,15 @@
 import type zhCN from "./zh-CN.ts";
 
 export const ownMessages = {
+  legal: {
+    category: "法律與條款",
+    dates: "生效及更新日期",
+    toc: "本頁目錄",
+    summary: "內容摘要",
+  },
   footer: {
+    terms: "服務條款",
+    privacy: "隱私權政策",
     resources: "資源庫",
     creators: "創作者",
     community: "社群與工具",
@@ -2112,6 +2120,7 @@ export const ownMessages = {
     saveFailed: "無法儲存內容語言偏好。",
   },
   projectSubmission: {
+    moderation: "依預設規則，專案送出後會進入審核佇列，通過後才會公開。",
     invalidImportQuery: "匯入連結須包含唯一的來源和 URL。",
     characterLimit: "{field}最多可填寫 {count} 個字元。",
     title: "新增{project}",
@@ -3804,6 +3813,8 @@ export const ownMessages = {
     longestStreak: "最長連續活躍",
     levelAndExperience: "等級與經驗",
     lifetimeExperience: "歷史累計經驗",
+    highestLevel: "已達最高等級",
+    compareLevels: "比較等級權限",
     levelShort: "等級 {level}",
     experienceToNext: "距離下一級還需 {count} 經驗",
     showOnlineStatus: "公開線上狀態",
@@ -4176,6 +4187,9 @@ export const ownMessages = {
   },
   permissions: {
     compare: {
+      roadmap: "升級路線",
+      chooseLevel: "選擇等級，與左側對象比較權限。",
+      levelRange: "等級範圍",
       kicker: "權限檢查器",
       title: "權限群組比較",
       description: "將自己的最終權限與權限群組比較，或比較兩個權限群組。父權限群組、變數權限、優先順序與使用者直接覆蓋均由後端按真實規則展開。",
@@ -4520,6 +4534,7 @@ export const ownMessages = {
     timezone: "時區",
     primaryLanguage: "主要內容語言",
     secondaryLanguage: "介面語言",
+    agreement: "註冊即表示您同意《{terms}》和《{privacy}》。",
     createAccount: "建立帳號",
     processing: "處理中",
     thirdParty: "第三方登入",
@@ -5628,7 +5643,7 @@ export const ownMessages = {
     savePermissionList: "儲存權限清單",
     permissionSettings: {
       distinct: "註冊群組與停權群組必須不同。",
-      threshold: "經驗門檻值須為嚴格遞增的正整數。",
+      threshold: "第一級經驗值可為 0，之後每一級都須填入更大的整數。",
       title: "權限相關設定",
       navDescription: "設定帳號自動分配的權限群組",
       description: "設定註冊或帳號安全狀態變動時自動分配的帳號權限群組。專案權限由編輯員授權和已審核作者關係衍生。",

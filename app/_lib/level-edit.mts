@@ -1,5 +1,13 @@
 type Levels = { roleTrackCode: string; levelThresholds: number[]; version?: number };
 
+export function minimumThreshold(values: number[], index: number) {
+  return index === 0 ? 0 : values[index - 1] + 1;
+}
+
+export function invalidThreshold(values: number[]) {
+  return values.findIndex((value, index) => !Number.isSafeInteger(value) || value < minimumThreshold(values, index));
+}
+
 export function sameLevels(a: Levels, b: Levels) {
   return a.roleTrackCode === b.roleTrackCode && JSON.stringify(a.levelThresholds) === JSON.stringify(b.levelThresholds);
 }

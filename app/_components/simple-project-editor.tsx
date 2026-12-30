@@ -5,7 +5,8 @@ import { PickerDialog } from "./picker-dialog";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
-import { useAuthSnapshot } from "../_lib/auth";
+import { canCreateProject, projectCreatePermission, useAuthSnapshot } from "../_lib/auth";
+import { ModCreateAccess, ProjectReviewNotice } from "./mod-create-access";
 import type { CatalogResourceRef } from "../_lib/editor-types";
 import { supportedLocales, useI18n, type Locale } from "../_lib/i18n-provider";
 import type { BackendModAuthor } from "../_lib/mod-api";
@@ -59,6 +60,10 @@ export function SimpleProjectEditor({
   importURL?: string;
 }) {
   const editorKey = useProjectEditorKey(projectType, siteId, importMethod, importURL);
+  const { ready, user, permissionsStale } = useAuthSnapshot();
+  if (ready && !permissionsStale && user && !siteId && !canCreateProject(user, projectType)) {
+    return <main className="mx-auto max-w-3xl py-8"><ModCreateAccess permission={projectCreatePermission(projectType)} /></main>;
+  }
   return (
     <SimpleProjectEditorForm
       key={editorKey}
@@ -335,6 +340,7 @@ function SimpleProjectEditorForm({
                   type: t(`largeProjects.types.${projectType}`),
                 })}
               </h1>
+              {!siteId && <ProjectReviewNotice />}
             </div>
             <div className="grid justify-items-end gap-2">
               <DraftAutosaveStatus

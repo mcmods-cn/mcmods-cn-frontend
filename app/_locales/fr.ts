@@ -1,7 +1,15 @@
 import type en from "./en-US.ts";
 
 export const ownMessages = {
+  legal: {
+    category: "Mentions légales",
+    dates: "Entrée en vigueur et mise à jour",
+    toc: "Sommaire",
+    summary: "À retenir",
+  },
   footer: {
+    terms: "Conditions d’utilisation",
+    privacy: "Politique de confidentialité",
     resources: "Ressources",
     creators: "Créateurs",
     community: "Communauté et outils",
@@ -2112,6 +2120,7 @@ export const ownMessages = {
     saveFailed: "Impossible d’enregistrer les préférences de langue.",
   },
   projectSubmission: {
+    moderation: "Par défaut, le projet envoyé est soumis à la modération et devient public après validation.",
     invalidImportQuery: "Le lien d’import doit contenir une source et une URL.",
     characterLimit: "{field} est limité à {count} caractères.",
     title: "Ajouter {project}",
@@ -3804,6 +3813,8 @@ export const ownMessages = {
     longestStreak: "Plus longue série",
     levelAndExperience: "Niveau et expérience",
     lifetimeExperience: "Expérience cumulée",
+    highestLevel: "Niveau maximal atteint",
+    compareLevels: "Comparer les droits par niveau",
     levelShort: "Niveau {level}",
     experienceToNext: "{count} XP avant le niveau suivant",
     showOnlineStatus: "Afficher mon statut en ligne",
@@ -4176,6 +4187,9 @@ export const ownMessages = {
   },
   permissions: {
     compare: {
+      roadmap: "Progression des niveaux",
+      chooseLevel: "Choisissez un niveau pour comparer ses droits à ceux de gauche.",
+      levelRange: "Plage de niveaux",
       kicker: "Inspecteur d’autorisations",
       title: "Comparaison des autorisations",
       description: "Comparez toutes vos autorisations effectives à celles d’un groupe ou comparez deux groupes. Le serveur prend en compte les groupes parents, les autorisations variables, les priorités et les dérogations directes.",
@@ -4520,6 +4534,7 @@ export const ownMessages = {
     timezone: "Fuseau horaire",
     primaryLanguage: "Langue principale du contenu",
     secondaryLanguage: "Langue de l’interface",
+    agreement: "En vous inscrivant, vous acceptez nos {terms} et notre {privacy}.",
     createAccount: "Créer un compte",
     processing: "Traitement",
     thirdParty: "Autres modes de connexion",
@@ -5628,7 +5643,7 @@ export const ownMessages = {
     savePermissionList: "Enregistrer la liste des autorisations",
     permissionSettings: {
       distinct: "Les rôles d’inscription et de bannissement doivent être différents.",
-      threshold: "Saisissez des entiers positifs strictement croissants.",
+      threshold: "Le premier seuil peut être nul. Entrez ensuite des entiers strictement croissants.",
       title: "Paramètres des autorisations",
       navDescription: "Configurer les groupes d’autorisations automatiques des comptes",
       description: "Configurez les rôles attribués après inscription ou modification de la sécurité du compte. L’accès aux projets dépend des affectations de rédacteurs et des liens d’auteur vérifiés.",

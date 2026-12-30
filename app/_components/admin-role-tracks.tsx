@@ -5,7 +5,7 @@ import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import type { RoleTrack } from "../_lib/community-api";
 import { useI18n } from "../_lib/i18n-provider";
-import { PanelShell, PermissionCatalog, User, cleanError, notifyAdminNotice } from "./admin-console-shared";
+import { PanelShell, PermissionCatalog, User, cleanError, localizedText, notifyAdminNotice } from "./admin-console-shared";
 
 export function RoleTracksPanel({
   canWrite, canReadUsers, usersReady,
@@ -20,7 +20,7 @@ export function RoleTracksPanel({
   users: User[];
   refreshUsers: () => Promise<void>;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [tracks, setTracks] = useState<RoleTrack[]>([]);
   const [selectedCode, setSelectedCode] = useState("");
   const [draft, setDraft] = useState<RoleTrack>({ code: "", name: "", description: "", roles: [] });
@@ -115,6 +115,11 @@ export function RoleTracksPanel({
     }
   }
 
+  const roleCodes = new Set(catalog.roles.map(item => item.code));
+  const roleOptions = catalog.roles.map(item => (
+    <option key={item.code} value={item.code}>{localizedText(item, locale).name || item.code} ({item.code})</option>
+  ));
+
   function updateRoleAt(index: number, role: string) {
     setDraft((current) => ({ ...current, roles: current.roles.map((item, itemIndex) => itemIndex === index ? role : item) }));
   }
@@ -131,8 +136,8 @@ export function RoleTracksPanel({
 
   return (
     <PanelShell title={t("admin.roleTracks.title")}>
-      <section className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <aside className="border-r border-[var(--line)] pr-4">
+      <section className="grid min-w-0 grid-cols-1 gap-4 wrap-anywhere lg:grid-cols-[220px_minmax(0,1fr)]">
+        <aside className="min-w-0 border-[var(--line)] lg:border-r lg:pr-4">
           <button className="button-primary focus-ring mb-3 w-full" disabled={!canWrite || saving} type="button" onClick={() => switchTo("")}>{t("admin.roleTracks.newTrack")}</button>
           <div className="grid gap-1">
             {tracks.map((track) => (
@@ -157,13 +162,19 @@ export function RoleTracksPanel({
             <label className="text-sm font-semibold md:col-span-2">{t("admin.description")}<textarea className="field min-h-20 resize-y" value={draft.description} onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))} /></label>
           </div>
           <div className="mt-5">
-            <div className="flex flex-wrap items-center justify-between gap-3"><h4 className="font-bold">{t("admin.roleTracks.orderedRoles")}</h4><button className="button-secondary focus-ring" type="button" disabled={draft.roles.length >= 256} onClick={() => setDraft((current) => ({ ...current, roles: [...current.roles, ""] }))}>{t("admin.roleTracks.addRole")}</button></div>
-            <div className="mt-3 grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3"><h4 className="font-bold">{t("admin.roleTracks.orderedRoles")} · {draft.roles.length}</h4><button className="button-secondary focus-ring" type="button" disabled={draft.roles.length >= 256} onClick={() => setDraft((current) => ({ ...current, roles: [...current.roles, ""] }))}>{t("admin.roleTracks.addRole")}</button></div>
+            <div role="region" aria-label={t("admin.roleTracks.orderedRoles")} tabIndex={0}
+              className="focus-scroll mt-3 grid max-h-[55dvh] min-w-0 grid-cols-1 gap-1 overflow-auto tabular-nums">
               {draft.roles.map((role, index) => (
-                <div key={`${index}-${role}`} className="grid grid-cols-[36px_minmax(0,1fr)] sm:grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--line)] py-2">
+                <div key={index} className="grid min-w-0 grid-cols-[2rem_minmax(0,1fr)] items-center gap-2 border-b border-[var(--line)] py-2 nth-[5n+1]:bg-[var(--panel-subtle)] sm:grid-cols-[2rem_minmax(0,1fr)_auto]">
                   <span className="text-center font-mono text-sm text-[var(--muted)]">{index + 1}</span>
-                  <select className="field" aria-label={t("admin.roleTracks.selectRole") + " " + (index + 1)} value={role} onChange={(event) => updateRoleAt(index, event.target.value)}><option value="">{t("admin.roleTracks.selectRole")}</option>{catalog.roles.map((item) => <option key={item.code} value={item.code}>{item.name || item.code} ({item.code})</option>)}</select>
-                  <div className="col-start-2 flex gap-2 sm:col-start-auto">
+                  <select className="field" aria-label={t("admin.roleTracks.selectRole") + " " + (index + 1)}
+                    value={role} onChange={event => updateRoleAt(index, event.target.value)}>
+                    <option value="">{t("admin.roleTracks.selectRole")}</option>
+                    {role && !roleCodes.has(role) && <option value={role}>{role}</option>}
+                    {roleOptions}
+                  </select>
+                  <div className="col-start-2 flex flex-wrap gap-2 sm:col-start-auto">
                     <IconButton icon="up" disabled={index === 0} label={t("admin.roleTracks.moveUp") + " · " + (index + 1)} onClick={() => moveRole(index, -1)} />
                     <IconButton icon="down" disabled={index === draft.roles.length - 1} label={t("admin.roleTracks.moveDown") + " · " + (index + 1)} onClick={() => moveRole(index, 1)} />
                     <IconButton icon="trash" tone="danger" label={t("common.delete") + " · " + (role || index + 1)} onClick={() => {

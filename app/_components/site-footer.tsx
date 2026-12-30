@@ -49,6 +49,12 @@ export function SiteFooter() {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-[var(--line)] pt-5 text-xs leading-5 text-[var(--muted)]">
         <p className="flex flex-wrap gap-x-4 gap-y-1"><span translate="no">© 2026 {brand.siteName}</span><span>{t("footer.credit")}</span></p>
+        <div className="flex flex-wrap items-center gap-x-5 text-[0.8125rem] font-medium">
+          {(["terms", "privacy"] as const).map(kind => (
+            <Link key={kind} className="target-link min-h-11 rounded-sm hover:text-[var(--accent)] md:min-h-9"
+              href={`/${kind}`} prefetch={false}>{t(`footer.${kind}`)}</Link>
+          ))}
+        </div>
         {(brand.icpNumber || brand.publicSecurityNumber) && <div className="flex min-w-0 flex-wrap gap-x-5 gap-y-1">
           <Filing number={brand.icpNumber} href={brand.icpUrl || filingDefaults.icpUrl} icon="globe" />
           <Filing number={brand.publicSecurityNumber} href={brand.publicSecurityUrl || filingDefaults.publicSecurityUrl} icon="shield" />

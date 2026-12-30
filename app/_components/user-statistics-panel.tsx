@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { ProgressBar } from "./ui/progress-bar";
 import { useSearchParams } from "next/navigation";
 import { updateLocation } from "../_lib/page-location.mts";
 import { useCallback, useState } from "react";
@@ -87,7 +89,8 @@ function StatisticsRange({ token, range, cache }: { token: string; range: string
   </div>;
   if (!statistics) return <p className="surface p-6" role="status">{t("common.loading")}</p>;
   const selected = statistics.selectedRange ?? (range === "all" ? statistics.cumulative : undefined);
-  const progress = Math.max(0, Math.min(100, statistics.level.progressPercent));
+  const { level } = statistics;
+  const highest = level.level > 0 && level.experienceToNextLevel === 0;
   return <>
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-black">{t("user.statisticsOverview")} · {t(`user.statisticsRanges.${range}`)}</h2>
@@ -157,10 +160,25 @@ function StatisticsRange({ token, range, cache }: { token: string; range: string
       </StatisticsSection>
       </details>
 
-      <section className="surface rounded-lg p-5">
-        <div className="flex flex-wrap justify-between gap-3"><div><h3 className="text-lg font-black">{t("user.levelAndExperience")}</h3><p className="text-sm text-[var(--muted)]">{t("user.levelShort", { level: statistics.level.level })}</p></div><strong className="text-xl">{statistics.level.experience.toLocaleString(locale)} XP</strong></div>
-        <div className="mt-4 h-3 overflow-hidden rounded-full bg-[var(--panel-subtle)]"><div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${progress}%` }} /></div>
-        <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-[var(--muted)]"><span>{statistics.level.experienceInLevel.toLocaleString(locale)} XP</span><span>{t("user.experienceToNext", { count: statistics.level.experienceToNextLevel.toLocaleString(locale) })}</span><span>{t("user.lifetimeExperience")}: {statistics.level.lifetimeExperience.toLocaleString(locale)}</span></div>
+      <section className="surface p-5 wrap-anywhere tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-bold">{t("user.levelAndExperience")}</h3>
+            <p className="text-sm text-[var(--muted)]">{t("user.levelShort", { level: level.level })}</p>
+          </div>
+          <strong className="text-xl">{level.experience.toLocaleString(locale)} XP</strong>
+        </div>
+        <div className="mt-4 h-3 overflow-hidden rounded-full bg-[var(--panel-subtle)]">
+          <ProgressBar label={t("user.levelAndExperience")} value={highest ? 100 : level.progressPercent} />
+        </div>
+        <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm text-[var(--muted)]">
+          {!highest && <span>{level.experienceInLevel.toLocaleString(locale)} / {(level.experienceInLevel + level.experienceToNextLevel).toLocaleString(locale)} XP</span>}
+          <span>{highest ? t("user.highestLevel") : t("user.experienceToNext", { count: level.experienceToNextLevel.toLocaleString(locale) })}</span>
+          <span>{t("user.lifetimeExperience")} · {level.lifetimeExperience.toLocaleString(locale)} XP</span>
+        </div>
+        <Link className="target-link mt-2 text-sm font-semibold text-[var(--accent)] hover:underline" href="/permissions/compare" prefetch={false}>
+          {t("user.compareLevels")}
+        </Link>
       </section>
   </>;
 }

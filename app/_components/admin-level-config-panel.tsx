@@ -3,6 +3,7 @@
 import { IconButton } from "./ui/icon-button";
 import { useAdminDirty } from "./admin-navigation";
 
+import { invalidThreshold, minimumThreshold } from "../_lib/level-edit.mts";
 import { LevelConflict } from "./admin-level-conflict";
 import { changedLevels, sameLevels, saveLevels } from "../_lib/admin-level-settings";
 import { useCallback, useRef, useState } from "react";
@@ -41,13 +42,14 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
 
   const selectedTrack = tracks.find((track) => track.code === config?.roleTrackCode);
   const roles = selectedTrack?.roles ?? config?.levelThresholds.map(() => "") ?? [];
+  const thresholds = roles.map((_, i) => config?.levelThresholds[i] ?? 0);
+  const invalid = invalidThreshold(thresholds);
 
   async function save() {
     if (!canWrite || remoteLevels || saving || !config || !base || sameLevels(config, base)) return;
-    const invalid = config.levelThresholds.findIndex((v, index, values) => !Number.isSafeInteger(v) || v <= (values[index - 1] ?? 0));
     if (invalid >= 0) {
-      setLoadError(t("admin.permissionSettings.threshold"));
-      form.current?.querySelectorAll("input")[invalid]?.focus(); return;
+      form.current?.querySelectorAll("input")[invalid]?.focus();
+      return;
     }
     setLoadError("");
     setSaving(true);
@@ -83,53 +85,59 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
         setBase(remoteLevels); setConfig(next); setRemoteLevels(undefined);
       }} />}
       <fieldset className="min-w-0 wrap-anywhere" disabled={saving || !!remoteLevels || !canWrite} ref={form}>
-      {loadError && <p role="alert">{loadError}</p>}
-      <section className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
-        <h3 className="font-black">{t("admin.community.roleTrack")}</h3>
-        <p className="mt-2 font-mono text-sm">
-          {selectedTrack ? `${selectedTrack.name} (${selectedTrack.code})` : config.roleTrackCode || t("admin.community.noRoleTrack")}
-        </p>
-        <p className="mt-2 text-sm text-[var(--muted)]">{t("admin.community.roleTrackManagedInPermissionSettings")}</p>
-      </section>
-      {config.roleTrackCode ? (
-        <div className="mt-6 min-w-0 rounded-lg border border-[var(--line)]">
-          <div className="hidden md:grid md:grid-cols-[5rem_minmax(0,1fr)_minmax(0,1fr)] gap-3 bg-[var(--panel-subtle)] px-4 py-3 text-sm font-black">
-            <span>{t("admin.community.level")}</span>
-            <span>{t("admin.community.permissionGroup")}</span>
-            <span>{t("admin.community.requiredExperience")}</span>
-          </div>
-          {roles.map((role, index) => (
-            <div
-              className="grid grid-cols-[3rem_minmax(0,1fr)] md:grid-cols-[5rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 border-t border-[var(--line)] px-4 py-3"
-              key={role || index}
-            >
-              <strong>{index + 1}</strong>
-              <span className="font-mono text-sm">{role || "—"}</span>
-              <label className="col-span-2 min-w-0 md:col-span-1"><span className="md:sr-only">{t("admin.community.requiredExperience")}</span>
-              <input
-                aria-label={t("admin.community.requiredExperience")}
-                className="field"
-                min={(config.levelThresholds[index - 1] ?? 0) + 1} step={1}
-                type="number"
-                readOnly={!canWrite}
-                value={config.levelThresholds[index] ?? 0}
-                onChange={(event) =>
-                  setConfig({
-                    ...config,
-                    levelThresholds: updateAt(
-                      roles.map((_, i) => config.levelThresholds[i] ?? 0),
-                      index,
-                      numberValue(event.target.value),
-                    ),
-                  })
-                }
-              /></label>
+        {loadError && <p role="alert">{loadError}</p>}
+        <section className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-4">
+          <h3 className="font-black">{t("admin.community.roleTrack")}</h3>
+          <p className="mt-2 font-mono text-sm">
+            {selectedTrack ? `${selectedTrack.name} (${selectedTrack.code})` : config.roleTrackCode || t("admin.community.noRoleTrack")}
+          </p>
+          <p className="mt-2 text-sm text-[var(--muted)]">{t("admin.community.roleTrackManagedInPermissionSettings")}</p>
+        </section>
+        {config.roleTrackCode ? (
+          <>
+            {invalid >= 0 && <p role="alert" id="threshold-error" className="mt-3 text-sm text-[var(--danger)]">
+              Lv.{invalid + 1} · {t("admin.permissionSettings.threshold")}
+            </p>}
+            <div role="region" aria-label={t("admin.community.levelConfig")} tabIndex={0}
+              className="focus-scroll mt-4 max-h-[55dvh] min-w-0 overflow-auto rounded-lg border border-[var(--line)] tabular-nums md:pt-0">
+              <div className="sticky top-0 z-10 hidden md:grid md:grid-cols-[5rem_minmax(0,1fr)_minmax(0,1fr)] gap-3 bg-[var(--panel-subtle)] px-4 py-3 text-sm font-black">
+                <span>{t("admin.community.level")}</span>
+                <span>{t("admin.community.permissionGroup")}</span>
+                <span>{t("admin.community.requiredExperience")}</span>
+              </div>
+              {roles.map((role, index) => (
+                <div
+                  className={`grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-2 border-t border-[var(--line)] px-3 py-2 md:grid-cols-[5rem_minmax(0,1fr)_minmax(0,1fr)] md:gap-3 md:px-4 ${index % 5 === 0 ? "bg-[var(--panel-subtle)]" : ""}`}
+                  key={role || index}
+                >
+                  <strong className="text-sm text-[var(--accent)]">Lv.{index + 1}</strong>
+                  <span className="font-mono text-sm">{role || "—"}</span>
+                  <label className="col-span-2 min-w-0 md:col-span-1">
+                    <span className="md:sr-only">{t("admin.community.requiredExperience")}</span>
+                    <input
+                      aria-label={`${t("admin.community.requiredExperience")} · Lv.${index + 1}`}
+                      aria-invalid={invalid === index || undefined}
+                      aria-describedby={invalid === index ? "threshold-error" : undefined}
+                      className="field tabular-nums"
+                      min={minimumThreshold(thresholds, index)} step={1} inputMode="numeric"
+                      type="number"
+                      readOnly={!canWrite}
+                      value={thresholds[index]}
+                      onChange={(event) =>
+                        setConfig({
+                          ...config,
+                          levelThresholds: updateAt(thresholds, index, numberValue(event.target.value)),
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      ) : (
-        <PanelState>{t("admin.community.selectRoleTrack")}</PanelState>
-      )}
+          </>
+        ) : (
+          <PanelState>{t("admin.community.selectRoleTrack")}</PanelState>
+        )}
       </fieldset>
     </AdminPanel>
   );

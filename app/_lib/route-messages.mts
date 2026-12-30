@@ -21,6 +21,7 @@ export const messageBundles = {
     "home browse.searchHint browse.loginToSubmit largeProjects.create.mod communityPosts.categories.tutorial mods.card.updated mods.card.siteDownloads mods.card.favorites servers.online servers.offline servers.tags servers.players servers.modded servers.noSummary interaction.copyAddress interaction.copied",
     ...pluginLoaders.map(loader => "largeProjects.options." + loader),
   ].join(" "),
+  legal: "legal",
   dialogue: "loginDialogue",
   login: loginCommon + " login oauth social.required apiErrors antiAbuse.challengeDescription contentLanguage.selectPrimary minecraftLanguagePicker timezonePicker countryPicker",
   logs: "logShare apiErrors uploadBatch interaction.continueSearch interaction.matches interaction.deleted interaction.copied",
@@ -47,6 +48,7 @@ export type MessageBundle = keyof typeof messageBundles;
 export function bundleForPath(path: string, editingCatalog = false): MessageBundle {
   const [, root, child] = path.split("/");
   if (!root) return "home";
+  if (path === "/privacy" || path === "/terms") return "legal";
   if (root === "login") return !child || path === "/login/provider" ? "login" : "short";
   if (root === "admin") return "admin";
   if (root === "user") return "accounts";

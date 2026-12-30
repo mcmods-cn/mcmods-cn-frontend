@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { ProgressBar } from "./ui/progress-bar";
 import { readCollection } from "../_lib/collection-api";
 import { collectWindows, type CollectionWindow } from "../_lib/collection-pages.mts";
 import { FormEvent, ReactNode, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
@@ -380,6 +382,7 @@ export function UserEconomyPanel({
               {overview && t("user.economyDescription", { timezone: overview.timezone || "UTC" })}
             </p>
           </div>
+          <Link className="target-link text-sm font-semibold text-[var(--accent)] hover:underline" href="/permissions/compare" prefetch={false}>{t("user.compareLevels")}</Link>
           <button className="button-secondary focus-ring" disabled={actionsBusy} type="button" onClick={() => { void load(); void money.refresh(); void experience.refresh(); }}>
             {t("common.refresh")}
           </button>
@@ -537,7 +540,7 @@ export function UserEconomyPanel({
                   </span>
                 </div>
                 <div className="mt-4 h-2 overflow-hidden rounded-full bg-[var(--panel-subtle)]">
-                  <div className="h-full bg-[var(--accent)]" style={{ width: `${percent}%` }} />
+                  <ProgressBar label={t("user.taskProgress", { progress, target })} value={percent} />
                 </div>
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
                   <span>{t("user.taskProgress", { progress, target })}</span>

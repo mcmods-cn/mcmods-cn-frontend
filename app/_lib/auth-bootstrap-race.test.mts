@@ -53,6 +53,7 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
   const auth = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`) as {
     canAccessReviewQueue: (actor: User | null) => boolean;
     canCreateMod: (actor: User | null) => boolean;
+    canCreateProject: (actor: User | null, kind: string) => boolean;
     retryAuthentication: () => Promise<User | null>;
     bootstrapAuth: (force?: boolean) => Promise<User | null>;
     useAuthSnapshot: () => { ready: boolean; token: string; user: User | null };
@@ -77,6 +78,23 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
     return () => { for (const dispose of cleanup) dispose?.(); };
   }, cleanup() { globalThis.fetch = oldFetch; Reflect.deleteProperty(globalThis, harnessKey); if (oldWindow === undefined) Reflect.deleteProperty(globalThis, "window"); else Reflect.set(globalThis, "window", oldWindow); } };
 }
+
+test("a credential-free bootstrap is a ready guest and a late guest response cannot clear a new login", async () => {
+  const f = await fixture();
+  const unmount = f.mount(1);
+  try {
+    assert(f.requests[0].endsWith("/auth/me?optional=1"));
+    f.pending.shift()!(new Response(null, { status: 204 }));
+    assert.equal(await f.auth.bootstrapAuth(), null);
+    const snapshot = f.states[0].value;
+    assert(snapshot.ready && !snapshot.user && !snapshot.token);
+    const old = f.auth.bootstrapAuth(true);
+    f.auth.saveAuth({ user: user("new") });
+    f.pending.shift()!(new Response(null, { status: 204 }));
+    await old;
+    assert.equal(f.states[0].value.user?.id, "new");
+  } finally { unmount(); f.cleanup(); }
+});
 
 test("a pending me response cannot restore the user after logout", async () => {
   const f = await fixture();
@@ -212,7 +230,7 @@ for (const signedIn of [false, true]) {
       f.pending.shift()!(new Response(null, { status: 401 }));
       await assert.rejects(protectedRead, { status: 401 });
       for (const state of f.states) assert.equal(state.value, guest, "no repeated publication to subscribers");
-      assert.equal(f.requests.filter(url => url.endsWith("/auth/me")).length, 1);
+      assert.equal(f.requests.filter(url => url.endsWith("/auth/me?optional=1")).length, 1);
     } finally { unmount(); f.cleanup(); }
   });
 }
@@ -728,6 +746,27 @@ test("M-361 project creation uses effective grants, even without a role name, an
     assert.equal(f.auth.canCreateMod(actor), true);
     actor.permissionRules.push({ code: "project.create", priority: 5, allow: false });
     assert.equal(f.auth.canCreateMod(actor), false);
+  } finally { f.cleanup(); }
+});
+
+test("each starter project grant unlocks exactly its own editor and respects explicit denies", async () => {
+  const f = await fixture();
+  try {
+    const actor = user("member");
+    const grants = { mod: "project.create", modpack: "modpack.create", plugin: "project.create.plugin",
+      addon: "project.create.addon", map: "project.create.map", datapack: "project.create.datapack",
+      resource_pack: "project.create.resource_pack", shader_pack: "project.create.shader_pack" };
+    for (const [kind, code] of Object.entries(grants)) {
+      actor.permissionRules = [{ code, allow: true, priority: 10 }];
+      for (const other of Object.keys(grants)) assert.equal(f.auth.canCreateProject(actor, other), kind === other);
+      actor.permissionRules.push({ code, allow: false, priority: 11 });
+      assert(!f.auth.canCreateProject(actor, kind));
+    }
+    actor.permissionRules = [{ code: "project.create.*", allow: true, priority: 10 }];
+    assert(f.auth.canCreateProject(actor, "map"));
+    assert(!f.auth.canCreateProject(actor, "modpack"));
+    actor.permissionRules.push({ code: "project.create.map", allow: false, priority: 10 });
+    assert(!f.auth.canCreateProject(actor, "map"));
   } finally { f.cleanup(); }
 });
 

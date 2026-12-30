@@ -1,7 +1,15 @@
 import type en from "./en-US.ts";
 
 export const ownMessages = {
+  legal: {
+    category: "Rechtliches",
+    dates: "Gültig und zuletzt aktualisiert am",
+    toc: "Inhalt",
+    summary: "Das Wichtigste",
+  },
   footer: {
+    terms: "Nutzungsbedingungen",
+    privacy: "Datenschutzerklärung",
     resources: "Ressourcen",
     creators: "Kreative",
     community: "Community & Tools",
@@ -2112,6 +2120,7 @@ export const ownMessages = {
     saveFailed: "Inhaltssprachen konnten nicht gespeichert werden.",
   },
   projectSubmission: {
+    moderation: "Dein Projekt wird standardmäßig nach dem Einreichen geprüft und erst nach der Freigabe veröffentlicht.",
     invalidImportQuery: "Der Importlink muss eine Quelle und eine URL enthalten.",
     characterLimit: "{field} darf höchstens {count} Zeichen enthalten.",
     title: "{project} hinzufügen",
@@ -3804,6 +3813,8 @@ export const ownMessages = {
     longestStreak: "Längste Serie",
     levelAndExperience: "Stufe und Erfahrung",
     lifetimeExperience: "Gesamterfahrung",
+    highestLevel: "Höchste Stufe erreicht",
+    compareLevels: "Stufenrechte vergleichen",
     levelShort: "Stufe {level}",
     experienceToNext: "Noch {count} EP bis zur nächsten Stufe",
     showOnlineStatus: "Onlinestatus veröffentlichen",
@@ -4176,6 +4187,9 @@ export const ownMessages = {
   },
   permissions: {
     compare: {
+      roadmap: "Stufenübersicht",
+      chooseLevel: "Wähle eine Stufe aus, um ihre Rechte mit der linken Seite zu vergleichen.",
+      levelRange: "Stufenbereich",
       kicker: "Berechtigungsprüfung",
       title: "Berechtigungsvergleich",
       description: "Vergleiche deine vollständig aufgelösten Berechtigungen mit einer Gruppe oder zwei Berechtigungsgruppen miteinander. Das Backend berücksichtigt übergeordnete Gruppen, variable Berechtigungen, Prioritäten und direkte Ausnahmen.",
@@ -4520,6 +4534,7 @@ export const ownMessages = {
     timezone: "Zeitzone",
     primaryLanguage: "Erste Inhaltssprache",
     secondaryLanguage: "Oberflächensprache",
+    agreement: "Mit der Registrierung stimmst du unseren {terms} und unserer {privacy} zu.",
     createAccount: "Konto erstellen",
     processing: "In Bearbeitung",
     thirdParty: "Weitere Anmeldemöglichkeiten",
@@ -5628,7 +5643,7 @@ export const ownMessages = {
     savePermissionList: "Berechtigungsliste speichern",
     permissionSettings: {
       distinct: "Die Rollen für Registrierung und Sperre müssen verschieden sein.",
-      threshold: "Gib streng aufsteigende positive ganze Zahlen ein.",
+      threshold: "Beginne bei 0 oder höher. Jeder weitere Wert muss eine größere ganze Zahl sein.",
       title: "Berechtigungseinstellungen",
       navDescription: "Automatische Berechtigungsgruppen für Konten konfigurieren",
       description: "Konfiguriere Rollen nach Registrierung oder Änderungen der Kontosicherheit. Projektzugriff ergibt sich aus Redaktionszuweisungen und bestätigten Autorenzuordnungen.",

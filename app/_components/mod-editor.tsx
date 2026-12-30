@@ -13,7 +13,7 @@ import {
   unsupportedConditions,
 } from "../_lib/mod-editor-rules.mts";
 import { useProjectImport } from "./editor/use-project-import";
-import { ModCreateAccess } from "./mod-create-access";
+import { ModCreateAccess, ProjectReviewNotice } from "./mod-create-access";
 import {
   ModIdentifierEditor,
   ReadOnlyIncomingRelationshipGroups,
@@ -107,9 +107,9 @@ export function ModEditor({
   importMethod?: string;
   importURL?: string;
 }) {
-  const { ready, user } = useAuthSnapshot();
+  const { ready, user, permissionsStale } = useAuthSnapshot();
   const editorKey = useProjectEditorKey("mod", siteId, importMethod, importURL);
-  if (ready && user && !siteId && !canCreateMod(user))
+  if (ready && !permissionsStale && user && !siteId && !canCreateMod(user))
     return (
       <main className="mx-auto max-w-3xl py-8">
         <ModCreateAccess />
@@ -521,9 +521,9 @@ function ModEditorForm({
               <h1 className="mt-2">
                 {title}
               </h1>
-              <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">
+              {siteId ? <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">
                 {t("mods.submission.reviewNotice")}
-              </p>
+              </p> : <ProjectReviewNotice />}
               <ProjectImportState state={importState} origin={imported ? draft.submissionMethod : undefined} />
             </div>
             <div className="grid justify-items-end gap-2">

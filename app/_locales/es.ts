@@ -1,7 +1,15 @@
 import type en from "./en-US.ts";
 
 export const ownMessages = {
+  legal: {
+    category: "Información legal",
+    dates: "Entrada en vigor y última actualización",
+    toc: "Índice",
+    summary: "Puntos clave",
+  },
   footer: {
+    terms: "Condiciones de uso",
+    privacy: "Política de privacidad",
     resources: "Recursos",
     creators: "Creadores",
     community: "Comunidad y herramientas",
@@ -2112,6 +2120,7 @@ export const ownMessages = {
     saveFailed: "No se pudieron guardar las preferencias de idioma.",
   },
   projectSubmission: {
+    moderation: "Por defecto, el proyecto pasa a moderación cuando lo envías y se publica tras su aprobación.",
     invalidImportQuery: "El enlace de importación debe contener un único origen y una única URL.",
     characterLimit: "El campo «{field}» admite hasta {count} caracteres.",
     title: "Añadir {project}",
@@ -3804,6 +3813,8 @@ export const ownMessages = {
     longestStreak: "Racha más larga",
     levelAndExperience: "Nivel y experiencia",
     lifetimeExperience: "Experiencia total acumulada",
+    highestLevel: "Nivel máximo alcanzado",
+    compareLevels: "Comparar permisos por nivel",
     levelShort: "Nivel {level}",
     experienceToNext: "{count} puntos de experiencia para el siguiente nivel",
     showOnlineStatus: "Mostrar estado de conexión",
@@ -4176,6 +4187,9 @@ export const ownMessages = {
   },
   permissions: {
     compare: {
+      roadmap: "Progresión de niveles",
+      chooseLevel: "Elige un nivel para comparar sus permisos con los de la izquierda.",
+      levelRange: "Intervalo de niveles",
       kicker: "Inspector de permisos",
       title: "Comparación de permisos",
       description: "Compara todos tus permisos efectivos con los de un grupo o compara dos grupos de permisos. El servidor tiene en cuenta los grupos superiores, los permisos variables, las prioridades y las excepciones directas.",
@@ -4520,6 +4534,7 @@ export const ownMessages = {
     timezone: "Zona horaria",
     primaryLanguage: "Idioma principal del contenido",
     secondaryLanguage: "Idioma de la interfaz",
+    agreement: "Al registrarte, aceptas las {terms} y la {privacy}.",
     createAccount: "Crear cuenta",
     processing: "Procesando",
     thirdParty: "Otros métodos de acceso",
@@ -5628,7 +5643,7 @@ export const ownMessages = {
     savePermissionList: "Guardar lista de permisos",
     permissionSettings: {
       distinct: "Los roles de registro y bloqueo deben ser distintos.",
-      threshold: "Introduce enteros positivos en orden estrictamente creciente.",
+      threshold: "Empieza por 0 o más. Cada umbral debe ser un entero mayor que el anterior.",
       title: "Configuración de permisos",
       navDescription: "Configura la asignación automática de grupos de permisos",
       description: "Configura los roles asignados al registrarse o cambiar la seguridad de la cuenta. El acceso a los proyectos depende de las asignaciones de edición y las relaciones de autoría verificadas.",
