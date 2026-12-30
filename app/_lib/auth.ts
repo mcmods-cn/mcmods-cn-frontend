@@ -1,5 +1,6 @@
 "use client";
 
+import type { ImportableProjectType } from "./project-import-source.mts";
 import { clearActivity, activityScope } from "./session-activity.mts";
 import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
 import { useEffect, useState } from "react";
@@ -476,9 +477,19 @@ export function canAccessReviewQueue(user: AuthUser | null) {
   }) === true;
 }
 
-// The create gate uses the same rule resolver as the POST endpoint, including explicit denies.
+// Only the Mod endpoint uses the unsuffixed node. Servers have a separate submission flow.
+export function projectCreatePermission(kind: ImportableProjectType) {
+  if (kind === "mod") return "project.create";
+  if (kind === "modpack") return "modpack.create";
+  return `project.create.${kind}`;
+}
+
+export function canCreateProject(user: AuthUser | null | undefined, kind: ImportableProjectType) {
+  return hasPermission(user, projectCreatePermission(kind));
+}
+
 export function canCreateMod(user: AuthUser | null | undefined) {
-  return hasPermission(user, "project.create");
+  return canCreateProject(user, "mod");
 }
 
 export function hasPermission(user: AuthUser | null | undefined, required: string) {

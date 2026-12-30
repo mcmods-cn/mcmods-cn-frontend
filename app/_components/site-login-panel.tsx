@@ -8,6 +8,7 @@ import { OAuthCallback } from "./oauth-callback";
 import { useLoginScene } from "./login-pixel-scene";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AuthResult, canAccessAdmin, clearAuth, hasUnconfirmedLogout, reconcileAuthentication, saveAuth } from "../_lib/auth";
@@ -405,6 +406,16 @@ function LoginForm() {
               {message && <div role="alert" tabIndex={-1} className="rounded-lg bg-[var(--red-soft)] px-3 py-2 text-sm text-[var(--red)]">
                 {message}
               </div>}
+              {mode === "register" && <p className="text-center text-[0.8125rem] leading-5 text-pretty text-[var(--muted)]">
+                {t("login.agreement").split(/(\{terms\}|\{privacy\})/).map((part, index) => {
+                  if (part !== "{terms}" && part !== "{privacy}") return part;
+                  const kind = part === "{terms}" ? "terms" : "privacy";
+                  return <Link key={index} href={`/${kind}`} target="_blank" rel="noopener noreferrer" prefetch={false}
+                    className="rounded-sm font-semibold text-[var(--accent)] underline underline-offset-2 hover:text-[var(--accent-strong)]">
+                    {t(`footer.${kind}`)}
+                  </Link>;
+                })}
+              </p>}
               <button className="button-primary w-full" disabled={loading || submitDelay > 0} type="submit">
                 {submitDelay ? t("login.retryAfter", { seconds: submitDelay }) : loading ? t("login.processing") : mode === "login" ? t("common.login") : t("login.createAccount")}
               </button>

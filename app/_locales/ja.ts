@@ -1,7 +1,15 @@
 import type en from "./en-US.ts";
 
 export const ownMessages = {
+  legal: {
+    category: "規約とポリシー",
+    dates: "適用日・最終更新日",
+    toc: "目次",
+    summary: "要点",
+  },
   footer: {
+    terms: "利用規約",
+    privacy: "プライバシーポリシー",
     resources: "リソース",
     creators: "クリエイター",
     community: "コミュニティとツール",
@@ -2112,6 +2120,7 @@ export const ownMessages = {
     saveFailed: "言語設定を保存できませんでした。",
   },
   projectSubmission: {
+    moderation: "標準設定では、プロジェクトを送信すると審査が始まり、承認後に公開されます。",
     invalidImportQuery: "インポート用リンクには取得元と URL を 1 つずつ指定してください。",
     characterLimit: "{field}は {count} 文字以内で入力してください。",
     title: "{project}を追加",
@@ -3804,6 +3813,8 @@ export const ownMessages = {
     longestStreak: "最長連続活動日数",
     levelAndExperience: "レベルと経験値",
     lifetimeExperience: "累計経験値",
+    highestLevel: "最高レベルに到達",
+    compareLevels: "レベル別の権限を比較",
     levelShort: "レベル {level}",
     experienceToNext: "次のレベルまであと {count} 経験値",
     showOnlineStatus: "オンライン状態を公開",
@@ -4176,6 +4187,9 @@ export const ownMessages = {
   },
   permissions: {
     compare: {
+      roadmap: "レベル一覧",
+      chooseLevel: "レベルを選ぶと、左側の対象と権限を比較できます。",
+      levelRange: "レベルの範囲",
       kicker: "権限チェッカー",
       title: "権限グループの比較",
       description: "自分の実効権限と権限グループ、または 2 つの権限グループを比較します。親グループ、変数付き権限、優先順位、ユーザー別の上書きはサーバー側で実際のルールに従って展開されます。",
@@ -4520,6 +4534,7 @@ export const ownMessages = {
     timezone: "タイムゾーン",
     primaryLanguage: "コンテンツの優先言語",
     secondaryLanguage: "表示言語",
+    agreement: "登録すると、{terms}と{privacy}に同意したことになります。",
     createAccount: "アカウント作成",
     processing: "処理中",
     thirdParty: "外部サービスでログイン",
@@ -5628,7 +5643,7 @@ export const ownMessages = {
     savePermissionList: "権限一覧を保存",
     permissionSettings: {
       distinct: "登録時と利用停止時には異なるグループを指定してください。",
-      threshold: "経験値のしきい値は前の値より大きい正の整数にしてください。",
+      threshold: "最初の経験値は 0 以上の整数にし、以降は前の値より大きい整数を入力してください。",
       title: "権限関連設定",
       navDescription: "自動で割り当てる権限グループを設定",
       description: "登録時やアカウントのセキュリティ状態の変更時に自動で割り当てるグループを設定します。プロジェクト権限は編集者への権限付与と承認済みの作者関係に基づきます。",

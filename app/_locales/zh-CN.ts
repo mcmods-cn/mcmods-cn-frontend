@@ -1,5 +1,13 @@
 const zhCN = {
+  legal: {
+    category: "法律与协议",
+    dates: "生效及更新日期",
+    toc: "本页目录",
+    summary: "内容摘要",
+  },
   footer: {
+    terms: "服务条款",
+    privacy: "隐私政策",
     resources: "资源库",
     creators: "创作者",
     community: "社区与工具",
@@ -2018,6 +2026,7 @@ const zhCN = {
     saveFailed: "无法保存内容语言偏好。",
   },
   projectSubmission: {
+    moderation: "默认情况下，项目提交后会进入审核队列，通过审核后才会公开。",
     invalidImportQuery: "导入链接须包含唯一的来源和 URL。",
     characterLimit: "{field}最多可填写 {count} 个字符。",
     title: "添加{project}",
@@ -3146,6 +3155,8 @@ const zhCN = {
     longestStreak: "最长连续活跃",
     levelAndExperience: "等级与经验",
     lifetimeExperience: "历史累计经验",
+    highestLevel: "已达最高等级",
+    compareLevels: "对比等级权限",
     levelShort: "等级 {level}",
     experienceToNext: "距离下一级还需 {count} 经验",
     showOnlineStatus: "公开在线状态",
@@ -3446,6 +3457,9 @@ const zhCN = {
   },
   permissions: {
     compare: {
+      roadmap: "等级路线",
+      chooseLevel: "选择等级，与左侧对象比较权限。",
+      levelRange: "等级范围",
       kicker: "权限检查器",
       title: "权限组对比",
       description: "将自己的最终权限与权限组对比，或对比两个权限组。父权限组、变量权限、优先级与用户直接覆盖均由后端按真实规则展开。",
@@ -3785,6 +3799,7 @@ const zhCN = {
     timezone: "时区",
     primaryLanguage: "第一优先语言",
     secondaryLanguage: "界面语言",
+    agreement: "注册即表示您同意《{terms}》和《{privacy}》。",
     createAccount: "创建你的账号",
     processing: "处理中",
     thirdParty: "第三方登录",
@@ -4764,7 +4779,7 @@ const zhCN = {
     savePermissionList: "保存权限列表",
     permissionSettings: {
       distinct: "注册组与封禁组必须不同。",
-      threshold: "经验阈值须为严格递增的正整数。",
+      threshold: "首个经验值可为 0，之后每一级都须填写更大的整数。",
       title: "权限相关设置",
       navDescription: "配置账号自动分配的权限组",
       description: "配置注册或账号安全状态变化时自动分配的账号权限组。项目权限由编辑员授权和已审核作者关系派生。",

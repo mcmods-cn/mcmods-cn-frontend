@@ -2,7 +2,7 @@
 
 import { CatalogLoginLink } from "./catalog-list-ui";
 
-import { canCreateMod, hasPermission, useAuthSnapshot } from "../_lib/auth";
+import { canCreateProject, projectCreatePermission, useAuthSnapshot } from "../_lib/auth";
 import { ModCreateAccess } from "./mod-create-access";
 import { Dialog } from "./ui/dialog";
 import { Button } from "./ui/controls";
@@ -21,10 +21,10 @@ import {
 } from "../_lib/project-import-source.mts";
 
 export function ProjectSubmissionAction({ projectType }: { projectType: ImportableProjectType }) {
-  const { user, ready, loginRevision } = useAuthSnapshot();
+  const { user, ready, loginRevision, permissionsStale } = useAuthSnapshot();
   if (!user) return <CatalogLoginLink nextPath={importSourceSpecs[projectType].basePath + "/new"} />;
   return <SubmissionButton key={projectType + ":" + loginRevision} projectType={projectType}
-    gated={projectType === "modpack" ? !hasPermission(user, "modpack.create") : projectType === "mod" && !canCreateMod(user)} disabled={!ready} />;
+    gated={!canCreateProject(user, projectType)} disabled={!ready || permissionsStale === true} />;
 }
 
 function SubmissionButton({ projectType, gated, disabled }: {
@@ -142,7 +142,7 @@ function Submission({ projectType, gated, onClose }: {
           </h2>
           <IconButton icon="close" label={t("common.close")} onClick={close} />
         </header>
-        {gated ? <ModCreateAccess permission={projectType === "modpack" ? "modpack.create" : "project.create"} /> : !method ? (
+        {gated ? <ModCreateAccess permission={projectCreatePermission(projectType)} /> : !method ? (
           <div className="p-5">
             <p className="text-sm leading-6 text-[var(--muted)]">{t("projectSubmission.chooseMethod")}</p>
             {failed ? (

@@ -67,7 +67,7 @@ export function PermissionSettingsPanel({ catalog, token, canWrite, canReadLevel
       return;
     }
     const previous = levelConfig?.levelThresholds ?? [];
-    let lastThreshold = 0;
+    let lastThreshold = -1;
     const levelThresholds = track.roles.map((_, index) => {
       let threshold = previous[index] ?? (index + 1) * 100;
       if (threshold <= lastThreshold) threshold = lastThreshold + 100;

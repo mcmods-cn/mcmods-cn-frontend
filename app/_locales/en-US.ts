@@ -1,5 +1,13 @@
 const en = {
+  legal: {
+    category: "Legal",
+    dates: "Effective and last updated",
+    toc: "On this page",
+    summary: "Key points",
+  },
   footer: {
+    terms: "Terms of Service",
+    privacy: "Privacy Policy",
     resources: "Resources",
     creators: "Creators",
     community: "Community & Tools",
@@ -2018,6 +2026,7 @@ const en = {
     saveFailed: "Content language preferences could not be saved.",
   },
   projectSubmission: {
+    moderation: "By default, your project goes to moderation when you submit it. It becomes public after approval.",
     invalidImportQuery: "The import link must contain one source and one URL.",
     characterLimit: "{field} can contain up to {count} characters.",
     title: "Add {project}",
@@ -3146,6 +3155,8 @@ const en = {
     longestStreak: "Longest streak",
     levelAndExperience: "Level and experience",
     lifetimeExperience: "Lifetime experience",
+    highestLevel: "Highest level reached",
+    compareLevels: "Compare level permissions",
     levelShort: "Level {level}",
     experienceToNext: "{count} XP to next level",
     showOnlineStatus: "Publish online status",
@@ -3446,6 +3457,9 @@ const en = {
   },
   permissions: {
     compare: {
+      roadmap: "Level roadmap",
+      chooseLevel: "Choose a level to compare its permissions with the left side.",
+      levelRange: "Level range",
       kicker: "Permission inspector",
       title: "Permission comparison",
       description: "Compare your fully expanded effective permissions with a permission group, or compare two permission groups. Parent groups, variable permissions, priorities, and direct overrides are resolved by the backend.",
@@ -3786,6 +3800,7 @@ const en = {
     timezone: "Timezone",
     primaryLanguage: "Primary content language",
     secondaryLanguage: "Interface language",
+    agreement: "By registering, you agree to our {terms} and {privacy}.",
     createAccount: "Create account",
     processing: "Processing",
     thirdParty: "Third-party login",
@@ -4765,7 +4780,7 @@ const en = {
     savePermissionList: "Save permission list",
     permissionSettings: {
       distinct: "Registration and ban roles must differ.",
-      threshold: "Enter strictly increasing positive integers.",
+      threshold: "Start at 0 or higher. Each threshold must be a whole number greater than the previous one.",
       title: "Permission settings",
       navDescription: "Configure automatic account permission groups",
       description: "Configure account roles assigned after registration or account security changes. Project access is derived from editor assignments and verified author relationships.",

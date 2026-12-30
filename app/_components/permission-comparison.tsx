@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { pageNumber, updateLocation } from "../_lib/page-location.mts";
+import { optionName, optionValue, orderOptions, isLevel, type ComparisonOption } from "../_lib/level-roadmap.mts";
+import { LevelRoadmap } from "./level-roadmap";
 import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
 import { IconFont } from "./iconfont";
 
-type ComparisonOption = { kind: "me" | "role"; code: string; name: string };
 type EffectivePermission = { code: string; allow: boolean; priority: number; source: string };
 type ComparisonSubject = {
   kind: "me" | "role";
@@ -32,52 +35,42 @@ type ComparisonRow = {
   right?: EffectivePermission;
 };
 type ComparisonResult = { left: ComparisonSubject; right: ComparisonSubject; rows: ComparisonRow[] };
-type DifferenceFilter = "all" | "different" | "left-only" | "right-only" | "same";
+const filters = ["all", "different", "left-only", "right-only", "same"] as const;
+const perPage = 25;
 
 export function PermissionComparison() {
-  const { token, user } = useAuthSnapshot();
-  return <PermissionComparisonContent key={`${user?.id || "guest"}:${token}`} />;
+  const { token, user, generation } = useAuthSnapshot();
+  return <PermissionComparisonContent key={`${user?.id || "guest"}:${token}:${generation}`} />;
 }
 
 function PermissionComparisonContent() {
   const { locale, t } = useI18n();
-  const { ready, token } = useAuthSnapshot();
+  const { ready, token, user } = useAuthSnapshot();
+  const params = useSearchParams();
   const [attempt, setAttempt] = useState(0);
-  const [options, setOptions] = useState<ComparisonOption[]>([]);
-  const [left, setLeft] = useState("me:me");
-  const [right, setRight] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<DifferenceFilter>("different");
+  const [items, setItems] = useState<ComparisonOption[] | null>(null);
+  const { levels, options } = useMemo(() => orderOptions(items ?? []), [items]);
+  const currentLevel = levels.findIndex(option => user?.roleCodes.includes(option.code));
+  const fallbackRight = levels[currentLevel + 1] ?? levels.at(-1) ?? options.find(item => item.kind === "role");
+  const fallbackLeft = options.find(item => item.kind === "me") ?? options[0];
+  const left = params.get("left") ?? (fallbackLeft ? optionValue(fallbackLeft) : "");
+  const right = params.get("right") ?? (fallbackRight ? optionValue(fallbackRight) : "");
+  const leftOption = options.find(item => optionValue(item) === left);
+  const rightOption = options.find(item => optionValue(item) === right);
+  const setRight = (value: string) => updateLocation({ right: value, levels: null, page: null });
   const [message, setMessage] = useState("");
 
   useEffect(() => {
     if (!ready || !token) return;
-    let cancelled = false;
-    apiRequest<ComparisonOption[]>("/api/v1/permissions/compare/options", {}, token)
-      .then((items) => {
-        if (cancelled) return;
-        setOptions(items);
-        setMessage("");
-        setLeft((old) =>
-          items.some((item) => optionValue(item) === old) ? old : items[0] ? optionValue(items[0]) : "",
-        );
-        const firstRole = items.find((item) => item.kind === "role");
-        setRight((current) =>
-          current === "" || items.some((item) => optionValue(item) === current)
-            ? current
-            : firstRole
-              ? optionValue(firstRole)
-              : "",
-        );
-      })
-      .catch((error) => {
-        if (!cancelled) setMessage(error instanceof Error ? error.message : t("permissions.compare.loadFailed"));
+    const controller = new AbortController();
+    apiRequest<ComparisonOption[]>("/api/v1/permissions/compare/options", { signal: controller.signal }, token)
+      .then(data => { if (!controller.signal.aborted) setItems(data); })
+      .catch(error => {
+        if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : t("permissions.compare.loadFailed"));
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [ready, t, token, attempt]);
-  const canSwap = !message && [left, right].every((value) => options.some((item) => optionValue(item) === value));
+  const canSwap = !message && !!leftOption && !!rightOption;
 
   if (!ready) return <PageFeedback title={t("common.loading")} />;
   if (!token)
@@ -85,28 +78,28 @@ function PermissionComparisonContent() {
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <section className="mx-auto max-w-7xl px-4 py-8">
+      <section className="mx-auto max-w-7xl px-4 py-8 wrap-anywhere sm:px-6 lg:px-8">
         <div className="mb-6">
           <p className="text-sm font-semibold text-[var(--accent)]">{t("permissions.compare.kicker")}</p>
-          <h1 className="text-3xl font-bold">{t("permissions.compare.title")}</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("permissions.compare.description")}</p>
+          <h1 className="tracking-tight">{t("permissions.compare.title")}</h1>
+          <p className="mt-2 max-w-4xl text-sm leading-6 text-pretty text-[var(--muted)]">{t("permissions.compare.description")}</p>
         </div>
 
-        <section className="surface grid gap-4 p-4 md:grid-cols-[1fr_auto_1fr] md:items-end">
+        {!items && !message && <p role="status" className="mb-4">{t("common.loading")}</p>}
+        {items?.length === 0 && <p role="status" className="mb-4">{t("permissions.compare.empty")}</p>}
+        {levels.length > 0 && <LevelRoadmap levels={levels} value={right} onSelect={setRight} />}
+        <section className="surface grid gap-4 p-4 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-end">
           <SubjectSelector
             label={t("permissions.compare.leftSubject")}
             options={options}
             value={left}
-            onChange={setLeft}
+            onChange={value => updateLocation({ left: value, page: null })}
           />
           <button
             className="button-secondary focus-ring h-11 px-4"
             type="button"
             disabled={!canSwap}
-            onClick={() => {
-              setLeft(right ?? "");
-              setRight(left);
-            }}
+            onClick={() => updateLocation({ left: right, right: left, levels: null, page: null })}
             aria-label={t("permissions.compare.swap")}
             title={t("permissions.compare.swap")}
           >
@@ -115,7 +108,7 @@ function PermissionComparisonContent() {
           <SubjectSelector
             label={t("permissions.compare.rightSubject")}
             options={options}
-            value={right ?? ""}
+            value={right}
             onChange={setRight}
           />
         </section>
@@ -123,14 +116,14 @@ function PermissionComparisonContent() {
         {message ? (
           <p
             role="alert"
-            className="mt-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-100"
+            className="mt-4 rounded-lg bg-[var(--danger-soft)] px-4 py-3 text-sm text-[var(--danger)]"
           >
             {message}{" "}
             <button
               className="button-secondary focus-ring"
               type="button"
               onClick={() => {
-                setOptions([]);
+                setItems(null);
                 setMessage("");
                 setAttempt(attempt + 1);
               }}
@@ -140,16 +133,12 @@ function PermissionComparisonContent() {
           </p>
         ) : null}
 
-        {canSwap && left && right && (
+        {canSwap && (
           <ComparisonTable
             key={JSON.stringify([locale, left, right])}
             token={token}
-            left={left}
-            right={right}
-            search={search}
-            setSearch={setSearch}
-            filter={filter}
-            setFilter={setFilter}
+            leftOption={leftOption}
+            rightOption={rightOption}
           />
         )}
       </section>
@@ -157,24 +146,18 @@ function PermissionComparisonContent() {
   );
 }
 
-function ComparisonTable({
-  token,
-  left,
-  right,
-  search,
-  setSearch,
-  filter,
-  setFilter,
-}: {
+function ComparisonTable({ token, leftOption, rightOption }: {
   token: string;
-  left: string;
-  right: string;
-  search: string;
-  setSearch: (value: string) => void;
-  filter: DifferenceFilter;
-  setFilter: (value: DifferenceFilter) => void;
+  leftOption: ComparisonOption;
+  rightOption: ComparisonOption;
 }) {
   const { locale, t } = useI18n();
+  const left = optionValue(leftOption);
+  const right = optionValue(rightOption);
+  const params = useSearchParams();
+  const search = params.get("q") ?? "";
+  const filter = filters.find(item => item === params.get("filter")) ?? "different";
+  const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<ComparisonResult | null>(null);
   const [message, setMessage] = useState("");
   useEffect(() => {
@@ -203,11 +186,11 @@ function ComparisonTable({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [left, right, t, token]);
+  }, [left, right, t, token, attempt]);
 
   const indexed = useMemo(
     () =>
-      result?.rows.map((row) => {
+      result?.rows?.map((row) => {
         const localized = row.translations?.[locale];
         const left = row.leftEffective ?? row.left,
           right = row.rightEffective ?? row.right;
@@ -245,10 +228,19 @@ function ComparisonTable({
     });
   }, [filter, indexed, search]);
 
+  const table = useRef<HTMLTableElement>(null);
+  const pages = Math.ceil(visibleRows.length / perPage);
+  const page = Math.min(pages || 1, pageNumber(params.get("page")));
+  function turnPage(page: number) {
+    updateLocation({ page });
+    table.current?.focus({ preventScroll: true });
+    table.current?.scrollIntoView({ block: "start" });
+  }
   if (message)
     return (
-      <p role="alert" className="mt-4 rounded-lg border border-red-300 px-4 py-3 text-sm">
-        {message}
+      <p role="alert" className="mt-4 rounded-lg bg-[var(--danger-soft)] px-4 py-3 text-sm text-[var(--danger)]">
+        {message} <button type="button" className="button-secondary"
+          onClick={() => { setMessage(""); setAttempt(n => n + 1); }}>{t("common.retry")}</button>
       </p>
     );
   if (!result)
@@ -257,12 +249,14 @@ function ComparisonTable({
         {t("common.loading")}
       </p>
     );
+  const leftName = optionName(leftOption, locale, result.left.name);
+  const rightName = optionName(rightOption, locale, result.right.name);
   return (
-    <section className="surface mt-4 overflow-hidden">
-      <header className="grid gap-3 border-b border-[var(--line)] p-4 lg:grid-cols-[1fr_auto] lg:items-end">
+    <section className="surface mt-4 min-w-0">
+      <header className="grid gap-3 border-b border-[var(--line)] p-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
         <div className="grid gap-3 sm:grid-cols-2">
-          <SubjectSummary subject={result.left} count={result.left.permissions.length} />
-          <SubjectSummary subject={result.right} count={result.right.permissions.length} />
+          <SubjectSummary subject={result.left} name={leftName} />
+          <SubjectSummary subject={result.right} name={rightName} />
         </div>
         <span className="text-sm font-semibold text-[var(--muted)]">
           {t("permissions.compare.visibleCount", { count: visibleRows.length })}
@@ -271,58 +265,66 @@ function ComparisonTable({
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] p-4">
         <input
           aria-label={t("permissions.compare.searchPlaceholder")}
-          className="field min-w-56 flex-1"
+          className="field min-w-0 flex-1 basis-60"
           type="search"
           placeholder={t("permissions.compare.searchPlaceholder")}
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(event) => updateLocation({ q: event.target.value || null, page: null }, true)}
         />
         <div className="flex flex-wrap gap-1" role="group" aria-label={t("permissions.compare.filter")}>
-          {(["all", "different", "left-only", "right-only", "same"] as DifferenceFilter[]).map((item) => (
+          {filters.map((item) => (
             <button
               key={item}
               className={filter === item ? "button-primary focus-ring" : "button-secondary focus-ring"}
               type="button"
-              onClick={() => setFilter(item)}
+              aria-pressed={filter === item}
+              onClick={() => updateLocation({ filter: item, page: null })}
             >
               {t(`permissions.compare.filters.${item}`)}
             </button>
           ))}
         </div>
       </div>
-      <div className="min-w-0 md:max-h-[70vh] md:overflow-auto">
-        <table className="block w-full text-left text-sm [overflow-wrap:anywhere] md:table md:min-w-[900px]">
-          <thead className="sticky top-0 z-20 hidden md:table-header-group bg-[var(--panel-subtle)] text-[var(--muted)]">
+      <div className="min-w-0">
+        <table ref={table} aria-label={t("permissions.compare.title")} tabIndex={-1} className="block w-full text-left text-sm [overflow-wrap:anywhere] md:table md:table-fixed">
+          <thead className="sticky top-[var(--site-header-height,4rem)] z-20 hidden md:table-header-group bg-[var(--panel-subtle)] text-[var(--muted)]">
             <tr>
-              <th className="sticky left-0 bg-[var(--panel-subtle)] px-4 py-3">
+              <th scope="col" className="w-[34%] bg-[var(--panel-subtle)] px-4 py-3">
                 {t("permissions.compare.permission")}
               </th>
-              <th className="px-4 py-3">{result.left.name}</th>
-              <th className="px-4 py-3">{result.right.name}</th>
-              <th className="px-4 py-3">{t("permissions.compare.difference")}</th>
+              <th scope="col" className="px-4 py-3">{leftName}</th>
+              <th scope="col" className="px-4 py-3">{rightName}</th>
+              <th scope="col" className="px-4 py-3">{t("permissions.compare.difference")}</th>
             </tr>
           </thead>
           <tbody className="block md:table-row-group">
-            {visibleRows.map((row) => (
+            {visibleRows.slice((page - 1) * perPage, page * perPage).map((row) => (
               <tr key={row.code} className="grid grid-cols-2 md:table-row border-t border-[var(--line)]">
                 <PermissionIdentity locale={locale} row={row} />
                 <PermissionValue
                   entry={row.left}
                   value={row.leftValue}
                   allowed={row.leftAllowed}
-                  name={result.left.name}
+                  name={leftName}
                 />
                 <PermissionValue
                   entry={row.right}
                   value={row.rightValue}
                   allowed={row.rightAllowed}
-                  name={result.right.name}
+                  name={rightName}
                 />
                 <td className="col-span-2 px-4 py-3 font-semibold">{differenceLabel(row, t)}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        {pages > 1 && <nav aria-label={t("common.pagination")} className="flex flex-wrap items-center justify-center gap-3 border-t border-[var(--line)] p-4">
+          <button type="button" className="button-secondary" disabled={page <= 1}
+            onClick={() => turnPage(page - 1)}>{t("common.previous")}</button>
+          <span className="tabular-nums" aria-current="page">{page} / {pages}</span>
+          <button type="button" className="button-secondary" disabled={page >= pages}
+            onClick={() => turnPage(page + 1)}>{t("common.next")}</button>
+        </nav>}
         {visibleRows.length === 0 ? (
           <p className="p-8 text-center text-sm text-[var(--muted)]">{t("permissions.compare.empty")}</p>
         ) : null}
@@ -336,11 +338,11 @@ function PermissionIdentity({ locale, row }: { locale: string; row: ComparisonRo
   const name = localized?.name?.trim() || row.name?.trim();
   const description = localized?.description?.trim() || row.description?.trim();
   return (
-    <td className="col-span-2 bg-[var(--panel)] px-4 py-3 md:sticky md:left-0 md:max-w-xs">
+    <th scope="row" className="col-span-2 bg-[var(--panel)] px-4 py-3 text-left font-normal">
       <div className="font-mono font-semibold">{row.code}</div>
       {name ? <div className="mt-1 font-semibold">{name}</div> : null}
       {description ? <div className="mt-1 max-w-xl text-xs leading-5 text-[var(--muted)]">{description}</div> : null}
-    </td>
+    </th>
   );
 }
 
@@ -355,15 +357,17 @@ function SubjectSelector({
   value: string;
   onChange: (value: string) => void;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   return (
-    <label className="text-sm font-semibold">
+    <label className="min-w-0 text-sm font-semibold">
       {label}
       <select className="field mt-2" value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="">{label}</option>
         {options.map((option) => (
           <option key={optionValue(option)} value={optionValue(option)}>
-            {option.kind === "me" ? t("permissions.compare.me") : `${option.name} (${option.code})`}
+            {option.kind === "me" ? t("permissions.compare.me") : isLevel(option)
+              ? `${optionName(option, locale)} · ${option.experienceThreshold.toLocaleString(locale)} XP`
+              : `${optionName(option, locale)} (${option.code})`}
           </option>
         ))}
       </select>
@@ -371,14 +375,14 @@ function SubjectSelector({
   );
 }
 
-function SubjectSummary({ subject, count }: { subject: ComparisonSubject; count: number }) {
+function SubjectSummary({ subject, name }: { subject: ComparisonSubject; name: string }) {
   const { t } = useI18n();
   return (
-    <div>
-      <p className="font-bold">{subject.name}</p>
-      <p className="mt-1 text-xs text-[var(--muted)]">{t("permissions.compare.permissionCount", { count })}</p>
-      <p className="mt-1 truncate font-mono text-xs text-[var(--muted)]">
-        {subject.groups.map((group) => `group.${group}`).join(", ") || t("permissions.compare.noGroup")}
+    <div className="min-w-0">
+      <p className="font-bold">{name || subject.name}</p>
+      <p className="mt-1 text-xs text-[var(--muted)]">{t("permissions.compare.permissionCount", { count: subject.permissions?.length ?? 0 })}</p>
+      <p className="mt-1 font-mono text-xs text-[var(--muted)]">
+        {subject.groups?.map((group) => `group.${group}`).join(", ") || t("permissions.compare.noGroup")}
       </p>
     </div>
   );
@@ -422,9 +426,6 @@ function differenceLabel(row: ComparisonRow, t: (key: string) => string) {
   return t("permissions.compare.same");
 }
 
-function optionValue(option: ComparisonOption) {
-  return `${option.kind}:${option.code}`;
-}
 function parseOptionValue(value: string) {
   const [kind, ...parts] = value.split(":");
   return { kind, code: parts.join(":") };

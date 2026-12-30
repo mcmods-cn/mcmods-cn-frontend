@@ -53,6 +53,7 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
   const auth = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`) as {
     canAccessReviewQueue: (actor: User | null) => boolean;
     canCreateMod: (actor: User | null) => boolean;
+    canCreateProject: (actor: User | null, kind: string) => boolean;
     retryAuthentication: () => Promise<User | null>;
     bootstrapAuth: (force?: boolean) => Promise<User | null>;
     useAuthSnapshot: () => { ready: boolean; token: string; user: User | null };
@@ -728,6 +729,27 @@ test("M-361 project creation uses effective grants, even without a role name, an
     assert.equal(f.auth.canCreateMod(actor), true);
     actor.permissionRules.push({ code: "project.create", priority: 5, allow: false });
     assert.equal(f.auth.canCreateMod(actor), false);
+  } finally { f.cleanup(); }
+});
+
+test("each starter project grant unlocks exactly its own editor and respects explicit denies", async () => {
+  const f = await fixture();
+  try {
+    const actor = user("member");
+    const grants = { mod: "project.create", modpack: "modpack.create", plugin: "project.create.plugin",
+      addon: "project.create.addon", map: "project.create.map", datapack: "project.create.datapack",
+      resource_pack: "project.create.resource_pack", shader_pack: "project.create.shader_pack" };
+    for (const [kind, code] of Object.entries(grants)) {
+      actor.permissionRules = [{ code, allow: true, priority: 10 }];
+      for (const other of Object.keys(grants)) assert.equal(f.auth.canCreateProject(actor, other), kind === other);
+      actor.permissionRules.push({ code, allow: false, priority: 11 });
+      assert(!f.auth.canCreateProject(actor, kind));
+    }
+    actor.permissionRules = [{ code: "project.create.*", allow: true, priority: 10 }];
+    assert(f.auth.canCreateProject(actor, "map"));
+    assert(!f.auth.canCreateProject(actor, "modpack"));
+    actor.permissionRules.push({ code: "project.create.map", allow: false, priority: 10 });
+    assert(!f.auth.canCreateProject(actor, "map"));
   } finally { f.cleanup(); }
 });
 

@@ -5,8 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { type Dispatch, type SetStateAction, FormEvent, useEffect, useRef, useState } from "react";
 import { apiRequest } from "../_lib/api";
-import { ModCreateAccess } from "./mod-create-access";
-import { hasPermission, useAuthSnapshot } from "../_lib/auth";
+import { ModCreateAccess, ProjectReviewNotice } from "./mod-create-access";
+import { canCreateProject, projectCreatePermission, useAuthSnapshot } from "../_lib/auth";
 import { licenseOptions, maintenanceOptions, sourceOptions } from "../_lib/mod-catalog-data";
 import type { BackendModAuthor, BackendModCompatibility, MinecraftVersionConfig } from "../_lib/mod-api";
 import { loadMinecraftVersionConfig } from "../_lib/minecraft-version-api";
@@ -91,9 +91,9 @@ export function ModpackEditor({
   importURL?: string;
 }) {
   const editorKey = useProjectEditorKey("modpack", siteId, importMethod, importURL);
-  const { ready, user } = useAuthSnapshot();
-  if (ready && user && !siteId && !hasPermission(user, "modpack.create"))
-    return <main className="mx-auto max-w-3xl"><ModCreateAccess permission="modpack.create" /></main>;
+  const { ready, user, permissionsStale } = useAuthSnapshot();
+  if (ready && !permissionsStale && user && !siteId && !canCreateProject(user, "modpack"))
+    return <main className="mx-auto max-w-3xl"><ModCreateAccess permission={projectCreatePermission("modpack")} /></main>;
   return <ModpackEditorForm key={editorKey} siteId={siteId} importMethod={importMethod} importURL={importURL} />;
 }
 
@@ -317,6 +317,7 @@ function ModpackEditorForm({
               <h1 className="mt-2">
                 {t(siteId ? "modpacks.editor.editTitle" : "modpacks.editor.createTitle")}
               </h1>
+              {!siteId && <ProjectReviewNotice />}
             </div>
             <div className="grid justify-items-end gap-2">
               <DraftAutosaveStatus

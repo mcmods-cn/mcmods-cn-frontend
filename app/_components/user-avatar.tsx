@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgressBar } from "./ui/progress-bar";
 import { anchorFrame } from "../_lib/anchor-frame";
 import Link from "next/link";
 import { CSSProperties, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
@@ -238,6 +239,7 @@ function UserCardAvatarSession({
 
 function PublicUserCardContent({ card }: { card: PublicUserCard }) {
   const { locale, t } = useI18n();
+  const highest = card.level.level > 0 && card.level.experienceToNextLevel === 0;
   return (
     <>
       <span className="flex items-center gap-3">
@@ -253,12 +255,12 @@ function PublicUserCardContent({ card }: { card: PublicUserCard }) {
         </span>
       </span>
       <span className="mt-4 block">
-        <span className="flex justify-between gap-2 text-xs font-semibold">
+        <span className="flex flex-wrap justify-between gap-2 text-xs font-semibold wrap-anywhere tabular-nums">
           <span>{t("user.experience")}: {card.level.experience.toLocaleString(locale)}</span>
-          <span>{t("user.experienceToNext", { count: card.level.experienceToNextLevel.toLocaleString(locale) })}</span>
+          <span>{highest ? t("user.highestLevel") : t("user.experienceToNext", { count: card.level.experienceToNextLevel.toLocaleString(locale) })}</span>
         </span>
         <span className="mt-2 block h-2 overflow-hidden rounded-full bg-[var(--panel-subtle)]">
-          <span className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.max(0, Math.min(100, card.level.progressPercent))}%` }} />
+          <ProgressBar label={t("user.levelAndExperience")} value={highest ? 100 : card.level.progressPercent} />
         </span>
       </span>
       <span className="mt-4 grid grid-cols-2 overflow-hidden rounded-lg border border-[var(--line)]">
