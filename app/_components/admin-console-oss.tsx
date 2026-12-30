@@ -4,12 +4,13 @@ import { SecretField } from "./ui/password-input";
 
 import { Button, Badge } from "./ui/controls";
 import { IconButton } from "./ui/icon-button";
-import { ossSaveDiagnostic, type OSSDiagnostic } from "../_lib/api-error.mts";
+import { ossAccessDiagnostic, ossSaveDiagnostic, type OSSDiagnostic } from "../_lib/api-error.mts";
 import { useLayoutEffect } from "react";
 import { pollDelay, scheduleVisible, terminalPollError } from "../_lib/job-polling.mts";
 import { pendingEdit } from "../_lib/editor-state.mts";
 import { ReadStatus, usePanelRead } from "./admin-panel-read";
 import { AdminPanelHeading, useAdminDirty } from "./admin-navigation";
+import { OSSDiagnosticView, OSSLifecyclePanel } from "./admin-oss-lifecycle";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { captureAuthenticatedSession } from "../_lib/auth";
@@ -78,12 +79,15 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
   const [loadedToken, setLoadedToken] = useState<string>();
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [checking, setChecking] = useState(false);
   const savePending = useRef(false);
   const [base, setBase] = useState<OSSConfig>();
   const [latest, setLatest] = useState<OSSConfig>();
+  const stored = latest ?? base;
   const dirty = !!base && JSON.stringify(draft) !== JSON.stringify(ossConfigDraft(base));
   const [uncertain, setUncertain] = useState(false);
-  const [saveError, setSaveError] = useState<OSSDiagnostic>();
+  const [failure, setSaveError] = useState<OSSDiagnostic | ApiError>();
+  const saveError = failure instanceof ApiError ? ossSaveDiagnostic(failure, t) : failure;
   const [cooling, setCooling] = useState(0);
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -92,18 +96,15 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
     return () => clearTimeout(timer);
   }, [cooling]);
   useEffect(() => {
-    if (saving || !(saveError || latest)) return;
+    if (saving || !(failure || latest)) return;
     const root = section.current;
-    const target = root?.querySelector<HTMLElement>('[aria-invalid="true"]:enabled') ?? root?.querySelector<HTMLElement>('[role="alert"]');
+    const target = root?.querySelector<HTMLElement>('[aria-describedby="oss-error"]:enabled') ?? root?.querySelector<HTMLElement>('#oss-error, [role="alert"]');
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "center" });
-  }, [saveError, latest, saving]);
+  }, [failure, latest, saving]);
   function diagnostic(field?: OSSDiagnostic["field"]) {
     if (!saveError || saveError.field !== field) return null;
-    return <div id="oss-error" className="editor-error mt-2 grid gap-1" role="alert" tabIndex={-1}>
-      <span>{saveError.text}</span>
-      {saveError.stage && <span className="text-xs">{t("adminUI.ossReason")} · <code>{[saveError.stage, saveError.reason].filter(Boolean).join(" / ")}</code></span>}
-    </div>;
+    return <OSSDiagnosticView id="oss-error" diagnostic={saveError} />;
   }
   function fieldStatus(field: OSSDiagnostic["field"]) {
     if (saveError?.field === field) return { "aria-invalid": true, "aria-describedby": "oss-error" };
@@ -147,7 +148,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
     setMessage("");
   }
   const uploadEndpointPreview = previewEndpoint(draft.endpoint, "https://oss-cn-beijing.aliyuncs.com");
-  const publicEndpointPreview = previewEndpoint(draft.publicEndpoint, "https://oss.mcmods.cn");
+  const publicEndpointPreview = previewEndpoint(draft.publicEndpoint.trim(), uploadEndpointPreview);
   const objectPrefix = (draft.prefix || "mcmods").replace(/^\/+|\/+$/g, "");
 
   useEffect(() => {
@@ -191,7 +192,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
           enabled: draft.enabled,
           region: draft.region,
           endpoint: draft.endpoint,
-          publicEndpoint: draft.publicEndpoint,
+          publicEndpoint: draft.publicEndpoint.trim(),
           bucket: draft.bucket,
           accessKeyId: draft.accessKeyId,
           accessKeySecret: draft.accessKeySecret,
@@ -216,7 +217,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
         try {
           const checked = await apiRequest<OSSConfig>("/api/v1/admin/config/oss", { cache: "no-store", signal: session.signal }, token);
           if (saved.revision !== checked.revision || storageChanges(saved, checked).length) conflict(checked);
-          else accept(checked);
+          else { accept(checked); setMessage(t("admin.oss.configSaved")); }
         } catch (readError) { setMessage(t("admin.oss.configSaved") + " · " + cleanOSSError(readError, t)); }
       });
     } catch (error) {
@@ -233,7 +234,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
       } else {
         const diagnostic = ossSaveDiagnostic(error, t);
         setUncertain(diagnostic.uncertain);
-        setSaveError(diagnostic);
+        setSaveError(error instanceof ApiError ? error : diagnostic);
       }
     } finally {
       savePending.current = false;
@@ -257,20 +258,22 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
                 <Badge tone={(latest ?? base).enabled ? "accent" : undefined}>
                   {t("editorFlow.ossCurrent")} · {t((latest ?? base).enabled ? "admin.oss.enabled" : "admin.oss.disabled")}
                 </Badge>
-                {base.bucketAccess?.state === "private" && <Badge>{t("admin.oss.connectedByPrivateBucket")}</Badge>}
-                {base.useCName && <Badge>{t("admin.oss.cnameMode")}</Badge>}
+                {stored?.bucketAccess?.state === "private" && <Badge>{t("admin.oss.connectedByPrivateBucket")}</Badge>}
+                {stored?.useCName && <Badge>{t("admin.oss.cnameMode")}</Badge>}
               </>}
             </div>
             <p className="max-w-3xl text-sm text-[var(--muted)]">
               {t("admin.oss.configIntro")} <a className="target-link text-[var(--accent)] font-medium hover:underline" href="#oss-signing">{t("admin.oss.settingsLink")}</a>
             </p>
           </div>
-          {canWrite && <Button variant="primary" busy={saving} disabled={loadedToken !== token || !!latest || !!cooling}
+          {canWrite && <Button variant="primary" busy={saving} disabled={loadedToken !== token || !!latest || !!cooling || checking}
             onClick={uncertain ? compareStored : save}>
             {t(uncertain ? "editorFlow.ossReload" : "admin.oss.saveConfig")}
           </Button>}
         </div>
         {diagnostic()}
+        {stored?.enabled && stored.bucketAccess && stored.bucketAccess.state !== "private" &&
+          <OSSDiagnosticView id="oss-access" diagnostic={ossAccessDiagnostic(stored.bucketAccess, t)} current />}
         {loadedToken === token && message && <InlineMessage text={message} />}
 
         <details className="mt-3">
@@ -344,15 +347,19 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
               />
               {diagnostic("endpoint")}
             </label>
-            <label className="grid gap-1 text-sm font-semibold md:col-span-2">
-              {t("admin.oss.publicEndpoint")}
+            <div className="grid min-w-0 gap-1 text-sm md:col-span-2">
+              <label className="font-semibold" htmlFor="oss-delivery">{t("admin.oss.publicEndpoint")}</label>
               <input
+                id="oss-delivery"
                 className="field font-mono"
-                placeholder="https://oss.mcmods.cn…"
+                placeholder="https://oss-cn-beijing.aliyuncs.com…"
+                aria-describedby="oss-delivery-help" {...fieldStatus("publicEndpoint")}
                 type="url" inputMode="url" value={draft.publicEndpoint} name="publicEndpoint" spellCheck={false} autoComplete="off"
                 onChange={(event) => setDraft((current) => ({ ...current, publicEndpoint: event.target.value }))}
               />
-            </label>
+              <span id="oss-delivery-help" className="text-xs text-[var(--muted)]">{t("adminUI.lifecycle.delivery")}</span>
+              {diagnostic("publicEndpoint")}
+            </div>
             <label className="flex items-center gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 md:col-span-2">
               <input
                 name="useCName" checked={draft.useCName}
@@ -470,6 +477,7 @@ function OSSConfigPanelV2({ token, canWrite }: { token: string; canWrite: boolea
       </div>
 
       </fieldset>
+      {canWrite && loadedToken === token && <OSSLifecyclePanel token={token} disabled={saving || !!cooling} onBusy={setChecking} />}
     </section>
   );
 }

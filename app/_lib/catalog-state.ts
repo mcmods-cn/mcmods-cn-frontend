@@ -7,6 +7,7 @@ import { readBrowserStorage, writeBrowserStorage } from "./browser-storage.mts";
 import { usePathname, useSearchParams } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "./api";
+import { catalogPageRequest } from "./project-catalog.mts";
 import { type CatalogSortDirection, normalizeCatalogSortDirection } from "./catalog-sort";
 
 export type CatalogView = "list" | "grid";
@@ -31,35 +32,30 @@ export type CatalogParamValue = string | string[] | number | null;
 // The URL and the rendered result must describe the same page, including on
 // Back/Forward. A layout-only view change keeps both the request and its cards.
 export function useProjectCatalogPage<T extends { total: number }>({
-  endpoint, paramsKey, filters, locale, ready, token, replaceParams, fallback,
+  endpoint, paramsKey, filters, ready, token, replaceParams, fallback,
 }: {
   endpoint: string;
   paramsKey: string;
   filters: CatalogPreferences & { page: number };
-  locale?: string;
   ready: boolean;
   token: string;
   replaceParams: (updates: Record<string, CatalogParamValue>, resetPage: boolean, correct: boolean) => void;
   fallback: string;
 }) {
-  const { page, pageSize, sort, sortDirection } = filters;
-  const params = new URLSearchParams(paramsKey);
-  for (const key of ["view", "page", "size"]) params.delete(key);
-  params.set("sort", sort);
-  params.set("order", sortDirection);
-  params.set("limit", String(pageSize));
-  params.set("offset", String((page - 1) * pageSize));
-  if (locale) params.set("locale", locale);
-  const url = endpoint + "?" + params;
+  const { locale, t } = useI18n();
+  const { page, pageSize } = filters;
+  const { path, url } = catalogPageRequest(endpoint, paramsKey, filters, locale);
   const [attempt, setAttempt] = useState(0);
-  const request = useMemo(() => ready ? { url, token, attempt } : null, [ready, url, token, attempt]);
+  // Only a language change may keep the displayed page while its replacement loads.
+  const scope = useMemo(() => ready ? { path, token, attempt } : null, [ready, path, token, attempt]);
+  const request = useMemo(() => scope && { scope, url }, [scope, url]);
   const [result, setResult] = useState<{ request: NonNullable<typeof request>; data?: T; error?: ReadFailure }>();
 
   useEffect(() => {
     if (!request) return;
     const controller = new AbortController();
     const { signal } = controller;
-    apiRequest<T>(request.url, { signal }, request.token).then(data => {
+    apiRequest<T>(request.url, { signal }, request.scope.token).then(data => {
       if (signal.aborted) return;
       const lastPage = Math.max(1, Math.ceil(data.total / pageSize));
       if (page > lastPage) replaceParams({ page: lastPage }, false, true);
@@ -71,11 +67,12 @@ export function useProjectCatalogPage<T extends { total: number }>({
   }, [request, page, pageSize, replaceParams]);
 
   const current = result?.request === request ? result : undefined;
-  const { t } = useI18n();
+  const data = result?.request.scope === scope ? result.data : undefined;
   const delay = useDeadline(current?.error?.deadline);
   return {
-    data: current?.data,
-    loading: !current,
+    data,
+    loading: !current && !data,
+    refreshing: !current && !!data,
     message: current?.error ? [apiErrorMessage(current.error.cause, t, fallback), delay ? t("common.retryIn", { seconds: delay }) : ""].join(" ").trim() : "",
     delay,
     retry: () => !delay && setAttempt(value => value + 1),

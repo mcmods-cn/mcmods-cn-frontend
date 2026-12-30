@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import type { Page } from "playwright";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 import { assertViewport, phone, reachable, tabReachable } from "./viewport.mts";
-import { checkPanel, sizes } from "./footer-oauth-checks.mts";
+import { checkPanel, dirty, sizes } from "./footer-oauth-checks.mts";
 
 const fixture = new ProductionBrowserFixture();
 before(() => fixture.start());
@@ -57,7 +57,7 @@ test("settings pairs align on desktop, stack on touch and revert without a navig
     const { page, close } = await fixture.page(request => {
       const { path } = request;
       if (path.endsWith("/config/oss")) return { data: oss("resources") };
-      if (path.endsWith("/config/mail")) return { data: { enabled: false, host: "", port: 587, username: "", from: "", useTLS: true } };
+      if (path.endsWith("/config/mail")) return { data: { revision: 1, enabled: false, host: "", port: 587, username: "", from: "", useTLS: true, hasPassword: false } };
       return data(request);
     }, touch ? { ...phone, locale: "ru-RU", colorScheme: "dark" } : { locale: "zh-CN" });
     try {
@@ -159,6 +159,139 @@ test("M-169 M-377 mobile policy fields survive event disposition with no config 
     assert.equal(await fields.first().inputValue(), "9");
     assert.equal(reads, 1);
     await assertViewport(page);
+  } finally { await close(); }
+});
+
+test("OSS shows the private origin and provider failures, then confirms a clean settings save", async () => {
+  const path = "/api/v1/admin/config/oss";
+  const requestId = "257286f46fb881a8a3ac577bacbd0c91";
+  const initial = { ...oss("private"), enabled: true, revision: "a".repeat(64), accessKeyId: "********", hasAccessKeySecret: true };
+  let stored = initial;
+  const writes: Record<string, unknown>[] = [];
+  const { page, close } = await fixture.page(req => {
+    if (req.path !== path) return data(req);
+    if (req.method === "GET") return { data: stored };
+    writes.push(JSON.parse(req.body));
+    if (writes.length === 1) return { status: 503, code: "unsafe_storage", error: "private SDK body",
+      details: { stage: "lifecycle", reason: "unattested_delivery_origin", operation: "policy", unchanged: true, requestId } };
+    if (writes.length === 2) return { status: 503, code: "storage_probe_unavailable", error: "private SDK body",
+      details: { stage: "lifecycle", reason: "access_denied", operation: "acl", providerCode: "AccessDenied", providerStatus: 403,
+        unchanged: true, requestId: "acl-2", signedURL: "https://test.invalid/?signature=hidden" } };
+    stored = { ...initial, revision: "b".repeat(64), prefix: "draft", publicEndpoint: initial.endpoint };
+    return { data: stored };
+  }, { ...phone, colorScheme: "dark", reducedMotion: "reduce",
+    expectedFailures: [{ method: "PUT", path, status: 503, count: 2 }] });
+  try {
+    await open(page, "oss", "oss-config");
+    const origin = page.locator('[name="publicEndpoint"]');
+    const save = page.getByRole("button", { name: "Save OSS config" });
+    await page.locator('input[name="prefix"][value="fixture"]').fill("draft");
+    await origin.fill("https://unverified.example.invalid");
+    await save.tap();
+    await page.locator('[name="publicEndpoint"][aria-invalid="true"]:focus').waitFor();
+    const alert = page.locator("#oss-error");
+    const text = await alert.innerText();
+    for (const expected of ["MCMODS_OSS_PRIVATE_ORIGINS", "lifecycle / unattested_delivery_origin", "Storage policy", "unchanged", requestId]) {
+      assert(text.includes(expected), text);
+    }
+    assert(await dirty(page));
+    assert.equal(await origin.inputValue(), "https://unverified.example.invalid");
+    await assertViewport(page);
+    // The admin tab follows the public language picker's cross-tab notification.
+    for (const locale of ["zh-CN", "en-US"]) {
+      await page.evaluate(code => window.dispatchEvent(new StorageEvent("storage", {
+        key: "mcmods-ui-locale-sync", newValue: Date.now() + ":" + code,
+      })), locale);
+      await page.locator(`html[lang="${locale}"]`).waitFor();
+      assert((await alert.innerText()).includes(locale === "zh-CN" ? "分发域名尚未通过私有访问确认" : "The delivery domain is unverified"));
+      assert((await alert.innerText()).includes(requestId));
+      assert.equal(await origin.inputValue(), "https://unverified.example.invalid");
+      assert(await dirty(page));
+      await assertViewport(page);
+    }
+    await origin.fill("");
+    await save.tap();
+    await page.locator("#oss-error:focus").waitFor();
+    const denied = await alert.innerText();
+    for (const expected of ["acl-2", "lifecycle / access_denied", "Read bucket ACL", "HTTP 403", "AccessDenied"]) assert(denied.includes(expected), denied);
+    assert.doesNotMatch(await page.locator("body").innerText(), /private SDK|signature=hidden/);
+    assert.equal(await page.locator('[name="prefix"]').inputValue(), "draft");
+    await save.tap();
+    await page.getByRole("status").filter({ hasText: "OSS config saved" }).waitFor();
+    assert.equal(await dirty(page), false);
+    assert.equal(await alert.count(), 0);
+    assert.equal(await origin.inputValue(), initial.endpoint);
+    assert.equal(writes.length, 3);
+    assert.equal(writes[2].publicEndpoint, "");
+    assert.equal(writes[2].accessKeyId, "********");
+    assert.equal(writes[2].accessKeySecret, "");
+    assert(writes.every(write => !("provider" in write || "usePathStyle" in write || "initializeIfMissing" in write)));
+    await assertViewport(page);
+  } finally { await close(); }
+});
+
+test("OSS lifecycle uses independent credentials, checks first and confirms a typed missing policy separately", async () => {
+  const path = "/api/v1/admin/config/oss/lifecycle";
+  const posts: Record<string, unknown>[] = [];
+  const { page, close } = await fixture.page(req => {
+    if (req.path.endsWith("/config/oss") && req.method === "GET") return { data: { ...oss("saved-bucket"), accessKeyId: "********" } };
+    if (req.path !== path || req.method !== "POST") return data(req);
+    posts.push(JSON.parse(req.body));
+    if (posts.length === 1) return { status: 503, code: "lifecycle_policy_error", error: "private",
+      details: { stage: "lifecycle", operation: "get_lifecycle", reason: "missing", requestId: "check-1",
+        providerStatus: 404, providerCode: "NoSuchLifecycleConfiguration" } };
+    return { data: { lifecycleVerified: true, initialized: posts.length === 2, settingsChanged: false } };
+  }, { viewport: { width: 1280, height: 800 }, colorScheme: "light",
+    expectedFailures: [{ method: "POST", path, status: 503, count: 1 }] });
+  try {
+    await open(page, "oss", "oss-config");
+    const bucket = page.locator('input[name=bucket]');
+    await page.locator('input[value="saved-bucket"]').fill("unsaved-bucket");
+    await page.getByText("Bucket lifecycle check", { exact: true }).press("Enter");
+    const field = (key: string) => page.locator('[name="lifecycle-' + key + '"]');
+    const check = page.getByRole("button", { name: "Check rules", exact: true });
+    const init = page.getByRole("button", { name: "Create a 7-day rule if missing" });
+    assert.equal(await field("accessKeyId").inputValue(), "");
+    assert.equal(await field("usePathStyle").count(), 0);
+    await field("provider").selectOption("minio");
+    await field("usePathStyle").check();
+    await field("endpoint").fill("https://gateway.example.org");
+    await field("bucket").fill("fixture-bucket");
+    await field("prefix").fill("root");
+    await field("accessKeyId").fill("********");
+    await check.click();
+    await page.locator('[name="lifecycle-accessKeyId"]:focus[aria-invalid=true]').waitFor();
+    assert.equal(posts.length, 0);
+    await field("accessKeyId").fill("separate-id");
+    await field("accessKeySecret").fill("separate-secret");
+    await check.press("Enter");
+    await init.waitFor();
+    assert.deepEqual(posts, [{ provider: "minio", usePathStyle: true, region: "us-east-1", endpoint: "https://gateway.example.org",
+      bucket: "fixture-bucket", prefix: "root", accessKeyId: "separate-id", accessKeySecret: "separate-secret", securityToken: "", initializeIfMissing: false }]);
+    assert.match(await page.locator("#lifecycle-error").innerText(), /NoSuchLifecycleConfiguration/);
+    assert.doesNotMatch(await page.locator("#lifecycle-error").innerText(), /save outcome|separate-secret/i);
+    page.once("dialog", dialog => dialog.dismiss());
+    await init.click();
+    assert.equal(posts.length, 1);
+    let prompt = "";
+    page.once("dialog", dialog => { prompt = dialog.message(); return dialog.accept(); });
+    await init.click();
+    await page.getByText(/Created and verified the 7-day/).waitFor();
+    assert.match(prompt, /fixture-bucket\/root/);
+    assert.equal(posts[1].initializeIfMissing, true);
+    assert.equal(await field("accessKeySecret").inputValue(), "");
+    assert.equal(await init.count(), 0);
+    assert.equal(await bucket.inputValue(), "unsaved-bucket");
+    assert(await dirty(page));
+    await bucket.fill("saved-bucket");
+    assert.equal(await dirty(page), false);
+    await field("accessKeyId").fill("check-id");
+    await field("accessKeySecret").fill("check-secret");
+    await check.click();
+    await page.getByText(/Lifecycle rules verified/).waitFor();
+    assert.equal(posts[2].initializeIfMissing, false);
+    assert.equal(await dirty(page), false);
+    await assertViewport(page, 1280);
   } finally { await close(); }
 });
 

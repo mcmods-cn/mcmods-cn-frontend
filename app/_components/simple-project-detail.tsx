@@ -10,6 +10,7 @@ import { useCallback, useMemo } from "react";
 import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
+import { useCatalogTitle } from "./use-catalog-title";
 import {
   largeProjectIconURL,
   largeProjectPath,
@@ -63,7 +64,7 @@ export function SimpleProjectDetailLoader({ projectType, siteId }: { projectType
     [projectType, siteId, token],
   );
   const { state, retry } = useProjectDetailQuery<SimpleProjectRecord>(auth, `${projectType}:${siteId}`, load);
-  if (state.status === "ready") return <SimpleProjectDetail record={state.data} />;
+  if (state.status === "ready") return <SimpleProjectDetail record={state.data} token={token} />;
   return (
     <ProjectDetailLoadFeedback
       errorTitle={t("largeProjects.detail.loadFailed")}
@@ -74,13 +75,13 @@ export function SimpleProjectDetailLoader({ projectType, siteId }: { projectType
   );
 }
 
-function SimpleProjectDetail({ record }: { record: SimpleProjectRecord }) {
+function SimpleProjectDetail({ record, token }: { record: SimpleProjectRecord; token: string }) {
   const { locale, t } = useI18n();
-  const { token } = useAuthSnapshot();
   const { tab, selectTab } = useProjectDetailTab<ProjectTab>(PROJECT_DETAIL_TABS, "introduction");
 
   const localization = localizedSimpleProject(record, locale);
   const name = localization.name || record.siteId;
+  useCatalogTitle(record.reviewStatus === "approved" ? name : undefined);
   const information = useMemo(() => projectInformation(record), [record]);
 
   return (

@@ -10,6 +10,7 @@ import { ProjectGallery } from "./project-gallery";
 import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { ModCatalogEntry } from "../_lib/mod-catalog-data";
 import { useI18n } from "../_lib/i18n-provider";
+import { useCatalogTitle } from "./use-catalog-title";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { ModCatalogData } from "./mod-catalog-data";
 import { ProjectDownloads } from "./project-downloads";
@@ -38,6 +39,7 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
   const [info, setInfo] = useState(false);
   const isChinese = locale.startsWith("zh");
   const displayName = translatedName || (isChinese && mod.localizedName ? mod.localizedName : mod.name);
+  useCatalogTitle(published ? displayName : undefined);
   const secondaryName = displayName === mod.name ? mod.localizedName : mod.name;
   const summary = mod.summary || (mod.descriptionKey ? t(mod.descriptionKey) : "");
   const canEdit = Boolean(user && ([`project.edit.${mod.uniqueId}`, "project.edit"].some((required) => hasPermission(user, required))));

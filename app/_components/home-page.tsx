@@ -10,6 +10,7 @@ import { apiRequest } from "../_lib/api";
 import { communityCategoryLabel } from "../_lib/community-category.mts";
 import { loadCommunityPosts, communityPostCollection, communityPostCoverURL, type CommunityPostSummary } from "../_lib/community-post-api";
 import { useI18n } from "../_lib/i18n-provider";
+import { useCatalogTitle } from "./use-catalog-title";
 import { projectDisplayNames, type ProjectCatalogStats } from "../_lib/mod-catalog-data";
 import { pluginLoaders, simpleProjectOptionLabel } from "../_lib/simple-project-facets.mts";
 import type { BackendModList, BackendModCard } from "../_lib/mod-api";
@@ -65,19 +66,19 @@ function plugin(record: SimpleProjectCard, locale: string): Resource {
 }
 
 async function loadHotMods(signal: AbortSignal, locale: string) {
-  const result = await apiRequest<BackendModList>("/api/v1/mods?sort=heat&order=desc&limit=6&offset=0", { signal, cache: "no-store" });
+  const result = await apiRequest<BackendModList>(`/api/v1/mods?sort=heat&order=desc&limit=6&offset=0&locale=${encodeURIComponent(locale)}`, { signal, cache: "no-store" });
   return (result.items ?? []).map(item => project(item, "mod", locale));
 }
 async function loadModpacks(signal: AbortSignal, locale: string) {
-  const result = await apiRequest<BackendModpackList>("/api/v1/modpacks?sort=published&order=desc&limit=3&offset=0", { signal, cache: "no-store" });
+  const result = await apiRequest<BackendModpackList>(`/api/v1/modpacks?sort=published&order=desc&limit=3&offset=0&locale=${encodeURIComponent(locale)}`, { signal, cache: "no-store" });
   return (result.items ?? []).map(item => project(item, "modpack", locale));
 }
 async function loadPlugins(signal: AbortSignal, locale: string) {
   const result = await apiRequest<SimpleProjectList>(`/api/v1/content-projects/plugin?sort=published&order=desc&limit=3&offset=0&locale=${encodeURIComponent(locale)}`, { signal, cache: "no-store" });
   return (result.items ?? []).map(item => plugin(item, locale));
 }
-async function loadServers(signal: AbortSignal) {
-  const result = await apiRequest<ServerCatalogResponse>("/api/v1/servers?sort=heat&order=desc&limit=3", { signal, cache: "no-store" });
+async function loadServers(signal: AbortSignal, locale: string) {
+  const result = await apiRequest<ServerCatalogResponse>("/api/v1/servers?sort=heat&order=desc&limit=3", { signal, cache: "no-store", headers: { "Accept-Language": locale } });
   return result.items ?? [];
 }
 
@@ -88,10 +89,10 @@ const community = [
 ] as const;
 const feeds = community.map(({ kind, title, empty, sort, icon }) => ({
   title, empty, icon, href: `/${communityPostCollection(kind)}?sort=${sort}&order=desc`,
-  load: async (signal: AbortSignal) => (await loadCommunityPosts(kind, { sort, order: "desc", limit: 3 }, "", signal)).items,
+  load: async (signal: AbortSignal, locale: string) => (await loadCommunityPosts(kind, { sort, order: "desc", limit: 3, locale }, "", signal)).items,
 }));
 
-type HomeList<T> = { items: T[]; status: "loading" | "ready" | "failed"; retry: () => void };
+type HomeList<T> = { items: T[]; status: "loading" | "ready" | "failed"; busy: boolean; retry: () => void };
 
 function useHomeList<T>(locale: string, load: (signal: AbortSignal, locale: string) => Promise<T[]>): HomeList<T> {
   const [attempt, setAttempt] = useState(0);
@@ -105,11 +106,13 @@ function useHomeList<T>(locale: string, load: (signal: AbortSignal, locale: stri
     });
     return () => controller.abort();
   }, [load, locale, attempt]);
-  const current = result?.locale === locale && result.attempt === attempt ? result : undefined;
-  return { items: current?.items ?? [], status: current?.status ?? "loading", retry: () => setAttempt((previous) => previous + 1) };
+  const current = result?.attempt === attempt && (result.locale === locale || result.status === "ready") ? result : undefined;
+  return { items: current?.items ?? [], status: current?.status ?? "loading", busy: current?.locale !== locale,
+    retry: () => setAttempt((previous) => previous + 1) };
 }
 
 export function HomePage() {
+  useCatalogTitle();
   const { t } = useI18n();
   return <>
     <DiscoveryHeader />
@@ -216,8 +219,8 @@ function Feed<T>({ load, render, empty, compact, count = 3, ...heading }: Headin
 }) {
   const { t, locale } = useI18n();
   const id = useId();
-  const { items, status, retry } = useHomeList(locale, load);
-  return <section aria-labelledby={id} aria-busy={status === "loading"} className="min-w-0">
+  const { items, status, busy, retry } = useHomeList(locale, load);
+  return <section aria-labelledby={id} aria-busy={busy} className="min-w-0">
     <SectionHeader {...heading} id={id} />
     {status === "failed" ? <div className="surface mt-3 flex items-center justify-between gap-2 p-3 text-sm">
       <span role="status">{t("home.sectionUnavailable")}</span>
