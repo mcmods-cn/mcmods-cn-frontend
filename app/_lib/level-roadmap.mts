@@ -20,8 +20,15 @@ export function orderOptions(items: ComparisonOption[]) {
   return { levels, options: [...others, ...levels] };
 }
 
+export function roleName(option: ComparisonOption, locale: string, resolvedName?: string) {
+  const name = option.translations?.[locale]?.name?.trim() || resolvedName?.trim() || option.name.trim() || option.code;
+  // The seeded labels include their position. Custom tracks can supply a bare name.
+  const prefix = `Lv.${option.level} · `;
+  return isLevel(option) && name.startsWith(prefix) ? name.slice(prefix.length) : name;
+}
+
 export function optionName(option: ComparisonOption, locale: string, resolvedName?: string) {
-  const name = option.translations?.[locale]?.name?.trim() || resolvedName?.trim() || option.name || option.code;
+  const name = roleName(option, locale, resolvedName);
   return isLevel(option) ? `Lv.${option.level} · ${name}` : name;
 }
 

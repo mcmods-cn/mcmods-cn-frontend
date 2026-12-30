@@ -1,7 +1,7 @@
 import { useSearchParams } from "next/navigation";
 import { useI18n } from "../_lib/i18n-provider";
 import { updateLocation } from "../_lib/page-location.mts";
-import { optionValue, type LevelOption } from "../_lib/level-roadmap.mts";
+import { optionValue, roleName, type LevelOption } from "../_lib/level-roadmap.mts";
 import { Icon } from "./ui/icon";
 
 const rangeSize = 10;
@@ -57,7 +57,7 @@ export function LevelRoadmap({ levels, value, onSelect }: {
               <span className="font-mono text-xs font-bold">Lv.{option.level}</span>
               {selected && <Icon name="check" size={16} />}
             </span>
-            <span className="mt-1 block font-semibold">{option.translations?.[locale]?.name?.trim() || option.name || option.code}</span>
+            <span className="mt-1 block font-semibold">{roleName(option, locale)}</span>
             <span className="mt-1 block text-xs text-[var(--muted)]">{option.experienceThreshold.toLocaleString(locale)} XP</span>
           </button>
         </li>;

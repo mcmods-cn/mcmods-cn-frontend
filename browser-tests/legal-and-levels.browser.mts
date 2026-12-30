@@ -229,6 +229,10 @@ for (const locale of languages) test("Registration keeps typed fields while open
       await popup.close();
       assert.equal(await field.inputValue(), "Alex");
     }
+  }, ({ path, url }) => {
+    if (path !== "/api/v1/auth/me") return;
+    assert.equal(url.searchParams.get("optional"), "1");
+    return { status: 204, bytes: new Uint8Array() };
   });
 });
 
@@ -266,8 +270,8 @@ const thresholds = [
   [8500, "Dragon’s Legacy", "龙之传承"],
 ] as const;
 const levels = thresholds.map(([experienceThreshold, name, chinese], i) => ({
-  kind: "role", code: "level_" + (i + 1), name, level: i + 1, experienceThreshold,
-  translations: { "zh-CN": { name: chinese }, "en-US": { name } },
+  kind: "role", code: "level_" + (i + 1), name: `Lv.${i + 1} · ${name}`, level: i + 1, experienceThreshold,
+  translations: { "zh-CN": { name: `Lv.${i + 1} · ${chinese}` }, "en-US": { name: `Lv.${i + 1} · ${name}` } },
 }));
 const me = { kind: "me", code: "me", name: "Alex" };
 const options = [me, ...levels.toReversed()];
@@ -356,6 +360,7 @@ for (const viewport of [desktop, mobile]) test("All 30 levels drive a two-subjec
       for (let i = 0; i < 10; i++) {
         const [xp, , name] = thresholds[range * 10 + i];
         const text = await cards.nth(i).innerText();
+        assert.equal(text.match(/Lv\.\d+/g)?.length, 1);
         assert(text.includes(name) && text.includes(xp.toLocaleString("zh-CN") + " XP"), text);
       }
       await fits(page);
@@ -376,6 +381,9 @@ for (const viewport of [desktop, mobile]) test("All 30 levels drive a two-subjec
     await page.locator("main nav").getByRole("button", { name: next }).click();
     assert.equal(await page.locator("main tbody tr").count(), 25);
     await page.locator("main input[type=search]").fill("daily_limit");
+    await page.locator("main tbody").getByText("user.file.daily_limit.1280", { exact: true }).waitFor();
+    assert.equal(await page.locator("main tbody tr").count(), 3);
+    await page.locator("main").getByRole("button", { name: readMessage(messages, "permissions.compare.filters.different")!, exact: true }).click();
     await page.locator("main tbody").getByText("user.file.daily_limit", { exact: true }).waitFor();
     assert.equal(await page.locator("main tbody tr").count(), 1);
     assert.match(await page.locator("main tbody").innerText(), /1280/);
@@ -397,11 +405,21 @@ for (const viewport of [desktop, mobile]) test("All 30 levels drive a two-subjec
       const b = effectiveRules(right.code);
       const subject = (code: string, permissions: typeof a) => ({ ...options.find(item => item.code === code),
         groups: code === "me" ? member.roleCodes : ["registered", code], permissions: [...permissions.values()] });
-      const rows = Array.from(new Set([...quotaNames, ...a.keys(), ...b.keys()]), code => ({
-        code, name: code === "user.file.daily_limit" ? "每日上传限额" : "", description: "",
-        leftEffective: a.get(code), rightEffective: b.get(code),
-        leftValue: a.get(code)?.value, rightValue: b.get(code)?.value,
-      }));
+      // The API returns one row per concrete leaf, including unrelated catalog
+      // amounts. Each limit is repeated across its family, even on unset rows.
+      const codes = new Set([...a.values(), ...b.values()].map(rule => rule.code));
+      codes.add("user.file.daily_limit.96");
+      const rows = [...codes].map(code => {
+        const prefix = code.replace(/\.\d+$/, "");
+        const l = a.get(prefix), r = b.get(prefix);
+        const leftEffective = l?.code === code ? l : undefined;
+        const rightEffective = r?.code === code ? r : undefined;
+        return {
+          code, name: "", description: "", leftEffective, rightEffective,
+          leftAllowed: !!leftEffective, rightAllowed: !!rightEffective,
+          leftValue: l?.value, rightValue: r?.value,
+        };
+      });
       return { data: { left: subject(left.code, a), right: subject(right.code, b), rows } };
     }
   });
@@ -475,6 +493,15 @@ test("Admin edits the final threshold and keeps zero XP, with all track position
     await fields.last().focus();
     assert.equal(await fields.last().inputValue(), "8501");
     await fits(page);
+    await page.setViewportSize(desktop);
+    await fields.last().focus();
+    const clearance = await fields.last().evaluate(field => {
+      const region = field.closest('[role="region"]')!;
+      const top = region.getBoundingClientRect().top + region.clientTop;
+      const header = region.firstElementChild!.getBoundingClientRect();
+      return { gap: header.top - top, focus: field.getBoundingClientRect().top - header.bottom };
+    });
+    assert(Math.abs(clearance.gap) < 1 && clearance.focus >= 4, JSON.stringify(clearance));
   }, ({ path, method, body }) => {
     if (path.endsWith("/role-tracks")) return { data: [track] };
     if (path.endsWith("/levels/config")) {

@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { invalidThreshold, minimumThreshold } from "./level-edit.mts";
-import { optionName, orderOptions, type ComparisonOption } from "./level-roadmap.mts";
+import { optionName, orderOptions, roleName, type ComparisonOption } from "./level-roadmap.mts";
+
+test("seeded and resolved role labels show the current level exactly once", () => {
+  const role: ComparisonOption = { kind: "role", code: "level_30", level: 30, experienceThreshold: 8500,
+    name: "Lv.30 · Dragon’s Legacy", translations: { "zh-CN": { name: "Lv.30 · 龙之传承" } } };
+  assert.equal(roleName(role, "zh-CN"), "龙之传承");
+  assert.equal(optionName(role, "zh-CN", role.name), "Lv.30 · 龙之传承");
+  assert.equal(optionName(role, "en-US"), role.name);
+  assert.equal(optionName(role, "en-US", role.name), role.name);
+  assert.equal(roleName({ ...role, level: undefined }, "en-US"), role.name);
+});
 
 test("zero is a valid initial XP threshold, including after an edit to Lv.30", () => {
   const levels = Array.from({ length: 30 }, (_, index) => index * 10);

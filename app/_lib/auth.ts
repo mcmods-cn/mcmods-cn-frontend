@@ -542,15 +542,15 @@ async function bootstrapAuth(force = false) {
   const requestedProfileRevision = profileRevision;
   const controller = bootstrapController = new AbortController();
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
-  const request = backendFetch(`${API_BASE_URL}/api/v1/auth/me`, {
+  const request = backendFetch(`${API_BASE_URL}/api/v1/auth/me?optional=1`, {
     signal, credentials: "include", cache: "no-store", redirect: "error",
     headers: { Accept: "application/json" },
   })
     .then(async (response) => {
       signal.throwIfAborted();
-      if (!response.ok) {
-        if (generation !== authGeneration) return null;
-        if (response.status === 401) {
+      if (!response.ok || response.status === 204) {
+        if (generation !== authGeneration || loginBroadcast !== readAuthSync()) return null;
+        if (response.status === 204 || response.status === 401) {
           clearIdentity();
         } else {
           const envelope = await response.json().catch(() => null);

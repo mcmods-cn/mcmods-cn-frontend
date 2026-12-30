@@ -99,7 +99,7 @@ export function LevelConfigPanel({ token, canWrite, canReadTracks }: { token: st
               Lv.{invalid + 1} · {t("admin.permissionSettings.threshold")}
             </p>}
             <div role="region" aria-label={t("admin.community.levelConfig")} tabIndex={0}
-              className="focus-scroll mt-4 max-h-[55dvh] min-w-0 overflow-auto rounded-lg border border-[var(--line)] tabular-nums">
+              className="focus-scroll mt-4 max-h-[55dvh] min-w-0 overflow-auto rounded-lg border border-[var(--line)] tabular-nums md:pt-0">
               <div className="sticky top-0 z-10 hidden md:grid md:grid-cols-[5rem_minmax(0,1fr)_minmax(0,1fr)] gap-3 bg-[var(--panel-subtle)] px-4 py-3 text-sm font-black">
                 <span>{t("admin.community.level")}</span>
                 <span>{t("admin.community.permissionGroup")}</span>

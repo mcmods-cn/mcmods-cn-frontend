@@ -79,6 +79,23 @@ async function fixture(logout = async () => new Response(JSON.stringify({ data: 
   }, cleanup() { globalThis.fetch = oldFetch; Reflect.deleteProperty(globalThis, harnessKey); if (oldWindow === undefined) Reflect.deleteProperty(globalThis, "window"); else Reflect.set(globalThis, "window", oldWindow); } };
 }
 
+test("a credential-free bootstrap is a ready guest and a late guest response cannot clear a new login", async () => {
+  const f = await fixture();
+  const unmount = f.mount(1);
+  try {
+    assert(f.requests[0].endsWith("/auth/me?optional=1"));
+    f.pending.shift()!(new Response(null, { status: 204 }));
+    assert.equal(await f.auth.bootstrapAuth(), null);
+    const snapshot = f.states[0].value;
+    assert(snapshot.ready && !snapshot.user && !snapshot.token);
+    const old = f.auth.bootstrapAuth(true);
+    f.auth.saveAuth({ user: user("new") });
+    f.pending.shift()!(new Response(null, { status: 204 }));
+    await old;
+    assert.equal(f.states[0].value.user?.id, "new");
+  } finally { unmount(); f.cleanup(); }
+});
+
 test("a pending me response cannot restore the user after logout", async () => {
   const f = await fixture();
   try {
@@ -213,7 +230,7 @@ for (const signedIn of [false, true]) {
       f.pending.shift()!(new Response(null, { status: 401 }));
       await assert.rejects(protectedRead, { status: 401 });
       for (const state of f.states) assert.equal(state.value, guest, "no repeated publication to subscribers");
-      assert.equal(f.requests.filter(url => url.endsWith("/auth/me")).length, 1);
+      assert.equal(f.requests.filter(url => url.endsWith("/auth/me?optional=1")).length, 1);
     } finally { unmount(); f.cleanup(); }
   });
 }

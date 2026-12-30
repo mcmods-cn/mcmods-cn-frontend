@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { pageNumber, updateLocation } from "../_lib/page-location.mts";
 import { optionName, optionValue, orderOptions, isLevel, type ComparisonOption } from "../_lib/level-roadmap.mts";
+import { comparisonRows, type EffectivePermission, type ComparisonRow } from "../_lib/permission-comparison.mts";
 import { LevelRoadmap } from "./level-roadmap";
 import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
@@ -11,28 +12,12 @@ import { useI18n } from "../_lib/i18n-provider";
 import { LoginRequiredState, PageFeedback } from "./page-feedback";
 import { IconFont } from "./iconfont";
 
-type EffectivePermission = { code: string; allow: boolean; priority: number; source: string };
 type ComparisonSubject = {
   kind: "me" | "role";
   code: string;
   name: string;
   groups: string[];
   permissions: EffectivePermission[];
-};
-type LocalizedPermissionText = { name?: string; description?: string };
-type ComparisonRow = {
-  leftAllowed?: boolean;
-  rightAllowed?: boolean;
-  leftValue?: number;
-  rightValue?: number;
-  leftEffective?: EffectivePermission;
-  rightEffective?: EffectivePermission;
-  code: string;
-  name: string;
-  description: string;
-  translations?: Record<string, LocalizedPermissionText>;
-  left?: EffectivePermission;
-  right?: EffectivePermission;
 };
 type ComparisonResult = { left: ComparisonSubject; right: ComparisonSubject; rows: ComparisonRow[] };
 const filters = ["all", "different", "left-only", "right-only", "same"] as const;
@@ -190,7 +175,7 @@ function ComparisonTable({ token, leftOption, rightOption }: {
 
   const indexed = useMemo(
     () =>
-      result?.rows?.map((row) => {
+      comparisonRows(result?.rows ?? [], locale, filter === "all").map((row) => {
         const localized = row.translations?.[locale];
         const left = row.leftEffective ?? row.left,
           right = row.rightEffective ?? row.right;
@@ -204,6 +189,10 @@ function ComparisonTable({ token, leftOption, rightOption }: {
             row.description,
             localized?.name,
             localized?.description,
+            row.leftLabel,
+            row.rightLabel,
+            left?.code,
+            right?.code,
             left?.source,
             right?.source,
             row.left?.source,
@@ -212,8 +201,8 @@ function ComparisonTable({ token, leftOption, rightOption }: {
             .join(" ")
             .toLowerCase(),
         };
-      }) ?? [],
-    [result, locale],
+      }),
+    [result, locale, filter],
   );
   const visibleRows = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -304,12 +293,14 @@ function ComparisonTable({ token, leftOption, rightOption }: {
                 <PermissionValue
                   entry={row.left}
                   value={row.leftValue}
+                  label={row.leftLabel}
                   allowed={row.leftAllowed}
                   name={leftName}
                 />
                 <PermissionValue
                   entry={row.right}
                   value={row.rightValue}
+                  label={row.rightLabel}
                   allowed={row.rightAllowed}
                   name={rightName}
                 />
@@ -391,11 +382,13 @@ function SubjectSummary({ subject, name }: { subject: ComparisonSubject; name: s
 function PermissionValue({
   entry,
   value,
+  label,
   allowed,
   name,
 }: {
   entry?: EffectivePermission;
   value?: number;
+  label?: string;
   allowed?: boolean;
   name: string;
 }) {
@@ -406,7 +399,7 @@ function PermissionValue({
       <span className="font-bold">
         {entry ? t((allowed ?? entry.allow) ? "editorFlow.allow" : "editorFlow.deny") : t("editorFlow.unset")}
       </span>{" "}
-      {value ?? ""}
+      {label || (value ?? "")}
       <span className="block font-mono text-xs text-[var(--muted)]">{entry?.source}</span>
     </td>
   );

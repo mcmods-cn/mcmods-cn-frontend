@@ -159,7 +159,7 @@ test("Live backend: cookie login, persistent favorites, language changes, deleti
     await collection().locator("..").getByRole("button", { name: "Delete", exact: true }).click();
     assert.equal((await deleted).status(), 204);
     await collection().waitFor({ state: "detached" });
-    const restoredSession = page.waitForResponse(response => response.url() === api + "/api/v1/auth/me" && response.request().method() === "GET");
+    const restoredSession = page.waitForResponse(response => response.url() === api + "/api/v1/auth/me?optional=1" && response.request().method() === "GET");
     await page.reload();
     await page.getByRole("textbox", { name: "New collection name", exact: true }).waitFor();
     assert.equal(await collection().count(), 0);
