@@ -87,7 +87,8 @@ export function CatalogChips({ chips, reset }: { chips: CatalogFilterChip[]; res
   </div>;
 }
 
-export function CatalogResultCount({ namespace, count, query }: {
+export function CatalogResultCount({ namespace, count, query, refreshing }: {
+  refreshing?: boolean;
   namespace: "mods" | "modpacks" | "largeProjects.catalog" | "servers";
   count: number | undefined;
   query: string;
@@ -99,7 +100,7 @@ export function CatalogResultCount({ namespace, count, query }: {
     : (query ? "queryResults" : "results");
   const singular = { queryLoadedResults: "queryLoadedResultOne", loadedResults: "loadedResultOne",
     queryResults: "queryResultOne", results: "resultOne" };
-  return <h2 aria-live="polite">{t(`${namespace}.${count === 1 ? singular[key] : key}`, { query, count })}</h2>;
+  return <h2 aria-live="polite" aria-busy={refreshing || undefined}>{t(`${namespace}.${count === 1 ? singular[key] : key}`, { query, count })}</h2>;
 }
 
 export function CatalogSortControl({

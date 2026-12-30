@@ -3,12 +3,15 @@ import { after, before, test } from "node:test";
 import type { Locator, Page } from "playwright";
 import { contrast } from "./contrast.mts";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
+import { loadLocaleDictionary, readMessage } from "../app/_lib/locale-dictionaries.mts";
+import { uiLocaleCodes, type UILocale } from "../app/_lib/ui-locale.mts";
 
 const fixture = new ProductionBrowserFixture();
 const brand = { revision: 1, siteName: "MCMods", logoUrl: "" };
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const api: APIHandler = ({ path }) => {
   if (path === "/api/v1/site/config") return { data: brand };
+  if (path.endsWith("/locale-sample")) return { data: detailRecord(path) };
   if (/^\/api\/v1\/(mods|modpacks|servers|creators|skins|blueprints|tags|recipe-types|community\/posts|community\/post-categories|content-projects\/[a-z_]+)$/.test(path))
     return { data: { items: [], total: 0, limit: 20, hasMore: false, nextCursor: "", categories: [] } };
   if (path.endsWith("/facets/parents")) return { data: { items: [], selectedItems: [], nextCursor: "", hasMore: false } };
@@ -31,6 +34,172 @@ const projects = [
   ["shaders", "新增光影", "Add Shader"], ["resource-packs", "新增材质包", "Add Resource Pack"],
   ["maps", "新增地图", "Add Map"], ["datapacks", "新增数据包", "Add Datapack"],
 ];
+
+const catalogRoutes = [
+  ["mods", "mods", "nav.mods"], ["modpacks", "modpacks", "nav.modpacks"],
+  ["plugins", "content-projects/plugin", "nav.plugins"], ["maps", "content-projects/map", "nav.maps"],
+  ["shaders", "content-projects/shader_pack", "nav.shaders"], ["addons", "content-projects/addon", "nav.addons"],
+  ["datapacks", "content-projects/datapack", "nav.datapacks"], ["resource-packs", "content-projects/resource_pack", "nav.resourcePacks"],
+] as const;
+
+const project = {
+  id: "localetest", uniqueId: "localetest", siteId: "locale-sample", primaryName: "Base", secondaryName: "默认",
+  reviewStatus: "approved", summary: "Base summary", defaultLocale: "zh-CN", tags: [], modIds: [], searchKeywords: [],
+  authors: [], compatibilities: [], environment: "bothRequired", primaryCategory: "utility", officialStatus: "active",
+  sourceStatus: "open", license: "MIT", updatedAt: "2026-12-29T00:00:00Z", createdAt: "2026-12-01T00:00:00Z",
+  stats: { downloads: 1, favorites: 2, comments: 3 }, loaders: [], categories: [], features: [], parentProjects: [], minecraftVersions: [],
+};
+const translation = (locale: string) => ({ locale, name: "Project " + locale, summary: "Summary " + locale });
+function detailRecord(path: string) {
+  return { ...project, links: [], galleryImages: [], mods: [], bodyMarkdown: "Base body", relationshipGroups: [],
+    projectType: path.split("/").at(-2), localizations: path.includes("/content-projects/")
+      ? uiLocaleCodes.map(locale => ({ ...translation(locale), bodyMarkdown: "Article " + locale })) : [] };
+}
+function localizedCard(path: string, locale: string) {
+  const copy = translation(locale);
+  return path.includes("/content-projects/")
+    ? { ...project, projectType: path.split("/").at(-1), localizations: [copy] }
+    : { ...project, [locale.startsWith("zh") ? "secondaryName" : "primaryName"]: copy.name, summary: copy.summary };
+}
+async function selectLanguage(page: Page, locale: UILocale) {
+  await page.locator(".language-picker select:visible").selectOption(locale);
+  await page.locator(`html[lang="${locale}"]`).waitFor();
+}
+async function expectTitle(page: Page, locale: UILocale, key: string) {
+  const expected = readMessage((await loadLocaleDictionary(locale)).ownMessages, key) + " | MCMods";
+  await page.waitForFunction(value => document.title === value, expected);
+  assert.equal(await page.title(), expected);
+}
+
+test("Live locale switches replace populated mod cards and tab titles once without reload, skeletons or console errors", async () => {
+  const requests: URL[] = [];
+  const holdEnglish = Promise.withResolvers<void>();
+  const errors: string[] = [];
+  const { page, close } = await fixture.page(async req => {
+    if (req.path === "/api/v1/users/me/favorites/summary") return { data: { entityPublicIds: [] } };
+    if (req.path !== "/api/v1/mods") return api(req);
+    requests.push(req.url);
+    const locale = req.url.searchParams.get("locale") || "missing";
+    if (locale === "en-US") await holdEnglish.promise;
+    return { data: { total: 1, items: [localizedCard(req.path, locale)] } };
+  }, { locale: "zh-CN", role: "reader", viewport: { width: 1440, height: 900 } });
+  try {
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    page.on("pageerror", error => errors.push(error.message));
+    const address = fixture.origin + "/mods?q=test&sort=heat&view=grid&locale=fr-FR";
+    await page.goto(address);
+    const card = page.locator('main [data-catalog-item="locale-sample"]');
+    await card.getByText("Summary zh-CN", { exact: true }).waitFor();
+    await expectTitle(page, "zh-CN", "nav.mods");
+    await card.evaluate(element => {
+      const changes: string[] = [];
+      Reflect.set(window, "unexpectedCatalogChanges", changes);
+      new MutationObserver(records => {
+        if (!element.isConnected) changes.push("card removed");
+        for (const record of records) for (const node of record.addedNodes) {
+          if (node instanceof Element && (node.matches(".ui-skeleton") || node.querySelector(".ui-skeleton"))) changes.push("skeleton");
+        }
+      }).observe(document.querySelector("main")!, { childList: true, subtree: true });
+    });
+    const started = page.waitForRequest(r => r.method() === "GET" && r.url().includes("/api/v1/mods?") && r.url().includes("locale=en-US"));
+    await selectLanguage(page, "en-US");
+    await started;
+    await expectTitle(page, "en-US", "nav.mods");
+    await page.locator('.catalog-controls h2[aria-busy="true"]').waitFor();
+    assert(await card.isVisible());
+    holdEnglish.resolve();
+    for (const locale of ["en-US", "ja-JP", "zh-TW", "fr-FR", "de-DE", "es-ES", "ru-RU", "zh-CN"] as const) {
+      if (locale !== "en-US") await selectLanguage(page, locale);
+      await card.getByText("Summary " + locale, { exact: true }).waitFor();
+      assert.equal(await card.locator("h3 a").innerText(), "Project " + locale);
+      await expectTitle(page, locale, "nav.mods");
+    }
+    await page.waitForTimeout(1200);
+    assert.deepEqual(requests.map(url => url.searchParams.getAll("locale")), [
+      ["zh-CN"], ["en-US"], ["ja-JP"], ["zh-TW"], ["fr-FR"], ["de-DE"], ["es-ES"], ["ru-RU"], ["zh-CN"],
+    ]);
+    assert(requests.every(url => url.searchParams.get("q") === "test" && url.searchParams.get("sort") === "heat"));
+    assert.equal(page.url(), address);
+    assert.deepEqual(await page.evaluate(() => Reflect.get(window, "unexpectedCatalogChanges")), []);
+    assert.deepEqual(errors, []);
+  } finally { holdEnglish.resolve(); await close(); }
+});
+
+test("Live locale switches refresh home feeds and all project catalogs", { timeout: 60_000 }, async () => {
+  const reads: string[] = [];
+  const { page, close } = await fixture.page(req => {
+    if (catalogRoutes.some(([, endpoint]) => req.path === "/api/v1/" + endpoint)) {
+      const locale = req.url.searchParams.get("locale") || "missing";
+      reads.push(req.path + " " + locale);
+      return { data: { total: 1, items: [localizedCard(req.path, locale)] } };
+    }
+    return api(req);
+  }, { locale: "zh-CN", role: "guest", colorScheme: "dark", reducedMotion: "reduce" });
+  try {
+    await page.goto(fixture.origin + "/");
+    const feeds = ["mods", "modpacks", "plugins"];
+    for (const locale of ["zh-CN", "en-US"] as const) {
+      if (locale === "en-US") await selectLanguage(page, locale);
+      await expectTitle(page, locale, "home.heroTitle");
+      for (const slug of feeds) {
+        const card = page.locator(`main a[href="/${slug}/locale-sample"]`);
+        await card.getByText("Summary " + locale).waitFor();
+        assert.equal(await card.locator("h3").innerText(), "Project " + locale);
+      }
+    }
+    assert.equal(reads.length, 6);
+    let current: UILocale = "en-US";
+    for (const [slug, endpoint, key] of catalogRoutes) {
+      reads.length = 0;
+      await page.goto(fixture.origin + "/" + slug);
+      const card = page.locator("main [data-catalog-item]");
+      await card.getByText("Summary " + current).waitFor();
+      const next: UILocale = current === "zh-CN" ? "en-US" : "zh-CN";
+      await selectLanguage(page, next);
+      await card.getByText("Summary " + next).waitFor();
+      await expectTitle(page, next, key);
+      assert.deepEqual(reads, [`/api/v1/${endpoint} ${current}`, `/api/v1/${endpoint} ${next}`]);
+      current = next;
+    }
+  } finally { await close(); }
+});
+
+test("Live locale switches resolve published titles, summaries and bodies on every project detail route", { timeout: 60_000 }, async () => {
+  const resolved: string[] = [];
+  const { page, close } = await fixture.page(req => {
+    const { path } = req;
+    if (path === "/api/v1/content/localetest") {
+      const locale = req.url.searchParams.get("locale") || "missing";
+      resolved.push(locale);
+      return { data: { resolvedLocale: locale, resolution: "exact", localization: { ...translation(locale),
+        contentMarkdown: "Article " + locale, provenance: "human", reviewStatus: "approved" } } };
+    }
+    if (path === "/api/v1/users/me/content-languages") return { data: { primaryLocale: "zh-CN", secondaryLocale: "en-US" } };
+    if (path === "/api/v1/projects/localetest/follow") return { data: { followed: false } };
+    if (path.startsWith("/api/v1/content-metrics/")) return { data: { id: project.id, type: "mod", createdAt: project.createdAt,
+      editCount: 0, directViews: 0, childViews: 0, totalViews: 0, recentEditors: [], editors: [], developers: [], tutorials: [], issues: [], news: [], discussions: [] } };
+    if (path.startsWith("/api/v1/ratings/")) return { data: { targetType: "mod", targetId: project.id, dimensions: [], ratingCount: 0,
+      heatScore: 0, overallAverage: 0, engagement: { views: 0, downloads: 0, favorites: 0, comments: 0 }, canRate: false } };
+    if (path.startsWith("/api/v1/comment-targets/")) return { data: { capabilities: { canCreate: false }, items: [], total: 0 } };
+    return api(req);
+  }, { locale: "zh-CN", role: "reader" });
+  try {
+    let current: UILocale = "zh-CN";
+    for (const [slug] of catalogRoutes) {
+      await page.goto(fixture.origin + "/" + slug + "/locale-sample");
+      const next: UILocale = current === "zh-CN" ? "ja-JP" : "zh-CN";
+      for (const locale of [current, next]) {
+        if (locale === next) await selectLanguage(page, next);
+        await page.locator("main header").getByText("Summary " + locale, { exact: true }).waitFor();
+        await page.getByText("Article " + locale, { exact: true }).first().waitFor();
+        assert.equal(await page.locator("main h1").innerText(), "Project " + locale);
+        await page.waitForFunction(name => document.title === name, "Project " + locale + " | MCMods");
+      }
+      current = next;
+    }
+    assert.deepEqual(resolved, ["zh-CN", "ja-JP", "ja-JP", "zh-CN"]);
+  } finally { await close(); }
+});
 
 for (const locale of ["zh-CN", "en-US"]) {
   const zh = locale === "zh-CN";

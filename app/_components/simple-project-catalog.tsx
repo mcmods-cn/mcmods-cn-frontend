@@ -19,6 +19,7 @@ import {
   useProjectCatalogPage,
 } from "../_lib/catalog-state";
 import { useI18n } from "../_lib/i18n-provider";
+import { useCatalogTitle } from "./use-catalog-title";
 import { licenseOptions } from "../_lib/mod-catalog-data";
 import { mergeSimpleProjectParentFacets, simpleProjectOptionLabel as optionLabel } from "../_lib/simple-project-facets.mts";
 import {
@@ -85,6 +86,7 @@ const defaultExpandedGroups = [
 ];
 
 export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProjectType }) {
+  useCatalogTitle();
   const { locale, t } = useI18n();
   const { ready, token } = useAuthSnapshot();
   const config = simpleProjectConfig(projectType);
@@ -128,8 +130,8 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
     () => parseFilters(new URLSearchParams(paramsKey), preferences, config),
     [config, paramsKey, preferences],
   );
-  const { data, loading, message, retry, delay } = useProjectCatalogPage<SimpleProjectList>({
-    endpoint: `/api/v1/content-projects/${projectType}`, paramsKey, filters, locale,
+  const { data, loading, refreshing, message, retry, delay } = useProjectCatalogPage<SimpleProjectList>({
+    endpoint: `/api/v1/content-projects/${projectType}`, paramsKey, filters,
     ready: ready && preferencesReady, token, replaceParams, fallback: t("largeProjects.catalog.loadFailed"),
   });
   const backendTotal = data?.total ?? 0;
@@ -224,7 +226,7 @@ export function SimpleProjectCatalog({ projectType }: { projectType: SimpleProje
                 <button type="button" className="button-secondary lg:hidden" aria-haspopup="dialog" onClick={() => setMobileFiltersOpen(true)}>
                   {t("largeProjects.catalog.filterButton", { count: selectedFilterCount })}
                 </button>
-                <CatalogResultCount namespace="largeProjects.catalog" query={filters.query} count={loading ? undefined : backendTotal} />
+                <CatalogResultCount namespace="largeProjects.catalog" query={filters.query} count={loading ? undefined : backendTotal} refreshing={refreshing} />
                 <CatalogSortControl
                   disabled={!preferencesReady}
                   direction={filters.sortDirection}

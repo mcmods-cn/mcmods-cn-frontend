@@ -122,7 +122,7 @@ type OSSConfig = {
   allowedExtensions: string[];
   bucketAccessPolicy?: string;
   requiredBucketAccessPolicy?: string;
-  bucketAccess?: { state: "private" | "unsafe" | "unknown"; reason: string; checkedAt: string };
+  bucketAccess?: { state: "private" | "unsafe" | "unknown"; reason: string; checkedAt: string; anonymousStatus?: number };
   temporaryDownloadPolicy?: string;
 };
 
@@ -240,7 +240,7 @@ const defaultOSSConfig: OSSConfig = {
   enabled: false,
   region: "cn-beijing",
   endpoint: "https://oss-cn-beijing.aliyuncs.com",
-  publicEndpoint: "https://oss.mcmods.cn",
+  publicEndpoint: "",
   bucket: "",
   accessKeyId: "",
   hasAccessKeySecret: false,

@@ -36,6 +36,7 @@ import {
   updatedOptions,
 } from "../_lib/mod-catalog-data";
 import { useI18n } from "../_lib/i18n-provider";
+import { useCatalogTitle } from "./use-catalog-title";
 import { FavoriteAction, useFavoriteStatus } from "./favorite-status";
 import { FavoritePickerModal } from "./favorite-picker-modal";
 import { ProjectSubmissionAction } from "./project-submission-modal";
@@ -70,6 +71,7 @@ const modSortFields: CatalogSortField[] = ["published", "updated", "heat", "view
 type CatalogProjectType = "mod" | "modpack";
 
 export function ModCatalog({ projectType = "mod" }: { projectType?: CatalogProjectType }) {
+  useCatalogTitle();
   const { token, user, loginRevision, ready, error } = useAuthSnapshot();
   const { t } = useI18n();
   const resultsTopRef = useRef<HTMLElement | null>(null);
@@ -137,7 +139,7 @@ function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady,
   } = controls;
 
   const filters = useMemo(() => parseFilters(new URLSearchParams(paramsKey), preferences, isModpack), [isModpack, paramsKey, preferences]);
-  const { data, loading, message, retry, delay } = useProjectCatalogPage<BackendModList | BackendModpackList>({
+  const { data, loading, refreshing, message, retry, delay } = useProjectCatalogPage<BackendModList | BackendModpackList>({
     endpoint: isModpack ? "/api/v1/modpacks" : "/api/v1/mods",
     paramsKey, filters, ready: sessionReady && preferencesReady, token, replaceParams, fallback: t("mods.empty.description"),
   });
@@ -222,7 +224,7 @@ function ModCatalogSession({ projectType, controls, resultsTopRef, sessionReady,
                 <button type="button" className="button-secondary lg:hidden" aria-haspopup="dialog" onClick={() => setMobileFiltersOpen(true)}>
                   {t("mods.filterButton", { count: selectedFilterCount })}
                 </button>
-                <CatalogResultCount namespace={isModpack ? "modpacks" : "mods"} query={filters.query} count={loading ? undefined : backendTotal} />
+                <CatalogResultCount namespace={isModpack ? "modpacks" : "mods"} query={filters.query} count={loading ? undefined : backendTotal} refreshing={refreshing} />
                 <CatalogSortControl
                   disabled={!preferencesReady}
                   direction={filters.sortDirection}

@@ -9,16 +9,17 @@ import { loadLocaleDictionary, readMessage } from "./locale-dictionaries.mts";
 import { serverAPIURL } from "./server-api-url";
 import { defaultUILocale, normalizeUILocale, uiLocaleCookieName } from "./ui-locale.mts";
 import { changelogCollections } from "./page-query.mts";
+import { catalogSections } from "./project-catalog.mts";
 
 export const siteOrigin = resolvePublicSiteURL(process.env.NEXT_PUBLIC_SITE_URL, process.env.NODE_ENV);
 const sections = new Map(Object.entries({
-  mods: "nav.mods", "mods-tag": "nav.modsTags", "recipe-types": "nav.recipeTypes", modpacks: "nav.modpacks",
-  plugins: "nav.plugins", maps: "nav.maps", shaders: "nav.shaders", datapacks: "nav.datapacks", addons: "nav.addons",
-  "resource-packs": "nav.resourcePacks", authors: "nav.authors", teams: "nav.authors", tutorials: "nav.tutorials",
+  ...Object.fromEntries(catalogSections),
+  "mods-tag": "nav.modsTags", "recipe-types": "nav.recipeTypes",
+  authors: "nav.authors", teams: "nav.authors", tutorials: "nav.tutorials",
   issues: "nav.issues", news: "nav.news", discussions: "nav.discussions", tools: "nav.tools", servers: "nav.servers",
   "site-affairs": "nav.siteAffairs", skins: "nav.skins", blueprints: "nav.blueprints", players: "skins.playerProfiles",
   reviews: "site.reviewQueue", login: "login.title", admin: "common.admin", user: "user.title", messages: "site.messageCenter",
-  permissions: "permissions.title", changelogs: "changelog.title", "": "home.heroTitle",
+  permissions: "permissions.title", changelogs: "changelog.title",
 }));
 const kinds = new Map([["tutorial", "tutorials"], ["issue", "issues"], ["discussion", "discussions"], ["news", "news"]]);
 
@@ -76,9 +77,10 @@ function publicDetail(root: string, data: Record<string, unknown>, locale: strin
   }
   const languages = contentLanguageCandidates(locale, "", plain(source.defaultLocale));
   const translated = languages.map(language => versions.get(language)).find(Boolean) ?? versions.values().next().value;
+  const chineseName = locale.startsWith("zh") && (root === "mods" || root === "modpacks") && plain(record.secondaryName);
   const name = change
     ? [plain(asRecord(data.target)?.name), plain(record.projectVersion)].filter(Boolean).join(" · ")
-    : translated?.name ?? translated?.title ?? record.primaryName ?? record.title ?? record.name ?? record.displayName;
+    : translated?.name ?? translated?.title ?? (chineseName || record.primaryName) ?? record.title ?? record.name ?? record.displayName;
   return {
     title: plain(name, 110),
     summary: plain(translated?.summary ?? record.summary ?? record.shortDescription ?? record.description

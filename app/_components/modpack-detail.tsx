@@ -9,6 +9,8 @@ import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { modpackIconURL, modpackModIconURL, type BackendModpackRecord } from "../_lib/modpack-api";
 import { useI18n } from "../_lib/i18n-provider";
+import { useCatalogTitle } from "./use-catalog-title";
+import { useProjectTranslation } from "./use-project-translation";
 import { CommentSection } from "./comment-section";
 import { RelatedCommunityPosts } from "./community-post-catalog";
 import { CreatorIdentityAvatar, CreatorTeamMemberGroup } from "./creator-identity";
@@ -43,17 +45,19 @@ export function ModpackDetailLoader({ siteId }: { siteId: string }) {
   }, [siteId, token]);
   const { state, retry } = useProjectDetailQuery<BackendModpackRecord>(auth, siteId, load);
 
-  if (state.status === "ready") return <ModpackDetail record={state.data} />;
+  if (state.status === "ready") return <ModpackDetail key={auth.generation} record={state.data} token={token} />;
   return <ProjectDetailLoadFeedback errorTitle={t("modpacks.detail.loadFailed")} notFoundTitle={t("modpacks.detail.notFound")} onRetry={retry} state={state} />;
 }
 
-function ModpackDetail({ record }: { record: BackendModpackRecord }) {
+function ModpackDetail({ record, token }: { record: BackendModpackRecord; token: string }) {
   const { locale, t } = useI18n();
-  const { token } = useAuthSnapshot();
   const published = record.reviewStatus === "approved";
   const { tab: requested, selectTab } = useProjectDetailTab<ModpackTab>(MODPACK_DETAIL_TABS, "introduction");
   const tab = published ? requested : "introduction";
-  const displayName = locale.startsWith("zh") && record.secondaryName ? record.secondaryName : record.primaryName;
+  const { translation } = useProjectTranslation(published ? record.id : undefined, token);
+  const displayName = translation?.fields.name.trim() || (locale.startsWith("zh") && record.secondaryName ? record.secondaryName : record.primaryName);
+  const summary = translation?.fields.summary.trim() || record.summary;
+  useCatalogTitle(published ? displayName : undefined);
   const secondaryName = displayName === record.primaryName ? record.secondaryName : record.primaryName;
   const versions = [...new Set(record.compatibilities.flatMap((item) => item.versions))];
   const loaders = record.compatibilities.map((item) => item.loader);
@@ -67,14 +71,14 @@ function ModpackDetail({ record }: { record: BackendModpackRecord }) {
           </Link>
           <ProjectFollowButton publicId={record.id} />
         </div>}
-        <p className="mt-4 max-w-4xl text-sm leading-7 text-[var(--muted)] sm:text-base">{record.summary}</p></div></div>
+        <p className="mt-4 max-w-4xl text-sm leading-7 text-[var(--muted)] sm:text-base">{summary}</p></div></div>
     </div></header>
     <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
 
       {published && <ProjectSections project="modpacks" current={tab} tabs={MODPACK_DETAIL_TABS} onSelect={selectTab} />}
       <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5"><h2 className="text-xl font-black">{t("mods.detail.compatibility")}</h2><div className="mt-4 grid gap-4 md:grid-cols-3"><Detail label={t("mods.card.loaders")} value={loaders.join("、")} /><Detail label={t("mods.card.versions")} value={versions.join("、")} /><Detail label={t("mods.card.environment")} value={t(`mods.environments.${record.environment}`)} /><Detail label={t("modpacks.editor.packType")} value={t(`modpacks.packTypes.${record.packType || "native"}`)} /><Detail label={t("modpacks.editor.packagingMethod")} value={t(`modpacks.packagingMethods.${record.packagingMethod || "other"}`)} /><Detail label={t("modpacks.editor.categories")} value={record.tags.map((category) => t(`modpacks.categories.${category}`)).join("、")} /></div></section>
       <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]"><div className="min-w-0">
-        {tab === "introduction" ? <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5"><MarkdownRenderer emptyText={record.summary} markdown={record.bodyMarkdown} /></section> : null}
+        {tab === "introduction" ? <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5"><MarkdownRenderer emptyText={summary} markdown={translation?.fields.contentMarkdown || record.bodyMarkdown} /></section> : null}
         {tab === "mods" ? <ModpackMods record={record} /> : null}
         {tab === "downloads" ? <ProjectDownloads projectType="modpack" projectId={record.id} projectName={displayName} token={token} suggestedVersions={versions} suggestedLoaders={loaders} /> : null}
         {tab === "changelog" ? <ProjectChangelog targetId={record.id} targetType="modpack" /> : null}

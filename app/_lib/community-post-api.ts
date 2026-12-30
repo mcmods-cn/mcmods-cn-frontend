@@ -102,7 +102,7 @@ export function communityPostCollection(kind: CommunityPostKind) {
   }
 }
 
-export async function loadCommunityPosts(kind: CommunityPostKind, options: { query?: string; category?: string; versions?: string[]; versionMode?: "any" | "all"; projects?: string[]; sort?: CatalogSortField; order?: CatalogSortDirection; modId?: string; resourceId?: string; limit?: number; cursor?: string } = {}, token = "", signal?: AbortSignal) {
+export async function loadCommunityPosts(kind: CommunityPostKind, options: { query?: string; category?: string; versions?: string[]; versionMode?: "any" | "all"; projects?: string[]; sort?: CatalogSortField; order?: CatalogSortDirection; modId?: string; resourceId?: string; limit?: number; cursor?: string; locale?: string } = {}, token = "", signal?: AbortSignal) {
   const parameters = new URLSearchParams({ kind, limit: String(options.limit ?? 24) });
   if (options.query) parameters.set("q", options.query);
   if (options.category) parameters.set("category", options.category);
@@ -114,7 +114,8 @@ export async function loadCommunityPosts(kind: CommunityPostKind, options: { que
   if (options.modId) parameters.set("modId", options.modId);
   if (options.resourceId) parameters.set("resourceId", options.resourceId);
   if (options.cursor) parameters.set("cursor", options.cursor);
-  const result = await apiRequest<{ items: CommunityPostSummaryResponse[] | null; limit: number; hasMore: boolean; nextCursor: string; categories?: string[] }>(`/api/v1/community/posts?${parameters}`, { cache: "no-store", signal }, token || undefined);
+  const headers = options.locale ? { "Accept-Language": options.locale } : undefined;
+  const result = await apiRequest<{ items: CommunityPostSummaryResponse[] | null; limit: number; hasMore: boolean; nextCursor: string; categories?: string[] }>(`/api/v1/community/posts?${parameters}`, { cache: "no-store", signal, headers }, token || undefined);
   if (!result || (result.items !== null && !Array.isArray(result.items))) throw new Error("Invalid community post page");
   return { ...result, items: (result.items ?? []).map(normalizeCommunityPost) };
 }

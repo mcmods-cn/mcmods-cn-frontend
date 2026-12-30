@@ -570,6 +570,7 @@ test("TP-007 production Mod list decodes configured API icons and preserves empt
     } };
     if (path === "/api/v1/mods/has-icon/icon" || path === "/api/v1/mods/no-icon/icon") { iconReads.push(path); return { bytes: png, contentType: "image/png" }; }
     if (path === "/api/v1/projects/iconpack01/follow") return { data: { followed: false, notificationsEnabled: false } };
+    if (path === "/api/v1/content/iconpack01") return { data: { available: [], resolution: "missing" } };
     if (path === "/api/v1/ratings/modpack/iconpack01" || path === "/api/v1/content-metrics/iconpack01" || path === "/api/v1/content-metrics/iconpack01/view") return { status: 404, error: "Synthetic optional statistics unavailable" };
     if (path === "/api/v1/comment-targets/modpack/iconpack01/comments") return { data: { items: [], total: 0, nextCursor: "", capabilities: { canCreate: false } } };
     return common(request);
