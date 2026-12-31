@@ -1,4 +1,14 @@
 @layer components {
+  .legal-document article :is(h2, h3, h4, h5, h6) { scroll-margin-top: 6rem; }
+  .legal-document article h2 { font-size: 1.375rem; line-height: 1.875rem; }
+  .legal-document article p { font-size: 1rem; line-height: 1.75rem; text-wrap: pretty; }
+  .legal-document article :where(#copyright, #sharing) + p {
+    background: var(--panel-subtle);
+    padding: 1rem;
+    border-radius: 0.5rem;
+    font-weight: 600;
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     html:has(.legal-document) { scroll-behavior: smooth; }
   }

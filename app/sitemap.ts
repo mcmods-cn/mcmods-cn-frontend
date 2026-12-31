@@ -8,6 +8,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "", "/mods", "/modpacks", "/plugins", "/maps", "/servers", "/addons",
     "/resource-packs", "/shaders", "/datapacks", "/news", "/tutorials",
     "/issues", "/discussions", "/blueprints", "/skins", "/authors", "/tools",
+    "/site-affairs", "/site-affairs/terms", "/site-affairs/privacy",
     "/site-affairs/about", "/site-affairs/changelogs", "/site-affairs/blackroom",
   ];
   return routes.map((route, index) => ({

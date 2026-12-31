@@ -29,30 +29,39 @@ export function clearActivity(scope: string) {
 
 // The visibility lifecycle also covers discard, BFCache and frozen documents.
 // Always abort the current lease before admitting the next visible interval.
-export function whileVisible(start: (signal: AbortSignal) => void, session?: AbortSignal) {
+export function whileVisible(start: (signal: AbortSignal) => void, session?: AbortSignal, onlineOnly = false) {
   let interval: AbortController | undefined;
   const stop = () => { interval?.abort(); interval = undefined; };
+  let suspended = false;
+  const pause = () => { suspended = true; stop(); };
+  const resume = () => { suspended = false; update(); };
   const update = () => {
-    if (document.visibilityState !== "visible" || session?.aborted) stop();
+    if (suspended || document.visibilityState !== "visible" || session?.aborted || (onlineOnly && !navigator.onLine)) stop();
     else if (!interval) {
       interval = new AbortController();
       start(interval.signal);
     }
   };
   document.addEventListener("visibilitychange", update);
-  document.addEventListener("freeze", stop);
-  document.addEventListener("resume", update);
-  window.addEventListener("pagehide", stop);
-  window.addEventListener("pageshow", update);
+  document.addEventListener("freeze", pause);
+  document.addEventListener("resume", resume);
+  window.addEventListener("pagehide", pause);
+  window.addEventListener("pageshow", resume);
+  if (onlineOnly) {
+    window.addEventListener("offline", stop);
+    window.addEventListener("online", update);
+  }
   session?.addEventListener("abort", stop);
   update();
   return () => {
     stop();
     document.removeEventListener("visibilitychange", update);
-    document.removeEventListener("freeze", stop);
-    document.removeEventListener("resume", update);
-    window.removeEventListener("pagehide", stop);
-    window.removeEventListener("pageshow", update);
+    document.removeEventListener("freeze", pause);
+    document.removeEventListener("resume", resume);
+    window.removeEventListener("pagehide", pause);
+    window.removeEventListener("pageshow", resume);
+    window.removeEventListener("offline", stop);
+    window.removeEventListener("online", update);
     session?.removeEventListener("abort", stop);
   };
 }

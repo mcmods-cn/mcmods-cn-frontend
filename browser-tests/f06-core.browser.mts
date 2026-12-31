@@ -15,6 +15,7 @@ const standard: APIHandler = ({ path }) => {
 };
 let metadataProbe: { branded: boolean; seenDetail: boolean; open: boolean; overlap: boolean } | undefined;
 before(() => fixture.start(async ({ path }) => {
+  if (path === "/api/v1/site-affairs/about") return { status: 503, error: "Retry from browser" };
   const probe = metadataProbe;
   if (probe && (path.endsWith("/mods/metadata1") || path.endsWith("/site/config"))) {
     const brand = path.endsWith("/site/config");

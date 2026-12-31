@@ -16,21 +16,28 @@ export function extractMarkdownToc(markdown: string, plugins: PluggableList, min
   return indexHeadings(tree, minDepth, maxDepth);
 }
 
-function indexHeadings(tree: Root, min: number, max: number, prefix = "") {
+function indexHeadings(tree: Root, min: number, max: number, prefix = "", anchors?: ReadonlyMap<string, string>) {
   const slugger = new GithubSlugger();
   const result: MarkdownTocItem[] = [];
   visit(tree, "heading", node => {
     const text = restoreMarkdownMarkerLiterals(headingText(node));
-    const id = prefix + slugger.slug(text);
+    // Site pages own the h1 and keep the original legal bookmarks for
+    // unchanged headings. Slug all other headings, including duplicates.
+    const id = prefix + slugger.slug(anchors?.get(text) || text || "section");
     node.data = { ...node.data, hProperties: { ...node.data?.hProperties, id } };
     if (node.depth >= min && node.depth <= max) result.push({ depth: node.depth, id, text });
   });
   return result;
 }
 
-export function remarkHeadingIndex(options: { toc: boolean; tocMinDepth: number; tocMaxDepth: number; headingPrefix?: string }) {
+export function remarkHeadingIndex(options: { toc: boolean; tocMinDepth: number; tocMaxDepth: number; headingPrefix?: string; anchors?: ReadonlyMap<string, string> }) {
   return (tree: Root) => {
-    const items = indexHeadings(tree, options.tocMinDepth, options.tocMaxDepth, options.headingPrefix);
+    if (options.anchors) {
+      let minimum = 6;
+      visit(tree, "heading", node => { minimum = Math.min(minimum, node.depth); });
+      visit(tree, "heading", node => { node.depth = (node.depth - minimum + 1) as typeof node.depth; });
+    }
+    const items = indexHeadings(tree, options.tocMinDepth, options.tocMaxDepth, options.headingPrefix, options.anchors);
     if (options.toc && items.length) tree.children.unshift({
       type: "paragraph", children: [],
       data: { hName: "nav", hProperties: { dataHeadings: JSON.stringify(items) } },

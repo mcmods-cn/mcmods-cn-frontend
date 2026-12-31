@@ -38,7 +38,7 @@ test("the about panel aborts superseded loads and saves against the validated dr
   assert.match(panel, /new AbortController\(\)/);
   assert.match(panel, /isCurrentAboutDraftResponse/);
   assert.match(panel, /canSubmitAboutDraft/);
-  assert.match(panel, /site-affairs\/about\/\$\{saveDraft\.locale\}/);
+  assert.match(panel, /site-affairs\/\$\{code\}\/\$\{saveDraft\.locale\}/);
   assert.match(panel, /baseRevision:\s*saveDraft\.revision/);
   assert.match(panel, /disabled=\{!canEdit\}/);
 });

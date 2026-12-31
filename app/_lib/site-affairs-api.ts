@@ -1,12 +1,6 @@
 import { apiRequest } from "./api";
 import { normalizeBlackroomStatus, type BlackroomStatus } from "./blackroom-status";
-
-export type SiteAffairsPage = {
-  code: string;
-  locale: string;
-  title: string;
-  bodyMarkdown: string;
-};
+import { documentPath, siteDocument, type SiteDocumentCode } from "./site-document.mts";
 
 export type SiteChangelog = {
   id: string;
@@ -51,8 +45,13 @@ function normalizeBlackroomRecord(record: BlackroomWireRecord): BlackroomRecord 
   return { ...record, status: normalizeBlackroomStatus(record.status) };
 }
 
-export function loadAboutPage(locale: string, signal?: AbortSignal) {
-  return apiRequest<SiteAffairsPage>(`/api/v1/site-affairs/about?locale=${encodeURIComponent(locale)}`, { cache: "no-store", signal });
+export async function loadSiteDocument(code: SiteDocumentCode, locale: string, signal: AbortSignal) {
+  const data = await apiRequest<Record<string, unknown>>(documentPath(code, locale), {
+    cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+  });
+  const page = siteDocument(code, data);
+  if (!page) throw new Error("Invalid site document");
+  return page;
 }
 
 export function loadSiteChangelogs(locale: string, cursor = "", signal?: AbortSignal) {

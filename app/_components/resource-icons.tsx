@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { Icon } from "./ui/icon";
 import { useMemo, useState } from "react";
 import { useRotatingValue } from "./rotating-resource";
 
@@ -10,7 +11,7 @@ export function SectionResourceIcon({ compact, sources }: { compact: boolean; so
   const { value: src, ref } = useRotatingValue(availableSources, 1000);
   const className = compact ? "h-8 w-8 text-[10px]" : "h-14 w-14 text-sm";
   if (!src) {
-    return <span className={`${className} grid shrink-0 place-items-center rounded bg-[var(--panel-subtle)] font-black text-[var(--muted)]`} aria-hidden="true">?</span>;
+    return <span className={`${className} grid shrink-0 place-items-center rounded bg-[var(--panel-subtle)] font-black text-[var(--muted)]`} aria-hidden="true"><Icon name="cube" /></span>;
   }
   const size = compact ? 32 : 56;
   return <Image ref={ref}

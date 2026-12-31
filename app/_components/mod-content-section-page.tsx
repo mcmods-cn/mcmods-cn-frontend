@@ -1,4 +1,6 @@
 "use client";
+import { localizedSectionName } from "../_lib/mod-content-catalog.mts";
+import { IconLink } from "./ui/icon-button";
 
 import { apiRecord as record } from "../_lib/api-normalizers.ts";
 import Link from "next/link";
@@ -364,12 +366,9 @@ function ModContentSectionSession({ siteId, sectionId }: { siteId: string; secti
               />
             ) : null}
             {capabilities.manageLayout ? (
-              <Link
-                className="button-secondary focus-ring"
+              <IconLink icon="edit" label={t("common.edit")}
                 href={`/mods/${encodeURIComponent(siteId)}/data/edit?version=${encodeURIComponent(section.versionPublicId)}`}
-              >
-                {t("common.edit")}
-              </Link>
+              />
             ) : null}
           </div>
         </header>
@@ -692,7 +691,7 @@ function SectionResourceLink({
   const iconURLs = sectionResourceIconURLs(resource);
   const detailState = resource.hasDetailDescription ? undefined : t("modContent.sectionPage.missingDetailDescription");
   return (
-    <Link
+    <Link prefetch={false}
       aria-label={detailState ? `${name}，${detailState}` : name}
       className={`focus-ring flex min-w-0 items-center bg-[var(--panel)] hover:bg-[var(--panel-subtle)] ${compact ? "max-w-80 gap-2 rounded-lg border border-[var(--line)] px-2 py-1.5" : "min-h-24 gap-4 p-4"}`}
       href={href}
@@ -778,22 +777,6 @@ function localizedResourceName(resource: ModContentSectionResource, locale: stri
     if (match?.[1]) return match[1];
   }
   return Object.values(names).find(Boolean) || "";
-}
-
-function localizedSectionName(section: ModContentSection, locale: string, t: (key: string) => string) {
-  const values = section.localizations;
-  const exact = values.find((item) => normalizeContentLanguage(item.locale) === normalizeContentLanguage(locale))?.name;
-  if (exact) return exact;
-  if (section.systemKey === "items" || section.systemKey === "blocks") {
-    return t(`mods.detail.dataCategories.${section.systemKey}`);
-  }
-  return (
-    values.find((item) => normalizeContentLanguage(item.locale) === normalizeContentLanguage(section.defaultLocale))
-      ?.name ||
-    values.find((item) => normalizeContentLanguage(item.locale) === "en-US")?.name ||
-    values[0]?.name ||
-    t(`modContent.templates.${section.templateCode}`)
-  );
 }
 
 function finiteNumber(value: unknown) {

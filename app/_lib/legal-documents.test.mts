@@ -61,7 +61,7 @@ test("legal navigation has eight-locale key parity and keeps legal copy out of l
       const nav = readMessage(login, "footer." + kind);
       assert(nav?.trim());
       assert.equal(agreement.split("{" + kind + "}").length, 2);
-      const legal = projectMessages(ownMessages, bundleForPath("/" + kind));
+      const legal = projectMessages(ownMessages, bundleForPath("/site-affairs/" + kind));
       assert(readMessage(legal, "legal.toc")?.trim());
       assert.equal(readMessage(legal, "footer." + kind), nav);
       assert(!bytes.includes((await loadLegalDocuments(locale))[kind].summary));

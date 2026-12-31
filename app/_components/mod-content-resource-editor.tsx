@@ -1,4 +1,6 @@
 "use client";
+import { localizedSectionName } from "../_lib/mod-content-catalog.mts";
+
 
 import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
@@ -166,7 +168,7 @@ function ModContentResourceEditorSession({
       setError("");
       try {
         const [sections, templates, resource] = await Promise.all([
-          loadModContentSections(siteId, requestToken, controller.signal),
+          loadModContentSections(siteId, requestToken, controller.signal, initialLocale),
           loadModContentTemplates(siteId, requestToken, controller.signal),
           mode === "edit"
             ? loadModContentResource(siteId, resourceId, requestToken, controller.signal, versionId)
@@ -837,7 +839,7 @@ function ModContentResourceEditorSession({
                 className="focus-ring underline"
                 href={resourceEditorEditURL(mode, siteId, resourceId, root.versionPublicId, root.publicId)}
               >
-                {t("editorFlow.selectSection")} · {localizedSectionName(root, locale)}
+                {t("editorFlow.selectSection")} · {localizedSectionName(root, locale, t)}
               </a>
             ))}
           </div>
@@ -1013,7 +1015,7 @@ function ModContentResourceEditorSession({
               {!selectedSectionId && <option value="">{t("editorFlow.selectSection")}</option>}
               {categories.map((category, index) => (
                 <option key={category.publicId} value={category.publicId}>
-                  {index === 0 ? t("modContent.sectionActions.rootCategory") : localizedSectionName(category, locale)}
+                  {index === 0 ? t("modContent.sectionActions.rootCategory") : localizedSectionName(category, locale, t)}
                 </option>
               ))}
             </select>
@@ -1472,18 +1474,6 @@ function bestLocalizationLocale(values: ModContentLocalization[], preferred: str
 
 function asEditableLocale(value: string, fallback: Locale): Locale {
   return toEditableContentLanguage(value) ?? fallback;
-}
-
-function localizedSectionName(section: ModContentSection, locale: string) {
-  const normalized = normalizeContentLanguage(locale);
-  return (
-    section.localizations.find((item) => normalizeContentLanguage(item.locale) === normalized)?.name ||
-    section.localizations.find(
-      (item) => normalizeContentLanguage(item.locale) === normalizeContentLanguage(section.defaultLocale),
-    )?.name ||
-    section.localizations[0]?.name ||
-    section.publicId
-  );
 }
 
 function errorText(reason: unknown) {

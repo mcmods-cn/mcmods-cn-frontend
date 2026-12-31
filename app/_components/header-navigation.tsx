@@ -44,10 +44,13 @@ export const navItems: HeaderNavItem[] = [
   { labelKey: "nav.tools", href: "/tools" },
   {
     labelKey: "nav.siteAffairs",
-    href: "/site-affairs/about",
+    href: "/site-affairs",
     alignEnd: true,
     children: [
+      { labelKey: "nav.siteAffairs", href: "/site-affairs" },
       { labelKey: "nav.aboutSite", href: "/site-affairs/about" },
+      { labelKey: "footer.terms", href: "/site-affairs/terms" },
+      { labelKey: "footer.privacy", href: "/site-affairs/privacy" },
       { labelKey: "nav.siteChangelogs", href: "/site-affairs/changelogs" },
       { labelKey: "nav.blackroom", href: "/site-affairs/blackroom" },
       { labelKey: "nav.externalWiki", href: "https://wiki.mcmods.cn", external: true },

@@ -8,11 +8,19 @@ import { abortReason, throwIfAborted } from './structureLoadControl.mts'
 import { parseLocation, resolveTexture, type ResolvedModel } from './modelDefinition.mts'
 import { ModelTextureLoader } from './modelTextures.mts'
 
-export async function createForgeObjGroup(bundle: AssetSource, model: ResolvedModel, signal?: AbortSignal): Promise<THREE.Group> {
+export function createForgeObjGroup(bundle: AssetSource, model: ResolvedModel, signal?: AbortSignal): Promise<THREE.Group> {
   throwIfAborted(signal)
   if (!model.objModel) throw new Error(`${model.loader} 模型 JSON 缺少 model 字段`)
-  const objLocation = parseLocation(model.objModel)
-  const objPath = modelAssetPath(objLocation.namespace, objLocation.path, '.obj')
+  const location = parseLocation(model.objModel)
+  return createIndexedObjGroup(bundle, modelAssetPath(location.namespace, location.path, '.obj'), location.namespace, signal, model)
+}
+
+// Entity exports can index a standalone OBJ/MTL pair without a Forge wrapper.
+export async function createIndexedObjGroup(
+  bundle: AssetSource, objPath: string, namespace: string, signal?: AbortSignal,
+  model?: Pick<ResolvedModel, 'mtlOverride' | 'textures' | 'visibility' | 'flipV'>,
+): Promise<THREE.Group> {
+  throwIfAborted(signal)
   if (!bundle.has(objPath)) throw new Error(`导出包缺少 OBJ：${objPath}`)
   const objText = await bundle.text(objPath, signal)
   throwIfAborted(signal)
@@ -20,12 +28,12 @@ export async function createForgeObjGroup(bundle: AssetSource, model: ResolvedMo
   const manager = new THREE.LoadingManager()
   manager.addHandler(/.*/, new ModelTextureLoader(bundle, signal, manager))
   let materialCreator: ReturnType<MTLLoader['parse']> | undefined
-  const mtlPath = findMtlPath(bundle, objText, objPath, objLocation.namespace, model.mtlOverride)
+  const mtlPath = findMtlPath(bundle, objText, objPath, namespace, model?.mtlOverride)
   if (mtlPath) {
     const mtlText = await bundle.text(mtlPath, signal)
     throwIfAborted(signal)
     materialCreator = new MTLLoader(manager).parse(mtlText, '')
-    bindMaterialTextures(manager, materialCreator, bundle, mtlPath, objLocation.namespace, model.textures)
+    bindMaterialTextures(manager, materialCreator, bundle, mtlPath, namespace, model?.textures ?? {})
   }
 
   const loader = new OBJLoader(manager)
@@ -37,9 +45,9 @@ export async function createForgeObjGroup(bundle: AssetSource, model: ResolvedMo
     throw abortReason(signal, 'OBJ model parsing was cancelled')
   }
   object.traverse((child) => {
-    if (child.name && model.visibility[child.name] === false) child.visible = false
+    if (child.name && model?.visibility[child.name] === false) child.visible = false
   })
-  if (model.flipV) {
+  if (model?.flipV) {
     object.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return
       const uv = child.geometry.getAttribute('uv')

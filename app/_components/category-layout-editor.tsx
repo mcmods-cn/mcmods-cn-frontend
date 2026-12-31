@@ -1,3 +1,4 @@
+import { localizedSectionName } from "../_lib/mod-content-catalog.mts";
 import { type DragEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { buildModContentLayoutRenderIndex } from "../_lib/mod-content-layout-render-index.mts";
 import type { ModContentLayoutSummary, ModContentSection } from "../_lib/mod-content-api";
@@ -115,7 +116,7 @@ export function CategoryLayoutEditor({
   }
 
   function deleteCategory(category: ModContentSection) {
-    if (!window.confirm(t("editorFlow.removeCategory", { name: categoryName(category, locale) }))) return;
+    if (!window.confirm(t("editorFlow.removeCategory", { name: localizedSectionName(category, locale, t) }))) return;
     const parentID = category.parentPublicId || root.publicId;
     if (batchTargetSectionID === category.publicId) setBatchTargetSectionID(parentID);
     if (newCategoryParent === category.publicId) onNewCategoryParentChange(parentID);
@@ -276,7 +277,7 @@ export function CategoryLayoutEditor({
               .filter((item) => tree.canAddChild(item.publicId))
               .map((item) => (
                 <option key={item.publicId} value={item.publicId}>
-                  {categoryName(item, categoryLocale)}
+                  {localizedSectionName(item, categoryLocale, t)}
                 </option>
               ))}
           </select>
@@ -324,7 +325,7 @@ export function CategoryLayoutEditor({
         >
           {orderedSections.map((category, index) => (
             <option disabled={!validTarget(category.publicId)} key={category.publicId} value={category.publicId}>
-              {index === 0 ? t("modContent.sectionActions.rootCategory") : categoryName(category, categoryLocale)}
+              {index === 0 ? t("modContent.sectionActions.rootCategory") : localizedSectionName(category, categoryLocale, t)}
             </option>
           ))}
         </select>
@@ -369,14 +370,14 @@ export function CategoryLayoutEditor({
                     className="button-secondary focus-ring"
                     onClick={() => onEditTranslations(category)}
                   >
-                    {categoryName(category, locale)} · {t("editorFlow.editTranslations")}
+                    {localizedSectionName(category, locale, t)} · {t("editorFlow.editTranslations")}
                   </button>
                 ) : (
                   <input
-                    aria-label={`${t("modContent.sectionActions.name")}: ${categoryName(category, categoryLocale)}`}
+                    aria-label={`${t("modContent.sectionActions.name")}: ${localizedSectionName(category, categoryLocale, t)}`}
                     className="field min-w-44 flex-1 font-bold"
                     lang={categoryLocale}
-                    placeholder={`${t("modContent.sectionActions.name")} · ${categoryName(category, categoryLocale)}`}
+                    placeholder={`${t("modContent.sectionActions.name")} · ${localizedSectionName(category, categoryLocale, t)}`}
                     value={categoryLocalization(category, categoryLocale)?.name ?? ""}
                     onChange={(event) => updateCategoryName(category, event.target.value)}
                   />
@@ -395,7 +396,7 @@ export function CategoryLayoutEditor({
                         <option key={item.publicId} value={item.publicId}>
                           {item.publicId === root.publicId
                             ? t("modContent.sectionActions.rootCategory")
-                            : categoryName(item, categoryLocale)}
+                            : localizedSectionName(item, categoryLocale, t)}
                         </option>
                       ))}
                     </select>
@@ -452,7 +453,7 @@ export function CategoryLayoutEditor({
                             setPreview({ ...preview, chosen });
                           }}
                         />{" "}
-                        {resourceName(row)} · {categoryName(sectionById.get(row.sectionPublicId) || root, locale)}
+                        {resourceName(row)} · {localizedSectionName(sectionById.get(row.sectionPublicId) || root, locale, t)}
                       </label>
                     ))}
                   <button
@@ -589,7 +590,7 @@ function CategoryRelationshipEditor({
               {depth + 1}
             </span>
             <span className="min-w-0 flex-1">
-              <strong className="block truncate">{categoryName(category, locale)}</strong>
+              <strong className="block truncate">{localizedSectionName(category, locale, t)}</strong>
               <small className="text-[var(--muted)]">
                 {t("modContent.sectionActions.childCategoryCount", { count: childCount })}
               </small>
@@ -742,7 +743,7 @@ function ResourceChip({
         >
           {categories.map((category, index) => (
             <option disabled={!destinations.has(category.publicId)} key={category.publicId} value={category.publicId}>
-              {index === 0 ? t("modContent.sectionActions.rootCategory") : categoryName(category, locale)}
+              {index === 0 ? t("modContent.sectionActions.rootCategory") : localizedSectionName(category, locale, t)}
             </option>
           ))}
         </select>
@@ -784,15 +785,6 @@ function categoryLocalization(category: ModContentSection, locale: string) {
   return category.localizations.find((item) => normalizeContentLanguage(item.locale) === normalized);
 }
 
-function categoryName(category: ModContentSection, locale: string) {
-  return (
-    categoryLocalization(category, locale)?.name ||
-    categoryLocalization(category, category.defaultLocale)?.name ||
-    category.localizations[0]?.name ||
-    category.publicId
-  );
-}
-
 function resourceSearchNames(resource: ModContentLayoutSummary) {
   return [
     ...new Set(
@@ -801,13 +793,4 @@ function resourceSearchNames(resource: ModContentLayoutSummary) {
       ),
     ),
   ];
-}
-
-export function localizedSectionName(section: ModContentSection, locale: string) {
-  return (
-    categoryLocalization(section, locale)?.name ||
-    categoryLocalization(section, section.defaultLocale)?.name ||
-    section.localizations[0]?.name ||
-    section.templateCode
-  );
 }

@@ -73,6 +73,12 @@ export type ModExportEntryDetail = {
   contentMarkdown: string;
   contentLocale: string;
   contentProvenance: string;
+  registry?: string;
+  objectId?: string;
+  iconPath?: string;
+  previewPath?: string;
+  blockstatePath?: string;
+  texturePaths?: string[];
   modelAvailable: boolean;
   modelAssetPaths: string[];
   blockEntityModel?: {

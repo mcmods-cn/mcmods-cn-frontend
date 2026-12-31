@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
@@ -17,18 +17,27 @@ import { useI18n } from "@/app/_lib/i18n-provider";
 type Props = {
   assetSource: AssetSource;
   blockId: string;
+  blockstatePath?: string;
+  objPath?: string;
+  label?: string;
   blockEntityModel?: ExportedBlockEntityModel;
   blockState?: Record<string, unknown>;
   onFallback?: () => void;
   className?: string;
 };
 
-export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, blockState, className, onFallback }: Props) {
+export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, blockState, className, onFallback, blockstatePath, objPath, label }: Props) {
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
+
+  const fail = useEffectEvent((key: string) => {
+    setLoading(false);
+    if (onFallback) onFallback();
+    else setError(key);
+  });
 
   useEffect(() => {
     const host = hostRef.current;
@@ -60,21 +69,47 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
     const normalizedState = Object.fromEntries(
       Object.entries(blockState ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
     );
-    void buildMinecraftBlockModel(assetSource, blockId, normalizedState, blockEntityModel, controller.signal).then((built) => {
+    void buildMinecraftBlockModel(assetSource, blockId, normalizedState, blockEntityModel, controller.signal, { blockstatePath, objPath }).then((built) => {
       if (cancelled) { disposeStructureGroup(built); return; }
       model = built;
+      if (!built.getObjectByProperty("isMesh", true)) throw new Error("Empty model");
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(36, 1, 0.01, 1000);
-      const activeRenderer = new THREE.WebGLRenderer({ alpha: false, antialias: true });
+      const activeRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
       renderer = activeRenderer;
       activeRenderer.outputColorSpace = THREE.SRGBColorSpace;
 
-      activeRenderer.setClearColor(0x18211d, 1);
+      activeRenderer.setClearAlpha(0);
+      const canvas = activeRenderer.domElement;
+      canvas.tabIndex = 0;
+      canvas.setAttribute("aria-label", label || blockId);
+      canvas.setAttribute("role", "img");
+      canvas.className = "focus-ring";
       Object.assign(activeRenderer.domElement.style, { width: "100%", height: "100%", display: "block" });
       host.appendChild(activeRenderer.domElement);
       const activeControls = new OrbitControls(camera, activeRenderer.domElement);
       controls = activeControls;
-      activeControls.enableDamping = true;
+      const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const updateMotion = () => { activeControls.enableDamping = !motion.matches; };
+      updateMotion();
+      motion.addEventListener("change", updateMotion, { signal: controller.signal });
+      canvas.addEventListener("keydown", event => {
+        const step = Math.PI / 12;
+        const orbit = new THREE.Spherical().setFromVector3(camera.position.clone().sub(activeControls.target));
+        switch (event.key) {
+          case "ArrowLeft": orbit.theta -= step; break;
+          case "ArrowRight": orbit.theta += step; break;
+          case "ArrowUp": orbit.phi -= step; break;
+          case "ArrowDown": orbit.phi += step; break;
+          case "+": case "=": orbit.radius /= 1.1; break;
+          case "-": orbit.radius *= 1.1; break;
+          default: return;
+        }
+        event.preventDefault();
+        orbit.phi = THREE.MathUtils.clamp(orbit.phi, 0.01, Math.PI - 0.01);
+        camera.position.setFromSpherical(orbit).add(activeControls.target);
+        activeControls.update();
+      }, { signal: controller.signal });
       activeControls.dampingFactor = 0.08;
       activeControls.target.set(0, 0, 0);
       scene.add(new THREE.HemisphereLight(0xffffff, 0x52605a, 2.4));
@@ -98,9 +133,14 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       const size = bounds.getSize(new THREE.Vector3());
       built.position.sub(center);
       scene.add(built);
-      const radius = Math.max(size.x, size.y, size.z, 1);
-      camera.position.set(radius * 1.35, radius * 1.05, radius * 1.55);
-      camera.near = Math.max(0.01, radius / 100);
+      // Fit the entire bounding sphere, including corners swept during orbit.
+      const radius = Math.max(size.length() / 2, 0.01);
+      const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
+      const distance = radius * 1.1 / Math.sin(halfFov);
+      camera.position.set(1.35, 1.05, 1.55).setLength(distance);
+      activeControls.minDistance = radius * 0.25;
+      activeControls.maxDistance = radius * 20;
+      camera.near = radius / 100;
       camera.far = radius * 100;
       camera.updateProjectionMatrix();
       camera.lookAt(0, 0, 0);
@@ -119,14 +159,13 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       renderFrames.request();
       return Promise.all(ready).then(results => {
         if (cancelled) return;
-        if (results.includes(false) || built.getObjectByProperty("name", "missing-texture")) setError("preview.texture");
+        if (results.includes(false) || built.getObjectByProperty("name", "missing-texture")) return fail("preview.texture");
         setLoading(false);
       });
     }).catch(() => {
       release();
       if (!cancelled) {
-        setLoading(false);
-        setError("preview.model");
+        fail("preview.model");
       }
     });
 
@@ -135,15 +174,14 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       controller.abort();
       release();
     };
-  }, [assetSource, blockId, blockEntityModel, blockState, retry]);
+  }, [assetSource, blockId, blockEntityModel, blockState, retry, blockstatePath, objPath, label]);
 
-  return <div className={className} style={{ minWidth: 0, minHeight: className ? undefined : 320, position: "relative", overflow: "hidden" }}>
+  return <div className={className} style={{ minWidth: 0, minHeight: className ? undefined : 320, position: "relative" }}>
     <div ref={hostRef} className="absolute inset-0" />
     {loading ? <div className="absolute inset-0 grid place-items-center bg-[var(--panel-subtle)] font-bold text-[var(--muted)]">{t("mods.exportImport.entry.loadingModel")}</div> : null}
     {error && <div role="alert" className="absolute inset-x-0 bottom-0 flex max-h-full flex-wrap items-center justify-center gap-2 overflow-auto bg-[var(--panel)] p-3 text-sm">
       <span>{t(error)}</span>
       <button type="button" className="button-secondary focus-ring" onClick={() => setRetry(value => value + 1)}>{t("common.retry")}</button>
-      {onFallback && <button type="button" className="button-secondary focus-ring" onClick={onFallback}>2D</button>}
     </div>}
   </div>;
 }

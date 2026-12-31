@@ -14,6 +14,7 @@ const guest: APIHandler = ({ path }) => {
   if (path === "/api/v1/auth/me") return { status: 401, error: "Guest" };
 };
 before(() => fixture.start(({ path, headers, url }) => {
+  if (path === "/api/v1/site-affairs/about") return { status: 503, error: "Retry from browser" };
   assert.equal(headers.cookie, undefined);
   assert.equal(headers.authorization, undefined);
   if (path === "/api/v1/site/config") return { data: brand };
@@ -502,11 +503,12 @@ test("three visible tabs share one stream and presence budget across reload and 
     assert.equal(streams, 1);
     assert.equal(touches, 1);
     reply.resolve();
-    const warning = "Live updates interrupted";
-    await second.getByText(warning, { exact: false }).waitFor({ timeout: 5000 });
+    await second.waitForFunction(() => Object.keys(localStorage).some(key => key.startsWith("mcmods.realtime.next:")));
+    const warning = "Reconnecting to live updates";
+    assert.equal(await second.getByText(warning, { exact: false }).count(), 0);
     await third.reload();
     await owners(third, 2);
-    await third.getByText(warning, { exact: false }).waitFor({ timeout: 5000 });
+    assert.equal(await third.getByText(warning, { exact: false }).count(), 0);
     await page.goto("about:blank");
     await owners(second, 1);
     await second.close();

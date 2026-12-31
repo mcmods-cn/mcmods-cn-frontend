@@ -7,7 +7,7 @@ const fields: Record<string, readonly string[]> = {
   overview: ["metric"],
   users: ["status"],
   "notification-templates": ["template", "source", "lang"],
-  "site-about": ["lang"],
+  "site-about": ["document", "lang"],
   "site-changelogs": ["lang"],
   "resource-attributes": ["lang"],
   i18n: ["source", "lang", "q", "page", "missing"],

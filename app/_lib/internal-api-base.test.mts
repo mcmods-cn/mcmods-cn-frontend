@@ -15,11 +15,11 @@ test("runtime bases are independent of HTTPS public config and extend only appro
   assert.equal(serverAPIURL(path), "https://api.example.test/edge" + path);
   for (const origin of ["http://api:8080", "https://api.zone.svc.custom:8443"]) {
     process.env.INTERNAL_API_BASE_URL = " " + origin + "/zone/service/// ";
-    for (const route of [path, "/api/v1/admin/config/general/logo-upload-access", "/api/v1/admin/config/general/logo", "/api/v1/site/logo/123abc456"]) {
+    for (const route of [path, "/api/v1/site-affairs/terms?locale=zh-CN", "/api/v1/site-affairs/privacy?locale=en-US", "/api/v1/admin/config/general/logo-upload-access", "/api/v1/admin/config/general/logo", "/api/v1/site/logo/123abc456"]) {
       assert.equal(serverAPIURL(route), origin + "/zone/service" + route);
     }
   }
-  for (const route of ["//foreign.test", "/api/v1/site/../config", path + "#", path + "?", path + "\\", "/api/v1/site/logo/%2e", path + "\n", "/api/v1/auth/me"]) {
+  for (const route of ["//foreign.test", "/api/v1/site/../config", path + "#", path + "?", path + "\\", "/api/v1/site/logo/%2e", path + "\n", "/api/v1/auth/me", "/api/v1/site-affairs/private?locale=en-US", "/api/v1/site-affairs/terms?locale=zh-CN&draft=1"]) {
     assert.throws(() => serverAPIURL(route));
   }
   for (const base of ["file:///tmp", "http://user:p@api", "https://api?", "http://api#", "https://api/../z", "http://api/%2f", "https:///api", "http://api\\x"]) {

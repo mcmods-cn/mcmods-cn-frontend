@@ -443,3 +443,58 @@ test("SSE observes admission Retry-After, keeps the session and grows backoff ac
     assert.ok(await page.getByText("No notifications in this category.", { exact: true }).isVisible());
   } finally { await browser.close(); }
 });
+
+test("Only repeated visible, online failures show a notice, and recovery or suspension clears it", async () => {
+  const { page, close } = await fixture.page(({ path }) => {
+    if (path.endsWith("/notifications") || path.endsWith("/messages/conversations")) return { data: pageOf([]) };
+  });
+  try {
+    await page.clock.install();
+    await controlEventSource(page);
+    await page.addInitScript(() => {
+      const send = window.fetch.bind(window);
+      const state = { attempts: 0, online: true };
+      Object.assign(window, { retryTest: state });
+      Object.defineProperty(navigator, "onLine", { configurable: true, get: () => state.online });
+      window.fetch = (input, init) => {
+        if (String(input).endsWith("/realtime/events") && ++state.attempts <= 5)
+          return Promise.resolve(new Response("{}", { status: 503, headers: { "Retry-After": "1" } }));
+        return send(input, init);
+      };
+    });
+    await page.goto(fixture.origin + "/messages");
+    await page.getByText("No notifications in this category.", { exact: true }).waitFor();
+    const notice = page.getByText("Reconnecting to live updates…", { exact: true });
+    const attempts = () => page.evaluate(() => Reflect.get(window, "retryTest").attempts);
+    assert.equal(await attempts(), 1);
+    assert.equal(await notice.count(), 0);
+    for (const delay of [2100, 4100, 8100, 16100]) {
+      await page.clock.fastForward(delay);
+      if (delay < 16100) assert.equal(await notice.count(), 0);
+    }
+    await notice.waitFor();
+    assert.equal(await attempts(), 5);
+    await page.clock.fastForward(30100);
+    await notice.waitFor({ state: "detached" });
+    assert.equal(await attempts(), 6);
+    await page.evaluate(() => {
+      Reflect.get(window, "retryTest").online = false;
+      window.dispatchEvent(new Event("offline"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.clock.fastForward(120000);
+    assert.equal(await attempts(), 6);
+    assert(await page.evaluate(() => window.__test023.sources.every(source => source.closed)));
+    await page.evaluate(() => {
+      Reflect.get(window, "retryTest").online = true;
+      window.dispatchEvent(new Event("online"));
+      window.dispatchEvent(new Event("online"));
+      window.dispatchEvent(new Event("pageshow"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.waitForFunction(() => window.__test023.sources.length === 2);
+    assert.equal(await attempts(), 7);
+    assert.equal(await notice.count(), 0);
+    assert.equal(await page.evaluate(() => window.__test023.sources.filter(source => !source.closed).length), 1);
+  } finally { await close(); }
+});

@@ -1,4 +1,6 @@
 "use client";
+import { localizedSectionName } from "../_lib/mod-content-catalog.mts";
+
 
 import Link from "next/link";
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useId, useRef, useState } from "react";
@@ -102,6 +104,7 @@ export function ModContentWorkspace({
   createNew?: boolean;
 }) {
   const { locale, t } = useI18n();
+  const [initialLocale] = useState(locale);
   const [versions, setVersions] = useState<ModContentVersion[]>([]);
   const [templates, setTemplates] = useState<ModContentTemplate[]>([]);
   const [sections, setSections] = useState<ModContentSection[]>([]);
@@ -166,7 +169,7 @@ export function ModContentWorkspace({
         const [nextVersions, nextTemplates, nextSections, mod, nextMinecraftConfig] = await Promise.all([
           loadModContentVersions(siteId, token, signal),
           loadModContentTemplates(siteId, token, signal),
-          loadModContentSections(siteId, token, signal),
+          loadModContentSections(siteId, token, signal, initialLocale),
           loadedMod ??
             apiRequest<BackendModRecord>(`/api/v1/mods/${encodeURIComponent(siteId)}/editor`, { signal }, token),
           loadMinecraftVersionConfig(),
@@ -200,7 +203,7 @@ export function ModContentWorkspace({
         return [];
       }
     },
-    [siteId, token],
+    [initialLocale, siteId, token],
   );
 
   useEffect(() => {
@@ -726,13 +729,7 @@ export function ModContentWorkspace({
       !window.confirm(
         t("editorFlow.archiveSection", {
           version: selectedVersion?.label || section.versionPublicId,
-          name:
-            localizedName(section.localizations, locale) ||
-            localizedName(
-              templates.find((item) => item.publicId === section.templatePublicId)?.localizations || [],
-              locale,
-            ) ||
-            section.templateCode,
+          name: localizedSectionName(section, locale, t, templates.find(item => item.publicId === section.templatePublicId)),
           count: section.subtreeCount ?? section.resourceCount,
         }),
       )
@@ -971,10 +968,7 @@ function ContentTypeCard({
 }) {
   const { t } = useI18n();
   const template = templates.find((item) => item.publicId === section.templatePublicId);
-  const name =
-    localizedName(section.localizations, locale) ||
-    localizedName(template?.localizations || [], locale) ||
-    t(`modContent.templates.${section.templateCode}`);
+  const name = localizedSectionName(section, locale, t, template);
   const href = `/mods/${encodeURIComponent(siteId)}/data/sections/${encodeURIComponent(section.publicId)}`;
   const presentationLabel =
     section.templateCode === "advancement"

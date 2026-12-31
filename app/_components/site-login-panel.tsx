@@ -410,7 +410,7 @@ function LoginForm() {
                 {t("login.agreement").split(/(\{terms\}|\{privacy\})/).map((part, index) => {
                   if (part !== "{terms}" && part !== "{privacy}") return part;
                   const kind = part === "{terms}" ? "terms" : "privacy";
-                  return <Link key={index} href={`/${kind}`} target="_blank" rel="noopener noreferrer" prefetch={false}
+                  return <Link key={index} href={`/site-affairs/${kind}`} target="_blank" rel="noopener noreferrer" prefetch={false}
                     className="rounded-sm font-semibold text-[var(--accent)] underline underline-offset-2 hover:text-[var(--accent-strong)]">
                     {t(`footer.${kind}`)}
                   </Link>;

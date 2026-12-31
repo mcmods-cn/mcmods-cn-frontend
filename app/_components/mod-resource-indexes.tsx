@@ -91,7 +91,7 @@ function AdvancementBoard({ entries, openInNewTab }: { entries: ResourceIndexEnt
 }
 
 function CompactResourceLink({ entry, openInNewTab }: { entry: ResourceIndexEntry; openInNewTab: boolean }) {
-  return <Link
+  return <Link prefetch={false}
     className="focus-ring flex min-w-0 max-w-[min(100%,18rem)] items-center gap-2 rounded bg-[var(--panel)] px-1.5 py-1 text-left text-[var(--accent)] hover:bg-[var(--panel-subtle)]"
     href={entry.href}
     rel={openInNewTab ? "noopener noreferrer" : undefined}

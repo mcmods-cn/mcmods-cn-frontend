@@ -91,6 +91,7 @@ test("FP051 imported recipe edit opens its actual type and preserves the draft t
   const popupErrors: string[] = [];
   const template = { publicId: templateId, recipeTypePublicId: typeId, templateKey: "synthetic_crafting", canvas: { width: 176, height: 86, imageScale: 1 }, slots: [{ slotKey: "result", role: "output", outputIndex: 0, rect: { x: 100, y: 20, width: 18, height: 18 } }] };
   const browser = await controlled(({ path, method, body, url }) => {
+    if (path === "/api/v1/mods/fixture-mod/content-sections") return { data: { items: [] } };
     if (path === "/api/v1/mods/fixture-mod/content-resources/resource01") return { data: { entityId: "resource01", kindCode: "minecraft.item", canonicalId: "fixture:item", capabilities: { editResource: false }, versions: [{ publicId: "version01", label: "1.21", hasDetail: true, registry: "minecraft:item", revisionId: "export-revision-01" }], details: [{ versionPublicId: "version01", sectionPublicId: "section01", entryTypeCode: "default", defaultLocale: "en-US", definition: {}, localizations: [{ locale: "en-US", name: "Synthetic item", summary: "", contentMarkdown: "" }] }] } };
     if (path === "/api/v1/mods/fixture-mod/content-resources/resource01/similar") return { data: { groupId: "", items: [] } };
     if (path === "/api/v1/export-revisions/export-revision-01/entry-detail") {

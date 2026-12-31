@@ -3,7 +3,9 @@ import test from "node:test";
 import { advancementBoardLinkPath, createAdvancementDragPreview, dragSelection, draggedCoordinates } from "./advancement-drag.mts";
 import { advancementOrigin } from "./advancement-graph.ts";
 import type { ModContentSection } from "./mod-content-api.ts";
-import { buildCatalogCategories } from "./mod-content-catalog.mts";
+import { loadLocaleDictionary, readMessage } from "./locale-dictionaries.mts";
+import { uiLocaleCodes } from "./ui-locale.mts";
+import { buildCatalogCategories, localizedSectionName } from "./mod-content-catalog.mts";
 
 test("each root section retains its own public address, count and localized title", () => {
   const section: ModContentSection = {
@@ -15,7 +17,7 @@ test("each root section retains its own public address, count and localized titl
   const child = { ...section, publicId: "section03", parentPublicId: named.publicId };
   const items = buildCatalogCategories([section, named, child], [], "en-US", key => key);
   assert.deepEqual(items.map(item => [item.key, item.section.publicId, item.count, item.title]), [
-    ["section01", "section01", 3, "mods.detail.dataCategories.entities"],
+    ["section01", "section01", 3, "modContent.templates.entity"],
     ["section02", "section02", 9, "Animals"],
   ]);
   assert.equal(items[0].icon, items[1].icon);
@@ -78,4 +80,38 @@ test("advancement dragging preserves large coordinates and constrains the entire
   const move = dragSelection({ a, b }, -900, 900);
   assert.deepEqual(move(a), { x: -1000, y: 1000 });
   assert.deepEqual(move(b), { x: 99, y: 151 });
+});
+
+test("section labels honor authored titles and replace legacy names across every UI locale", async () => {
+  const section: ModContentSection = {
+    publicId: "section01", versionPublicId: "version01", templatePublicId: "templat01", templateCode: "",
+    templateBuiltin: true, templateI18nKey: "", parentPublicId: "", defaultLocale: "en-US", displayMode: "compact",
+    ordinal: 0, status: "active", localizations: [], resourceCount: 2,
+  };
+  for (const locale of uiLocaleCodes) {
+    const messages = (await loadLocaleDictionary(locale)).ownMessages;
+    const t = (key: string) => readMessage(messages, key) ?? key;
+    for (const [name, code] of Object.entries({
+      "Item Block": "item_block", Fluid: "fluid", Entity: "entity", Advancement: "advancement", Enchantment: "enchantment",
+      "Mob Effect": "mob_effect", Effect: "mob_effect", Worldgen: "natural_generation", Structure: "world_structure",
+      "Key Mapping": "key_mapping", Dimension: "dimension", Biome: "biome", Chemical: "chemical", Multiblock: "multiblock",
+      Command: "command", "Game Setting": "game_setting", Element: "element", Skill: "skill", "Loot Table": "loot_table",
+    })) {
+      const localizations = [{ name, locale, summary: "", contentMarkdown: "" }];
+      const title = t("modContent.templates." + code);
+      assert(!title.includes("modContent."), locale + code);
+      for (const metadata of [{ displayName: name }, { templateCode: code }, { code }, { localizations }]) {
+        const row = { ...section, ...metadata };
+        assert.equal(localizedSectionName(row, locale, t), title, locale + name);
+        assert.equal(buildCatalogCategories([row], [], locale, t)[0].title, title);
+      }
+    }
+    for (const systemKey of ["blocks", "items"]) {
+      assert.equal(localizedSectionName({ ...section, templateCode: "item_block", parentPublicId: "root",
+        displayName: "Item Block", systemKey }, locale, t), t("mods.detail.dataCategories." + systemKey));
+    }
+    assert.equal(localizedSectionName({ ...section, templateCode: "entity", displayName: "Curated creatures" }, locale, t), "Curated creatures");
+    assert.equal(localizedSectionName({ ...section, templateCode: "entity", parentPublicId: "root", displayName: "Fluid" }, locale, t), "Fluid");
+    assert.equal(localizedSectionName({ ...section, templateBuiltin: false, displayName: "Fluid" }, locale, t), "Fluid");
+  }
 });

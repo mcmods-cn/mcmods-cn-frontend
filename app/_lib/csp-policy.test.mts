@@ -8,6 +8,19 @@ function directive(policy: string, name: string) {
   return policy.split("; ").find((item) => item.startsWith(`${name} `)) ?? "";
 }
 
+test("revision assets work on the site or the configured API without a bucket wildcard", () => {
+  for (const apiBaseURL of ["", "https://api.example.test/prefix"]) {
+    const policy = buildContentSecurityPolicy({ nonce: "fixture", production: true, apiBaseURL });
+    for (const name of ["img-src", "connect-src"]) {
+      const sources = directive(policy, name).split(" ");
+      assert(sources.includes("'self'"));
+      if (apiBaseURL) assert(sources.includes("https://api.example.test"));
+      assert(!sources.some(value => value.includes("*")));
+    }
+    assert(directive(policy, "img-src").split(" ").includes("blob:"));
+  }
+});
+
 test("production CSP contains exact browser origins and no broad HTTPS scheme", () => {
   const policy = buildContentSecurityPolicy({
     nonce: "nonce-value",

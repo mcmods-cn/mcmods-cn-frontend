@@ -52,7 +52,7 @@ export function UnifiedRecipeCard({
       ))}</dl>
     </details>
     <div className="grid @min-[820px]:grid-cols-[minmax(170px,0.8fr)_minmax(400px,1.7fr)_minmax(150px,0.7fr)]">
-      <aside className="min-w-0 border-b border-[var(--line)] p-4 @min-[820px]:border-b-0 @min-[820px]:border-r"><strong className="text-sm">{t("globalCatalog.materials")}</strong>{mergedMaterials.length ? <ul className="mt-3 grid max-h-56 gap-2 overflow-y-auto pr-1">{mergedMaterials.map((material, index) => <li className="min-w-0 text-sm" key={`${material.mergeKey || material.id}:${material.amount}:${index}`} title={material.id}>{material.alternatives ? <>
+      <aside className="min-w-0 border-b border-[var(--line)] p-4 @min-[820px]:border-b-0 @min-[820px]:border-r"><strong className="text-sm">{t("globalCatalog.materials")}</strong>{mergedMaterials.length ? <ul className="focus-scroll mt-3 grid max-h-56 gap-2 overflow-y-auto">{mergedMaterials.map((material, index) => <li className="min-w-0 text-sm" key={`${material.mergeKey || material.id}:${material.amount}:${index}`} title={material.id}>{material.alternatives ? <>
         <strong>{material.tag ? t("interaction.tagChoice", { tag: material.tag }) : t("interaction.alternatives")}</strong>
         <ul className="grid gap-2 border-l-2 border-[var(--accent)] pl-2">{material.alternatives.map((option, i) => <li key={i}><MaterialRow material={option} /></li>)}</ul>
       </> : <MaterialRow material={material} />}</li>)}</ul> : <span className="mt-3 block text-sm text-[var(--muted)]">-</span>}</aside>
@@ -60,8 +60,8 @@ export function UnifiedRecipeCard({
       <aside className="min-w-0 border-t border-[var(--line)] p-4 @min-[820px]:border-l @min-[820px]:border-t-0"><strong className="text-sm">{t("globalCatalog.recipeNote")}</strong><p className="mt-2 max-h-56 overflow-y-auto [overflow-wrap:anywhere] whitespace-pre-wrap text-sm text-[var(--muted)]">{note || t("globalCatalog.noNote")}</p></aside>
     </div>
     <footer className="flex min-w-0 [overflow-wrap:anywhere] [&>span]:min-w-0 flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--line)] px-4 py-3 text-xs">
-      {recipeType ? <span><strong className="mr-2 text-[var(--muted)]">{t("globalCatalog.recipeTypeLabel")}</strong>{recipeTypeHref ? <Link className="font-mono font-bold text-[var(--accent)] hover:underline" href={recipeTypeHref}>{recipeType}</Link> : <code>{recipeType}</code>}<CopyIdentifier key={recipeType} value={recipeType} /></span> : null}
-      {source ? <span><strong className="mr-2 text-[var(--muted)]">{t("globalCatalog.sourceLabel")}</strong>{sourceHref ? <Link className="font-mono font-bold text-[var(--accent)] hover:underline" href={sourceHref}>{source}</Link> : <code>{source}</code>}<CopyIdentifier key={source} value={source} /></span> : null}
+      {recipeType ? <span><strong className="mr-2 text-[var(--muted)]">{t("globalCatalog.recipeTypeLabel")}</strong>{recipeTypeHref ? <Link prefetch={false} className="font-mono font-bold text-[var(--accent)] hover:underline" href={recipeTypeHref}>{recipeType}</Link> : <code>{recipeType}</code>}<CopyIdentifier key={recipeType} value={recipeType} /></span> : null}
+      {source ? <span><strong className="mr-2 text-[var(--muted)]">{t("globalCatalog.sourceLabel")}</strong>{sourceHref ? <Link prefetch={false} className="font-mono font-bold text-[var(--accent)] hover:underline" href={sourceHref}>{source}</Link> : <code>{source}</code>}<CopyIdentifier key={source} value={source} /></span> : null}
       {applicableVersions?.length ? <span><strong className="mr-2 text-[var(--muted)]">{t("catalogEditor.applicableVersions")}</strong><span className="font-mono font-bold">{applicableVersions.join(" / ")}</span></span> : null}
     </footer>
   </article>;
@@ -72,7 +72,7 @@ export { recipeIngredientMergeKey } from "../_lib/recipe-identity.mts";
 function MaterialRow({ material }: { material: RecipeMaterial }) {
   return <div className="min-w-0 [overflow-wrap:anywhere]">
     <div className="flex flex-wrap justify-between gap-2">
-      {material.href ? <Link className="focus-ring min-w-0 font-bold text-[var(--accent)] hover:underline" href={material.href}>{material.name}</Link> : <strong>{material.name}</strong>}
+      {material.href ? <Link prefetch={false} className="focus-ring min-w-0 font-bold text-[var(--accent)] hover:underline" href={material.href}>{material.name}</Link> : <strong>{material.name}</strong>}
       {material.amount && <span className="font-bold">× {material.amount}</span>}
     </div>
     <code className="block text-xs text-[var(--muted)]">{material.id}</code>
