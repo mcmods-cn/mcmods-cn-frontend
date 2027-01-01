@@ -19,6 +19,12 @@ function sectionNumber(index: number) {
   return String(index + 1).padStart(2, "0");
 }
 
+function outlineLabel(text: string, index: number) {
+  // The navigation already displays its own ordinal next to each heading.
+  const prefix = `${index + 1}. `;
+  return text.startsWith(prefix) ? text.slice(prefix.length) : text;
+}
+
 function Contents({ sections }: { sections: Heading[] }) {
   const { t } = useI18n();
   const [current, setCurrent] = useState(sections[0].id);
@@ -44,7 +50,7 @@ function Contents({ sections }: { sections: Heading[] }) {
         <a href={`#${id}`} aria-current={current === id ? "location" : undefined}
           className="target-link w-full gap-3 rounded-lg px-3 py-2 text-sm leading-5 text-[var(--muted)] hover:bg-[var(--panel-subtle)] hover:text-[var(--foreground)] aria-[current=location]:bg-[var(--accent-soft)] aria-[current=location]:font-semibold aria-[current=location]:text-[var(--accent-strong)]">
           <span aria-hidden className="font-mono text-xs tabular-nums">{sectionNumber(index)}</span>
-          {text}
+          {outlineLabel(text, index)}
         </a>
       </li>
     ))}
@@ -98,7 +104,10 @@ function DocumentContent({ code, initial }: DocumentProps) {
   const [headings, setHeadings] = useState<Heading[]>([]);
   const outline = useMemo(() => {
     const anchors = new Map<string, string>();
-    if (edition) for (const [id, [title]] of Object.entries(edition.sections)) anchors.set(title, id);
+    if (edition) Object.entries(edition.sections).forEach(([id, [title]], index) => {
+      anchors.set(title, id);
+      anchors.set(`${index + 1}. ${title}`, id);
+    });
     return { anchors, onChange: setHeadings };
   }, [edition]);
 
@@ -113,14 +122,15 @@ function DocumentContent({ code, initial }: DocumentProps) {
   const fallbackSections: Record<string, readonly string[]> = edition?.sections ?? {
     about: [t("siteAffairs.aboutHeading"), t("siteAffairs.aboutBody")],
   };
-  const baseline = Object.values(fallbackSections).map(([heading, ...body]) =>
-    ["## " + heading, ...body].join("\n\n")).join("\n\n");
-  const source = page?.bodyMarkdown.trim().replaceAll("\r\n", "\n");
+  const baseline = (numbered: boolean) => Object.values(fallbackSections).map(([heading, ...body], index) =>
+    ["## " + (numbered ? `${index + 1}. ` : "") + heading, ...body].join("\n\n")).join("\n\n");
+  const source = page?.bodyMarkdown;
   const hasSummary = source?.startsWith(fallbackSummary + "\n");
   const summary = !page || hasSummary ? fallbackSummary : "";
   const markdown = source ? (hasSummary ? source.slice(fallbackSummary.length).trim() : source)
-    : baseline.replaceAll("{site}", () => site.replace(/([\\`*_[\]<>])/g, "\\$1"));
-  const original = edition && (!page || markdown === baseline.replaceAll("{site}", "MCMods-cn"));
+    : baseline(false).replaceAll("{site}", () => site.replace(/([\\`*_[\]<>])/g, "\\$1"));
+  const original = edition && (!page || (hasSummary && [false, true].some(numbered =>
+    markdown === baseline(numbered).replaceAll("{site}", "MCMods-cn"))));
   const date = page?.updatedAt || page?.effectiveDate || (original ? effectiveDate : "");
   return <main className="legal-document mx-auto w-full max-w-6xl px-4 py-6 wrap-anywhere sm:px-6 sm:py-10 lg:px-8">
     <header className="mb-6 flex flex-wrap items-center justify-between gap-5 sm:mb-8">

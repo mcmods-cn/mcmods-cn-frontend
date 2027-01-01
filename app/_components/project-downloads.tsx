@@ -8,7 +8,7 @@ import { useAuthSnapshot } from "../_lib/auth";
 import { Badge, Button, Input, Select, Skeleton } from "./ui/controls";
 import { Icon } from "./ui/icon";
 import { MarkdownRenderer } from "./markdown-renderer";
-import { filteredFilePage } from "../_lib/project-file-filter.mts";
+import { filteredFilePage, uniqueLoaders } from "../_lib/project-file-filter.mts";
 import { ApiError, apiRequest } from "../_lib/api";
 import { useI18n } from "../_lib/i18n-provider";
 import { formatBytes } from "../_lib/oss-upload";
@@ -201,7 +201,7 @@ function ProjectDownloadsSession({
     [filtered, version, loader, t],
   );
   const versions = uniqueOptions(suggestedVersions, data?.versions ?? []);
-  const loaders = uniqueOptions(suggestedLoaders, data?.loaders ?? []);
+  const loaders = uniqueLoaders(suggestedLoaders, data?.loaders ?? []);
   const hasMoreForSelection = more.length > 0;
 
   function issued(file: ProjectFile) {
@@ -499,7 +499,7 @@ function mergeProjectFilePages(current: ProjectFilesData, pages: ProjectFilesRes
   return {
     items: Array.from(items.values()).sort(compareProjectFiles),
     versions: uniqueOptions(current.versions, ...pages.map((page) => page.versions)),
-    loaders: uniqueOptions(current.loaders, ...pages.map((page) => page.loaders)),
+    loaders: uniqueLoaders(current.loaders, ...pages.map((page) => page.loaders)),
     providers: Object.assign({ ...current.providers }, ...pages.map((page) => page.providers)),
     warnings,
     canUpload: pages[0]?.canUpload ?? current.canUpload,

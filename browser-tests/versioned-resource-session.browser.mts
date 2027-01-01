@@ -100,6 +100,27 @@ test("versioned resource detail drops the previous account's title, actions and 
   }
 });
 
+test("an imported block-item alias keeps its recipe without a placement lookup", async () => {
+  let lookups = 0;
+  const browser = await fixture.page(request => {
+    if (request.path === detailPath) {
+      const data = resourceDetail(false);
+      return { data: { ...data, details: [{ ...data.details[0], sectionPublicId: "" }] } };
+    }
+    if (request.path === entryPath) return entryDetail(false);
+    if (request.path === detailPath + "/similar") lookups++;
+    return publicEndpoints(request);
+  }, { role: "guest" });
+  try {
+    await browser.page.goto(fixture.origin + pagePath);
+    await browser.page.getByText("Synthetic published recipe", { exact: true }).first().waitFor();
+    assert.equal(lookups, 0);
+    assert.equal(await browser.page.locator('main header a[href*="/data/sections/"]').count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("the current published resource and recipe are still available to guests", async () => {
   const browser = await fixture.page(request => {
     if (request.path === "/api/v1/auth/me") return { status: 401, error: "Guest" };

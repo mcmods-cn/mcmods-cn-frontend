@@ -24,10 +24,10 @@ const file = {
   downloadCount: 132, sizeBytes: 2048, sha256: "a".repeat(64), scanStatus: "clean", downloadPath: base + "/file00031/download",
 };
 const beta = { ...file, id: "file00032", displayName: "New", versionName: "2.0-b1", releaseChannel: "beta",
-  gameVersions: ["1.21.1"], loaders: ["forge"], fileName: "wave-new.jar", downloadPath: base + "/file00032/download" };
+  gameVersions: ["1.21.1"], loaders: ["Forge"], fileName: "wave-new.jar", downloadPath: base + "/file00032/download" };
 function downloads(source: string, canUpload: boolean) {
   return { items: source === "internal" ? [file, beta] : [], source, hasMore: false, nextCursor: "", limit: 20,
-    versions: ["1.21", "1.21.1"], loaders: ["fabric", "forge"], warnings: {}, providers: {}, canUpload };
+    versions: ["1.21", "1.21.1"], loaders: ["fabric", "forge", "Forge"], warnings: {}, providers: {}, canUpload };
 }
 const records = {
   id: projectId, uniqueId: projectId, siteId: project.slug, primaryName: "Wave Three", secondaryName: "",
@@ -133,6 +133,7 @@ test("Wave 3 one version field, loader, channel, build and source narrow files a
     const form = page.getByRole("form", { name: "Project files" });
     assert.equal(await form.getByRole("combobox", { name: "Minecraft version" }).count(), 1);
     assert.equal(await form.locator('[name="loader"]').count(), 1);
+    assert.equal(await form.locator('#file-loaders option[value="forge" i]').count(), 1);
     assert.equal(await page.locator('main input[type="file"], main a[href^="/manage/files"]').count(), 0);
     assert.equal(await page.getByText(/Search all pages by exact/).count(), 0);
     await form.locator('[name="version"]').fill("1.21.1");
@@ -170,6 +171,33 @@ const manager: APIHandler = req => {
     : { data: downloads(url.searchParams.get("source")!, true) };
   return detail(req);
 };
+
+test("A scoped file manager can retry a failed follow lookup but a denied lookup has no retry action", async () => {
+  let lookups = 0;
+  const { page, close } = await fixture.page(req => {
+    if (req.path === "/api/v1/projects/" + projectId + "/follow") {
+      lookups++;
+      if (lookups === 1) return { status: 500, error: "Unavailable" };
+      if (lookups === 2) return { status: 403, code: "HTTP_403", error: "permission denied" };
+    }
+    return manager(req);
+  }, { role: "reader" });
+  try {
+    await page.goto(fixture.origin + "/mods/wave-three");
+    const header = page.locator("main header");
+    const retry = header.getByRole("button", { name: "Retry" });
+    const denied = page.waitForResponse(r => r.url().endsWith("/follow") && r.status() === 403);
+    await retry.click();
+    await denied;
+    await header.locator("button[aria-pressed]").waitFor({ state: "detached" });
+    await header.locator('a[href="' + target + '"]').waitFor();
+    assert.equal(await header.getByRole("alert").count(), 0);
+    assert.equal(await header.locator("button[aria-pressed]").count(), 0);
+    assert.equal(lookups, 2);
+    await page.reload();
+    await header.getByRole("button", { name: "Follow", exact: true }).waitFor();
+  } finally { await close(); }
+});
 
 test("Wave 3 guests, explicit denials, unrelated projects and revoked managers cannot access controls", async () => {
   for (const role of ["guest", "denied", "other", "revoked"]) {

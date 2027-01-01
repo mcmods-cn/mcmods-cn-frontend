@@ -26,6 +26,12 @@ export function siteDocument(code: SiteDocumentCode, data?: Record<string, unkno
       typeof data.bodyMarkdown !== "string" || !data.bodyMarkdown.trim()) return;
   const date = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)
     && Number.isFinite(Date.parse(value)) ? value : undefined;
-  return { code, locale, title: data.title.trim(), bodyMarkdown: data.bodyMarkdown,
+  // The database seeds start with the document title. The public shell already
+  // supplies that h1. Keep the editor's Markdown and any distinct headings intact.
+  const title = data.title.trim();
+  const source = data.bodyMarkdown.trim().replaceAll("\r\n", "\n");
+  const prefix = "# " + title + "\n";
+  const bodyMarkdown = source.startsWith(prefix) ? source.slice(prefix.length).trimStart() : source;
+  return { code, locale, title, bodyMarkdown,
     effectiveDate: date(data.effectiveDate), updatedAt: date(data.updatedAt) };
 }

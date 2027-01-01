@@ -5,6 +5,15 @@ import { effectiveDate, legalVersion, loadLegalDocuments, sectionIds } from "./l
 import { loadLocaleDictionary, readMessage, type Messages } from "./locale-dictionaries.mts";
 import { bundleForPath, projectMessages } from "./route-messages.mts";
 import { uiLocaleCodes } from "./ui-locale.mts";
+import { siteDocument } from "./site-document.mts";
+
+test("public documents omit only the repeated page title and preserve authored headings", () => {
+  const page = { code: "terms", locale: "zh-CN", title: "服务条款", bodyMarkdown: "# 服务条款\r\n\r\n概要\r\n\r\n## 1. 范围" };
+  assert.equal(siteDocument("terms", page)?.bodyMarkdown, "概要\n\n## 1. 范围");
+  assert.equal(siteDocument("terms", { ...page, title: "新版条款" })?.bodyMarkdown, "# 服务条款\n\n概要\n\n## 1. 范围");
+  assert.equal(siteDocument("terms", { ...page, bodyMarkdown: "## 服务条款\n\n正文" })?.bodyMarkdown, "## 服务条款\n\n正文");
+  assert.equal(siteDocument("terms", { ...page, bodyMarkdown: "# 服务条款" })?.bodyMarkdown, "# 服务条款");
+});
 
 test("both legal documents have complete, distinct translations at the same stable anchors", async () => {
   assert.equal(effectiveDate, "2026-12-30");

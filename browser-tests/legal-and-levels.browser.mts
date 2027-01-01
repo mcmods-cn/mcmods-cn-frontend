@@ -68,9 +68,10 @@ async function withPage(options: BrowserContextOptions, run: (page: Page) => Pro
       const locale = uiLocaleCodes.find(value => value === request.url.searchParams.get("locale"));
       assert(locale);
       const { summary, sections } = (await loadLegalDocuments(locale))[code];
-      const bodyMarkdown = [summary, ...Object.values(sections).flatMap(([heading, ...body]) =>
-        ["## " + heading, ...body])].join("\n\n").replaceAll("{site}", brand.siteName);
       const title = readMessage((await loadLocaleDictionary(locale)).ownMessages, "footer." + code);
+      // Generation 185 stores the h1 and section numbers in the public Markdown.
+      const bodyMarkdown = ["# " + title, summary, ...Object.values(sections).flatMap(([heading, ...body], index) =>
+        [`## ${index + 1}. ${heading}`, ...body])].join("\n\n").replaceAll("{site}", brand.siteName);
       return { data: { code, locale, title, bodyMarkdown } };
     }
     if (!admin && request.path === "/api/v1/auth/me") return { data: member };
@@ -133,6 +134,8 @@ for (const locale of languages) for (const viewport of [desktop, { width: 1280, 
         await page.locator("article h2").nth(8).waitFor();
         await page.locator("main nav ol").first().waitFor({ state: "attached" });
         assert.equal(await page.locator("article h2").count(), 9);
+        assert.deepEqual(await page.locator("article h2").evaluateAll(nodes => nodes.map(node => node.id)), sectionIds[kind]);
+        assert.doesNotMatch(await page.locator("main nav ol a").first().textContent() ?? "", /^01\s*1\. /);
         assert.equal(await page.locator("main time").innerText(), "2026-12-30");
         assert.match(await page.locator("main header").innerText(), /v1\.0/);
         assert.equal(await page.locator('main header [aria-current="page"]').getAttribute("href"), "/site-affairs/" + kind);

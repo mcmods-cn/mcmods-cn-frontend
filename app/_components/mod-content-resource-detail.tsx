@@ -104,11 +104,15 @@ function ModContentResourceDetailSession({
     : Math.max(0, versions.findIndex(item => item.hasDetail));
   const current = versions[selectedIndex];
   const currentVersionId = current?.publicId;
+  const versionDetail = detail?.details.find(item => item.versionPublicId === currentVersionId);
+  // Imported block-item aliases have a detail but no placement. Older responses
+  // omit this field, so only an explicit empty ID rules out a similarity group.
+  const unplaced = versionDetail?.sectionPublicId === "";
   const similarResources =
-    similar && similar.versionId === currentVersionId && similar.locale === locale ? similar.items : [];
+    !unplaced && similar && similar.versionId === currentVersionId && similar.locale === locale ? similar.items : [];
 
   useEffect(() => {
-    if (!currentVersionId) return;
+    if (!currentVersionId || unplaced) return;
     const controller = new AbortController();
     loadModContentSimilarResources(siteId, resourceId, currentVersionId, locale, token, controller.signal)
       .then((result) => {
@@ -118,7 +122,7 @@ function ModContentResourceDetailSession({
         if (!controller.signal.aborted) setSimilar(undefined);
       });
     return () => controller.abort();
-  }, [currentVersionId, locale, resourceId, siteId, token]);
+  }, [currentVersionId, locale, resourceId, siteId, token, unplaced]);
 
   if (!detail)
     return (
@@ -140,7 +144,6 @@ function ModContentResourceDetailSession({
         </div>
       </main>
     );
-  const versionDetail = detail.details.find((item) => item.versionPublicId === current?.publicId);
   const origin = sectionId || versionDetail?.sectionPublicId;
   const back = new URLSearchParams({ focus: resourceId });
   for (const key of ["q", "cursor", "graph"]) if (params.get(key)) back.set(key, params.get(key)!);

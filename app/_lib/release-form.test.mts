@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { addDependencyLinks, changelogBytes, maxChangelogBytes, projectFileRule, splitValues } from "./release-form.mts";
-import { filteredFilePage } from "./project-file-filter.mts";
+import { filteredFilePage, uniqueLoaders } from "./project-file-filter.mts";
 import type { ProjectFilesResponse } from "./project-download-api";
 import { loadLocaleDictionary, readMessage } from "./locale-dictionaries.mts";
 import { bundleForPath, projectMessages } from "./route-messages.mts";
@@ -26,6 +26,16 @@ test("dependency Markdown uses local paths and cannot duplicate links or inject 
   assert.equal(addDependencyLinks(notes, "Dependencies", links), notes);
   assert.equal(changelogBytes("新".repeat(21845) + "a"), maxChangelogBytes);
   assert(changelogBytes("新".repeat(21846)) > maxChangelogBytes);
+});
+
+test("loader IDs match published labels without combining Forge and NeoForge", async () => {
+  assert.deepEqual(uniqueLoaders(["forge", "fabric"], ["Forge", " Fabric ", "NeoForge", " "]), ["forge", "fabric", "NeoForge"]);
+  const page = await filteredFilePage({ version: "1.21.1", loader: "forge" }, "", async () => ({
+    items: ["Forge", "NeoForge"].map(loader => ({ loaders: [loader], gameVersions: ["1.21.1"] })),
+    versions: ["1.21.1"], loaders: ["Forge", "forge", "NeoForge"], source: "internal", hasMore: false, nextCursor: "",
+  } as ProjectFilesResponse));
+  assert.deepEqual(page.loaders, ["Forge", "NeoForge"]);
+  assert.deepEqual(page.items.map(item => item.loaders), [["Forge"]]);
 });
 
 test("build lookup keeps all facets across sparse pages, including a filename with mixed case", async () => {
