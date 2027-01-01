@@ -151,7 +151,7 @@ function SimpleProjectDetail({ record, token }: { record: SimpleProjectRecord; t
         <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0">
             <ProjectContent {...{ tab, record, token, localization, locale }} />
-            {token ? (
+            {token && record.projectType !== "addon" ? (
               <ProjectAutoUpdateSettings projectId={record.id} projectType={record.projectType} token={token} />
             ) : null}
             <CommentSection targetKey={record.id} targetType={record.projectType} />

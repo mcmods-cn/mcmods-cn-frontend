@@ -32,7 +32,7 @@ function ProjectFavoriteSession({ type, publicId, title, count, onCountChange }:
     <Icon name={selected ? "bookmarkCheck" : "bookmark"} />{label}
     {typeof count === "number" && <span className="tabular-nums">{count.toLocaleString(locale)}</span>}
   </>;
-  if (!token) return <Link className="button-secondary focus-ring"
+  if (!token && !favorites.unsupported) return <Link className="button-secondary focus-ring"
     href={"/login?next=" + encodeURIComponent(path + (query ? "?" + query : ""))}>{content}</Link>;
   const hint = favorites.unsupported ? t("favorites.unsupportedProject") : title;
   return <>
@@ -45,7 +45,7 @@ function ProjectFavoriteSession({ type, publicId, title, count, onCountChange }:
       </button>}
     </Tooltip>
     {favorites.notice}
-    {open && !favorites.unsupported && <FavoritePickerModal entityType={type} entityPublicId={publicId} title={title}
+    {open && token && !favorites.unsupported && <FavoritePickerModal entityType={type} entityPublicId={publicId} title={title}
       token={token} onClose={() => setOpen(false)} onSaved={next => {
         if (typeof count === "number" && selected !== undefined && selected !== next)
           onCountChange?.(Math.max(0, count + (next ? 1 : -1)));

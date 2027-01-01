@@ -224,6 +224,8 @@ const projectRoutes = { mod: "mods", modpack: "modpacks", plugin: "plugins", map
   resource_pack: "resource-packs", shader_pack: "shaders", datapack: "datapacks", addon: "addons" };
 for (const [type, route] of Object.entries(projectRoutes)) test("8 · " + type + " header uses collection membership and respects unavailable targets", async () => {
   const unsupported = type !== "mod" && type !== "modpack";
+  let membershipReads = 0;
+  let automationReads = 0;
   let selected = false;
   const writes: Record<string, unknown>[] = [];
   const { page, close } = await fixture.page(req => {
@@ -232,7 +234,12 @@ for (const [type, route] of Object.entries(projectRoutes)) test("8 · " + type +
     }
     if (req.path === "/api/v1/content-projects/" + type + "/mek") return { data: { ...mod, projectType: type,
       minecraftVersions: [], loaders: [], categories: [], features: [], parentProjects: [] } };
+    if (req.path.endsWith("/automation")) {
+      automationReads++;
+      return { status: 404, error: "Unsupported automation target" };
+    }
     if (req.path.endsWith("/favorites/summary")) {
+      membershipReads++;
       if (unsupported) return { status: 400, error: "invalid favorite target type" };
       return { data: { entityPublicIds: selected ? [mod.id] : [], collectionIdsByEntity: { [mod.id]: selected ? ["folder001"] : [] } } };
     }
@@ -244,7 +251,7 @@ for (const [type, route] of Object.entries(projectRoutes)) test("8 · " + type +
       return { data: { saved: true, selected } };
     }
     return support(req);
-  }, { role: "reader", ...mobile });
+  }, { role: type === "addon" ? "admin" : "reader", ...mobile });
   try {
     await page.goto(fixture.origin + "/" + route + "/mek");
     const header = page.locator("main header").first();
@@ -254,6 +261,10 @@ for (const [type, route] of Object.entries(projectRoutes)) test("8 · " + type +
       const button = header.getByRole("button", { name: /Favorites are unavailable/ });
       await button.waitFor();
       assert.equal(await button.getAttribute("aria-disabled"), "true");
+      await button.press("Enter");
+      assert.equal(await page.getByRole("dialog").count(), 0);
+      assert.equal(membershipReads, 0);
+      assert.equal(automationReads, 0);
       assert.equal(writes.length, 0);
       return;
     }
@@ -380,6 +391,35 @@ test("3 · the energy cube uses the revision asset mesh, orbits, releases WebGL 
   } finally { await close(); }
 });
 
+test("4 · the flowing alternative keeps the brine gauge, localized name and fluid route", async () => {
+  const files = await assets();
+  const url = "/mods/mek/resources/fluid0001?version=version01";
+  const iconUrl = "/api/v1/catalog/resources/fluid0001/icon?version=version01";
+  const alternatives = [
+    { id: "mekanism:flowing_brine", ingredient_kind: "fluid", kind: "fluid", unresolved: true, amount: 10 },
+    { id: "mekanism:brine", visualType: "fluid", displayName: "盐水", unresolved: false, resourcePublicId: "fluid0001",
+      iconUrl, detailUrl: url, amount: 10 },
+  ];
+  const layout = { canvas: { width: 174, height: 62 }, layout_kind: "not_applicable", slots: [
+    { role: "input", clickable: true, rect: { x: 7, y: 4, width: 16, height: 52 }, alternatives },
+  ] };
+  const { page, close } = await fixture.page(req => {
+    if (req.path.endsWith("/content-resources/cube00001")) return { data: detail };
+    if (req.path.endsWith("/revision01/entry-detail")) return { data: { modelAvailable: false,
+      recipes: [{ entityId: "recipe001", type: "mekanism:separating", layout }], uses: [] } };
+    if (req.path.endsWith("/fluid0001/icon")) return { bytes: files[brine], contentType: "image/png" };
+    return support(req);
+  }, { role: "reader", locale: "zh-CN", reducedMotion: "reduce" });
+  try {
+    await page.goto(fixture.origin + resourcePage);
+    const gauge = page.locator("[data-recipe-canvas]").getByRole("link", { name: "流动的盐水 (mekanism:flowing_brine)" });
+    await gauge.getByRole("img", { name: "流动的盐水" }).waitFor();
+    assert.equal(await gauge.getAttribute("href"), url);
+    assert.equal(await page.getByRole("link", { name: "流动的盐水", exact: true }).getAttribute("href"), url);
+    assert.equal(await gauge.locator("svg").count(), 0);
+  } finally { await close(); }
+});
+
 for (const phone of [false, true]) test("4 · JEI chemical and fluid gauges retain scaled pixels, titles and links · " + (phone ? "touch" : "mouse"), async () => {
   const files = await assets();
   const href = (id: string) => "/mods/mek/resources/" + id + "?version=version01";
@@ -410,6 +450,7 @@ for (const phone of [false, true]) test("4 · JEI chemical and fluid gauges reta
     const boards = page.locator("[data-recipe-canvas]");
     await boards.nth(1).waitFor();
     const card = boards.first().locator("xpath=ancestor::article[1]");
+    assert.equal(await card.locator("header span").first().innerText(), "非工作台配方");
     for (const board of await boards.all()) {
       for (const [label, id] of [["红石", "redstone1"], ["气态盐水", "chemical1"], ["盐水", "fluid0001"]]) {
         const slot = board.getByRole("link", { name: new RegExp("^" + label) });

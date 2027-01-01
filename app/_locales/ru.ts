@@ -1799,11 +1799,12 @@ export const ownMessages = {
     recipeIdLabel: "ID рецепта",
     recipeTypeLabel: "ID типа рецепта",
     sourceLabel: "Источник",
+    flowingFluid: "{name} (текучая форма)",
     recipeLayoutKinds: {
       manual: "Ручное редактирование",
       shaped: "С заданной формой",
       shapeless: "Без заданной формы",
-      not_applicable: "Неприменимо",
+      not_applicable: "Рецепт вне верстака",
       unknown: "Неизвестная схема",
     },
     recipeNote: "Примечание к рецепту",

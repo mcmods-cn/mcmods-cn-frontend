@@ -1,3 +1,20 @@
+// JEI can list the source and flowing states together even when the export
+// contains a catalog page and texture only for the source. Use a sibling
+// solely for presentation. Never change the ingredient ID or its amount.
+export function recipeDisplaySource(slot: Record<string, unknown>, item: Record<string, unknown>) {
+  if (item.unresolved !== true || item.kind !== "fluid" || item.ingredient_kind !== "fluid"
+      || typeof item.id !== "string" || !Array.isArray(slot.alternatives)) return item;
+  const match = /^(mekanism|minecraft):flowing_(.+)$/.exec(item.id);
+  if (!match) return item;
+  const sourceId = match[1] + ":" + match[2];
+  for (const value of slot.alternatives) {
+    const source = recipeIdentityRecord(value);
+    if (source.id === sourceId && source.visualType === "fluid" && source.unresolved === false
+        && source.resourcePublicId && source.detailUrl && source.iconUrl) return source;
+  }
+  return item;
+}
+
 export function recipeIngredientMergeKey(slot: Record<string, unknown>, selected: Record<string, unknown>) {
   const tag = firstRecipeIdentityString(slot.tag, slot.item_tag_equivalent, selected.tag);
   if (tag) {

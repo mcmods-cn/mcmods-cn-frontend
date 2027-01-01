@@ -207,7 +207,11 @@ export async function downloadFavoriteModpackExport(token: string, taskId: strin
   const response = await backendFetch(favoriteModpackExportDownloadURL(taskId), {
     signal, protectedSession: true,
     credentials: "include",
-    headers: isBearerAccessToken(token) ? { Authorization: `Bearer ${token}` } : undefined,
+    redirect: "error",
+    headers: {
+      Accept: "application/x-modrinth-modpack+zip",
+      ...(isBearerAccessToken(token) ? { Authorization: `Bearer ${token}` } : {}),
+    },
   });
   if (!response.ok) {
     const envelope = await response.json().catch(() => ({})) as { error?: string; code?: string };

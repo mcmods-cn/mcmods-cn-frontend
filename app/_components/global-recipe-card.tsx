@@ -25,7 +25,7 @@ export function GlobalRecipeCard({ recipe, editHref }: { recipe: GlobalRecipe; e
   const sourceVersion = typeof layout.source_mod_version === "string" ? layout.source_mod_version : "";
   const [choices, setChoices] = useState<Record<number, number>>({});
   const materials = recipeInputs(slots, (slot, item) => {
-    const { id, name, href } = recipeIngredient(slot, item, locale);
+    const { id, name, href } = recipeIngredient(slot, item, locale, t);
     return { id, name, href, ...recipeMaterialMeasure(item), mergeKey: recipeIngredientMergeKey(slot, item) };
   });
   const layoutKind = typeof layout.layout_kind === "string" ? layout.layout_kind : "unknown";
@@ -49,7 +49,7 @@ export function GlobalRecipeCard({ recipe, editHref }: { recipe: GlobalRecipe; e
             if (previous[index] === i) delete next[index];
             else next[index] = i;
             return next;
-          })}>{recipeIngredient(slot, item, locale).name}</button>)}
+          })}>{recipeIngredient(slot, item, locale, t).name}</button>)}
       </fieldset>;
     })}
   </div>;

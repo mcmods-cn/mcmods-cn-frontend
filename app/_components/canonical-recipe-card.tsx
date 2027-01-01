@@ -13,7 +13,7 @@ export function CanonicalRecipeCard({ recipe, template }: { recipe: RecipeRecord
   const materials: RecipeMaterial[] = inputs.flatMap((slot) => {
     const candidates = recipe.bindings[slot.slotKey]?.candidates ?? [];
     return ingredientGroup(candidates.map(candidate => ({
-      ...recipeIngredient(slot, candidate.resource, locale),
+      ...recipeIngredient(slot, candidate.resource, locale, t),
       ...recipeMaterialMeasure(candidate),
       mergeKey: candidate.resource.publicId || candidate.resource.id || candidate.resource.rawIdentifier,
     })));

@@ -1799,11 +1799,12 @@ export const ownMessages = {
     recipeIdLabel: "配方 ID",
     recipeTypeLabel: "配方類型 ID",
     sourceLabel: "來源模組與版本",
+    flowingFluid: "流動的{name}",
     recipeLayoutKinds: {
       manual: "人工維護",
       shaped: "有序配方",
       shapeless: "無序配方",
-      not_applicable: "不適用",
+      not_applicable: "非工作台配方",
       unknown: "版面配置未知",
     },
     recipeNote: "配方備註",

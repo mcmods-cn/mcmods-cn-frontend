@@ -546,7 +546,7 @@ function RecipeLayoutCard({ recipe, revisionId }: { recipe: Record<string, unkno
   const sourceMod = stringValue(layout.source_mod_id);
   const sourceVersion = stringValue(layout.source_mod_version);
   const materials = recipeInputs(slots, (slot, item) => {
-    const { id, name, href } = recipeIngredient(slot, item, locale);
+    const { id, name, href } = recipeIngredient(slot, item, locale, t);
     return { id, name, href, ...recipeMaterialMeasure(item), mergeKey: recipeIngredientMergeKey(slot, item) };
   });
   const sourceData = record(layout.source_data);

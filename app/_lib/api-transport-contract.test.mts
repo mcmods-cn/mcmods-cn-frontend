@@ -55,6 +55,8 @@ test("favorite export cookie sessions never become an invalid Bearer token", asy
   const headers: Array<string | null> = [];
   const key = `favorite-download-test-${crypto.randomUUID()}`;
   Reflect.set(globalThis, key, (init: RequestInit) => {
+    assert.equal(init.redirect, "error");
+    assert.equal(new Headers(init.headers).get("Accept"), "application/x-modrinth-modpack+zip");
     headers.push(new Headers(init.headers).get("Authorization"));
     return Promise.resolve(new Response(JSON.stringify({ code: "HTTP_403" }), { status: 403 }));
   });

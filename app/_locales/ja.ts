@@ -1799,11 +1799,12 @@ export const ownMessages = {
     recipeIdLabel: "レシピ ID",
     recipeTypeLabel: "レシピ種別 ID",
     sourceLabel: "出典 MOD とバージョン",
+    flowingFluid: "流れる{name}",
     recipeLayoutKinds: {
       manual: "手動管理",
       shaped: "定形レシピ",
       shapeless: "不定形レシピ",
-      not_applicable: "該当なし",
+      not_applicable: "作業台以外のレシピ",
       unknown: "配置不明",
     },
     recipeNote: "レシピの備考",

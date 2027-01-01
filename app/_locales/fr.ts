@@ -1799,11 +1799,12 @@ export const ownMessages = {
     recipeIdLabel: "ID de recette",
     recipeTypeLabel: "ID du type de recette",
     sourceLabel: "Mod et version d’origine",
+    flowingFluid: "{name} en écoulement",
     recipeLayoutKinds: {
       manual: "Géré manuellement",
       shaped: "Avec motif",
       shapeless: "Sans motif",
-      not_applicable: "Sans objet",
+      not_applicable: "Recette hors établi",
       unknown: "Disposition inconnue",
     },
     recipeNote: "Note sur la recette",

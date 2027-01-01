@@ -7,6 +7,8 @@ import { localizedCatalogResourceName } from "../_lib/content-language";
 import { catalogDirectAssetURL } from "../_lib/global-catalog-api";
 import { recipeSlotAmountLabel } from "../_lib/recipe-slot-amount.mts";
 import { recipeSlotPresentation } from "../_lib/recipe-slot-geometry.mts";
+import { recipeDisplaySource } from "../_lib/recipe-identity.mts";
+import { useI18n } from "../_lib/i18n-provider";
 import { useRotatingValue } from "./rotating-resource";
 import { Icon } from "./ui/icon";
 import { minecraftLocale, modExportAssetURL } from "../_lib/mod-export-api";
@@ -37,15 +39,17 @@ function first(...values: unknown[]) {
 }
 
 // The list, hit area and tooltip share a kind-specific resource identity.
-export function recipeIngredient(slot: Row, item: Row, locale: string) {
-  const id = first(item.id, item.rawResourceId, item.rawIdentifier, item.item, item.resource_location, item.unique_id);
-  const tag = first(slot.tag, item.tag).replace(/^#/, "");
+export function recipeIngredient(slot: Row, candidate: Row, locale: string, t: ReturnType<typeof useI18n>["t"]) {
+  const item = recipeDisplaySource(slot, candidate);
+  const id = first(candidate.id, candidate.rawResourceId, candidate.rawIdentifier, candidate.item, candidate.resource_location, candidate.unique_id);
+  const tag = first(slot.tag, candidate.tag).replace(/^#/, "");
   const tagId = first(slot.tagPublicId, slot.tagEntityId);
   const raw = id || (tag && "#" + tag) || "?";
   const names = apiStringRecord(item.names);
   const exact = names[locale] || names[minecraftLocale(locale)];
-  const name = [exact, item.displayName, item.display_name, item.resolvedName, item.name,
+  const baseName = [exact, item.displayName, item.display_name, item.resolvedName, item.name,
     localizedCatalogResourceName({ id: "", names }, locale)].map(apiText).find(value => value.trim() && value !== raw) || raw;
+  const name = item === candidate ? baseName : t("globalCatalog.flowingFluid", { name: baseName });
   const site = first(item.modSiteId, item.sourceModSiteId, item.mod_site_id);
   const version = first(item.versionPublicId, item.sourceVersionPublicId, item.version_public_id);
   const resource = first(item.resourcePublicId, item.publicId, item.resource_public_id);
@@ -57,21 +61,22 @@ export function recipeIngredient(slot: Row, item: Row, locale: string) {
   const target = item.unresolved === true ? "" : path || (/^\/mods\/[^/?#]+$/.test(legacy) ? legacy : "");
   const tagPath = tag && tagId ? `/mods-tag?publicId=${encodeURIComponent(tagId)}` : "";
   const href = (tank ? target || tagPath : tagPath || target) || undefined;
-  return { id: raw, name, href, tag, tooltip: tag && id ? `${id} · #${tag}` : raw };
+  return { id: raw, name, href, tag, tooltip: tag && id ? `${id} · #${tag}` : raw, source: item };
 }
 
 export function RecipeSlot({ choice, slot, scale, locale, showVisual, revisionId }: {
   choice?: number; slot: Row; scale: number; locale: string; showVisual: boolean; revisionId?: string;
 }) {
+  const { t } = useI18n();
   const alternatives = Array.isArray(slot.alternatives) && slot.alternatives.length ? slot.alternatives : [slot];
   const { value, ref } = useRotatingValue(choice === undefined ? alternatives : [alternatives[choice]]);
   const item = apiRecord(value);
   if (!Object.keys(item).length || slot.coordinates_available === false || slot.ingredient_present === false) return null;
-  const { name, href, tag, tooltip } = recipeIngredient(slot, item, locale);
+  const { name, href, tag, tooltip, source } = recipeIngredient(slot, item, locale, t);
   const presentation = recipeSlotPresentation(slot, item, scale);
-  const revision = first(item.sourceRevisionId, item.source_revision_id, item.revisionId, revisionId);
-  const direct = first(item.iconUrl, item.icon_url);
-  const paths = [first(item.iconPath, item.icon_path), first(item.previewPath, item.preview_path), first(item.texturePath, item.texture_path)];
+  const revision = first(source.sourceRevisionId, source.source_revision_id, source.revisionId, revisionId);
+  const direct = first(source.iconUrl, source.icon_url);
+  const paths = [first(source.iconPath, source.icon_path), first(source.previewPath, source.preview_path), first(source.texturePath, source.texture_path)];
   const sources = [direct && catalogDirectAssetURL(direct), ...paths.map(path =>
     path.startsWith("/api/") ? catalogDirectAssetURL(path) : path && revision ? modExportAssetURL(revision, path) : ""
   )].filter(Boolean);
