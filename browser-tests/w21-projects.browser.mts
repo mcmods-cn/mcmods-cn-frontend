@@ -155,7 +155,8 @@ test("M-207 M-742 M-1529 real Next server filter walks sparse pages without cred
   try {
     await page.goto(fixture.origin + "/plugins/sample?tab=downloads");
     await page.getByText("current.jar", { exact: true }).waitFor();
-    await page.locator("summary").filter({ hasText: "Search all pages" }).click();
+    assert.equal(await page.locator('main input[name="version"]').count(), 1);
+    assert.equal(await page.locator('main input[name="loader"]').count(), 1);
     await page.locator('input[name="version"]').fill("older");
     await page.locator('input[name="loader"]').fill("paper");
     const first = page.waitForResponse(
@@ -485,6 +486,10 @@ test("M-1413 M-743 deleting a later file preserves prior rows, replacement filen
   const reads: string[] = [];
   let deleted = 0;
   const { page, close } = await fixture.page((req) => {
+    if (req.path === "/api/v1/my/manageable-file-projects") return { data: { items: [{
+      projectId: "plugin001", slug: "sample", projectType: "plugin", reviewStatus: "approved",
+      uploadPermission: "project.download.upload.plugin001",
+    }], hasMore: false } };
     if (req.path === files + "/file00004" && req.method === "DELETE") {
       deleted++;
       return { data: { status: "deleted" } };
@@ -493,12 +498,14 @@ test("M-1413 M-743 deleting a later file preserves prior rows, replacement filen
       const source = req.url.searchParams.get("source")!,
         cursor = req.url.searchParams.get("cursor") || "";
       if (source === "internal") reads.push(cursor);
-      return { data: { ...filePage(source, cursor ? 4 : 0), canUpload: true } };
+      assert.equal(req.url.searchParams.get("manage"), "1");
+      const result = filePage(source, cursor ? 4 : 0);
+      return { data: { ...result, items: result.items.map(file => ({ ...file, status: "active" })), loaders: ["paper"], canUpload: true } };
     }
     return support(req);
   }, mobile);
   try {
-    await page.goto(fixture.origin + "/plugins/sample?tab=downloads");
+    await page.goto(fixture.origin + "/manage/files?project=sample");
     await page.getByRole("button", { name: "Load more files" }).click();
     const later = page.getByRole("checkbox", { name: filename, exact: true });
     const beforeDeletion = reads.slice();
@@ -510,7 +517,7 @@ test("M-1413 M-743 deleting a later file preserves prior rows, replacement filen
     await page.getByText("current.jar", { exact: true }).waitFor();
     assert.equal(deleted, 1);
     assert.deepEqual(reads, beforeDeletion, "deleting a later file does not reread page one");
-    await page.getByText("Upload an on-site release file", { exact: true }).click();
+    await page.getByText("Upload an on-site release file", { exact: true }).waitFor();
     const input = page.locator("main input[type=file]");
     const name = page.getByRole("textbox", { name: "Display name" });
     for (const label of ["first", "second", "third"]) {
@@ -523,7 +530,7 @@ test("M-1413 M-743 deleting a later file preserves prior rows, replacement filen
       assert.equal(await name.inputValue(), label === "third" ? "custom" : label);
     }
     assert.equal(await page.locator('input[name="loaders"]').inputValue(), "paper");
-    assert.equal(await page.locator('input[name="versions"]').inputValue(), "1.21");
+    assert.equal(await page.locator("[data-versions] button").getAttribute("title"), "1.21");
     await fits(page);
   } finally {
     await close();

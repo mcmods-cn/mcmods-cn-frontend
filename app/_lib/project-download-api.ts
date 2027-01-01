@@ -22,6 +22,7 @@ export type ProjectFile = {
   sha512?: string;
   scanStatus?: string;
   downloadPath: string;
+  changelog?: string;
 };
 
 export type ProjectFilesResponse = {
@@ -40,12 +41,42 @@ export type ProjectFilesResponse = {
 
 export type CreateProjectFileInput = {
   ossFileId: string;
+  changelog: string;
   displayName: string;
   versionName: string;
   releaseChannel: ProjectReleaseChannel;
   gameVersions: string[];
   loaders: string[];
 };
+
+export type FileProject = {
+  projectType: string;
+  projectId: string;
+  slug: string;
+  reviewStatus: string;
+  uploadPermission: string;
+};
+
+export type ManagedFile = ProjectFile & {
+  status: "processing" | "active" | "rejected" | "deleted";
+  mirrored?: boolean;
+  retainUntil?: string;
+  releasedAt?: string;
+  canRestore?: boolean;
+};
+
+export type ManagedPage<T> = { items: T[]; hasMore: boolean; nextCursor?: string };
+export type ManagedFiles = ManagedPage<ManagedFile> & {
+  canUpload?: boolean;
+  versions?: string[];
+  loaders?: string[];
+};
+
+export type ReleaseMetadata = Omit<CreateProjectFileInput, "ossFileId">;
+
+export function fileManagerHref(projectId?: string) {
+  return projectId ? "/manage/files?project=" + encodeURIComponent(projectId) : "/manage/files";
+}
 
 export type ProjectDownloadTicket = {
   url: string;

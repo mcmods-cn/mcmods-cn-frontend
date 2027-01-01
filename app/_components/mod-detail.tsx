@@ -13,6 +13,7 @@ import { useI18n } from "../_lib/i18n-provider";
 import { useCatalogTitle } from "./use-catalog-title";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { ModCatalogData } from "./mod-catalog-data";
+import { fileManagerHref } from "../_lib/project-download-api";
 import { ProjectDownloads } from "./project-downloads";
 import { CommentSection } from "./comment-section";
 import { CreatorAttributions } from "./creator-identity";
@@ -42,6 +43,7 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
   useCatalogTitle(published ? displayName : undefined);
   const secondaryName = displayName === mod.name ? mod.localizedName : mod.name;
   const summary = mod.summary || (mod.descriptionKey ? t(mod.descriptionKey) : "");
+  const canManage = hasPermission(user, `project.download.upload.${mod.uniqueId}`);
   const canEdit = Boolean(user && ([`project.edit.${mod.uniqueId}`, "project.edit"].some((required) => hasPermission(user, required))));
 
   return (
@@ -68,11 +70,18 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
                 {mod.reviewStatus === "pending" ? <StatusBadge warning>{t("mods.detail.pendingReview")}</StatusBadge> : null}
               </div>
               {secondaryName && secondaryName !== displayName ? <p className="mt-1 font-semibold text-[var(--muted)]">{secondaryName}</p> : null}
-              {published && <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Link prefetch={false} className="button-primary" href={`/mods/${encodeURIComponent(mod.siteId)}?tab=downloads`}>
-                  <Icon name="download" />{t("mods.card.viewDownloads")}
-                </Link>
-                <ProjectFollowButton publicId={mod.uniqueId} />
+              {(published || canManage) && <div className="mt-3 flex flex-wrap items-center gap-2">
+                {published && <>
+                  <Link prefetch={false} className="button-primary" href={`/mods/${encodeURIComponent(mod.siteId)}?tab=downloads`}>
+                    <Icon name="download" />{t("mods.card.viewDownloads")}
+                  </Link>
+                  <ProjectFollowButton publicId={mod.uniqueId} />
+                </>}
+                {canManage && tab !== "downloads" && (
+                  <Link prefetch={false} className="button-secondary focus-ring" href={fileManagerHref(mod.uniqueId)}>
+                    <Icon name="folder" />{t("releases.jar")}
+                  </Link>
+                )}
               </div>}
               <p className="mt-2 text-sm font-semibold">{[...mod.loaders.slice(0, 3), ...mod.versions.slice(0, 3)].join(" · ")}{mod.versions.length > 3 || mod.loaders.length > 3 ? " …" : ""}</p>
               {summary ? <p className="mt-4 max-w-4xl text-sm leading-7 text-[var(--muted)] sm:text-base">{summary}</p> : null}
@@ -88,7 +97,7 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
           <div className="min-w-0">
             {tab === "data" ? <ModDataTab mod={mod} canEdit={canEdit} token={token} /> : null}
             {tab === "relationships" ? <ModRelationshipsTab mod={mod} /> : null}
-            {tab === "downloads" ? <ProjectDownloads projectType="mod" projectId={mod.uniqueId} projectName={displayName} token={token} suggestedVersions={mod.versions} suggestedLoaders={mod.loaders} /> : null}
+            {tab === "downloads" ? <ProjectDownloads projectType="mod" projectId={mod.uniqueId} token={token} suggestedVersions={mod.versions} suggestedLoaders={mod.loaders} /> : null}
             {tab === "changelog" ? <ProjectChangelog targetId={mod.uniqueId} targetType="mod" /> : null}
             {tab === "introduction" && <>
               {bodyLanguage && <p role="status" className="mb-2 text-sm text-[var(--muted)]">{t(fallback ? "interaction.fallbackLanguage" : "interaction.readLanguage", { language: bodyLanguage })}</p>}
@@ -99,8 +108,12 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
             {tab === "tutorial" ? <RelatedCommunityPosts kind="tutorial" modId={mod.uniqueId} /> : null}
             {tab === "issues" ? <RelatedCommunityPosts kind="issue" modId={mod.uniqueId} /> : null}
             {tab === "news" ? <RelatedCommunityPosts kind="news" modId={mod.uniqueId} /> : null}
+            {published && <>
+              {token ? <ProjectAutoUpdateSettings projectId={mod.uniqueId} projectType="mod" token={token} /> : null}
+              <CommentSection targetKey={mod.uniqueId} targetType="mod" />
+            </>}
           </div>
-          <aside className="min-w-0 lg:sticky lg:top-20 lg:h-fit">
+          <aside className="min-w-0 space-y-4">
             <button className="button-secondary focus-ring min-h-11 w-full lg:hidden" type="button" aria-expanded={info} onClick={() => setInfo(open => !open)}>{t("mods.detail.compatibility")} · {t("mods.detail.projectInfo")}</button>
             <div className={`${info ? "block" : "hidden"} space-y-4 lg:block`}>
               <SidebarSection title={t("mods.detail.compatibility")}>
@@ -108,14 +121,16 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
                 <DetailLine label={t("mods.card.loaders")} value={mod.loaders.join("、") || t("mods.detail.notProvided")} />
                 <DetailLine label={t("mods.card.environment")} value={t(`mods.environments.${mod.environment}`)} />
               </SidebarSection>
+            </div>
+            {published && <>
+              <RatingPanel sidebar targetId={mod.uniqueId} targetName={displayName} targetType="mod" />
+              <ContentMetricsPanel sidebar publicId={mod.uniqueId} />
+            </>}
+            <div className={info ? "block" : "hidden lg:block"}>
               <ModSidebar mod={mod} locale={locale} />
             </div>
           </aside>
         </div>
-        {published && <><ContentMetricsPanel publicId={mod.uniqueId} />
-        <RatingPanel targetId={mod.uniqueId} targetName={displayName} targetType="mod" />
-        {token ? <ProjectAutoUpdateSettings projectId={mod.uniqueId} projectType="mod" token={token} /> : null}
-        <CommentSection targetKey={mod.uniqueId} targetType="mod" /></>}
       </div>
     </main>
   );
@@ -154,7 +169,7 @@ function ModIcon({ icon, name, alt }: { icon: string; name: string; alt: string 
 }
 
 function DetailSection({ title, children }: { title: string; children: React.ReactNode }) { return <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5 sm:p-6"><h2 className="text-xl font-black">{title}</h2><div className="mt-5">{children}</div></section>; }
-function SidebarSection({ title, children }: { title: string; children: React.ReactNode }) { return <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4"><h2 className="font-black">{title}</h2><div className="mt-4 grid gap-3">{children}</div></section>; }
+function SidebarSection({ title, children }: { title: string; children: React.ReactNode }) { return <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4"><h2 className="font-black">{title}</h2><div className="mt-4 grid gap-3">{children}</div></section>; }
 function DetailLine({ label, value }: { label: string; value: string }) { return <div className="grid gap-1"><span className="text-sm font-bold text-[var(--muted)]">{label}</span><span className="break-words text-sm font-semibold">{value}</span></div>; }
 function DetailTag({ children }: { children: React.ReactNode }) { return <span className="rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-sm font-bold">{children}</span>; }
 function StatusBadge({ children, accent = false, warning = false }: { children: React.ReactNode; accent?: boolean; warning?: boolean }) { const colors = accent ? "border-[var(--accent)] text-[var(--accent)]" : warning ? "border-[var(--warning)] text-[var(--warning)]" : "border-[var(--line)] bg-[var(--panel-subtle)]"; return <span className={`rounded-md border px-2 py-1 text-xs font-bold ${colors}`}>{children}</span>; }

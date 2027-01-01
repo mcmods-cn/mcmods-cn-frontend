@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "./ui/controls";
 import { ProgressBar } from "./ui/progress-bar";
 
 import { loginReturnHref } from "../_lib/navigation";
@@ -21,17 +22,18 @@ import {
 } from "../_lib/rating-api";
 
 type RatingPanelProps = {
+  sidebar?: boolean;
   targetType: RatingTargetType;
   targetId: string;
   targetName: string;
 };
 
-export function RatingPanel({ targetType, targetId, targetName }: RatingPanelProps) {
+export function RatingPanel({ targetType, targetId, ...props }: RatingPanelProps) {
   const { token, user } = useAuthSnapshot();
-  return <RatingPanelContent key={`${user?.id || "guest"}:${targetType}:${targetId}:${token}`} targetType={targetType} targetId={targetId} targetName={targetName} />;
+  return <RatingPanelContent key={`${user?.id || "guest"}:${targetType}:${targetId}:${token}`} targetType={targetType} targetId={targetId} {...props} />;
 }
 
-function RatingPanelContent({ targetType, targetId, targetName }: RatingPanelProps) {
+function RatingPanelContent({ targetType, targetId, targetName, sidebar = false }: RatingPanelProps) {
   const { locale, t } = useI18n();
   const { ready, token, user } = useAuthSnapshot();
   const [summary, setSummary] = useState<RatingSummary | null>(null);
@@ -71,47 +73,79 @@ function RatingPanelContent({ targetType, targetId, targetName }: RatingPanelPro
     return () => { cancelled = true; cancelSummary(); };
   }, [cancelSummary, loadSummary, ready, targetId, targetType, token]);
 
-  if (loading && !summary) return <section className="mt-8 h-64 animate-pulse rounded-xl bg-[var(--panel-subtle)]" aria-label={t("ratings.loading")} />;
-  if (error && !summary) return <section role="alert" className="mt-8 rounded-xl border border-[var(--danger)] bg-[var(--danger-soft)] p-5 text-sm font-bold text-[var(--danger)]">{t("ratings.loadFailed")}<button className="button-secondary focus-ring ml-3" disabled={loading} type="button" onClick={() => void loadSummary()}>{t("common.retry")}</button></section>;
+  const margin = sidebar ? "" : "mt-8";
+  if (loading && !summary) return <section className={`${margin} h-64 animate-pulse rounded-xl bg-[var(--panel-subtle)]`} aria-label={t("ratings.loading")} />;
+  if (error && !summary) return <section role="alert" className={`${margin} flex flex-wrap items-center gap-2 rounded-xl border border-[var(--danger)] bg-[var(--danger-soft)] p-4 text-sm font-bold text-[var(--danger)]`}>{t("ratings.loadFailed")}<button className="button-secondary focus-ring ml-3" disabled={loading} type="button" onClick={() => void loadSummary()}>{t("common.retry")}</button></section>;
   if (!summary) return null;
 
+  const actions = (
+    <div className={sidebar ? "mt-4 grid grid-cols-1 gap-2 text-balance" : "flex flex-wrap gap-2"}>
+      {summary.canViewReviews && <Button onClick={() => setReviewsOpen(true)}>
+        {t("ratings.viewReviews", { count: (summary.publishedReviewCount ?? summary.ratingCount).toLocaleString(locale) })}
+      </Button>}
+      {summary.canRate ? (
+        <Button variant="primary" onClick={() => setEditorOpen(true)}>{t(summary.myRating ? "ratings.editMine" : "ratings.rate")}</Button>
+      ) : !user && (
+        <Link className="button-primary focus-ring" href={loginReturnHref(location.pathname + location.search + "#ratings", null, "")}>
+          {t("ratings.loginToRate")}
+        </Link>
+      )}
+    </div>
+  );
+  const breakdown = summary.dimensions.length > 0 && (
+    <div className={sidebar ? "grid gap-2" : "grid gap-5 xl:grid-cols-[minmax(300px,440px)_minmax(0,1fr)] xl:items-center"}>
+      <RatingRadar dimensions={summary.dimensions} numbered={sidebar} />
+      <div className="grid gap-3">
+        {summary.dimensions.map((dimension, index) => (
+          <DimensionBar key={dimension.code} number={sidebar ? index + 1 : undefined}
+            code={dimension.code} value={dimension.average} count={dimension.count} />
+        ))}
+      </div>
+    </div>
+  );
   return (
-    <section id="ratings" className="mt-8 scroll-mt-24 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 sm:p-6">
+    <section id="ratings" className={`min-w-0 scroll-mt-24 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 tabular-nums ${sidebar ? "" : "mt-8 sm:p-6"}`}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-black">{t("ratings.title")}</h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">{t("ratings.description", { name: targetName })}</p>
+          <h2 className={sidebar ? "text-[1.0625rem] leading-6 font-bold text-balance" : "text-2xl font-bold"}>{t("ratings.title")}</h2>
+          <p className={sidebar ? "sr-only" : "mt-1 text-sm text-[var(--muted)]"}>{t("ratings.description", { name: targetName })}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {summary.canViewReviews ? <button className="button-secondary focus-ring" type="button" onClick={() => setReviewsOpen(true)}>{t("ratings.viewReviews", { count: summary.publishedReviewCount ?? summary.ratingCount })}</button> : null}
-          {summary.canRate ? <button className="button-primary focus-ring" type="button" onClick={() => setEditorOpen(true)}>{summary.myRating ? t("ratings.editMine") : t("ratings.rate")}</button> : !user ? <Link className="button-primary focus-ring" href={loginReturnHref(location.pathname + location.search + "#ratings", null, "")}>{t("ratings.loginToRate")}</Link> : null}
-        </div>
+        {!sidebar && actions}
       </div>
 
       {error ? <p role="alert" className="mt-4 rounded-md bg-[var(--danger-soft)] p-3 text-sm font-bold text-[var(--danger)]">{t("ratings.loadFailed")}<button className="button-secondary focus-ring ml-3" disabled={loading} type="button" onClick={() => void loadSummary()}>{t("common.retry")}</button></p> : null}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-center">
-        <div className="rounded-xl bg-[var(--panel-subtle)] p-5 text-center">
-          <strong className="block text-5xl font-black text-[var(--accent)]">{summary.ratingCount ? summary.overallAverage.toFixed(1) : "—"}</strong>
-          <div className="mt-2 flex justify-center"><ReadonlyStars value={summary.overallAverage} /></div>
-          <span className="mt-2 block text-sm font-bold text-[var(--muted)]">{t("ratings.ratingCount", { count: summary.includedRatingCount ?? summary.ratingCount })}</span>
-          <dl className="mt-5 grid grid-cols-2 gap-2 text-left text-xs">
-            <Metric label={t("ratings.heat")} value={formatNumber(summary.heatScore, locale)} />
-            <Metric label={t("ratings.views")} value={formatNumber(summary.engagement.views, locale)} />
-            <Metric label={t("ratings.favorites")} value={formatNumber(summary.engagement.favorites, locale)} />
-            <Metric label={t("ratings.downloads")} value={formatNumber(summary.engagement.downloads, locale)} />
-            <Metric label={t("ratings.comments")} value={formatNumber(summary.engagement.comments, locale)} />
+      <div className={sidebar ? "mt-3" : "mt-6 grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-center"}>
+        <div className={sidebar ? "" : "rounded-xl bg-[var(--panel-subtle)] p-5 text-center"}>
+          <div className={sidebar ? "flex flex-wrap items-center gap-x-4 gap-y-1" : ""}>
+            <strong className={`block font-bold text-[var(--accent)] ${sidebar ? "text-4xl" : "text-5xl"}`}>
+              {summary.ratingCount ? summary.overallAverage.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—"}
+            </strong>
+            <div>
+              <div className={sidebar ? "" : "mt-2 flex justify-center"}><ReadonlyStars value={summary.overallAverage} /></div>
+              <span className="block text-sm text-[var(--muted)]">{t("ratings.ratingCount", { count: (summary.includedRatingCount ?? summary.ratingCount).toLocaleString(locale) })}</span>
+            </div>
+          </div>
+          <dl className={sidebar ? "mt-3 grid gap-1 border-t border-[var(--line)] pt-3 text-sm" : "mt-5 grid grid-cols-2 gap-2 text-left text-xs"}>
+            <Metric sidebar={sidebar} label={t("ratings.heat")} value={formatNumber(summary.heatScore, locale)} />
+            <Metric sidebar={sidebar} label={t("ratings.views")} value={formatNumber(summary.engagement.views, locale)} />
+            <Metric sidebar={sidebar} label={t("ratings.favorites")} value={formatNumber(summary.engagement.favorites, locale)} />
+            <Metric sidebar={sidebar} label={t("ratings.downloads")} value={formatNumber(summary.engagement.downloads, locale)} />
+            <Metric sidebar={sidebar} label={t("ratings.comments")} value={formatNumber(summary.engagement.comments, locale)} />
           </dl>
         </div>
-        <div className="grid gap-5 xl:grid-cols-[minmax(300px,440px)_minmax(0,1fr)] xl:items-center">
-          <RatingRadar dimensions={summary.dimensions} />
-          <div className="grid gap-3">
-            {summary.dimensions.map((dimension) => <DimensionBar key={dimension.code} code={dimension.code} value={dimension.average} count={dimension.count} />)}
-          </div>
-        </div>
+        {sidebar ? breakdown && (
+          <details className="mt-2">
+            <summary className="focus-ring cursor-pointer py-3 text-sm font-semibold text-[var(--accent)] hover:underline">
+              {t("ratings.radarAria")}
+            </summary>
+            {breakdown}
+          </details>
+        ) : breakdown}
       </div>
 
-      {summary.ratingCount === 0 ? <p className="mt-5 rounded-lg border border-dashed border-[var(--line)] p-5 text-center text-sm font-bold text-[var(--muted)]">{t("ratings.empty")}</p> : null}
+      {summary.ratingCount === 0 && <p className="mt-3 text-sm text-pretty text-[var(--muted)]">{t("ratings.empty")}</p>}
+      {sidebar && actions}
       {editorOpen ? <RatingEditor summary={summary} targetName={targetName} onClose={() => setEditorOpen(false)} onSaved={() => { setSummary(null); setEditorOpen(false); return loadSummary(); }} token={token} /> : null}
       {reviewsOpen ? <RatingReviews targetType={targetType} targetId={targetId} targetName={targetName} token={token} onClose={() => setReviewsOpen(false)} /> : null}
     </section>
@@ -234,9 +268,9 @@ function RatingReviewCard({ item, locale }: { item: RatingItem; locale: string }
   </article>;
 }
 
-function RatingRadar({ dimensions }: { dimensions: RatingSummary["dimensions"] }) {
+function RatingRadar({ dimensions, numbered }: { numbered: boolean; dimensions: RatingSummary["dimensions"] }) {
   const { t } = useI18n();
-  const width = 420;
+  const width = numbered ? 360 : 420;
   const height = 360;
   const centerX = width / 2;
   const centerY = height / 2;
@@ -256,14 +290,25 @@ function RatingRadar({ dimensions }: { dimensions: RatingSummary["dimensions"] }
     {dimensions.map((dimension, index) => {
       const [x, y] = point(index, 1, labelRadius);
       const anchor = x < centerX - 8 ? "end" : x > centerX + 8 ? "start" : "middle";
-      return <text key={dimension.code} fill="var(--foreground)" fontSize="12" fontWeight="700" textAnchor={anchor} x={x} y={y + 4}>{t(`ratings.dimensions.${dimension.code}`)}</text>;
+      return <text key={dimension.code} fill="var(--foreground)" fontSize={numbered ? 22 : 12} fontWeight="700" textAnchor={numbered ? "middle" : anchor} x={x} y={y + 4}>{numbered ? index + 1 : t(`ratings.dimensions.${dimension.code}`)}</text>;
     })}
   </svg>;
 }
 
-function DimensionBar({ code, value, count }: { code: string; value: number; count: number }) {
-  const { t } = useI18n();
-  return <div><div className="flex items-center justify-between gap-3 text-sm"><strong>{t(`ratings.dimensions.${code}`)}</strong><span className="font-bold text-[var(--muted)]">{count ? value.toFixed(2) : "—"} / 5</span></div><div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-[var(--panel-subtle)]"><ProgressBar label={t(`ratings.dimensions.${code}`)} value={value} max={5} /></div></div>;
+function DimensionBar({ code, value, count, number }: { code: string; value: number; count: number; number?: number }) {
+  const { t, locale } = useI18n();
+  const label = t(`ratings.dimensions.${code}`);
+  return <div>
+    <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm">
+      <strong>{number && `${number}. `}{label}</strong>
+      <span className="font-semibold whitespace-nowrap text-[var(--muted)]">
+        {count ? value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"} / 5
+      </span>
+    </div>
+    <div className="mt-1 h-2 overflow-hidden rounded-full bg-[var(--panel-subtle)]">
+      <ProgressBar label={label} value={value} max={5} />
+    </div>
+  </div>;
 }
 
 function StarInput({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
@@ -285,7 +330,10 @@ function ReadonlyStars({ value }: { value: number }) {
   return <span aria-hidden="true" className="tracking-wider text-[var(--warning)]">{[1, 2, 3, 4, 5].map((score) => <span className={score <= rounded ? "" : "text-[var(--muted)]"} key={score}>{score <= rounded ? "★" : "☆"}</span>)}</span>;
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function Metric({ label, value, sidebar }: { label: string; value: string; sidebar: boolean }) {
+  if (sidebar) return <div className="flex flex-wrap justify-between gap-x-3">
+    <dt className="text-[var(--muted)]">{label}</dt><dd className="font-semibold">{value}</dd>
+  </div>;
   return <div className="rounded-md border border-[var(--line)] bg-[var(--panel)] p-2"><dt className="text-[var(--muted)]">{label}</dt><dd className="mt-1 font-black">{value}</dd></div>;
 }
 

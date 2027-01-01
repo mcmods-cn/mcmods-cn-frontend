@@ -324,6 +324,7 @@ function baselineAPI(path: string, role: FixtureRole, projectId?: string): unkno
     case "/api/v1/site/config": return { revision: 1, siteName: "MCMods browser test", logoUrl: "" };
     case "/api/v1/site/presence": return { online: true };
     case "/api/v1/me/unread-summary": return { total: 0, notifications: 0, messages: 0 };
+    case "/api/v1/my/manageable-file-projects": return { items: [], hasMore: false, nextCursor: "" };
     case "/api/v1/users/me/economy": return { level: 2, balances: [] };
     case "/api/v1/admin/config": return { general: { siteName: "Test", logoUrl: "" }, features: {} };
     case "/api/v1/admin/permissions": return { roles: [], permissions: [] };

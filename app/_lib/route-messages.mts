@@ -3,7 +3,7 @@ import { pluginLoaders } from "./simple-project-facets.mts";
 
 // Every route includes the header and its signed-in menu. Keep the projection
 // server-side so the browser never imports the source dictionary to filter it.
-const shell = "nav site footer user.title user.settings user.fileManager user.accountSections user.economyAndProgression favorites.title skins.playerProfiles";
+const shell = "nav site footer releases.menu user.title user.settings user.fileManager user.accountSections user.economyAndProgression favorites.title skins.playerProfiles";
 // Login also serves registration and OAuth. Include the common actions used by
 // these forms, the shell and locale recovery without the catalog/editor copy.
 const loginCommon = "admin appName cancel close confirm home language languageFailed loading login logout messages next notice pageMissing register retry search storageBlocked storageFull toggleTheme"
@@ -27,13 +27,14 @@ export const messageBundles = {
   logs: "logShare apiErrors uploadBatch interaction.continueSearch interaction.matches interaction.deleted interaction.copied",
   tools: "tools apiErrors social.undo interaction.proxy interaction.longDiagram interaction.diagramError",
   playground: [shared, recipeLabels, resourcePicker, pickers, "tools markdown preview stickers uploadBatch contentTranslation reviewLock blueprints globalCatalog mods.card.details mods.detail catalogEditor.resourceCreate"].join(" "),
+  releases: [shared, pickers, resourcePicker, "releases mods.detail mods.submission.relationshipPicker largeProjects.types markdown preview tools stickers uploadBatch"].join(" "),
   messages: shared + " messages user mods projectSubmission minecraftVersionPicker.title",
   accounts: [shared, pickers, "oauth oauthBind user commentWatches favorites login skins drafts projectFollows reports mods resourceEditor catalogEditor admin.saving admin.community"].join(" "),
   browse: [shared, catalog, pickers, recipeLabels, resourcePicker, "favorites"].join(" "),
   affairs: [shared, reading, recipeLabels, "legal siteAffairs communityPosts mods.card.details mods.comments mods.detail mods.pagination globalCatalog blueprints"].join(" "),
   recipes: [shared, "markdown preview commentFeedback reports stickers user.showcaseTypes tools.playground.detailsTitle tools.playground.copyCode tools.playground.codeCopied tools.playground.tableOfContents tools.playground.stickerUnavailable contentTranslation uploadBatch reviewLock", recipeLabels, pickers, "globalCatalog catalogSort mods.card.details mods.comments mods.pagination mods.detail communityPosts blueprints modContent"].join(" "),
   article: [shared, reading, recipeLabels, resourcePicker, pickers, "communityPosts creators globalCatalog catalogSort largeProjects.types servers.title mods.card.details mods.applications mods.submission.relationshipPicker mods.submission.actions mods.comments mods.pagination mods.detail blueprints modContent changelog"].join(" "),
-  detail: [shared, catalog, reading, pickers, recipeLabels, resourcePicker, "modContent drafts user.downloadFailed resourceEditor projectAutomation changelog importReceipt modImportHistory admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody"].join(" "),
+  detail: [shared, catalog, reading, pickers, "releases.jar releases.findBuild releases.copyBuild", recipeLabels, resourcePicker, "modContent drafts user.downloadFailed resourceEditor projectAutomation changelog importReceipt modImportHistory admin.saving admin.permissionDeniedTitle admin.permissionDeniedBody"].join(" "),
   editor: [shared, catalog, pickers, editing, "markdown stickers tools preview reviewLock uploadBatch contentTranslation contentHistory user"].join(" "),
   admin: [shared, pickers, "admin adminUI drafts.revisionConflict user.downloadFailed oauth.providers siteAffairs permissions commentModeration creators servers mods catalogSort user.pending login.password",
     "communityPosts.resourceKinds user.showcaseTypes.tag login.showPassword login.hidePassword",
@@ -50,6 +51,7 @@ export function bundleForPath(path: string, editingCatalog = false): MessageBund
   if (!root) return "home";
   if (path === "/privacy" || path === "/terms") return "legal";
   if (root === "login") return !child || path === "/login/provider" ? "login" : "short";
+  if (path === "/manage/files") return "releases";
   if (root === "admin") return "admin";
   if (root === "user") return "accounts";
   if (root === "messages") return "messages";

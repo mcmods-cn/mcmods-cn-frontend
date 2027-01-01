@@ -18,6 +18,7 @@ type MinecraftVersionPickerProps = {
   disabled?: boolean;
   className?: string;
   emptyLabelKey?: string;
+  errorId?: string;
 };
 
 const emptyConfig: MinecraftVersionConfig = { versions: [], loaders: [] };
@@ -51,6 +52,7 @@ export function MinecraftVersionPicker({
   disabled = false,
   className = "",
   emptyLabelKey = "minecraftVersionPicker.select",
+  errorId,
 }: MinecraftVersionPickerProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -137,7 +139,7 @@ export function MinecraftVersionPicker({
 
   return (
     <>
-      <button aria-expanded={open} aria-haspopup="dialog" className={`field focus-ring flex min-h-11 min-w-0 max-w-full items-center justify-between gap-3 overflow-hidden text-left ${className}`} disabled={disabled} title={fullSummary} type="button" onClick={openPicker}>
+      <button aria-describedby={errorId} aria-expanded={open} aria-haspopup="dialog" className={`field focus-ring flex min-h-11 min-w-0 max-w-full items-center justify-between gap-3 overflow-hidden text-left ${className}`} disabled={disabled} title={fullSummary} type="button" onClick={openPicker}>
         <span className={`min-w-0 flex-1 ${values.length ? "truncate" : "wrap-anywhere"}`}>{summary}</span>
         <span aria-hidden="true" className="shrink-0 text-[var(--muted)]">...</span>
       </button>
