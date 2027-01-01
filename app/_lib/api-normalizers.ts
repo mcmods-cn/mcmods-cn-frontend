@@ -32,6 +32,8 @@ export function normalizeCatalogResourceVersions(value: unknown): CatalogResourc
       hasDetail: source.hasDetail === true,
       revisionId: apiText(source.revisionId),
       registry: apiText(source.registry),
+      objectId: apiText(source.objectId) || undefined,
+      iconSmallFileId: apiText(source.iconSmallFileId) || undefined,
       iconPath: apiText(source.iconPath),
       previewPath: apiText(source.previewPath) || undefined,
       iconFileId: apiText(source.iconFileId) || undefined,

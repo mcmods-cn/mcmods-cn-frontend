@@ -43,19 +43,22 @@ function recordViewOnce(publicId: string, pageKey: string, viewer: string, token
   return request;
 }
 
-export function ContentMetricsPanel({ publicId, pageKey = "detail" }: { publicId: string; pageKey?: string }) {
+type MetricsProps = { publicId: string; pageKey?: string; sidebar?: boolean };
+
+export function ContentMetricsPanel({ publicId, pageKey = "detail", sidebar = false }: MetricsProps) {
   const { locale } = useI18n();
   const { token, user } = useAuthSnapshot();
   return (
     <ContentMetricsPanelContent
       key={`${user?.id || "guest"}:${publicId}:${pageKey}:${token}:${locale}`}
+      sidebar={sidebar}
       publicId={publicId}
       pageKey={pageKey}
     />
   );
 }
 
-function ContentMetricsPanelContent({ publicId, pageKey }: { publicId: string; pageKey: string }) {
+function ContentMetricsPanelContent({ publicId, pageKey, sidebar }: Required<MetricsProps>) {
   const { locale, t } = useI18n();
   const { ready, token, user } = useAuthSnapshot();
   const viewer = user?.id || "guest";
@@ -81,7 +84,7 @@ function ContentMetricsPanelContent({ publicId, pageKey }: { publicId: string; p
   const formatMetricNumber = (value: number) => formatNumber(value, locale);
   if (!metrics)
     return failed ? (
-      <div role="alert">
+      <div role="alert" className={sidebar ? "surface flex flex-wrap items-center gap-2 p-4 text-sm text-[var(--danger)]" : ""}>
         {labels.title} · {t("common.loadFailed")}{" "}
         <button
           className="button-secondary focus-ring"
@@ -95,7 +98,7 @@ function ContentMetricsPanelContent({ publicId, pageKey }: { publicId: string; p
         </button>
       </div>
     ) : (
-      <p role="status">{t("common.loading")}</p>
+      <p role="status" className={sidebar ? "surface p-4 text-sm text-[var(--muted)]" : ""}>{t("common.loading")}…</p>
     );
   const references = [
     [labels.tutorials, metrics.tutorials],
@@ -105,20 +108,24 @@ function ContentMetricsPanelContent({ publicId, pageKey }: { publicId: string; p
   ] as const;
 
   return (
-    <section className="mt-8 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 sm:p-6">
+    <section data-content-metrics="" className={`min-w-0 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 tabular-nums ${sidebar ? "" : "mt-8 sm:p-6"}`}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-black">{labels.title}</h2>
+          <h2 className={sidebar ? "text-[1.0625rem] leading-6 font-bold text-balance" : "text-xl font-bold"}>{labels.title}</h2>
           <p className="mt-1 text-xs text-[var(--muted)]">
             {labels.updated} {formatDate(metrics.statisticsAsOf, locale)}
           </p>
         </div>
-        {typeof metrics.heatScore === "number" ? (
+        {!sidebar && typeof metrics.heatScore === "number" ? (
           <MetricValue label={labels.heat} value={formatMetricNumber(metrics.heatScore)} accent />
         ) : null}
       </div>
-      <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <dl className={sidebar ? "mt-4 grid gap-2" : "mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"}>
+        {sidebar && typeof metrics.heatScore === "number" && (
+          <MetricValue sidebar label={labels.heat} value={formatMetricNumber(metrics.heatScore)} accent />
+        )}
         <MetricValue
+          sidebar={sidebar}
           label={labels.totalViews}
           value={formatMetricNumber(metrics.totalViews)}
           hint={
@@ -127,15 +134,17 @@ function ContentMetricsPanelContent({ publicId, pageKey }: { publicId: string; p
               : undefined
           }
         />
-        <MetricValue label={labels.edits} value={formatMetricNumber(metrics.editCount)} />
-        <MetricValue label={labels.created} value={formatDate(metrics.createdAt, locale)} />
+        <MetricValue sidebar={sidebar} label={labels.edits} value={formatMetricNumber(metrics.editCount)} />
+        <MetricValue sidebar={sidebar} label={labels.created} value={formatDate(metrics.createdAt, locale)} />
         <MetricValue
+          sidebar={sidebar}
           label={labels.lastEdited}
           value={metrics.lastEditedAt ? formatDate(metrics.lastEditedAt, locale) : labels.notEdited}
         />
       </dl>
       <div className="mt-5">
         <ActorList
+          sidebar={sidebar}
           actors={metrics.recentEditors}
           empty={labels.noEditors}
           locale={locale}
@@ -144,18 +153,18 @@ function ContentMetricsPanelContent({ publicId, pageKey }: { publicId: string; p
       </div>
       {metrics.editors.length ? (
         <div className="mt-5">
-          <h3 className="text-sm font-black">{labels.projectEditors}</h3>
-          <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+          <h3 className="text-sm font-bold text-balance">{labels.projectEditors}</h3>
+          <div className={sidebar ? "focus-scroll mt-2 grid max-h-60 min-w-0 grid-cols-1 gap-1 overflow-y-auto p-1" : "focus-scroll mt-2 flex gap-2 overflow-x-auto p-1"}>
             {metrics.editors.map((editor) => (
               <Link
-                className="focus-ring flex min-w-44 shrink-0 items-center gap-2 rounded-lg border border-[var(--line)] p-2 hover:border-[var(--accent)]"
+                className={actorLinkClass(sidebar)}
                 href={editor.url}
                 key={editor.id}
               >
                 <Avatar avatar={editor.avatarUrl} name={editor.name} />
                 <span className="min-w-0">
                   <strong className="block truncate text-sm">{editor.name}</strong>
-                  <span className="block truncate text-xs text-[var(--muted)]">
+                  <span className="block text-xs text-[var(--muted)]">
                     {editor.role === "developer" ? labels.verifiedDeveloper : labels.editor}
                   </span>
                 </span>
@@ -166,11 +175,11 @@ function ContentMetricsPanelContent({ publicId, pageKey }: { publicId: string; p
       ) : null}
       {metrics.developers.length ? (
         <div className="mt-5">
-          <h3 className="text-sm font-black">{labels.developers}</h3>
-          <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+          <h3 className="text-sm font-bold text-balance">{labels.developers}</h3>
+          <div className={sidebar ? "focus-scroll mt-2 grid max-h-60 min-w-0 grid-cols-1 gap-1 overflow-y-auto p-1" : "focus-scroll mt-2 flex gap-2 overflow-x-auto p-1"}>
             {metrics.developers.map((developer) => (
               <Link
-                className="focus-ring flex min-w-44 shrink-0 items-center gap-2 rounded-lg border border-[var(--line)] p-2 hover:border-[var(--accent)]"
+                className={actorLinkClass(sidebar)}
                 href={developer.url}
                 key={`${developer.kind}-${developer.id}`}
               >
@@ -178,7 +187,7 @@ function ContentMetricsPanelContent({ publicId, pageKey }: { publicId: string; p
                 <span className="min-w-0">
                   <strong className="block truncate text-sm">{developer.name}</strong>
                   {developer.role ? (
-                    <span className="block truncate text-xs text-[var(--muted)]">{developer.role}</span>
+                    <span className="block text-xs text-[var(--muted)]">{developer.role}</span>
                   ) : null}
                 </span>
               </Link>
@@ -187,7 +196,7 @@ function ContentMetricsPanelContent({ publicId, pageKey }: { publicId: string; p
         </div>
       ) : null}
       {references.some(([, items]) => items.length) ? (
-        <div className="mt-5 grid gap-4 border-t border-[var(--line)] pt-5 md:grid-cols-2 xl:grid-cols-4">
+        <div className={`mt-4 grid gap-4 border-t border-[var(--line)] pt-4 ${sidebar ? "grid-cols-1" : "md:grid-cols-2 xl:grid-cols-4"}`}>
           {references.map(([title, items]) =>
             items.length ? <ReferenceList items={items} key={title} title={title} /> : null,
           )}
@@ -201,13 +210,22 @@ function MetricValue({
   label,
   value,
   hint,
+  sidebar,
   accent = false,
 }: {
   label: string;
   value: string;
   hint?: string;
+  sidebar?: boolean;
   accent?: boolean;
 }) {
+  if (sidebar) return (
+    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+      <dt className="text-pretty text-[var(--muted)]">{label}</dt>
+      <dd className={`font-semibold ${accent ? "text-[var(--accent)]" : ""}`}>{value}</dd>
+      {hint && <dd className="basis-full text-xs text-[var(--muted)]">{hint}</dd>}
+    </div>
+  );
   return (
     <div className="rounded-lg bg-[var(--panel-subtle)] p-3">
       <dt className="text-xs font-bold text-[var(--muted)]">{label}</dt>
@@ -218,31 +236,33 @@ function MetricValue({
 }
 
 function ActorList({
+  sidebar,
   title,
   actors,
   empty,
   locale,
 }: {
   title: string;
+  sidebar: boolean;
   actors: ContentMetricActor[];
   empty: string;
   locale: string;
 }) {
   return (
     <div>
-      <h3 className="text-sm font-black">{title}</h3>
+      <h3 className="text-sm font-bold text-balance">{title}</h3>
       {actors.length ? (
-        <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+        <div className={sidebar ? "focus-scroll mt-2 grid max-h-60 min-w-0 grid-cols-1 gap-1 overflow-y-auto p-1" : "focus-scroll mt-2 flex gap-2 overflow-x-auto p-1"}>
           {actors.map((actor) => (
             <Link
-              className="focus-ring flex min-w-40 shrink-0 items-center gap-2 rounded-lg border border-[var(--line)] p-2 hover:border-[var(--accent)]"
+              className={actorLinkClass(sidebar)}
               href={actor.url}
               key={actor.id}
             >
               <Avatar avatar={actor.avatarUrl} name={actor.name} />
               <span className="min-w-0">
                 <strong className="block truncate text-sm">{actor.name}</strong>
-                <span className="block truncate text-[11px] text-[var(--muted)]">
+                <span className="block text-xs text-[var(--muted)]">
                   {formatDate(actor.occurredAt, locale)}
                   {actor.count && actor.count > 1 ? ` · ${actor.count}` : ""}
                 </span>
@@ -257,6 +277,12 @@ function ActorList({
       )}
     </div>
   );
+}
+
+function actorLinkClass(sidebar: boolean) {
+  return `focus-ring flex items-center gap-2 rounded-lg hover:bg-[var(--panel-subtle)] ${sidebar
+    ? "min-h-11 min-w-0"
+    : "min-w-44 shrink-0 border border-[var(--line)] p-2 hover:border-[var(--accent)]"}`;
 }
 
 function Avatar({ avatar, name }: { avatar?: string; name: string }) {
@@ -279,16 +305,16 @@ function Avatar({ avatar, name }: { avatar?: string; name: string }) {
 function ReferenceList({ title, items }: { title: string; items: ContentMetricReference[] }) {
   return (
     <div>
-      <h3 className="text-sm font-black">{title}</h3>
-      <div className="mt-2 grid gap-1">
+      <h3 className="text-sm font-bold text-balance">{title}</h3>
+      <div className="mt-2 grid grid-cols-1 gap-1">
         {items.slice(0, 5).map((item) => (
           <Link
-            className="focus-ring truncate rounded px-2 py-1 text-sm text-[var(--accent)] hover:bg-[var(--panel-subtle)] hover:underline"
+            className="focus-ring target-link min-w-0 rounded px-2 py-1 text-sm text-[var(--accent)] hover:bg-[var(--panel-subtle)] hover:underline"
             href={item.url}
             key={item.id}
             title={item.title}
           >
-            {item.title}
+            <span className="min-w-0 truncate">{item.title}</span>
           </Link>
         ))}
       </div>

@@ -4,8 +4,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { apiRequest } from "../_lib/api";
+import type { FileProject, ManagedPage } from "../_lib/project-download-api";
 import { readCollection } from "../_lib/collection-api";
-import { canAccessAdmin, canAccessReviewQueue, captureAuthenticatedSession, clearAuth, type AuthUser } from "../_lib/auth";
+import { canAccessAdmin, canAccessReviewQueue, captureAuthenticatedSession, clearAuth, hasPermission, type AuthUser } from "../_lib/auth";
 import type { EconomyOverview } from "../_lib/community-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { Badge } from "./ui/controls";
@@ -96,6 +98,9 @@ function AccountControl({ user, token, unread, wide }: Props & { wide: boolean }
         <Link key={href} prefetch={false} href={href} onClick={dismiss}>
           <Icon name={icon} />{t(key)}<Counter count={count} />
         </Link>)}
+      {shown && hasUploadGrant(user) && <FileManagerLink
+        key={JSON.stringify([user.id, user.permissionVersion, user.rbacVersion, user.projectAclVersion, token])}
+        token={token} user={user} dismiss={dismiss} />}
     </nav>
     <button type="button" className="account-logout" onClick={async () => {
       dismiss();
@@ -118,4 +123,32 @@ function AccountControl({ user, token, unread, wide }: Props & { wide: boolean }
       </Popover> : sheet && <Dialog sheet id={id} aria-label={user.username} onDismiss={dismiss}>{card}</Dialog>}
     </div>
   </>;
+}
+
+// The index returns 403 for an ordinary account. Avoid probing it on every menu open.
+function hasUploadGrant(user: AuthUser) {
+  const prefix = "project.download.upload.";
+  return hasPermission(user, prefix + "*") || user.permissionRules.some(rule =>
+    rule.allow && rule.code.startsWith(prefix) && hasPermission(user, rule.code));
+}
+
+// The current project index must also confirm a grant before the link appears.
+function FileManagerLink({ token, user, dismiss }: Props & { dismiss: () => void }) {
+  const { t } = useI18n();
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    const session = captureAuthenticatedSession(token, user.id);
+    if (!session.isCurrent()) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, session.signal]);
+    apiRequest<ManagedPage<FileProject>>("/api/v1/my/manageable-file-projects?limit=1", { signal }, token)
+      .then(page => {
+        if (!signal.aborted && session.isCurrent() && page.items.length) setAvailable(true);
+      })
+      .catch(() => { /* No management link without a confirmed grant. */ });
+    return () => controller.abort();
+  }, [token, user.id]);
+  return available ? <Link prefetch={false} href="/manage/files" onClick={dismiss}>
+    <Icon name="file" />{t("releases.menu")}
+  </Link> : null;
 }

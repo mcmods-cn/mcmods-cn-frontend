@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import sharp from "sharp";
 import { after, before, test } from "node:test";
 import { ProductionBrowserFixture, type APIHandler } from "./fixture.mts";
 
 const fixture = new ProductionBrowserFixture();
-before(async () => fixture.start());
+before(async () => fixture.start(undefined, ["--enable-unsafe-swiftshader"]));
 after(async () => fixture.close());
 
 const pagePath = "/mods/fixture-mod/resources/resource01?version=version01";
@@ -99,6 +100,27 @@ test("versioned resource detail drops the previous account's title, actions and 
   }
 });
 
+test("an imported block-item alias keeps its recipe without a placement lookup", async () => {
+  let lookups = 0;
+  const browser = await fixture.page(request => {
+    if (request.path === detailPath) {
+      const data = resourceDetail(false);
+      return { data: { ...data, details: [{ ...data.details[0], sectionPublicId: "" }] } };
+    }
+    if (request.path === entryPath) return entryDetail(false);
+    if (request.path === detailPath + "/similar") lookups++;
+    return publicEndpoints(request);
+  }, { role: "guest" });
+  try {
+    await browser.page.goto(fixture.origin + pagePath);
+    await browser.page.getByText("Synthetic published recipe", { exact: true }).first().waitFor();
+    assert.equal(lookups, 0);
+    assert.equal(await browser.page.locator('main header a[href*="/data/sections/"]').count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("the current published resource and recipe are still available to guests", async () => {
   const browser = await fixture.page(request => {
     if (request.path === "/api/v1/auth/me") return { status: 401, error: "Guest" };
@@ -162,3 +184,153 @@ test("F06 expanded recipes retry smaller windows, resolve layout references and 
     assert.equal(queries.length, 5);
   } finally { await close(); }
 });
+
+const mesh = "a".repeat(64);
+
+for (const kind of ["block", "entity_type", "item", "fluid", "mob_effect", "air"]) {
+  test("Imported resource · " + kind + " · public assets, exact version, JEI and actions", { timeout: 25000 }, async () => {
+    const png = {
+      contentType: "image/png",
+      bytes: await sharp({ create: { width: 16, height: 16, channels: 4, background: "#36a77d" } }).png().toBuffer(),
+    };
+    const objectId = kind === "air" ? "minecraft:air" : "fixture:" + kind;
+    const registry = kind === "air" ? "blocks" : kind + "s";
+    const model = kind === "block" || kind === "entity_type";
+    const legacy = kind === "item";
+    const blockstatePath = "assets/fixture/blockstates/block.json";
+    const modelPath = "assets/fixture/models/block/model.json";
+    const texturePath = "assets/fixture/textures/block/wood.png";
+    const background = "layouts/test & board.png";
+    const linked = "/mods/other-mod/resources/resource02?version=version02";
+    const requests: string[] = [];
+    const hits: string[] = [];
+    const slots = [
+      { role: "input", rect: { x: 8, y: 8, width: 16, height: 16 }, alternatives: [{
+        id: "other:wood", names: { zh_cn: "木材" }, publicId: "resource02", sourceVersionPublicId: "version02",
+        sourceRevisionId: "rev2", sourceModSiteId: "other-mod", iconPath: "other.png", amount: 2,
+      }] },
+      { role: "input", rect: { x: 35, y: 8, width: 16, height: 16 }, alternatives: [{
+        rawResourceId: "minecraft:flowing_water", unresolved: true, amount: 500, unit: "mB",
+      }] },
+    ];
+    const recipe = { entityId: "recipe001", type: "craft", layout: {
+      background, layout_kind: "shaped", canvas: { width: 80, height: 40 }, slots,
+    } };
+    const { page, close } = await fixture.page(request => {
+      const { path, url } = request;
+      if (path === detailPath) {
+        const data = resourceDetail(true);
+        return { data: { ...data, kindCode: "minecraft." + (kind === "air" ? "block" : kind),
+          canonicalId: kind === "air" ? objectId : "fixture:alias",
+          versions: [{ ...data.versions[0], ...(legacy ? { registry: "", revisionId: "" } : { registry, objectId }) }],
+          details: [{ ...data.details[0], sectionPublicId: "section01", publishedRevisionId: "manual001" }],
+        } };
+      }
+      if (path.endsWith("/content-sections")) {
+        assert.equal(url.searchParams.get("locale"), "zh-CN");
+        return { data: { items: [{ publicId: "section01", code: "item_block", displayName: "Item Block", localizations: [] }] } };
+      }
+      if (path === "/api/v1/catalog/resources/resource01/versions" && legacy) {
+        hits.push("legacy");
+        return { data: { versions: [
+          { publicId: "version02", hasDetail: true, revisionId: "wrong" },
+          { publicId: "version01", hasDetail: true, modSiteId: "foreign", revisionId: "foreign" },
+          { publicId: "version01", hasDetail: true, modSiteId: "fixture-mod", registry, objectId, revisionId: "revision01" },
+        ] } };
+      }
+      if (path === entryPath) {
+        hits.push("entry");
+        assert.equal(url.searchParams.get("includeLayouts"), "1");
+        assert.equal(url.searchParams.get("objectId"), objectId);
+        assert.equal(url.searchParams.get("registry"), registry);
+        const variant = { variantId: "default", uvComplete: true, uvSpace: "normalized", uvOrigin: "top_left",
+          quadCount: 1, textures: [{ path: texturePath }], meshUrl: "/api/v1/export-revisions/revision01/meshes/" + mesh };
+        return { data: { registry, objectId,
+          previewPath: kind !== "air" && kind !== "fluid" ? "preview.png" : "",
+          texturePaths: kind === "fluid" || model ? [texturePath] : [], modelAvailable: model,
+          blockEntityModel: kind === "entity_type" ? { modelAvailable: true, variants: [variant] } : undefined,
+          ...(kind === "block" && { blockstatePath, modelAssetPaths: [modelPath] }),
+          recipes: legacy ? [recipe] : [], uses: legacy ? [{ entityId: recipe.entityId, layoutRef: recipe.entityId }] : [],
+        } };
+      }
+      if (path.endsWith("/meshes/" + mesh)) {
+        requests.push("mesh");
+        return { contentType: "application/json", bytes: Buffer.from(JSON.stringify({ schema_version: "mcmods-uv-quad-mesh/v1", coordinate_space: "block_units",
+          uv_space: "normalized", uv_origin: "top_left", faces: [{ vertices: [[0,0],[1,0],[1,1],[0,1]]
+            .map(([x,y]) => ({ position: [x,y,0], uv: [x,y], normal: [0,0,1] })) }] })) };
+      }
+      if (path.endsWith("/assets/content")) {
+        const asset = url.searchParams.get("path")!;
+        requests.push(asset);
+        if (asset === "other.png") assert(path.includes("/rev2/"));
+        if ([texturePath, "preview.png", background, "other.png"].includes(asset)) return png;
+        const model = asset === blockstatePath ? { variants: { "": { model: "fixture:block/model" } } }
+          : asset === modelPath ? { elements: [{ from: [0,0,0], to: [16,16,16],
+            faces: Object.fromEntries(["up","down","north","south","west","east"].map(face => [face, { texture: "fixture:block/wood" }])) }] } : undefined;
+        if (model) return { bytes: Buffer.from(JSON.stringify(model)), contentType: "application/json" };
+      }
+      return publicEndpoints(request);
+    }, { role: "reader", locale: "zh-CN", colorScheme: legacy ? "dark" : "light", viewport: { width: 1440, height: 900 } });
+    try {
+      await page.goto(fixture.origin + pagePath);
+      await page.locator("main header").getByText(/物品与方块/).waitFor();
+      for (const label of ["历史版本", "编辑"]) {
+        const link = page.locator("main header").getByRole("link", { name: label, exact: true });
+        await link.locator("svg").waitFor();
+        assert.equal((await link.innerText()).trim(), "");
+      }
+      const preview = page.locator("main aside figure").first();
+      if (model) {
+        const canvas = preview.locator("canvas");
+        await canvas.waitFor({ timeout: 10000 });
+        await page.waitForFunction(() => document.querySelector("figure canvas") && !document.querySelector("figure .absolute.inset-0.grid"));
+        assert(requests.includes(texturePath));
+        assert(requests.includes(kind === "block" ? modelPath : "mesh"));
+        if (kind === "block") {
+          const { data, info } = await sharp(await canvas.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+          const { width, height, channels } = info;
+          const background = data.subarray(0, channels);
+          let painted = 0;
+          for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+            const offset = (y * width + x) * channels;
+            if (data.subarray(offset, offset + channels).equals(background)) continue;
+            painted++;
+            assert(Math.min(x, y, width - 1 - x, height - 1 - y) >= 4, "The initial model clips the canvas edge");
+          }
+          assert(painted > width * height / 5, "Model should occupy a useful part of the preview");
+        }
+        await canvas.press("ArrowLeft");
+        await preview.getByRole("button", { name: "2D" }).click();
+        await canvas.waitFor({ state: "detached" });
+      }
+      if (kind === "air") {
+        await preview.getByText(objectId).waitFor();
+        assert.equal(await preview.locator("img").count(), 0);
+        assert.deepEqual(requests, []);
+      } else {
+        await preview.locator("img").evaluate(el => (el as HTMLImageElement).decode());
+        assert(requests.includes(kind === "fluid" ? texturePath : "preview.png"));
+      }
+      if (legacy) {
+        for (const title of ["合成表 / 获取方式", "用途"]) await page.getByRole("heading", { name: title, exact: true }).waitFor();
+        const boards = page.locator("[data-recipe-canvas]");
+        assert.equal(await boards.count(), 2);
+        for (const board of await boards.all()) {
+          const slot = board.locator("a").first();
+          assert.equal(await slot.getAttribute("href"), linked);
+          await slot.hover();
+          await page.getByRole("tooltip").filter({ hasText: "other:wood" }).waitFor();
+          await page.keyboard.press("Escape");
+          await board.locator("img").evaluateAll(images => Promise.all(images.map(img => (img as HTMLImageElement).decode())));
+          assert.equal(await board.locator("a").count(), 1);
+          assert.match(await board.innerText(), /500 mB/);
+        }
+        assert(requests.includes(background) && requests.includes("other.png"));
+        await page.setViewportSize({ width: 390, height: 844 });
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      assert.deepEqual(hits, legacy ? ["legacy", "entry"] : ["entry"]);
+      assert(!await preview.getByText("?", { exact: true }).count());
+    } finally { await close(); }
+  });
+}

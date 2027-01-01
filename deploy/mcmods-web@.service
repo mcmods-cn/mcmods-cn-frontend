@@ -1,0 +1,23 @@
+[Unit]
+Description=MCMods Next.js web listener on loopback port %i
+After=network.target
+
+[Service]
+Type=exec
+User=mcmods-web
+WorkingDirectory=/srv/mcmods/web/%i
+Environment=NODE_ENV=production HOSTNAME=127.0.0.1 PORT=%i
+EnvironmentFile=/etc/mcmods/web.env
+RuntimeDirectory=mcmods-web-%i
+Environment=FRONTEND_DRAIN_FILE=/run/mcmods-web-%i/draining
+ExecStartPre=/usr/bin/cmp .next/BUILD_ID .next/standalone/.assets-ready
+ExecStart=/usr/bin/node scripts/start-standalone.mjs
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=45s
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

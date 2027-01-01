@@ -2,8 +2,7 @@
 
 import { apiRecord as record, apiText as stringValue, apiStringRecord } from "../_lib/api-normalizers.ts";
 import { useState } from "react";
-import Image from "next/image";
-import { NumericResourceIcons } from "./resource-icons";
+import { NumericResourceIcons, SectionResourceIcon } from "./resource-icons";
 import Link from "next/link";
 import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { localizedCatalogResourceName } from "../_lib/content-language";
@@ -25,7 +24,7 @@ import { useI18n } from "../_lib/i18n-provider";
 import { visibleEntryGroups } from "../_lib/mod-definition.mts";
 import type { ModContentEntryField, ModContentEntryType } from "../_lib/mod-content-api";
 import { recipeMaterialMeasure, recipeInputs } from "../_lib/recipe-slot-amount.mts";
-import { RecipeResourceVisual, recipeSlotAmountLabel, recipeSlotPresentation } from "./recipe-resource-slot";
+import { RecipeLayout, RecipeResourceVisual, recipeSlotAmountLabel, recipeSlotPresentation } from "./recipe-resource-slot";
 import {
   recipeIngredientMergeKey,
   UnifiedRecipeCard,
@@ -470,7 +469,11 @@ function LootEntryCard({
   const children = arrayRecords(entry.children);
   const quantity = lootEntryQuantity(entry);
   const content = <div className="flex min-w-0 items-center gap-3">
-    {iconURL ? <Image unoptimized alt="" className="h-12 w-12 shrink-0 object-contain [image-rendering:pixelated]" height={48} src={iconURL} width={48} /> : <span className="grid h-12 w-12 shrink-0 place-items-center rounded bg-[var(--panel-subtle)] text-sm font-black text-[var(--muted)]">{tagID ? "#" : referenceID ? "↗" : type.includes("empty") ? "∅" : "?"}</span>}
+    {iconURL || (!tagID && !referenceID && !type.includes("empty"))
+      ? <SectionResourceIcon compact={false} sources={iconURL ? [iconURL] : []} />
+      : <span className="grid size-12 shrink-0 place-items-center rounded bg-[var(--panel-subtle)] text-sm font-bold text-[var(--muted)]">
+        {tagID ? "#" : referenceID ? "↗" : "∅"}
+      </span>}
     <span className="min-w-0 flex-1"><strong className="block truncate">{title}</strong><code className="mt-1 block truncate text-[10px] text-[var(--muted)]">{tagID ? `#${tagID}` : sourceID || type}</code></span>
   </div>;
   return <article className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3">
@@ -500,7 +503,7 @@ function LootResourceChip({
   const revisionID = stringValue(source.sourceRevisionId);
   const iconURL = iconPath && revisionID ? modExportAssetURL(revisionID, iconPath) : "";
   const href = resourceSourceHref(source);
-  const content = <><span className="grid h-10 w-10 shrink-0 place-items-center rounded bg-[var(--panel-subtle)]">{iconURL ? <Image unoptimized alt="" className="h-9 w-9 object-contain [image-rendering:pixelated]" height={36} src={iconURL} width={36} /> : <span className="text-xs font-black text-[var(--muted)]">?</span>}</span><span className="min-w-0"><strong className="block truncate text-sm">{name}</strong><code className="block truncate text-[10px] text-[var(--muted)]">{id}</code></span></>;
+  const content = <><SectionResourceIcon compact sources={iconURL ? [iconURL] : []} /><span className="min-w-0"><strong className="block truncate text-sm">{name}</strong><code className="block truncate text-[10px] text-[var(--muted)]">{id}</code></span></>;
   return href
     ? <Link className="focus-ring flex min-w-0 items-center gap-2 rounded-lg border border-[var(--line)] p-2 hover:border-[var(--accent)]" href={href} rel="noopener noreferrer" target="_blank">{content}</Link>
     : <div className="flex min-w-0 items-center gap-2 rounded-lg border border-[var(--line)] p-2">{content}</div>;
@@ -521,7 +524,9 @@ export function ModRecipeGallery({
 }) {
   return <section className="mt-8 border-t border-[var(--line)] pt-5">
     <h2 className="text-xl font-black">{title}</h2>
-    <div className="mt-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-2">{recipes.map((recipe, index) => <RecipeLayoutCard key={`${String(recipe.id)}:${index}`} recipe={recipe} revisionId={revisionId} />)}</div>
+    <div className={`mt-4 grid grid-cols-1 items-start gap-4 ${recipes.length > 1 ? "xl:grid-cols-2" : ""}`}>
+      {recipes.map((recipe, index) => <RecipeLayoutCard key={`${String(recipe.entityId || recipe.id)}:${index}`} recipe={recipe} revisionId={revisionId} />)}
+    </div>
   </section>;
 }
 
@@ -562,12 +567,14 @@ function RecipeLayoutCard({ recipe, revisionId }: { recipe: Record<string, unkno
   const recipeType = stringValue(layout.underlying_recipe_type_id) || stringValue(recipe.type);
   const recipePublicID = stringValue(recipe.publicId) || stringValue(recipe.entityId);
   const sourceSiteID = stringValue(recipe.modSiteId);
+  const sourceRevision = stringValue(recipe.revisionId) || stringValue(recipe.sourceRevisionId) || revisionId;
+  const backgroundURL = !background ? "" : background.startsWith("/api/v1/recipe-templates/")
+    ? catalogDirectAssetURL(background) : modExportAssetURL(sourceRevision, background);
   const visual = background || slots.some(slot => slot.coordinates_available !== false)
-    ? <div className="relative mx-auto" style={{ width, height }}>
-      {background && <Image unoptimized fill alt="" className="object-contain [image-rendering:pixelated]" sizes={`${width}px`} src={background.startsWith("/api/v1/recipe-templates/") ? catalogDirectAssetURL(background) : modExportAssetURL(revisionId, background)} />}
-      {slots.map((value, index) => <ModRecipeSlot key={index} locale={locale} scale={displayScale} showVisual={!containsIngredients} slot={value} />)}
-    </div>
-    : <div className="grid min-h-32 place-items-center p-4 text-sm text-slate-700">{String(recipe.type || "Recipe")}</div>;
+    ? <RecipeLayout background={backgroundURL} width={width} height={height} baked={containsIngredients}>
+      {show => slots.map((value, index) => <ModRecipeSlot key={index} locale={locale} scale={displayScale} showVisual={show} slot={value} />)}
+    </RecipeLayout>
+    : <div className="grid min-h-32 place-items-center p-4 text-sm text-slate-700">{String(recipe.type || recipeID || t("mods.exportImport.entry.recipes"))}</div>;
   const editHref = hasPermission(user, "content.write") && recipePublicID
     ? `/recipe-types?editor=recipe-edit&recipePublicId=${encodeURIComponent(recipePublicID)}`
     : "";
@@ -612,15 +619,14 @@ function ModRecipeSlot({
   // Imported recipe layouts still use tagEntityId; its value is the canonical
   // public ID. Normalize it at this external-format boundary.
   const tagPublicId = stringValue(slot.tagPublicId) || stringValue(slot.tagEntityId);
-  const sourceRevisionId = stringValue(item.sourceRevisionId);
-  const sourceSiteId = stringValue(item.sourceModSiteId);
-  const sourcePublicId = stringValue(item.publicId);
+  const sourceRevisionId = stringValue(item.sourceRevisionId) || stringValue(item.revisionId);
   const iconPath = stringValue(item.iconPath);
   const resourceId = tagId ? `#${tagId}` : itemId;
   const displayName = localizedRecordValue(item.names, minecraftLocale(locale)) || resourceId;
   const tooltipResourceId = tagId && itemId ? `${itemId} · ${resourceId}` : resourceId;
   const presentation = recipeSlotPresentation(slot, item, scale);
-  const src = iconPath && sourceRevisionId ? modExportAssetURL(sourceRevisionId, iconPath) : "";
+  const src = item.unresolved === true ? "" : iconPath && sourceRevisionId
+    ? modExportAssetURL(sourceRevisionId, iconPath) : catalogDirectAssetURL(stringValue(item.iconUrl));
   const content = <>
     <RecipeResourceVisual
       chance={{ candidate: item, slot, locale }}
@@ -637,7 +643,7 @@ function ModRecipeSlot({
   const label = `${displayName || resourceId} (${tooltipResourceId})`;
   const slotClass = "group focus-ring absolute z-10 hover:z-40 focus-visible:z-40";
   if (tagId && tagPublicId) {
-    return <Link
+    return <Link prefetch={false}
       ref={ref} aria-label={label}
       className={slotClass}
       href={`/mods-tag?publicId=${encodeURIComponent(tagPublicId)}`}
@@ -645,14 +651,9 @@ function ModRecipeSlot({
     >{content}</Link>;
   }
   if (itemId) {
-    const href = resourcePath(item.detailUrl)
-      || canonicalImportedResourceHref(
-        sourceSiteId,
-        stringValue(item.sourceVersionPublicId),
-        sourcePublicId,
-      );
+    const href = modRecipeMaterialHref(slot, item);
     if (href) {
-      return <Link ref={ref} aria-label={label} className={slotClass} href={href} style={presentation.style} target="_blank" rel="noopener noreferrer">{content}</Link>;
+      return <Link prefetch={false} ref={ref} aria-label={label} className={slotClass} href={href} style={presentation.style} target="_blank" rel="noopener noreferrer">{content}</Link>;
     }
   }
   return <span ref={ref} aria-label={label} className="group absolute z-10 hover:z-40 focus-visible:z-40" style={presentation.style} tabIndex={resourceId ? 0 : undefined}>{content}</span>;
@@ -666,7 +667,7 @@ function modRecipeMaterialHref(slot: Record<string, unknown>, item: Record<strin
   }
   const itemId = stringValue(item.id) || stringValue(item.rawResourceId) || stringValue(item.item) || stringValue(item.resource_location);
   const sourceSiteId = stringValue(item.sourceModSiteId);
-  if (!itemId) return undefined;
+  if (!itemId || item.unresolved === true) return undefined;
   return resourcePath(item.detailUrl)
     || canonicalImportedResourceHref(
       sourceSiteId,

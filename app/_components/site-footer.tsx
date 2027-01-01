@@ -52,7 +52,7 @@ export function SiteFooter() {
         <div className="flex flex-wrap items-center gap-x-5 text-[0.8125rem] font-medium">
           {(["terms", "privacy"] as const).map(kind => (
             <Link key={kind} className="target-link min-h-11 rounded-sm hover:text-[var(--accent)] md:min-h-9"
-              href={`/${kind}`} prefetch={false}>{t(`footer.${kind}`)}</Link>
+              href={`/site-affairs/${kind}`} prefetch={false}>{t(`footer.${kind}`)}</Link>
           ))}
         </div>
         {(brand.icpNumber || brand.publicSecurityNumber) && <div className="flex min-w-0 flex-wrap gap-x-5 gap-y-1">

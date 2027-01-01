@@ -3,14 +3,13 @@
 import { apiRecord as record, apiStringRecord as recordStrings } from "../_lib/api-normalizers.ts";
 import { useState } from "react";
 import { normalizeInternalPath } from "../_lib/navigation";
-import Image from "next/image";
 import Link from "next/link";
 import { useAuthSnapshot } from "../_lib/auth";
 import { catalogAssetURL, catalogDirectAssetURL, type GlobalRecipe, localizedCatalogName } from "../_lib/global-catalog-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { RecipeEditLink } from "./recipe-edit-link";
 import { recipeMaterialMeasure, recipeInputs } from "../_lib/recipe-slot-amount.mts";
-import { RecipeResourceVisual, recipeSlotAmountLabel, recipeSlotPresentation } from "./recipe-resource-slot";
+import { RecipeLayout, RecipeResourceVisual, recipeSlotAmountLabel, recipeSlotPresentation } from "./recipe-resource-slot";
 import { useRotatingValue } from "./rotating-resource";
 import { recipeIngredientMergeKey, UnifiedRecipeCard } from "./unified-recipe-card";
 
@@ -41,7 +40,12 @@ export function GlobalRecipeCard({ recipe, editHref }: { recipe: GlobalRecipe; e
   const layoutKind = typeof layout.layout_kind === "string" ? layout.layout_kind : "unknown";
   const recipeType = typeof layout.underlying_recipe_type_id === "string" ? layout.underlying_recipe_type_id : "";
   const templateID = typeof layout.template_id === "string" ? layout.template_id : "";
-  const visual = <div className="relative mx-auto" style={{ width, height }}>{background ? <Image unoptimized fill alt="" className="object-contain [image-rendering:pixelated]" sizes={`${width}px`} src={background.startsWith("/api/v1/recipe-templates/") ? catalogDirectAssetURL(background) : catalogAssetURL(recipe.revisionId, background)} /> : null}{slots.map((slot, index) => slot.coordinates_available === false ? null : <RecipeSlot key={index} choice={choices[index]} locale={locale} scale={displayScale} showVisual={!contains} slot={slot} />)}</div>;
+  const backgroundURL = !background ? "" : background.startsWith("/api/v1/recipe-templates/")
+    ? catalogDirectAssetURL(background) : catalogAssetURL(recipe.revisionId, background);
+  const visual = <RecipeLayout background={backgroundURL} width={width} height={height} baked={contains}>
+    {show => slots.map((slot, index) => slot.coordinates_available === false ? null :
+      <RecipeSlot key={index} choice={choices[index]} locale={locale} scale={displayScale} showVisual={show} slot={slot} />)}
+  </RecipeLayout>;
   return <div className="min-w-0"><UnifiedRecipeCard canvas={{ width, height }} badge={t(`globalCatalog.recipeLayoutKinds.${layoutKind}`)} editAction={user && editHref ? <RecipeEditLink className="button-secondary focus-ring px-3 py-1.5 text-sm" href={editHref}>{t("common.edit")}</RecipeEditLink> : undefined} materials={materials} note={recipe.note} recipeId={recipe.recipeId} recipeType={recipeType} recipeTypeHref={recipe.recipeTypePublicId ? `/recipe-types?publicId=${encodeURIComponent(recipe.recipeTypePublicId)}` : undefined} source={sourceMod ? `${sourceMod}${sourceVersion ? `@${sourceVersion}` : ""}` : ""} sourceHref={recipe.modSiteId ? `/mods/${encodeURIComponent(recipe.modSiteId)}` : undefined} technicalInfo={{ recipeIdSource: recipe.recipeIdSource, templateId: templateID, fingerprint: recipe.semanticFingerprint }} visual={visual} />
     {slots.map((slot, index) => {
       const items = Array.isArray(slot.alternatives) ? slot.alternatives.map(record) : [];
@@ -74,13 +78,13 @@ function RecipeSlot({ choice, slot, scale, locale, showVisual }: { choice?: numb
   const displayName = localizedCatalogName(recordStrings(item.names), locale, itemId || resourceId);
   const tooltipResourceId = tagId && itemId ? `${itemId} · ${resourceId}` : resourceId;
   const presentation = recipeSlotPresentation(slot, item, scale);
-  const src = iconPath && sourceRevisionId ? catalogAssetURL(sourceRevisionId, iconPath) : "";
+  const src = item.unresolved !== true && iconPath && sourceRevisionId ? catalogAssetURL(sourceRevisionId, iconPath) : "";
   const content = <><RecipeResourceVisual chance={{ candidate: item, slot, locale }} amountLabel={recipeSlotAmountLabel(item)} fallback={tagId ? "#" : "?"} name={displayName} presentation={presentation} resourceId={tooltipResourceId} showVisual={showVisual} src={src} /></>;
   const label = `${displayName || resourceId} (${tooltipResourceId})`;
   const slotClass = "group focus-ring absolute z-10 hover:z-40 focus-visible:z-40";
-  if (tagId && tagPublicId) return <Link ref={ref} aria-label={label} className={slotClass} href={`/mods-tag?publicId=${encodeURIComponent(tagPublicId)}`} style={presentation.style}>{content}</Link>;
+  if (tagId && tagPublicId) return <Link prefetch={false} ref={ref} aria-label={label} className={slotClass} href={`/mods-tag?publicId=${encodeURIComponent(tagPublicId)}`} style={presentation.style}>{content}</Link>;
   const detailUrl = canonicalRecipeResourceHref(item);
-  if (itemId && detailUrl) return <Link ref={ref} aria-label={label} className={slotClass} href={detailUrl} target="_blank" rel="noopener noreferrer" style={presentation.style}>{content}</Link>;
+  if (itemId && detailUrl) return <Link prefetch={false} ref={ref} aria-label={label} className={slotClass} href={detailUrl} target="_blank" rel="noopener noreferrer" style={presentation.style}>{content}</Link>;
   return <span ref={ref} aria-label={label} className="group absolute z-10 hover:z-40 focus-visible:z-40" style={presentation.style} tabIndex={resourceId ? 0 : undefined}>{content}</span>;
 }
 
@@ -96,6 +100,7 @@ function globalRecipeMaterialHref(slot: Record<string, unknown>, item: Record<st
 }
 
 function canonicalRecipeResourceHref(item: Record<string, unknown>) {
+  if (item.unresolved === true) return "";
   if (typeof item.detailUrl === "string" && item.detailUrl) return normalizeInternalPath(item.detailUrl);
   const siteId = typeof item.sourceModSiteId === "string" ? item.sourceModSiteId : "";
   const versionId = typeof item.sourceVersionPublicId === "string" ? item.sourceVersionPublicId : "";

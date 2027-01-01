@@ -65,7 +65,7 @@ function ModCatalogDataSession({ siteId, token, canEdit, target }: Props & {targ
     const { signal } = controller;
     void Promise.all([
       loadModContentVersions(siteId, token, signal),
-      loadModContentSections(siteId, token, signal),
+      loadModContentSections(siteId, token, signal, locale),
       loadModContentTemplates(siteId, token, signal),
     ]).then(([versions, sections, templates]) => {
       if (signal.aborted) return;
@@ -79,7 +79,7 @@ function ModCatalogDataSession({ siteId, token, canEdit, target }: Props & {targ
       if (!signal.aborted) setMessage(errorText(reason, t("mods.exportImport.errors.load")));
     });
     return () => controller.abort();
-  }, [loadAttempt, siteId, token, t]);
+  }, [loadAttempt, locale, siteId, token, t]);
 
   const selectedSections = useMemo(() => contentSections.filter(item => item.versionPublicId === contentVersionId), [contentSections, contentVersionId]);
   const categories = useMemo(

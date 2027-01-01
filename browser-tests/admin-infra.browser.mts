@@ -955,3 +955,43 @@ test("M-403 scan conflicts keep the note and require rebasing against the reread
     assert.equal(writes[1].note, "Compare both hashes");
   } finally { await close(); }
 });
+
+test("Site documents keep page and locale drafts separate and publish only the selected revision", async () => {
+  const writes: Array<{ path: string; title: string; baseRevision: number; publish: boolean }> = [];
+  const { page, close } = await fixture.page(request => {
+    const match = request.path.match(/\/admin\/site-affairs\/(about|terms|privacy)\/([^/]+)$/);
+    if (!match) return data(request);
+    const [, code, locale] = match;
+    if (request.method === "PUT") writes.push({ path: request.path, ...JSON.parse(request.body) });
+    return { data: { code, locale, revision: code === "terms" ? 42 : 13, title: code + " " + locale, bodyMarkdown: "**" + code + " preview**" } };
+  });
+  try {
+    await open(page, "site-affairs", "site-about");
+    const title = page.getByRole("textbox", { name: "Title", exact: true });
+    const select = (name: string) => page.getByRole("radio", { name, exact: true }).check();
+    await title.fill("About draft");
+    await select("Terms of Service");
+    await page.locator('input[value="terms en-US"]').waitFor();
+    await title.fill("Terms draft");
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    await page.locator(".markdown-preview strong").getByText("terms preview").first().waitFor();
+    await select("Privacy Policy");
+    await page.locator('input[value="privacy en-US"]').waitFor();
+    await page.getByRole("tab", { name: /^简体中文/ }).click();
+    await page.locator('input[value="privacy zh-CN"]').waitFor();
+    await title.fill("隐私政策草稿");
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
+    await page.locator('input[value="privacy zh-CN"]').waitFor();
+    await select("Terms of Service");
+    await page.getByRole("tab", { name: /^English/ }).click();
+    await page.locator('input[value="Terms draft"]').waitFor();
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    await page.locator('input[value="terms en-US"]').waitFor();
+    await select("About");
+    await page.locator('input[value="About draft"]').waitFor();
+    assert.deepEqual(writes.map(item => [item.path, item.baseRevision, item.publish, item.title]), [
+      ["/api/v1/admin/site-affairs/privacy/zh-CN", 13, false, "隐私政策草稿"],
+      ["/api/v1/admin/site-affairs/terms/en-US", 42, true, "Terms draft"],
+    ]);
+  } finally { await close(); }
+});

@@ -146,18 +146,16 @@ function SimpleProjectDetail({ record, token }: { record: SimpleProjectRecord; t
         <div className="mt-5">
           <ProjectSections project="largeProjects" current={tab} tabs={PROJECT_DETAIL_TABS} onSelect={selectTab} />
         </div>
-        <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0">
-            <ProjectContent {...{ tab, record, name, token, localization, locale }} />
+            <ProjectContent {...{ tab, record, token, localization, locale }} />
+            {token ? (
+              <ProjectAutoUpdateSettings projectId={record.id} projectType={record.projectType} token={token} />
+            ) : null}
+            <CommentSection targetKey={record.id} targetType={record.projectType} />
           </div>
-          <ProjectSidebar record={record} />
+          <ProjectSidebar record={record} name={name} />
         </div>
-        <ContentMetricsPanel publicId={record.id} />
-        <RatingPanel targetId={record.id} targetName={name} targetType={record.projectType} />
-        {token ? (
-          <ProjectAutoUpdateSettings projectId={record.id} projectType={record.projectType} token={token} />
-        ) : null}
-        <CommentSection targetKey={record.id} targetType={record.projectType} />
       </div>
     </main>
   );
@@ -328,14 +326,12 @@ function ProjectActions({ record, name }: { record: SimpleProjectRecord; name: s
 function ProjectContent({
   tab,
   record,
-  name,
   token,
   localization,
   locale,
 }: {
   tab: ProjectTab;
   record: SimpleProjectRecord;
-  name: string;
   token: string;
   localization: ReturnType<typeof localizedSimpleProject>;
   locale: string;
@@ -358,7 +354,6 @@ function ProjectContent({
         <ProjectDownloads
           projectType={record.projectType}
           projectId={record.id}
-          projectName={name}
           token={token}
           suggestedVersions={record.minecraftVersions}
           suggestedLoaders={record.loaders}
@@ -379,10 +374,10 @@ function ProjectContent({
     </>
   );
 }
-function ProjectSidebar({ record }: { record: SimpleProjectRecord }) {
+function ProjectSidebar({ record, name }: { record: SimpleProjectRecord; name: string }) {
   const { t } = useI18n();
   return (
-    <aside className="space-y-4 lg:sticky lg:top-20 lg:h-fit">
+    <aside className="min-w-0 space-y-4">
       <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
         <h2 className="font-black">{t("mods.detail.projectInfo")}</h2>
         <div className="mt-4 grid gap-3">
@@ -397,6 +392,8 @@ function ProjectSidebar({ record }: { record: SimpleProjectRecord }) {
           <Detail label={t("mods.detail.license")} value={record.license} />
         </div>
       </section>
+      <RatingPanel sidebar targetId={record.id} targetName={name} targetType={record.projectType} />
+      <ContentMetricsPanel sidebar publicId={record.id} />
       <ProjectLinks links={record.links} />
       {record.projectType === "addon" ? <ParentProjects record={record} /> : null}
       <CreatorSection record={record} />

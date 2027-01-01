@@ -80,17 +80,25 @@ function ModpackDetail({ record, token }: { record: BackendModpackRecord; token:
       <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]"><div className="min-w-0">
         {tab === "introduction" ? <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5"><MarkdownRenderer emptyText={summary} markdown={translation?.fields.contentMarkdown || record.bodyMarkdown} /></section> : null}
         {tab === "mods" ? <ModpackMods record={record} /> : null}
-        {tab === "downloads" ? <ProjectDownloads projectType="modpack" projectId={record.id} projectName={displayName} token={token} suggestedVersions={versions} suggestedLoaders={loaders} /> : null}
+        {tab === "downloads" ? <ProjectDownloads projectType="modpack" projectId={record.id} token={token} suggestedVersions={versions} suggestedLoaders={loaders} /> : null}
         {tab === "changelog" ? <ProjectChangelog targetId={record.id} targetType="modpack" /> : null}
         {tab === "gallery" ? <ProjectGallery published images={record.galleryImages} emptyText={t("mods.detail.emptyGallery")} /> : null}
         {tab === "discussion" ? <RelatedCommunityPosts kind="discussion" modId={record.id} /> : null}
         {tab === "tutorial" ? <RelatedCommunityPosts kind="tutorial" modId={record.id} /> : null}
         {tab === "issues" ? <RelatedCommunityPosts kind="issue" modId={record.id} /> : null}
         {tab === "news" ? <RelatedCommunityPosts kind="news" modId={record.id} /> : null}
-      </div><aside className="space-y-4 lg:sticky lg:top-20 lg:h-fit"><section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4"><h2 className="font-black">{t("mods.detail.projectInfo")}</h2><div className="mt-4 grid gap-3"><Detail label={t("mods.detail.siteId")} value={record.siteId} /><Detail label={t("mods.detail.uniqueId")} value={record.id} /><Detail label={t("modpacks.detail.modCount")} value={String(record.mods.length)} /><Detail label={t("mods.detail.license")} value={record.license} /></div></section><ProjectLinks links={record.links} /><CreatorSection record={record} /></aside></div>
-      {published && <><ContentMetricsPanel publicId={record.id} />
-      <RatingPanel targetId={record.id} targetName={displayName} targetType="modpack" />
-      <CommentSection targetKey={record.id} targetType="modpack" /></>}
+        {published && <CommentSection targetKey={record.id} targetType="modpack" />}
+      </div>
+      <aside className="min-w-0 space-y-4">
+        <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4"><h2 className="font-black">{t("mods.detail.projectInfo")}</h2><div className="mt-4 grid gap-3"><Detail label={t("mods.detail.siteId")} value={record.siteId} /><Detail label={t("mods.detail.uniqueId")} value={record.id} /><Detail label={t("modpacks.detail.modCount")} value={String(record.mods.length)} /><Detail label={t("mods.detail.license")} value={record.license} /></div></section>
+        {published && <>
+          <RatingPanel sidebar targetId={record.id} targetName={displayName} targetType="modpack" />
+          <ContentMetricsPanel sidebar publicId={record.id} />
+        </>}
+        <ProjectLinks links={record.links} />
+        <CreatorSection record={record} />
+      </aside>
+      </div>
     </div>
   </main>;
 }

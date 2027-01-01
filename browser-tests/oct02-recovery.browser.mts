@@ -405,6 +405,10 @@ test("OCT02 release upload freezes file metadata and keeps it available after fa
   const pending = Promise.withResolvers<APIReply>();
   const browser = await controlled(({ path, method, url, body }) => {
     if (path === "/api/v1/auth/me") return { data: projectActor("uploader1", "project.download.upload.download1") };
+    if (path === "/api/v1/my/manageable-file-projects") return { data: pageOf([{
+      projectType: "plugin", projectId: "download1", slug: "upload-fixture", reviewStatus: "approved",
+      uploadPermission: "project.download.upload.download1",
+    }]) };
     if (path === "/api/v1/content-projects/plugin/upload-fixture") return { data: {
       id: "download1", siteId: "upload-fixture", projectType: "plugin", defaultLocale: "en-US",
       localizations: [{ locale: "en-US", name: "Release fixture", summary: "", bodyMarkdown: "" }],
@@ -429,12 +433,11 @@ test("OCT02 release upload freezes file metadata and keeps it available after fa
   try {
     const { page } = browser;
     await page.goto(`${fixture.origin}/plugins/upload-fixture?tab=downloads`);
-    const summary = page.getByText("Upload an on-site release file", { exact: true });
-    await summary.click();
-    const form = page.locator("details form");
+    await page.locator('main a[href="/manage/files?project=download1"]').click();
+    const form = page.locator("main form");
     await form.locator('input[type="file"]').setInputFiles({ name: "fixture.jar", mimeType: "application/java-archive", buffer: Buffer.from("synthetic archive; upload rejected before any storage") });
     await form.getByLabel("Project version", { exact: true }).fill("1.0.0");
-    await form.getByRole("button", { name: "Upload file", exact: true }).evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
+    await form.getByRole("button", { name: "Upload and publish", exact: true }).evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
     await started.promise;
     assert.equal(await form.getByLabel("Display name", { exact: true }).isDisabled(), true);
     assert.equal(await form.locator('input[type="file"]').isDisabled(), true);
@@ -444,12 +447,11 @@ test("OCT02 release upload freezes file metadata and keeps it available after fa
     assert.equal(await form.getByLabel("Project version", { exact: true }).inputValue(), "1.0.0");
     assert.equal(await form.getByLabel("Display name", { exact: true }).inputValue(), "fixture");
     assert.equal(await form.getByLabel("Display name", { exact: true }).isDisabled(), false);
-    await form.getByRole("button", { name: "Upload file", exact: true }).click();
+    await form.getByRole("button", { name: "Upload and publish", exact: true }).click();
     await form.getByText("Registration interrupted", { exact: true }).waitFor();
     await page.reload();
-    await summary.click();
     await form.getByRole("button", { name: "Retry", exact: true }).click();
-    await form.getByRole("button", { name: "Upload file", exact: true }).waitFor();
+    await form.getByRole("button", { name: "Upload and publish", exact: true }).waitFor();
     assert.equal(uploads, 2, "re-register the completed file without a third upload");
     assert.equal(registrations.length, 2);
     assert.equal(registrations[0], registrations[1]);

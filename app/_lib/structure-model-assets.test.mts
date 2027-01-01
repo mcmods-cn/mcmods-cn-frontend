@@ -34,6 +34,16 @@ function assets(files: Record<string, string | object>, textureURLs: Record<stri
   };
 }
 
+test("a stand-alone indexed entity OBJ renders without requesting a blockstate or imaginary textures", async () => {
+  const objPath = "assets/test/models/entity/animal.obj";
+  const bundle = assets({ [objPath]: "v 0 0 0\nv 1 0 0\nv 1 1 0\nf 1 2 3" }, {});
+  const group = await buildMinecraftBlockModel(bundle, "test:animal", {}, undefined, undefined, { objPath });
+  try {
+    assert(group.getObjectByProperty("isMesh", true));
+    assert.equal(new THREE.Box3().setFromObject(group).getSize(new THREE.Vector3()).x, 16);
+  } finally { disposeStructureGroup(group); }
+});
+
 test("OBJ materials load only indexed textures of materials used by the mesh", async t => {
   const requested: string[] = [];
   t.mock.method(THREE.ImageLoader.prototype, "load", function(this: THREE.ImageLoader, url: string) {
@@ -186,7 +196,7 @@ test("a stationary block draws once, wakes for a late material texture and relea
   t.after(() => { Reflect.deleteProperty(globalThis, key); });
   let sequence = 0;
   const globals = {
-    window: { devicePixelRatio: 1 },
+    window: { devicePixelRatio: 1, matchMedia: () => ({ matches: false, addEventListener() {} }) },
     ResizeObserver: class { observe() {} disconnect() {} },
     requestAnimationFrame: (fn: FrameRequestCallback) => { pending.set(++sequence, fn); return sequence; },
     cancelAnimationFrame: (frame: number) => pending.delete(frame),
@@ -199,9 +209,9 @@ test("a stationary block draws once, wakes for a late material texture and relea
   const assets = `export { meshTextures, disposeMeshResources as disposeStructureGroup } from ${JSON.stringify(new URL("meshResources.mts", rendererDirectory).href)};
     ${fixture} export const buildMinecraftBlockModel = async () => f.group; export const modelTextureReady = () => f.loaded.promise;`;
   const modules: Record<string, string> = {
-    react: moduleURL(`${fixture} export const useEffect=fn=>f.effects.push(fn), useRef=()=>({current:f.host}), useState=x=>[x,()=>{}];`),
+    react: moduleURL(`${fixture} export const useEffect=fn=>f.effects.push(fn), useEffectEvent=fn=>fn, useRef=()=>({current:f.host}), useState=x=>[x,()=>{}];`),
     three: moduleURL(`export * from ${JSON.stringify(import.meta.resolve("three"))}; ${fixture}
-      export class WebGLRenderer { domElement={style:{},remove(){}}; setPixelRatio(){} setClearColor(){} setSize(){} render(){ f.draws++; } dispose(){} }`),
+      export class WebGLRenderer { domElement={style:{},remove(){},setAttribute(){},addEventListener(){}}; setPixelRatio(){} setClearAlpha(){} setSize(){} render(){ f.draws++; } dispose(){} }`),
     "three/examples/jsm/controls/OrbitControls.js": moduleURL(`import {EventDispatcher} from ${JSON.stringify(import.meta.resolve("three"))}; export class OrbitControls extends EventDispatcher { target={set(){}}; update(){return false;} dispose(){} }`),
     "@/app/_lib/i18n-provider": moduleURL('export const useI18n=()=>({t:key=>key});'),
     "@/lib/mcmods-exporter/renderer": moduleURL(assets),

@@ -671,10 +671,14 @@ test("OCT03 FS011 all six corrected upload notices wait for security scanning an
     let presigns = 0;
     let registrations = 0;
     let downloads = 0;
-    const file = { id: "download001", source: "internal", displayName: "Synthetic pending file", fileName: "fixture.jar", versionName: "1.0", releaseChannel: "release", gameVersions: ["1.21"], loaders: ["fabric"], publishedAt: "2026-10-03T00:00:00Z", sizeBytes: 9, downloadCount: 0, downloadCountSource: "internal", scanStatus: "pending", downloadPath: "/api/v1/projects/mod/m00000011/files/download001/download" };
+    const file = { id: "download001", status: "processing", source: "internal", displayName: "Synthetic pending file", fileName: "fixture.jar", versionName: "1.0", releaseChannel: "release", gameVersions: ["1.21"], loaders: ["fabric"], publishedAt: "2026-10-03T00:00:00Z", sizeBytes: 9, downloadCount: 0, downloadCountSource: "internal", scanStatus: "pending", downloadPath: "/api/v1/projects/mod/m00000011/files/download001/download" };
     const basePath = "/api/v1/projects/mod/m00000011/files";
     const browser = await fixture.page(({ path, method, url, body }) => {
-      if (path === "/api/v1/auth/me") return { data: actor("upload011", ["project.file.upload"]) };
+      if (path === "/api/v1/auth/me") return { data: actor("upload011", ["project.download.upload.m00000011"]) };
+      if (path === "/api/v1/my/manageable-file-projects") return { data: { items: [{
+        projectId: "m00000011", projectType: "mod", slug: "upload-notice", reviewStatus: "approved",
+        uploadPermission: "project.download.upload.m00000011",
+      }], hasMore: false } };
       const detail = downloadProjectReply(path);
       if (detail) return detail;
       if (path === basePath && method === "GET") return { data: { items: registered && url.searchParams.get("source") === "internal" ? [file] : [], source: url.searchParams.get("source"), limit: 20, hasMore: false, nextCursor: "", versions: ["1.21"], loaders: ["fabric"], providers: { internal: true, modrinth: false, curseforge: false }, warnings: {}, canUpload: true, uploadPermission: "project.file.upload" } };
@@ -703,20 +707,20 @@ test("OCT03 FS011 all six corrected upload notices wait for security scanning an
       await page.context().addCookies([{ name: "mcmods-ui-locale", value: locale, url: fixture.origin }]);
       await page.goto(`${fixture.origin}/mods/upload-notice?tab=downloads`);
       await page.getByRole("heading", { name: "[SN] Synthetic upload notice", exact: true }).waitFor();
-      const uploadDetails = page.locator("details").filter({ has: page.locator('input[type="file"][accept*="jar"]') });
-      await uploadDetails.locator("summary").click();
-      await uploadDetails.locator('input[placeholder="1.0.0"]').waitFor();
-      const form = uploadDetails.locator("form");
+      assert.equal(await page.locator('main input[type="file"]').count(), 0);
+      await page.locator('main a[href="/manage/files?project=m00000011"]').click();
+      const form = page.locator("main form");
       await form.locator('input[type="file"]').setInputFiles({ name: "fixture.jar", mimeType: "application/java-archive", buffer: Buffer.from("synthetic") });
-      await form.locator('input[placeholder="1.0.0"]').fill("1.0");
+      await form.locator('input[name="version"]').fill("1.0");
       await form.locator('button[type="submit"]').click();
       if (locale === "de-DE") {
-        await form.locator("p.mt-4").waitFor();
+        await form.getByRole("alert").waitFor();
         assert.equal(await form.locator('input[type="file"]').evaluate((element: HTMLInputElement) => element.files?.[0]?.name), "fixture.jar");
         await form.locator('button[type="submit"]').click();
       }
       await page.getByText(notice, { exact: true }).waitFor();
       assert.equal(await form.locator('input[type="file"]').inputValue(), "");
+      await page.goto(`${fixture.origin}/mods/upload-notice?tab=downloads`);
       const row = page.locator("div.flex.flex-col.gap-3").filter({ has: page.getByText("Synthetic pending file · 1.0", { exact: true }) });
       assert.equal(await row.locator("button.button-primary").isDisabled(), true, `${locale} must keep pending content unavailable`);
       assert.equal(await page.locator("html").getAttribute("lang"), locale);

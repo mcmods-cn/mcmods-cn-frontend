@@ -42,6 +42,8 @@ export function buildContentSecurityPolicy(input: ContentSecurityPolicyInput) {
   const configuredMedia = parseOriginList("NEXT_PUBLIC_CSP_MEDIA_ORIGINS", input.mediaOrigins, input.production);
   const configuredFonts = parseOriginList("NEXT_PUBLIC_CSP_FONT_ORIGINS", input.fontOrigins, input.production);
 
+  // Revision PNGs and JEI backgrounds use img-src. Indexed model and
+  // mesh reads use connect-src and decode fetched textures via blob: images.
   const connectSources = uniqueSources(["'self'", apiOrigin, ...builtInConnectOrigins, ...configuredConnect]);
   const imageSources = uniqueSources(["'self'", "data:", "blob:", apiOrigin, ...builtInImageOrigins, ...configuredImages]);
   const mediaSources = uniqueSources(["'self'", "blob:", ...configuredMedia]);

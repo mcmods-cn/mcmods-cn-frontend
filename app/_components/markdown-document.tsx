@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { use, isValidElement, memo, type ReactNode, useContext, useEffect, useMemo, useId, useState, useSyncExternalStore } from "react";
+import { use, isValidElement, memo, type ReactNode, useContext, useEffect, useMemo, useId, useRef, useState, useSyncExternalStore } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import type { PhrasingContent, Root as MdastRoot } from "mdast";
 import type { Processor } from "unified";
@@ -42,7 +42,7 @@ const emptyReferencePath: readonly string[] = [];
 const noStickers = new Map<string, StickerCatalogItem>();
 const MarkdownDocument = memo(ReactMarkdown);
 
-export function MarkdownRenderer({ markdown, emptyText, referencePath = emptyReferencePath, commentFloorLinks = false }: MarkdownRendererProps) {
+export function MarkdownRenderer({ markdown, emptyText, referencePath = emptyReferencePath, commentFloorLinks = false, documentOutline }: MarkdownRendererProps) {
   const { locale, t } = useI18n();
   const [isMainlandChina, setIsMainlandChina] = useState(true);
   const instance = useId();
@@ -80,9 +80,11 @@ export function MarkdownRenderer({ markdown, emptyText, referencePath = emptyRef
     if (normalized.collapsibleBlocks) plugins.push(blockDirectives, [remarkDetailsDirective, detailsTitle]);
     if (normalized.emoji) plugins.push(remarkEmoji);
     if (normalized.katex) plugins.push(remarkMath);
-    plugins.push([remarkHeadingIndex, { ...normalized, headingPrefix }]);
+    plugins.push([remarkHeadingIndex, { ...normalized, headingPrefix,
+      ...(documentOutline && { toc: false, anchors: documentOutline.anchors }),
+    }]);
     return plugins;
-  }, [placeholder, headingPrefix, stickers, commentFloorLinks, normalized, detailsTitle]);
+  }, [placeholder, headingPrefix, stickers, commentFloorLinks, normalized, detailsTitle, documentOutline]);
   const rehypePlugins = useMemo(() => {
     const plugins: PluggableList = [];
     if (rehypeKatex) plugins.push([rehypeKatex, { output: "mathml", trust: false }]);
@@ -122,10 +124,18 @@ export function MarkdownRenderer({ markdown, emptyText, referencePath = emptyRef
     return () => controller.abort();
   }, [codes, locale, key]);
 
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!documentOutline || !root.current) return;
+    // Index the actual rendered headings, including extensions and duplicate slugs.
+    const headings = root.current.querySelectorAll<HTMLElement>("h2[id],h3[id],h4[id],h5[id],h6[id]");
+    documentOutline.onChange(Array.from(headings, el => ({ id: el.id, text: el.textContent ?? "" })));
+  }, [documentOutline, preparedSource, remarkPlugins]);
+
   if (!markdown.trim()) return <p className="text-[var(--muted)]">{emptyText}</p>;
 
   return (
-    <div className="markdown-preview markdown-preview-grid">
+    <div ref={root} className="markdown-preview markdown-preview-grid">
       {failed && <button type="button" className="button-secondary" onClick={() => setAttempt(n => n + 1)}>{t("common.retry")}</button>}
       <MarkdownBody markdown={preparedSource} referencePath={referencePath} rehypePlugins={rehypePlugins} remarkPlugins={remarkPlugins} />
     </div>

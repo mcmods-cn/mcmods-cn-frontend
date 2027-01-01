@@ -41,7 +41,7 @@ test("SEC-002 retains patched transitive dependency floors in package and lock f
     "brace-expansion@^1": "1.1.21",
     "brace-expansion@^5": "5.0.12",
     "browserslist": "4.28.7",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "katex": "$katex",
     "nanoid": "3.3.18",
     "postcss": "8.5.23",
@@ -62,7 +62,7 @@ test("SEC-002 retains patched transitive dependency floors in package and lock f
   for (const [name, expected] of Object.entries({
     "baseline-browser-mapping": "2.11.0",
     "browserslist": "4.28.7",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "sharp": "0.35.5",
     "next": "16.4.6",
     "eslint-config-next": "16.4.6",

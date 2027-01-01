@@ -5,7 +5,7 @@ import type { AssetSource } from './types'
 import { directions, splitId, selectApplies, resolveModel, resolveTexture, parseLocation, mekanismEnergyCubeElements,
   type BlockStateJson, type ResolvedModel } from './modelDefinition.mts'
 import { faceGeometry, minecraftTintColor } from './modelGeometry.mts'
-import { createForgeObjGroup } from './objModel.mts'
+import { createForgeObjGroup, createIndexedObjGroup } from './objModel.mts'
 import { ModelTextureLoader, hasSmallOpaqueImage } from './modelTextures.mts'
 export { modelTextureReady, modelTexturesReady } from './modelTextures.mts'
 
@@ -62,6 +62,7 @@ export async function buildMinecraftBlockModel(
   defaultState: Record<string, string> = {},
   blockEntityModel?: ExportedBlockEntityModel,
   signal?: AbortSignal,
+  paths?: { blockstatePath?: string; objPath?: string },
 ): Promise<THREE.Group> {
   throwIfAborted(signal)
   const { namespace, path } = splitId(blockId)
@@ -75,10 +76,11 @@ export async function buildMinecraftBlockModel(
       // without the original atlas transform. Fall back to the block model.
     }
   }
+  if (paths?.objPath) return createIndexedObjGroup(bundle, paths.objPath, namespace, signal)
   if (namespace === 'minecraft' && isVanillaChest(path)) {
     return createVanillaChestGroup(bundle, path, defaultState, signal)
   }
-  const blockStatePath = `assets/${namespace}/blockstates/${path}.json`
+  const blockStatePath = paths?.blockstatePath || `assets/${namespace}/blockstates/${path}.json`
   const blockState = await bundle.json<BlockStateJson>(blockStatePath, signal)
   throwIfAborted(signal)
   const applies = selectApplies(blockState, defaultState)

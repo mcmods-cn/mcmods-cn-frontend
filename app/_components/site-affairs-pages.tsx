@@ -12,7 +12,6 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../_lib/i18n-provider";
 import {
-  loadAboutPage,
   loadBlackroom,
   loadBlackroomRecord,
   loadSiteChangelog,
@@ -22,23 +21,6 @@ import {
 import { useHistoryPage } from "./use-history-page";
 import { CommentSection } from "./comment-section";
 import { MarkdownRenderer } from "./markdown-renderer";
-
-export function AboutSitePage() {
-  const { locale } = useI18n();
-  return <AboutSitePageContent key={locale} />;
-}
-
-function AboutSitePageContent() {
-  const { locale, t } = useI18n();
-  const load = useCallback((signal: AbortSignal) => loadAboutPage(locale, signal), [locale]);
-  const { value: page, error, retry } = useAffairsDetail(load);
-  if (!page) return <PageState error={error} retry={retry} />;
-  return <main className="min-h-screen bg-[var(--background)] px-4 py-8 text-[var(--foreground)]"><article className="mx-auto max-w-5xl">
-    <AffairsHeader kicker={t("siteAffairs.title")} title={page.title} />
-    {page.locale !== locale ? <p className="mt-4 rounded-lg border border-[var(--warning)] bg-[var(--panel)] px-4 py-3 text-sm font-bold">{t("siteAffairs.fallback", { locale: page.locale })}</p> : null}
-    <section className="markdown-preview mt-8"><MarkdownRenderer emptyText="" markdown={page.bodyMarkdown} /></section>
-  </article></main>;
-}
 
 export function SiteChangelogListPage() {
   const { locale } = useI18n();

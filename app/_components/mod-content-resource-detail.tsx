@@ -6,19 +6,23 @@ import { ReadError } from "./read-failure";
 import { resourcePath } from "../_lib/navigation";
 import { projectDefinition } from "../_lib/mod-definition.mts";
 
-import Image from "next/image";
+import { IconLink } from "./ui/icon-button";
+import { SectionResourceIcon } from "./resource-icons";
+import { ResourcePreview } from "./resource-preview";
+import { localizedSectionName } from "../_lib/mod-content-catalog.mts";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { API_BASE_URL, backendFetch, isBearerAccessToken } from "../_lib/api";
+import { ApiError } from "../_lib/api";
 import { hasPermission, useAuthSnapshot } from "../_lib/auth";
 import { contentLanguageCandidates, normalizeContentLanguage } from "../_lib/content-language";
 import { catalogRegistryForKind } from "../_lib/catalog-resource-identifiers";
 import type { CatalogResourceVersion } from "../_lib/editor-types";
 import {
   loadModContentResource,
+  loadModContentSections,
+  resolveResourceImport,
   loadModContentSimilarResources,
   modContentResourceAssetURL,
   type ModContentLocalization,
@@ -34,16 +38,10 @@ import {
   type ModExportEntryDetail,
 } from "../_lib/mod-export-api";
 import { useI18n } from "../_lib/i18n-provider";
-import { IndexedHttpAssetSource } from "@/lib/mcmods-exporter/renderer";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { CommentSection } from "./comment-section";
 import { ModLootTableView, ModRecipeGallery, ModResourceProperties } from "./mod-resource-components";
 import { ContentMetricsPanel } from "./content-metrics-panel";
-
-const BlockModelCanvas = dynamic(
-  () => import("@/components/mcmods-exporter/BlockModelCanvas").then((module) => module.BlockModelCanvas),
-  { ssr: false },
-);
 
 type ModContentResourceDetailProps = { siteId: string; resourceId: string; versionId: string; sectionId: string };
 
@@ -60,6 +58,7 @@ export function ModContentResourceDetail(props: ModContentResourceDetailProps) {
   const viewerKey = JSON.stringify([
     props.siteId,
     props.resourceId,
+    props.versionId,
     user?.id,
     user ? generation : null,
     user?.permissionVersion,
@@ -100,19 +99,20 @@ function ModContentResourceDetailSession({
   }, [attempt, capabilityRequestKey, resourceId, siteId, token, versionId]);
 
   const versions = detail?.versions ?? [];
-  const currentIndex = versionId
-    ? versions.findIndex((item) => item.publicId === versionId)
-    : Math.max(
-        0,
-        versions.findIndex((item) => item.hasDetail),
-      );
-  const current = versions[currentIndex];
+  const targetId = versionId || detail?.details[0]?.versionPublicId;
+  const selectedIndex = targetId ? versions.findIndex(item => item.publicId === targetId)
+    : Math.max(0, versions.findIndex(item => item.hasDetail));
+  const current = versions[selectedIndex];
   const currentVersionId = current?.publicId;
+  const versionDetail = detail?.details.find(item => item.versionPublicId === currentVersionId);
+  // Imported block-item aliases have a detail but no placement. Older responses
+  // omit this field, so only an explicit empty ID rules out a similarity group.
+  const unplaced = versionDetail?.sectionPublicId === "";
   const similarResources =
-    similar && similar.versionId === currentVersionId && similar.locale === locale ? similar.items : [];
+    !unplaced && similar && similar.versionId === currentVersionId && similar.locale === locale ? similar.items : [];
 
   useEffect(() => {
-    if (!currentVersionId) return;
+    if (!currentVersionId || unplaced) return;
     const controller = new AbortController();
     loadModContentSimilarResources(siteId, resourceId, currentVersionId, locale, token, controller.signal)
       .then((result) => {
@@ -122,7 +122,7 @@ function ModContentResourceDetailSession({
         if (!controller.signal.aborted) setSimilar(undefined);
       });
     return () => controller.abort();
-  }, [currentVersionId, locale, resourceId, siteId, token]);
+  }, [currentVersionId, locale, resourceId, siteId, token, unplaced]);
 
   if (!detail)
     return (
@@ -144,7 +144,6 @@ function ModContentResourceDetailSession({
         </div>
       </main>
     );
-  const versionDetail = detail.details.find((item) => item.versionPublicId === current?.publicId);
   const origin = sectionId || versionDetail?.sectionPublicId;
   const back = new URLSearchParams({ focus: resourceId });
   for (const key of ["q", "cursor", "graph"]) if (params.get(key)) back.set(key, params.get(key)!);
@@ -167,34 +166,28 @@ function ModContentResourceDetailSession({
               className="focus-ring ml-4 inline-block font-bold text-[var(--accent)] hover:underline"
               href={`/mods/${encodeURIComponent(siteId)}/data/sections/${encodeURIComponent(origin)}?${back}`}
             >
-              ← {t("editorFlow.backSection")}
+              ← {t("editorFlow.backSection")} <SectionLabel siteId={siteId} sectionId={origin} token={token} />
             </Link>
           )}
           <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
-            <h1 className="text-3xl font-black">{localization?.name || detail.canonicalId}</h1>
+            <h1 className="min-w-0 wrap-anywhere">{localization?.name || detail.canonicalId}</h1>
             {current ? (
               <div className="flex flex-wrap gap-2">
-                <Link
-                  className="button-secondary focus-ring"
+                <IconLink icon="history" label={t("contentHistory.title")}
                   href={`/mods/${encodeURIComponent(siteId)}/resources/${encodeURIComponent(resourceId)}/history?version=${encodeURIComponent(current.publicId)}${sectionId ? "&section=" + encodeURIComponent(sectionId) : ""}`}
-                >
-                  {t("contentHistory.title")}
-                </Link>
+                />
                 {canEditResource && versionDetail ? (
-                  <Link
-                    className="button-secondary focus-ring"
+                  <IconLink icon="edit" label={t("common.edit")}
                     href={`/mods/${encodeURIComponent(siteId)}/resources/${encodeURIComponent(resourceId)}/edit?version=${encodeURIComponent(current.publicId)}${sectionId ? "&section=" + encodeURIComponent(sectionId) : ""}`}
-                  >
-                    {t("common.edit")}
-                  </Link>
+                  />
                 ) : null}
               </div>
             ) : null}
           </div>
-          <div className="mt-4 flex gap-1 overflow-x-auto">
+          <div className="focus-scroll mt-4 flex gap-1 overflow-x-auto">
             {detail.versions.map((version, index) => {
               const target =
-                index === currentIndex
+                index === selectedIndex
                   ? origin
                   : detail.details.find((item) => item.versionPublicId === version.publicId)?.sectionPublicId;
               const href = new URL(
@@ -204,14 +197,15 @@ function ModContentResourceDetailSession({
               href.searchParams.set("version", version.publicId);
               if (target) href.searchParams.set("section", target);
               if (params.get("q")) href.searchParams.set("q", params.get("q")!);
-              if (index === currentIndex)
+              if (index === selectedIndex)
                 for (const key of ["cursor", "graph"])
                   if (params.get(key)) href.searchParams.set(key, params.get(key)!);
               return (
                 <Link
-                  className={`focus-ring shrink-0 rounded px-2 py-1 text-xs font-black ${index === currentIndex ? "bg-[var(--accent)] text-[var(--on-accent)]" : version.hasDetail ? "bg-[var(--panel-subtle)]" : "border border-[var(--red)] text-[var(--red)]"}`}
+                  prefetch={false}
+                  className={`focus-ring shrink-0 rounded px-2 py-1 text-xs font-black ${index === selectedIndex ? "bg-[var(--accent)] text-[var(--on-accent)]" : version.hasDetail ? "bg-[var(--panel-subtle)]" : "border border-[var(--red)] text-[var(--red)]"}`}
                   href={href.pathname + href.search}
-                  aria-current={index === currentIndex ? "page" : undefined}
+                  aria-current={index === selectedIndex ? "page" : undefined}
                   key={version.publicId}
                 >
                   {version.modVersion
@@ -242,10 +236,11 @@ function ModContentResourceDetailSession({
         ) : (
           <ResourcePresentation
             canonicalId={detail.canonicalId}
+            siteId={siteId}
             current={current}
             definition={versionDetail.definition}
             entryTypeCode={versionDetail.entryTypeCode}
-            key={current.publicId}
+            key={JSON.stringify([current.publicId, current.revisionId, locale])}
             kindCode={detail.kindCode}
             name={localization?.name || detail.canonicalId}
             resourceId={resourceId}
@@ -270,6 +265,21 @@ function ModContentResourceDetailSession({
   );
 }
 
+function SectionLabel({ siteId, sectionId, token }: { siteId: string; sectionId: string; token: string }) {
+  const { locale, t } = useI18n();
+  const [label, setLabel] = useState<{ sectionId: string; locale: string; name: string }>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadModContentSections(siteId, token, controller.signal, locale).then(rows => {
+      const section = rows.find(row => row.publicId === sectionId);
+      if (section && !controller.signal.aborted) setLabel({ sectionId, locale, name: localizedSectionName(section, locale, t) });
+    }).catch(() => { /* The localized back link works without the optional title. */ });
+    return () => controller.abort();
+  }, [siteId, sectionId, locale, t, token]);
+  return label?.sectionId === sectionId && label.locale === locale ? <span>· {label.name}</span> : null;
+}
+
 function SimilarResourceStrip({
   siteId,
   sectionId,
@@ -287,9 +297,9 @@ function SimilarResourceStrip({
 }) {
   const { t } = useI18n();
   return (
-    <section className="mt-5 rounded-xl border-2 border-[var(--accent)] bg-[var(--accent-soft)] p-3">
+    <section className="mt-5 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3">
       <h2 className="text-sm font-black text-[var(--accent)]">{t("modContent.similarResources")}</h2>
-      <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+      <div className="focus-scroll mt-2 flex gap-2 overflow-x-auto pb-1">
         {resources.map((resource) => {
           const active = resource.resourcePublicId === currentResourceId;
           const name = similarResourceName(resource, locale) || resource.canonicalId || resource.resourcePublicId;
@@ -297,29 +307,14 @@ function SimilarResourceStrip({
           const iconURL = similarResourceIconURL(resource);
           return (
             <Link
+              prefetch={false}
               aria-current={active ? "page" : undefined}
               className={`focus-ring flex min-w-40 shrink-0 items-center gap-2 rounded-lg border px-2 py-1.5 ${active ? "border-[var(--accent)] bg-[var(--panel)]" : "border-[var(--line)] bg-[var(--panel)] hover:border-[var(--accent)]"}`}
               href={href}
               key={resource.resourcePublicId}
               title={`${name}\n${resource.canonicalId || ""}`}
             >
-              {iconURL ? (
-                <Image
-                  unoptimized
-                  alt=""
-                  className="h-8 w-8 shrink-0 object-contain [image-rendering:pixelated]"
-                  height={32}
-                  src={iconURL}
-                  width={32}
-                />
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded bg-[var(--panel-subtle)] text-xs font-black text-[var(--muted)]"
-                >
-                  ?
-                </span>
-              )}
+              <SectionResourceIcon compact sources={iconURL ? [iconURL] : []} />
               <span className="min-w-0">
                 <strong className="block truncate text-sm">{name}</strong>
                 <code className="block truncate text-[10px] text-[var(--muted)]">{resource.canonicalId}</code>
@@ -351,7 +346,8 @@ function similarResourceName(resource: ModContentSimilarResource, locale: string
 function ResourcePresentation({
   canonicalId,
   children,
-  current,
+  current: selected,
+  siteId,
   definition: storedDefinition,
   entryTypeCode,
   kindCode,
@@ -363,6 +359,7 @@ function ResourcePresentation({
   canonicalId: string;
   children: ReactNode;
   current: CatalogResourceVersion;
+  siteId: string;
   definition: Record<string, unknown>;
   entryTypeCode: string;
   kindCode: string;
@@ -374,69 +371,48 @@ function ResourcePresentation({
   const { locale, t } = useI18n();
   const { user } = useAuthSnapshot();
   const [attempt, setAttempt] = useState(0);
-  const [loadedDetail, setLoadedDetail] = useState<{ key: string; detail?: ModExportEntryDetail; error?: string }>();
-  const [display3D, setDisplay3D] = useState(false);
+  const [result, setResult] = useState<{
+    attempt: number; version: CatalogResourceVersion; entry?: ModExportEntryDetail; failed?: boolean;
+  }>();
+  const loaded = result?.attempt === attempt ? result : undefined;
+  const current = loaded?.version ?? selected;
   const registry = current.registry || catalogRegistryForKind(kindCode) || "";
   const revisionId = current.revisionId;
-  const requestKey = `${attempt}:${revisionId}\u0000${registry}\u0000${resourceId}\u0000${canonicalId}\u0000${minecraftLocale(locale)}`;
-  const entryDetail = loadedDetail?.key === requestKey ? loadedDetail.detail : undefined;
-  const detailError = loadedDetail?.key === requestKey ? loadedDetail.error || "" : "";
-  const previewPath = current.previewPath || current.iconPath;
-  const manualAssetURL = current.renderFileId
-    ? modContentResourceAssetURL(resourceId, current.publicId, "render")
-    : current.iconFileId
-      ? modContentResourceAssetURL(resourceId, current.publicId, "icon")
-      : "";
-  const imageURL =
-    manualAssetURL || (revisionId && previewPath ? modExportAssetURL(revisionId, previewPath) : current.iconUrl || "");
+  const objectId = current.objectId || canonicalId;
+  const entryDetail = loaded?.entry;
 
   useEffect(() => {
-    if (!revisionId || !registry) return;
     const controller = new AbortController();
-    getModExportEntryDetail(
-      revisionId,
-      registry,
-      resourceId,
-      canonicalId,
-      minecraftLocale(locale),
-      token,
-      controller.signal,
-    )
-      .then((value) => {
-        if (!controller.signal.aborted) setLoadedDetail({ key: requestKey, detail: value });
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted)
-          setLoadedDetail({ key: requestKey, error: reason instanceof Error ? reason.message : String(reason) });
-      });
+    const { signal } = controller;
+    async function load() {
+      let version = selected;
+      try {
+        version = await resolveResourceImport(selected, siteId, resourceId, locale, token, signal);
+        signal.throwIfAborted();
+        const family = version.registry || catalogRegistryForKind(kindCode);
+        const entry = version.revisionId && family ? await getModExportEntryDetail(
+          version.revisionId, family, resourceId, version.objectId || canonicalId, minecraftLocale(locale), token, signal,
+        ) : undefined;
+        if (!signal.aborted) setResult({ attempt, version, entry });
+      } catch (error) {
+        if (!signal.aborted) setResult({ attempt, version, failed: !!version.revisionId || !(error instanceof ApiError && error.status === 404) });
+      }
+    }
+    void load();
     return () => controller.abort();
-  }, [canonicalId, locale, registry, requestKey, resourceId, revisionId, token]);
+  }, [attempt, canonicalId, kindCode, locale, resourceId, selected, siteId, token]);
 
-  const modelAssetPaths = entryDetail?.modelAssetPaths;
-  const modelSource = useMemo(() => {
-    if (!revisionId || !modelAssetPaths?.length) return null;
-    return new IndexedHttpAssetSource(
-      modelAssetPaths,
-      (path) => modExportAssetURL(revisionId, path, true),
-      async (input, init = {}) => {
-        const headers = new Headers(init.headers);
-        if (isBearerAccessToken(token)) headers.set("Authorization", `Bearer ${token}`);
-        return backendFetch(input, { ...init, credentials: init.credentials ?? "include", headers });
-      },
-      (digest) => `${API_BASE_URL}/api/v1/export-revisions/${encodeURIComponent(revisionId)}/meshes/${digest}`,
-    );
-  }, [modelAssetPaths, revisionId, token]);
   const schemaEntryType = schemaDefinition?.entryTypes?.find((entryType) => entryType.code === entryTypeCode);
   const definition = useMemo(() => projectDefinition(storedDefinition, schemaEntryType, "display"), [storedDefinition, schemaEntryType]);
   const defaultBlockState = useMemo(() => objectValue(definition.defaultState), [definition]);
-  const canShow3D = Boolean(entryDetail?.modelAvailable && modelSource);
+  const detailError = loaded?.failed;
 
   return (
     <div className="mt-6 grid gap-7 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="order-2 min-w-0 lg:order-1">
         {children}
         {registry === "loot_tables" ? <ModLootTableView data={definition} /> : null}
-        {revisionId && registry && !entryDetail && (
+        {(!loaded || detailError) && (
           <div className="mt-5 rounded-lg border border-[var(--line)] p-4" role={detailError ? "alert" : "status"}>
             {detailError ? (
               <>
@@ -460,55 +436,14 @@ function ResourcePresentation({
           </div>
         )}
         {entryDetail && (["recipes", "uses"] as const).map(side => entryDetail[side].length > 0 &&
-          <RecipePages key={requestKey + side} side={side} initial={entryDetail} revisionId={revisionId}
-            read={(query, signal) => getModExportEntryDetail(revisionId, registry, resourceId, canonicalId, minecraftLocale(locale), token, signal, query)} />)}
+          <RecipePages key={side} side={side} initial={entryDetail} revisionId={revisionId}
+            read={(query, signal) => getModExportEntryDetail(
+              revisionId, registry, resourceId, objectId, minecraftLocale(locale), token, signal, query,
+            )} />)}
       </div>
-      <aside className="order-1 lg:sticky lg:top-5 lg:order-2 lg:self-start">
-        {imageURL || canShow3D ? (
-          <div className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)]">
-            <div className="grid aspect-square place-items-center p-5">
-              {display3D && modelSource ? (
-                <BlockModelCanvas
-                  onFallback={imageURL ? () => setDisplay3D(false) : undefined}
-                  assetSource={modelSource}
-                  blockEntityModel={entryDetail?.blockEntityModel}
-                  blockId={canonicalId}
-                  blockState={defaultBlockState}
-                  className="h-full w-full"
-                />
-              ) : imageURL ? (
-                <Image
-                  unoptimized
-                  alt={name}
-                  className="h-full w-full object-contain [image-rendering:pixelated]"
-                  height={256}
-                  src={imageURL}
-                  width={256}
-                />
-              ) : (
-                <strong className="text-[var(--muted)]">{registry}</strong>
-              )}
-            </div>
-            {canShow3D ? (
-              <div className="grid grid-cols-2 border-t border-[var(--line)]">
-                <button
-                  className={`focus-ring p-3 font-bold ${!display3D ? "bg-[var(--accent)] text-[var(--on-accent)]" : ""}`}
-                  type="button"
-                  onClick={() => setDisplay3D(false)}
-                >
-                  2D
-                </button>
-                <button
-                  className={`focus-ring p-3 font-bold ${display3D ? "bg-[var(--accent)] text-[var(--on-accent)]" : ""}`}
-                  type="button"
-                  onClick={() => setDisplay3D(true)}
-                >
-                  3D
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+      <aside className="order-1 min-w-0 lg:order-2 lg:self-start">
+        <ResourcePreview key={revisionId || current.publicId} current={current} entry={entryDetail} name={name}
+          objectId={objectId} resourceId={resourceId} blockState={defaultBlockState} token={token} />
         <dl className="mt-4 grid gap-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4 text-sm">
           <dt className="font-bold text-[var(--muted)]">{t("resourceEditor.kind")}</dt>
           <dd>{kindCode}</dd>

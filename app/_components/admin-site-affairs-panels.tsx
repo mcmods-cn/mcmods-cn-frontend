@@ -20,7 +20,8 @@ import {
   errorMessage,
   today,
 } from "./admin-governance-shared";
-import { updateAdminQuery, useAdminDirty, useAdminLanguage } from "./admin-navigation";
+import { updateAdminQuery, useAdminDirty, useAdminLanguage, useAdminQuery } from "./admin-navigation";
+import { documentCodes, documentLabel, type SiteDocumentCode } from "../_lib/site-document.mts";
 import { MarkdownRenderer } from "./markdown-renderer";
 
 function useArticleScroll(key: string, loading = false) {
@@ -57,6 +58,7 @@ function ArticleReference({ active, articles }: { active: string; articles: Reco
 }
 
 type AboutDraft = {
+  code?: SiteDocumentCode;
   locale: string;
   title: string;
   bodyMarkdown: string;
@@ -67,7 +69,11 @@ export function AboutAdminPanel({ token }: { token: string }) {
   const { locale: currentLocale, t } = useI18n();
   const localePanel = useId();
   const [address, navigate] = useAdminLanguage(currentLocale);
+  const requested = useAdminQuery("site-about").get("document");
+  const target = documentCodes.find(item => item === requested) ?? "about";
+  const [code, setCode] = useState<SiteDocumentCode>(target);
   const [locale, setLocale] = useState<string>(address);
+  const slot = code + ":" + locale;
   const [draft, setDraft] = useState<AboutDraft>();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -87,29 +93,31 @@ export function AboutAdminPanel({ token }: { token: string }) {
   function change(value: AboutDraft | undefined) {
     if (!value) return;
     setDraft(value);
-    if (original && !bases.current.has(locale)) bases.current.set(locale, original);
-    if (value.title === original?.title && value.bodyMarkdown === original.bodyMarkdown) bases.current.delete(locale);
+    if (original && !bases.current.has(slot)) bases.current.set(slot, original);
+    if (value.title === original?.title && value.bodyMarkdown === original.bodyMarkdown) bases.current.delete(slot);
     setDrafts(previous => {
       const next = { ...previous };
-      if (value.title === original?.title && value.bodyMarkdown === original.bodyMarkdown) delete next[locale];
-      else next[locale] = value;
+      if (value.title === original?.title && value.bodyMarkdown === original.bodyMarkdown) delete next[slot];
+      else next[slot] = value;
       return next;
     });
   }
   const load = useEffectEvent(
     async (
+      requestedCode: SiteDocumentCode,
       requestedLocale: string,
       requestGeneration: number,
       signal: AbortSignal,
     ) => {
       try {
+        if (signal.aborted) return;
         const value = await apiRequest<AboutDraft>(
-          `/api/v1/admin/site-affairs/about/${requestedLocale}`,
+          `/api/v1/admin/site-affairs/${requestedCode}/${requestedLocale}`,
           { signal },
           token,
         );
         if (
-          !isCurrentAboutDraftResponse({
+          (value.code && value.code !== requestedCode) || !isCurrentAboutDraftResponse({
             aborted: signal.aborted,
             currentGeneration: loadGeneration.current,
             requestGeneration,
@@ -129,9 +137,10 @@ export function AboutAdminPanel({ token }: { token: string }) {
           }
           return;
         }
-        const local = drafts[requestedLocale];
+        const key = requestedCode + ":" + requestedLocale;
+        const local = drafts[key];
         setOriginal(value);
-        setLoaded(state => ({ ...state, [requestedLocale]: value }));
+        setLoaded(state => ({ ...state, [key]: value }));
         setDraft(local ?? value);
         if (local && value.revision !== local.revision) { setRemote(value); setConflict(true); }
         setLoadError("");
@@ -163,10 +172,10 @@ export function AboutAdminPanel({ token }: { token: string }) {
     const controller = new AbortController();
     const requestGeneration = ++loadGeneration.current;
     queueMicrotask(
-      () => void load(locale, requestGeneration, controller.signal),
+      () => void load(code, locale, requestGeneration, controller.signal),
     );
     return () => controller.abort();
-  }, [locale, reloadGeneration, token]);
+  }, [code, locale, reloadGeneration, token]);
 
   const canEdit = canSubmitAboutDraft({
     draft,
@@ -184,13 +193,14 @@ export function AboutAdminPanel({ token }: { token: string }) {
     if (clearMessage) setMessage("");
   }
 
-  const article = useArticleScroll(locale, loading);
-  function changeLocale(nextLocale: string) {
+  const article = useArticleScroll(slot, loading);
+  function switchDocument(nextCode: SiteDocumentCode, nextLocale: string) {
+    setCode(nextCode);
     prepareLoad(true);
     setLocale(nextLocale);
   }
   // Keep every field on the same language snapshot, including history navigation.
-  if (address !== locale && !saving) changeLocale(address);
+  if ((target !== code || address !== locale) && !saving) switchDocument(target, address);
 
   function retryLoad() {
     prepareLoad(true);
@@ -203,7 +213,7 @@ export function AboutAdminPanel({ token }: { token: string }) {
     setSaving(true);
     try {
       await apiRequest(
-        `/api/v1/admin/site-affairs/about/${saveDraft.locale}`,
+        `/api/v1/admin/site-affairs/${code}/${saveDraft.locale}`,
         {
           method: "PUT",
           body: JSON.stringify({
@@ -215,9 +225,9 @@ export function AboutAdminPanel({ token }: { token: string }) {
         },
         token,
       );
-      setLoaded(state => ({ ...state, [saveDraft.locale]: saveDraft }));
-      bases.current.delete(saveDraft.locale);
-      setDrafts(previous => { const next = { ...previous }; delete next[saveDraft.locale]; return next; });
+      setLoaded(state => ({ ...state, [slot]: saveDraft }));
+      bases.current.delete(slot);
+      setDrafts(previous => { const next = { ...previous }; delete next[slot]; return next; });
       if (selectedLocale.current === saveDraft.locale) {
         setMessage(t("admin.governance.saved"));
         prepareLoad(false);
@@ -237,12 +247,26 @@ export function AboutAdminPanel({ token }: { token: string }) {
     }
   }
 
+  const articles = Object.fromEntries(supportedLocales.map(item => {
+    const key = code + ":" + item.code;
+    return [item.code, drafts[key] ?? loaded[key]];
+  }));
   return (
     <section>
       <PanelHeader
         title={t("admin.governance.about")}
         description={t("admin.governance.aboutDescription")}
       />
+      <fieldset className="mb-4 flex flex-wrap gap-2" disabled={saving}>
+        <legend className="sr-only">{t("admin.governance.about")}</legend>
+        {documentCodes.map(item => <label key={item}
+          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--line)] px-3 py-2 text-sm font-semibold
+            hover:bg-[var(--panel-subtle)] has-checked:border-[var(--accent)] has-checked:bg-[var(--accent-soft)] has-checked:text-[var(--accent-strong)]">
+          <input type="radio" name="site-document" value={item} checked={code === item}
+            onChange={() => updateAdminQuery({ document: item })} />
+          {t(documentLabel(item))}
+        </label>)}
+      </fieldset>
       {message ? (
         <Notice text={message} />
       ) : loading ? (
@@ -252,13 +276,16 @@ export function AboutAdminPanel({ token }: { token: string }) {
         <IconButton icon="refresh" label={t("common.retry")}
           onClick={retryLoad} />
       ) : null}
-      {Object.keys(drafts).length > 0 && <p>{t("admin.ai.localDraft")} · {Object.keys(drafts).join(", ")}</p>}
+      {Object.keys(drafts).length > 0 && <p>{t("admin.ai.localDraft")} · {documentCodes.flatMap(item => {
+        const languages = supportedLocales.filter(language => drafts[item + ":" + language.code]);
+        return languages.length ? [t(documentLabel(item)) + " · " + languages.map(language => language.code).join(", ")] : [];
+      }).join(" / ")}</p>}
       {conflict && draft && <CompareDraft current={draft} latest={remote}
         load={() => { retryLoad(); }}
         apply={keep => {
           if (!remote) return;
-          const base = bases.current.get(locale);
-          bases.current.set(locale, remote);
+          const base = bases.current.get(slot);
+          bases.current.set(slot, remote);
           change(keep ? { ...remote,
             title: draft.title === base?.title ? remote.title : draft.title,
             bodyMarkdown: draft.bodyMarkdown === base?.bodyMarkdown ? remote.bodyMarkdown : draft.bodyMarkdown,
@@ -268,9 +295,10 @@ export function AboutAdminPanel({ token }: { token: string }) {
       <CompactLocaleTabs panelId={localePanel} defaultLocale="zh-CN" disabled={saving} onChange={navigate}
         value={supportedLocales.find(item => item.code === locale)?.code ?? currentLocale}
         locales={supportedLocales.map(item => {
-          const local = drafts[item.code] ?? loaded[item.code];
+          const key = code + ":" + item.code;
+          const local = articles[item.code];
           return { ...item, complete: !!(local?.title.trim() && local.bodyMarkdown.trim()),
-            hint: drafts[item.code] ? t("interaction.unsaved") : loaded[item.code] === undefined ? t("editorFlow.translationUnknown") : undefined };
+            hint: drafts[key] ? t("interaction.unsaved") : loaded[key] === undefined ? t("editorFlow.translationUnknown") : undefined };
         })}>
       <div className="mt-3 flex flex-wrap gap-2">
         <IconButton icon="eye" label={t("admin.governance.preview")} pressed={preview}
@@ -294,18 +322,18 @@ export function AboutAdminPanel({ token }: { token: string }) {
         </button>
       </div>
       <div className="mt-4 grid gap-3">
-        <ArticleReference active={locale} articles={{ ...loaded, ...drafts }} />
+        <ArticleReference active={locale} articles={articles} />
         <label className="grid gap-2 text-sm font-semibold">{t("admin.governance.titleField")}
           <input name="title" className="field" lang={locale} disabled={!canEdit} value={draft?.title || ""}
             onChange={event => change(draft ? { ...draft, title: event.target.value } : draft)} />
         </label>
         <label className="grid gap-2 text-sm font-semibold">{t("editorFlow.bodyField")}
-          <textarea key={locale} ref={article} name="body" className="field min-h-56 font-mono" lang={locale} disabled={!canEdit}
+          <textarea key={slot} ref={article} name="body" className="field min-h-56 font-mono" lang={locale} disabled={!canEdit}
             value={draft?.bodyMarkdown || ""} onChange={event => change(draft ? { ...draft, bodyMarkdown: event.target.value } : draft)} />
         </label>
       </div>
       {preview && draft ? (
-        <div className="markdown-preview mt-5 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
+        <div lang={locale} className="markdown-preview mt-5 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
           <MarkdownRenderer emptyText="" markdown={draft.bodyMarkdown} />
         </div>
       ) : null}

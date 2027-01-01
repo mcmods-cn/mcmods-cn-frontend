@@ -59,7 +59,16 @@ node scripts/check-build.mjs
 HOSTNAME=127.0.0.1 PORT=3000 npm start
 ```
 
-`npm start` 会把 `public` 和 `.next/static` 同步到 `.next/standalone`，再加载同次构建的 `server.js`。遇到静态文件 404，先确认三者来自同一构建。浏览器回归自行启动服务器，运行前可停止预览。
+`npm run build` 的 postbuild 会把 `public` 和 `.next/static` 同步到 `.next/standalone`。`npm start` 校验同次构建的标记和静态目录后加载 `server.js`。遇到静态文件 404，先确认三者来自同一构建。浏览器回归自行启动服务器，运行前可停止预览。
+
+## 独立监听进程与切流检查
+
+单机部署可使用 [systemd 服务模板](../../deploy/mcmods-web@.service)。发布脚本只调用进程管理器。临时服务退出时可能清理同一控制组中的子进程，`nohup` 无法隔离控制组。已有独立面板托管时，确保同一端口只有一个管理器。
+
+1. 在部署主机核对 Node 路径、服务账号、日志保留和 `/etc/mcmods/web.env`。环境文件放运行配置，不要覆盖 `HOSTNAME`、`PORT`、`NODE_ENV`。模板按实例使用独立的排空标记，环境文件不要覆盖 `FRONTEND_DRAIN_FILE`。将模板安装到 systemd 单元目录并重新加载管理器。
+2. 保留原监听（例 3418）。将新构建的完整前端目录放在备用端口对应的路径（例 `/srv/mcmods/web/3419`），包括构建标记、启动脚本和 standalone 目录。先在备用端口启动 `systemctl start mcmods-web@3419.service`。检查新端口的 `/api/ready` 和首页，单独检查 API 的 `/ready`。确认无误才切换网页上游。`/api/v1/` 保持直达 API，修订资产缓存键保留整个查询串。
+3. 等待一次性发布命令完全退出。由外层任务运行 `node scripts/check-web-release.mjs 3419 8418`，分别指定网页、API 回环端口。脚本立即检查并在第 15、60 秒复查三条路径、主进程 PID 和控制组。同步从入口验证公开页面与静态资源。若任一步失败，将网页上游切回旧实例，并保留两次启动的 journal、退出状态和代理错误日志。
+4. 验收通过后为选定实例启用开机启动，再排空旧实例。只对已停用的端口更新部署目录。使用面板托管时执行同样的延迟探测，按面板进程树和退出记录核实归属。
 
 ## 反向代理与会话
 

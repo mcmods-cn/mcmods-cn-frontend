@@ -1,4 +1,5 @@
 import { apiRequest, API_BASE_URL } from "./api";
+import { loadResourceVersions } from "./global-catalog-api";
 import type { CatalogResourceVersion } from "./editor-types";
 import { parseModContentCapabilities, type ModContentCapabilities } from "./mod-content-capabilities.mts";
 
@@ -100,6 +101,8 @@ export type ModContentSection = {
   publicId: string;
   versionPublicId: string;
   templatePublicId: string;
+  code?: string;
+  displayName?: string;
   templateCode: string;
   templateBuiltin: boolean;
   templateI18nKey: string;
@@ -202,7 +205,11 @@ export function updateModContentTemplate(
   return writeContent(`${modPath(siteId)}/content-templates/${encodeURIComponent(templateId)}`, "PUT", payload, token, signal);
 }
 
-export function loadModContentSections(siteId: string, token = "", signal?: AbortSignal) { return apiRequest<{ items: ModContentSection[] }>(`${modPath(siteId)}/content-sections`, { signal }, token).then((value) => value.items); }
+export function loadModContentSections(siteId: string, token = "", signal?: AbortSignal, locale?: string) {
+  const query = locale ? "?locale=" + encodeURIComponent(locale) : "";
+  return apiRequest<{ items: ModContentSection[] }>(`${modPath(siteId)}/content-sections${query}`, { signal }, token)
+    .then(value => value.items);
+}
 export function loadModContentSectionResources(siteId: string, sectionId: string, options: SectionReadOptions = {}, token = "", signal?:AbortSignal) {
   const parameters = new URLSearchParams();
   if (options.locale) parameters.set("locale", options.locale);
@@ -260,8 +267,34 @@ export async function loadModContentResource(siteId: string, resourceId: string,
     page = await read();
     versions.push(...page.versions);
   }
+  // Pre-index servers put manual media IDs on the selected detail only.
+  for (const detail of first.details) {
+    const row = versions.find(item => item.publicId === detail.versionPublicId);
+    if (!row) continue;
+    row.iconFileId ||= detail.iconFilePublicId;
+    row.iconSmallFileId ||= detail.iconSmallFilePublicId;
+    row.renderFileId ||= detail.renderFilePublicId;
+  }
   return { ...first, versions, capabilities: parseModContentCapabilities(first.capabilities) };
 }
+// Older mod responses only include the version index. Keep the selected
+// version's permissions and manual files separate from the import snapshot.
+export async function resolveResourceImport(
+  current: CatalogResourceVersion, siteId: string, resourceId: string, locale: string, token: string, signal: AbortSignal,
+): Promise<CatalogResourceVersion> {
+  if (current.revisionId || current.sourceKind === "manual") return current;
+  const versions = await loadResourceVersions(resourceId, locale, token, signal);
+  const match = versions.find(row => row.publicId === current.publicId && row.hasDetail && row.revisionId &&
+    (!row.modSiteId || row.modSiteId === (current.modSiteId || siteId)));
+  if (!match) return current;
+  return {
+    ...current, revisionId: match.revisionId, registry: match.registry || current.registry,
+    objectId: match.objectId || current.objectId, previewPath: match.previewPath, iconPath: match.iconPath,
+    iconFileId: current.iconFileId || match.iconFileId, iconSmallFileId: current.iconSmallFileId || match.iconSmallFileId,
+    renderFileId: current.renderFileId || match.renderFileId,
+  };
+}
+
 export function loadModContentSimilarResources(siteId: string, resourceId: string, versionId: string, locale: string, token = "", signal?: AbortSignal) {
   const parameters = new URLSearchParams({ version: versionId, locale });
   return apiRequest<{ groupId: string; items: ModContentSimilarResource[] }>(`${modPath(siteId)}/content-resources/${encodeURIComponent(resourceId)}/similar?${parameters}`, { signal }, token);

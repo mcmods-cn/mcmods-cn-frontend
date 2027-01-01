@@ -94,7 +94,9 @@ export type CatalogResourceVersion = {
   hasDetail: boolean;
   revisionId: string;
   registry: string;
+  objectId?: string;
   iconPath: string;
+  iconSmallFileId?: string;
   previewPath?: string;
   iconFileId?: string;
   renderFileId?: string;

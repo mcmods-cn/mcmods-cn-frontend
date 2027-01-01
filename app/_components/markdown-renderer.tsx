@@ -9,6 +9,10 @@ export type MarkdownRendererProps = {
   emptyText: string;
   referencePath?: readonly string[];
   commentFloorLinks?: boolean;
+  documentOutline?: {
+    anchors: ReadonlyMap<string, string>;
+    onChange: (items: Array<{ id: string; text: string }>) => void;
+  };
 };
 
 const RichDocument = dynamic(() => import("./markdown-document").then(module => module.MarkdownRenderer), {

@@ -11,12 +11,16 @@ export async function GET(request: Request) {
     source = q.get("source") || "";
   const version = q.get("version") || "",
     loader = q.get("loader") || "";
-  const scope = JSON.stringify([path, source, version, loader, 20]);
+  const build = q.get("build")?.trim() || "";
+  const channel = q.get("channel") || "";
+  const scope = JSON.stringify([path, source, version, loader, channel, build, 20]);
   const cursor = decodeFileCursor(scope, q.get("cursor") || "");
   if (
     cursor === null ||
     !["internal", "curseforge", "modrinth"].includes(source) ||
-    (!version && !loader) ||
+    (!version && !loader && !channel && !build) ||
+    (channel && !["release", "beta", "alpha"].includes(channel)) ||
+    build.length > 256 ||
     version.length > 100 ||
     loader.length > 100 ||
     !path.startsWith("/api/v1/projects/") ||
@@ -31,7 +35,7 @@ export async function GET(request: Request) {
   }
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(18000)]);
   try {
-    const page = await filteredFilePage({ version, loader }, cursor, async (after) => {
+    const page = await filteredFilePage({ version, loader, channel, build }, cursor, async (after) => {
       const params = new URLSearchParams({ source, limit: "20" });
       if (after) params.set("cursor", after);
       const response = await fetch(endpoint + "?" + params, {

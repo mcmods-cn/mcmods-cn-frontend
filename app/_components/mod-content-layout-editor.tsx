@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo } from "react";
-import { CategoryLayoutEditor, localizedSectionName } from "./category-layout-editor";
+import { localizedSectionName } from "../_lib/mod-content-catalog.mts";
+import { CategoryLayoutEditor } from "./category-layout-editor";
 import { AdvancementLayoutEditor, type DraggedAdvancement } from "./advancement-layout-editor";
 import { cloneAdvancementLayouts, sameAdvancementLayouts } from "../_lib/advancement-commands.mts";
 import { layoutChanges, undoLayout, type LayoutBase } from "../_lib/layout-changes.mts";
@@ -326,7 +327,7 @@ function ModContentLayoutEditorSession({
             <h1 className="mt-1 text-3xl font-black">{t("modContent.sectionActions.arrangeTitle")}</h1>
             {section ? (
               <p className="mt-2 text-sm text-[var(--muted)]">
-                {localizedSectionName(section, locale)} · {section.versionPublicId}
+                {localizedSectionName(section, locale, t)} · {section.versionPublicId}
               </p>
             ) : null}
           </div>

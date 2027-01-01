@@ -57,14 +57,15 @@ export function buildCatalogCategories(sections: ModContentSection[], templates:
   const categories: UnifiedCatalogCategory[] = [];
   for (const section of sections) {
     if (section.parentPublicId) continue;
-    const key = Object.hasOwn(contentTemplateCategoryMap, section.templateCode) ? contentTemplateCategoryMap[section.templateCode] : `custom:${section.publicId}`;
+    const code = sectionCode(section);
+    const key = code && Object.hasOwn(contentTemplateCategoryMap, code) ? contentTemplateCategoryMap[code] : `custom:${section.publicId}`;
     const template = templates.find((item) => item.publicId === section.templatePublicId);
     const localization = localizedSection(section, template, locale);
     const appearance = contentCategoryAppearance[key] ?? { icon: "database", tone: "text-emerald-700 bg-emerald-500/10" };
     const standardCategory = !key.startsWith("custom:");
     categories.push({
       key: section.publicId,
-      title: localization?.name || (standardCategory ? t(`mods.detail.dataCategories.${key}`) : localizedSectionName(section, template, locale, t)),
+      title: localizedSectionName(section, locale, t, template),
       description: localization?.summary || (standardCategory ? t(`mods.detail.dataDescriptions.${key}`) : t("mods.detail.dataDescriptions.customPages")),
       icon: appearance.icon,
       tone: appearance.tone,
@@ -75,12 +76,47 @@ export function buildCatalogCategories(sections: ModContentSection[], templates:
   return categories;
 }
 
-function localizedSectionName(section: ModContentSection, template: ModContentTemplate | undefined, locale: string, t: (key: string, values?: Record<string, string | number>) => string) {
-  const values = section.localizations.length ? section.localizations : template?.localizations || [];
-  return values.find((item) => item.locale === locale)?.name || values.find((item) => normalizeContentLanguage(item.locale) === "en-US")?.name || values[0]?.name || t(`modContent.templates.${section.templateCode}`);
+// Old imports used title-cased registry codes even for translated rows.
+const aliases = new Map<string, string>();
+for (const [code, category] of Object.entries(contentTemplateCategoryMap)) {
+  aliases.set(code.replaceAll("_", ""), code);
+  aliases.set(category.toLowerCase(), code);
+}
+for (const [code, words] of Object.entries({
+  item_block: ["itemsandblocks", "itemblocks"], items: ["item", "items"], blocks: ["block", "blocks"],
+  entity: ["entitytype", "entitytypes"], mob_effect: ["effect", "effects", "mobeffects", "statuseffects"],
+  natural_generation: ["worldgen", "worldgeneration"], world_structure: ["structure", "structures"],
+  key_mapping: ["keybinding", "keybindings", "keymappings"], advancement: ["advancements"],
+  chemical: ["chemicals"],
+})) for (const word of words) aliases.set(word, code);
+
+function canonical(value?: string) {
+  return aliases.get((value ?? "").toLowerCase().replace(/[\s_\-/&]+/g, ""));
+}
+
+function sectionCode(section: ModContentSection) {
+  return canonical(section.systemKey) ?? canonical(section.templateCode) ?? canonical(section.code)
+    ?? canonical(section.templateI18nKey?.split(".").at(-1));
 }
 
 function localizedSection(section: ModContentSection, template: ModContentTemplate | undefined, locale: string) {
-  const values = section.localizations.length ? section.localizations : template?.localizations || [];
-  return values.find((item) => item.locale === locale) || values.find((item) => normalizeContentLanguage(item.locale) === "en-US") || values[0];
+  const values = section.localizations?.length ? section.localizations : template?.localizations || [];
+  const find = (language: string) => values.find(item => normalizeContentLanguage(item.locale) === normalizeContentLanguage(language));
+  return find(locale) ?? find(section.defaultLocale) ?? find("en-US") ?? values[0];
+}
+
+export function localizedSectionName(section: ModContentSection, locale: string, t: (key: string) => string, template?: ModContentTemplate) {
+  const row = localizedSection(section, template, locale);
+  const exact = row && normalizeContentLanguage(row.locale) === normalizeContentLanguage(locale);
+  const localized = exact ? row.name?.trim() : undefined;
+  const display = section.displayName?.trim();
+  const name = localized && !canonical(localized) ? localized : display || localized || row?.name?.trim();
+  const code = sectionCode(section) ?? canonical(name);
+  const system = canonical(section.systemKey);
+  // User-named categories inherit their parent's template but own their title.
+  if (!code || (section.templateBuiltin === false && !system) || (section.parentPublicId && !system))
+    return name || section.templateCode || section.publicId;
+  if (name && !canonical(name)) return name;
+  if (code === "items" || code === "blocks") return t(`mods.detail.dataCategories.${code}`);
+  return t(`modContent.templates.${code}`);
 }

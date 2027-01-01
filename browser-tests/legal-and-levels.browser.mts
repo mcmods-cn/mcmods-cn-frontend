@@ -18,7 +18,15 @@ const languages = ["zh-CN", "en-US", "ja-JP"] as const;
 const output = process.env.MCMODS_UPGRADE_SCREENSHOTS;
 const mockOrigin = new URL(process.env.NEXT_PUBLIC_API_BASE_URL || "https://api.example.test").origin;
 
-before(() => fixture.start(({ path }) => path.endsWith("/site/config") ? { data: brand } : undefined));
+before(() => fixture.start(({ path, url }) => {
+  if (path.endsWith("/site/config")) return { data: brand };
+  if (path.startsWith("/api/v1/site-affairs/")) {
+    // Exercise a real anonymous server read and the client recovery path separately.
+    if (path.endsWith("/about") && url.searchParams.get("locale") === "fr-FR")
+      return { data: { code: "about", locale: "fr-FR", title: "Présentation", bodyMarkdown: "## Communauté\n\nContenu publié" } };
+    return { status: 503, error: "Retry from browser" };
+  }
+}));
 after(() => fixture.close());
 
 const registered = [
@@ -55,6 +63,17 @@ async function withPage(options: BrowserContextOptions, run: (page: Page) => Pro
   const { page, close } = await fixture.page(async request => {
     const response = await handle?.(request);
     if (response) return response;
+    const code = request.path.split("/").at(-1);
+    if (request.path.startsWith("/api/v1/site-affairs/") && (code === "terms" || code === "privacy")) {
+      const locale = uiLocaleCodes.find(value => value === request.url.searchParams.get("locale"));
+      assert(locale);
+      const { summary, sections } = (await loadLegalDocuments(locale))[code];
+      const title = readMessage((await loadLocaleDictionary(locale)).ownMessages, "footer." + code);
+      // Generation 185 stores the h1 and section numbers in the public Markdown.
+      const bodyMarkdown = ["# " + title, summary, ...Object.values(sections).flatMap(([heading, ...body], index) =>
+        [`## ${index + 1}. ${heading}`, ...body])].join("\n\n").replaceAll("{site}", brand.siteName);
+      return { data: { code, locale, title, bodyMarkdown } };
+    }
     if (!admin && request.path === "/api/v1/auth/me") return { data: member };
     if (request.path === "/api/v1/users/me/economy") return { data: { level: 1, balances: [] } };
     if (request.path === "/api/v1/site/config") return { data: brand };
@@ -104,18 +123,22 @@ for (const locale of languages) for (const viewport of [desktop, { width: 1280, 
       for (const kind of ["terms", "privacy"] as const) {
         if (kind === "terms") await page.goto(fixture.origin + "/terms");
         else {
-          await page.locator('main header a[href="/privacy"]').click();
-          await page.waitForURL(fixture.origin + "/privacy");
+          await page.locator('main header a[href="/site-affairs/privacy"]').click();
+          await page.waitForURL(fixture.origin + "/site-affairs/privacy");
         }
         const title = readMessage(messages, "footer." + kind)!;
         await page.getByRole("heading", { name: title, exact: true, level: 1 }).waitFor();
         await page.locator(`link[rel="canonical"][href$="/${kind}"]`).waitFor({ state: "attached" });
         assert((await page.title()).includes(title));
         assert.equal(await page.locator('meta[name="description"]').getAttribute("content"), documents[kind].summary);
+        await page.locator("article h2").nth(8).waitFor();
+        await page.locator("main nav ol").first().waitFor({ state: "attached" });
         assert.equal(await page.locator("article h2").count(), 9);
+        assert.deepEqual(await page.locator("article h2").evaluateAll(nodes => nodes.map(node => node.id)), sectionIds[kind]);
+        assert.doesNotMatch(await page.locator("main nav ol a").first().textContent() ?? "", /^01\s*1\. /);
         assert.equal(await page.locator("main time").innerText(), "2026-12-30");
         assert.match(await page.locator("main header").innerText(), /v1\.0/);
-        assert.equal(await page.locator('main header [aria-current="page"]').getAttribute("href"), "/" + kind);
+        assert.equal(await page.locator('main header [aria-current="page"]').getAttribute("href"), "/site-affairs/" + kind);
         assert((await page.locator("article").innerText()).includes(brand.siteName));
         assert.equal(await page.locator('article a[href="/issues"],article a[href="/site-affairs/about"]').count(), 2);
         assert.equal(await page.locator("html").getAttribute("lang"), locale);
@@ -143,7 +166,7 @@ for (const locale of languages) for (const viewport of [desktop, { width: 1280, 
           assert.equal(await anchor.evaluate(el => getComputedStyle(el).outlineStyle), "solid");
           await anchor.press("Enter");
         }
-        await page.waitForURL(fixture.origin + "/" + kind + "#" + target);
+        await page.waitForURL(fixture.origin + "/site-affairs/" + kind + "#" + target);
         await page.waitForFunction(id => {
           const y = document.getElementById(id)!.getBoundingClientRect().top;
           return y >= document.querySelector(".site-header")!.getBoundingClientRect().bottom && y <= 180;
@@ -153,8 +176,8 @@ for (const locale of languages) for (const viewport of [desktop, { width: 1280, 
         await fits(page);
         await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
       }
-      await page.locator('main header a[href="/terms"]').click();
-      await page.waitForURL(fixture.origin + "/terms");
+      await page.locator('main header a[href="/site-affairs/terms"]').click();
+      await page.waitForURL(fixture.origin + "/site-affairs/terms");
     });
   });
 }
@@ -162,6 +185,7 @@ for (const locale of languages) for (const viewport of [desktop, { width: 1280, 
 test("Footer navigation, reduced motion, print and live locale changes", { timeout: 65_000 }, async () => {
   await withPage({ viewport: desktop, reducedMotion: "reduce" }, async page => {
     await page.goto(fixture.origin + "/privacy");
+    await page.waitForURL(fixture.origin + "/site-affairs/privacy");
     const language = page.locator(".language-picker select:visible");
     for (const locale of uiLocaleCodes) {
       await language.selectOption(locale);
@@ -174,7 +198,7 @@ test("Footer navigation, reduced motion, print and live locale changes", { timeo
     for (const viewport of [desktop, { width: 1280, height: 800 }, { width: 375, height: 812 }]) {
       await page.setViewportSize(viewport);
       for (const kind of ["terms", "privacy"]) {
-        const link = page.locator(`footer a[href="/${kind}"]`);
+        const link = page.locator(`footer a[href="/site-affairs/${kind}"]`);
         await link.scrollIntoViewIfNeeded();
         await fits(page);
         assert(await link.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height >= 36));
@@ -183,10 +207,11 @@ test("Footer navigation, reduced motion, print and live locale changes", { timeo
           await capture(page, "footer-legal-links");
         }
         await link.click();
-        await page.waitForURL(fixture.origin + "/" + kind);
-        await page.locator(`main header [href="/${kind}"][aria-current="page"]`).waitFor();
+        await page.waitForURL(fixture.origin + "/site-affairs/" + kind);
+        await page.locator(`main header [href="/site-affairs/${kind}"][aria-current="page"]`).waitFor();
       }
     }
+    await page.locator("article h2").nth(8).waitFor();
     await page.emulateMedia({ media: "print" });
     assert(!await page.locator("footer").isVisible());
     assert.equal(await page.locator("main nav:visible").count(), 0);
@@ -207,7 +232,7 @@ for (const locale of languages) test("Registration keeps typed fields while open
     await page.locator("dialog.country-picker[open]").waitFor({ state: "detached" });
     const field = page.locator("main form input[name=username]");
     await field.fill("Alex");
-    const notice = page.locator('main form p:has(a[href="/terms"])');
+    const notice = page.locator('main form p:has(a[href="/site-affairs/terms"])');
     assert.equal(await notice.textContent(), readMessage(messages, "login.agreement")!
       .replace("{terms}", readMessage(messages, "footer.terms")!)
       .replace("{privacy}", readMessage(messages, "footer.privacy")!));
@@ -218,7 +243,7 @@ for (const locale of languages) test("Registration keeps typed fields while open
       await capture(page, "register-legal-notice");
     }
     for (const kind of ["terms", "privacy"]) {
-      const link = notice.locator(`a[href="/${kind}"]`);
+      const link = notice.locator(`a[href="/site-affairs/${kind}"]`);
       assert.equal(await link.getAttribute("target"), "_blank");
       assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
       const opening = page.waitForEvent("popup");
@@ -546,7 +571,7 @@ test("Account progress distinguishes a new level, partial XP and the end of the 
 test("Both documents arrive in server HTML and remain readable in forced colors", async () => {
   await withPage({ locale: "en-US", viewport: { width: 320, height: 650 }, forcedColors: "active" }, async page => {
     for (const kind of ["terms", "privacy"] as const) {
-      const response = await page.goto(fixture.origin + "/" + kind);
+      const response = await page.goto(fixture.origin + "/site-affairs/" + kind);
       assert(response && response.ok());
       const raw = await response.text();
       const article = raw.match(/<article\b[\s\S]*?<\/article>/)?.[0];
@@ -579,5 +604,52 @@ test("Scoped denial blocks direct imports and project.no-review suppresses the d
     if (path.endsWith("/creator-roles") || path.endsWith("/users/me/drafts")) return { data: { items: [] } };
     if (path.endsWith("/location")) return { data: { isMainlandChina: false } };
     if (path.endsWith("/stickers")) return { data: { packs: [] } };
+  });
+});
+
+test("Managed site documents render new Markdown and unique anchors, with a localized offline fallback", async () => {
+  const { page, close } = await fixture.page(({ path, url }) => {
+    if (path === "/api/v1/site/config") return { data: brand };
+    if (path === "/api/v1/site-affairs/privacy") return { status: 404, error: "Unavailable" };
+    if (/^\/api\/v1\/site-affairs\/(about|terms)$/.test(path)) {
+      assert.equal(url.searchParams.get("locale"), "zh-CN");
+      const code = path.split("/").at(-1);
+      return { data: { code, locale: "zh-CN", title: "在线版本 " + code, updatedAt: "2026-12-31T00:00:00Z",
+        bodyMarkdown: "## Changes\n\n**生效**\n\n## Changes\n\n正文\n\n```\n## Not a heading\n```" } };
+    }
+  }, { locale: "zh-CN", role: "reader", forcedColors: "active", reducedMotion: "reduce" });
+  try {
+    await page.goto(fixture.origin + "/site-affairs");
+    for (const code of ["about", "terms", "privacy"]) {
+      const path = "/site-affairs/" + code;
+      await page.locator('main nav a[href="' + path + '"]').first().click();
+      await page.waitForURL(fixture.origin + path);
+      if (code === "privacy") {
+        await page.locator("article #sharing").waitFor();
+        await page.getByText("当前显示基础版本。").waitFor();
+        assert.equal(await page.locator("article h2").count(), 9);
+        continue;
+      }
+      await page.getByRole("heading", { level: 1, name: "在线版本 " + code }).waitFor();
+      assert.equal(await page.locator("main time").innerText(), "2026-12-31");
+      await page.locator("article strong").getByText("生效").first().waitFor();
+      await page.locator('main nav a[href="#changes-1"]:visible').click();
+      assert.equal(await page.locator("article h2").count(), 2);
+      assert.equal(new URL(page.url()).hash, "#changes-1");
+    }
+  } finally { await close(); }
+});
+
+test("Server-rendered About uses published Markdown without a duplicate browser read", async () => {
+  let reads = 0;
+  await withPage({ locale: "fr-FR", viewport: desktop }, async page => {
+    const response = await page.goto(fixture.origin + "/site-affairs/about");
+    const html = await response!.text();
+    assert.match(html, /<article\b[^]*?<h2\b[^>]+>Communauté<\/h2>[^]*?Contenu publié[^]*?<\/article>/);
+    await page.locator("main nav ol:visible a").first().waitFor();
+    await page.getByRole("heading", { level: 1, name: "Présentation" }).waitFor();
+    assert.equal(reads, 0);
+  }, ({ path }) => {
+    if (path.endsWith("/site-affairs/about")) { reads++; return { status: 500, error: "Unexpected read" }; }
   });
 });

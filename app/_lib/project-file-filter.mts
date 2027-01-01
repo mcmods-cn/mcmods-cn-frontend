@@ -1,6 +1,18 @@
 import type { ProjectFilesResponse } from "./project-download-api";
 
-export type FileFilter = { version: string; loader: string };
+export type FileFilter = { version: string; loader: string; channel?: string; build?: string };
+
+// Project compatibility uses loader IDs such as "forge", while release metadata
+// can carry a display name such as "Forge". Keep the first spelling for display.
+export function uniqueLoaders(...lists: string[][]) {
+  const labels = new Map<string, string>();
+  for (const list of lists) for (const value of list) {
+    const label = value.trim();
+    const key = label.toLowerCase();
+    if (key && !labels.has(key)) labels.set(key, label);
+  }
+  return [...labels.values()];
+}
 
 // Limit upstream work even when a rare combination only occurs on very old releases.
 export async function filteredFilePage(
@@ -10,6 +22,8 @@ export async function filteredFilePage(
 ) {
   const versions = new Set<string>(),
     loaders = new Set<string>();
+  const build = filter.build?.trim().toLowerCase();
+  const loader = filter.loader.trim().toLowerCase();
   const seen = new Set<string>();
   for (let count = 1; ; count++) {
     if (seen.has(cursor)) throw new Error("Invalid file cursor");
@@ -21,11 +35,13 @@ export async function filteredFilePage(
     const items = page.items.filter(
       (item) =>
         (!filter.version || item.gameVersions.includes(filter.version)) &&
-        (!filter.loader || item.loaders.includes(filter.loader)),
+        (!loader || item.loaders.some(value => value.trim().toLowerCase() === loader)) &&
+        (!filter.channel || item.releaseChannel === filter.channel) &&
+        (!build || [item.versionName, item.fileName, item.displayName, item.id].some(value => value?.toLowerCase().includes(build))),
     );
     if (page.hasMore && (!page.nextCursor || seen.has(page.nextCursor))) throw new Error("Invalid file cursor");
     if (items.length || !page.hasMore || count === 3)
-      return { ...page, items, versions: [...versions], loaders: [...loaders] };
+      return { ...page, items, versions: [...versions], loaders: uniqueLoaders([...loaders]) };
     cursor = page.nextCursor;
   }
 }

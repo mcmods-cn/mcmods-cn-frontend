@@ -12,7 +12,8 @@ import { useAuthSnapshot } from "../_lib/auth";
 
 export function ProjectFollowButton({ publicId }: { publicId: string }) {
   const { user, token, generation } = useAuthSnapshot();
-  return <FollowSession key={JSON.stringify([generation, user?.id, token, publicId])} publicId={publicId} />;
+  const scope = [generation, user?.id, token, publicId, user?.permissionVersion, user?.rbacVersion, user?.projectAclVersion];
+  return <FollowSession key={JSON.stringify(scope)} publicId={publicId} />;
 }
 function FollowSession({ publicId }: { publicId: string }) {
   const path = usePathname();
@@ -25,6 +26,7 @@ function FollowSession({ publicId }: { publicId: string }) {
   const { ready, token } = useAuthSnapshot();
   const [followed, setFollowed] = useState<boolean | null>(null);
   const [targetUnavailable, setTargetUnavailable] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -42,6 +44,11 @@ function FollowSession({ publicId }: { publicId: string }) {
       })
       .catch((reason) => {
         if (controller.signal.aborted) return;
+        // A project editor or release manager may lack project.follow.view_own.
+        if (reason instanceof ApiError && reason.status === 403) {
+          setAccessDenied(true);
+          return;
+        }
         if (reason instanceof ApiError && reason.status === 404) {
           setFollowed(false);
           setTargetUnavailable(true);
@@ -54,7 +61,7 @@ function FollowSession({ publicId }: { publicId: string }) {
     return () => controller.abort();
   }, [publicId, ready, attempt, token]);
 
-  if (!ready) return null;
+  if (!ready || accessDenied) return null;
   if (!token)
     return (
       <Link className="button-secondary focus-ring" href={"/login?next=" + encodeURIComponent(next)}>
