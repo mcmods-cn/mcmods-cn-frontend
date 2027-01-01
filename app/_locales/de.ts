@@ -955,6 +955,7 @@ export const ownMessages = {
     defaultReason: "Lokalisierte Inhalte bearbeitet",
   },
   minecraftVersionPicker: {
+    allVersions: "Alle Versionen",
     title: "Minecraft-Versionen auswählen",
     select: "Minecraft-Versionen auswählen",
     multipleHint: "Wähle eine oder mehrere Versionen aus. Die Veröffentlichungen sind nach Hauptversion gruppiert.",
@@ -1334,6 +1335,10 @@ export const ownMessages = {
     },
   },
   blueprints: {
+    dropCover: "Titelbild ablegen oder zum Auswählen klicken",
+    fileLimit: "Wähle eine nicht leere Bauplandatei mit höchstens 32 MiB.",
+    invalidBytes: "Dateiprüfung fehlgeschlagen. Prüfe die Originaldatei und wähle sie erneut aus.",
+    relayFailed: "Upload nicht bestätigt. Prüfe die Verbindung und versuche es mit derselben Datei erneut.",
     loadFailed: "Bauplan konnte nicht geladen werden. Versuche es erneut.",
     kicker: "Minecraft-Bauwerke",
     title: "Baupläne",
@@ -1420,6 +1425,14 @@ export const ownMessages = {
     },
   },
   favorites: {
+    multiSelect: "Mehrfachauswahl",
+    selectAll: "Alle auswählen",
+    deselectAll: "Auswahl aufheben",
+    selectedCount: "{count} ausgewählt",
+    batchMove: "In Sammlung verschieben",
+    batchRemove: "Auswahl entfernen",
+    removeSelected: "Die {count} ausgewählten Einträge aus dieser Sammlung entfernen?",
+    noDestination: "Erstelle zuerst eine weitere Sammlung als Ziel.",
     unsupportedProject: "Für diesen Projekttyp sind keine Favoriten verfügbar.",
     title: "Favoriten",
     description: "Speichere Mods und andere Website-Inhalte in einer oder mehreren Sammlungen.",
@@ -1442,6 +1455,8 @@ export const ownMessages = {
     publicCollections: "Öffentliche Sammlungen",
     publicCollectionsDescription: "Öffentliche Sammlungen erscheinen im Profil und sind für alle einsehbar.",
     modpackExport: {
+      exactVersion: "Wähle die genaue Spielversion. Dateien für 1.21.1 funktionieren eventuell nicht mit 1.21.",
+      compatibility: "{count} von {total} Einträgen kompatibel",
       savedTask: "Exportauftrag {id} gespeichert.",
       open: "Als Modrinth-Modpack exportieren",
       title: "Modrinth-Modpack exportieren",

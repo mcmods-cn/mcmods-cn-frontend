@@ -3,6 +3,7 @@
 import { contentPath } from "../_lib/navigation";
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { FavoriteIdentity, favoriteName } from "./favorite-identity";
 import { FavoritePages } from "./favorite-pages";
 import { useHistoryPage } from "./use-history-page";
 import { useSectionData } from "./use-section-data";
@@ -161,8 +162,9 @@ function ShowcaseCard({ item }: { item: ShowcaseItem }) {
 }
 
 function FavoriteCard({ item }: { item: FavoriteCollectionItem }) {
-  const name = item.metadata.primaryName || item.metadata.secondaryName || item.metadata.title || item.entityPublicId;
-  return <Link className="focus-ring flex min-w-0 items-center gap-3 rounded-lg border border-[var(--line)] p-3 hover:border-[var(--accent)]" href={favoriteItemHref(item)}><CatalogResourceIconValue className="h-11 w-11" fallbackName={name} value={item.metadata.iconUrl || ""} /><span className="min-w-0"><strong className="block truncate">{name}</strong><small className="mt-1 block truncate text-[var(--muted)]">{item.entityPublicId}</small></span></Link>;
+  return <Link className="focus-ring interactive-card flex min-w-0 items-center gap-3 rounded-xl border border-[var(--line)] p-3 hover:border-[var(--accent)]" title={favoriteName(item)} href={favoriteItemHref(item)}>
+    <FavoriteIdentity item={item} />
+  </Link>;
 }
 
 function ContributionHeatmap({ contribution, loading, message, onYearChange }: {

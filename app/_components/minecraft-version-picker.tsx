@@ -18,6 +18,9 @@ type MinecraftVersionPickerProps = {
   disabled?: boolean;
   className?: string;
   emptyLabelKey?: string;
+  allowClear?: boolean;
+  label?: string;
+  extraCodes?: string[];
   errorId?: string;
 };
 
@@ -52,6 +55,9 @@ export function MinecraftVersionPicker({
   disabled = false,
   className = "",
   emptyLabelKey = "minecraftVersionPicker.select",
+  allowClear = false,
+  label,
+  extraCodes,
   errorId,
 }: MinecraftVersionPickerProps) {
   const { t } = useI18n();
@@ -69,11 +75,11 @@ export function MinecraftVersionPicker({
     const allowed = optionCodes ? new Set(optionCodes) : null;
     const configured = effectiveConfig.versions.filter((version) => !allowed || allowed.has(version.code));
     const known = new Set(configured.map((version) => version.code));
-    const missing = [...new Set([...(optionCodes ?? []), ...values])]
+    const missing = [...new Set([...(optionCodes ?? []), ...(extraCodes ?? []), ...values])]
       .filter((code) => code && !known.has(code))
       .map((code) => ({ code, type: "release" as const }));
     return [...configured, ...missing];
-  }, [effectiveConfig.versions, optionCodes, values]);
+  }, [effectiveConfig.versions, optionCodes, extraCodes, values]);
 
   const selectableGroups = useMemo(() => {
     const grouped = new Map<string, typeof available>();
@@ -92,9 +98,14 @@ export function MinecraftVersionPicker({
     const query = search.trim().toLowerCase();
     if (!query) return selectableGroups;
     return selectableGroups
-      .map(([key, versions]) => [key, versions.filter((version) => version.code.toLowerCase().includes(query))] as const)
+      .map(([key, versions]) => {
+        const matches = versions.filter(version => version.code.toLowerCase().includes(query));
+        // A patch such as 1.21.1 should precede 1.21.10 in single-select searches.
+        if (!multiple) matches.sort((a, b) => Number(b.code.toLowerCase() === query) - Number(a.code.toLowerCase() === query));
+        return [key, matches] as const;
+      })
       .filter(([, versions]) => versions.length > 0);
-  }, [search, selectableGroups]);
+  }, [multiple, search, selectableGroups]);
 
   function choose(code: string) {
     if (disabledSet.has(code)) return;
@@ -122,6 +133,7 @@ export function MinecraftVersionPicker({
   }
 
   function openPicker() {
+    setSearch("");
     setPendingValues(values);
     setOpen(true);
   }
@@ -139,9 +151,9 @@ export function MinecraftVersionPicker({
 
   return (
     <>
-      <button aria-describedby={errorId} aria-expanded={open} aria-haspopup="dialog" className={`field focus-ring flex min-h-11 min-w-0 max-w-full items-center justify-between gap-3 overflow-hidden text-left ${className}`} disabled={disabled} title={fullSummary} type="button" onClick={openPicker}>
+      <button aria-label={label ? `${label} · ${fullSummary}` : undefined} aria-describedby={errorId} aria-expanded={open} aria-haspopup="dialog" className={`field focus-ring flex min-h-[var(--field-height)] min-w-0 max-w-full items-center justify-between gap-3 overflow-hidden text-left ${className}`} disabled={disabled} title={fullSummary} type="button" onClick={openPicker}>
         <span className={`min-w-0 flex-1 ${values.length ? "truncate" : "wrap-anywhere"}`}>{summary}</span>
-        <span aria-hidden="true" className="shrink-0 text-[var(--muted)]">...</span>
+        <span aria-hidden="true" className="shrink-0 text-[var(--muted)]">…</span>
       </button>
       {open && typeof document !== "undefined" ? createPortal(
         <PickerDialog aria-label={t("minecraftVersionPicker.title")} className="p-3 sm:p-6 backdrop:bg-black/55" onDismiss={() => setOpen(false)}>
@@ -155,10 +167,21 @@ export function MinecraftVersionPicker({
                 <button className="button-secondary focus-ring shrink-0" type="button" onClick={() => setOpen(false)}>{t("common.close")}</button>
               </div>
               <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-[minmax(0,1fr)_auto_auto]">
-                <input aria-label={t("minecraftVersionPicker.search")} className="field col-span-full min-w-0 md:col-span-1" value={search} placeholder={t("minecraftVersionPicker.search")} onChange={(event) => setSearch(event.target.value)} />
+                <input name="versionSearch" autoComplete="off" spellCheck={false} aria-label={t("minecraftVersionPicker.search")}
+                  className="field col-span-full min-w-0 md:col-span-1" value={search} placeholder={t("minecraftVersionPicker.search")}
+                  onChange={event => setSearch(event.target.value)}
+                  onKeyDown={event => {
+                    if (multiple || event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                    event.preventDefault();
+                    const query = search.trim().toLowerCase();
+                    const exact = groups.flatMap(([, items]) => items).find(item => item.code.toLowerCase() === query);
+                    if (exact) choose(exact.code);
+                  }} />
                 <button aria-pressed={showSnapshots} className={`button-secondary focus-ring ${showSnapshots ? "border-[var(--accent)] text-[var(--accent)]" : ""}`} type="button" onClick={() => setShowSnapshots((current) => !current)}>{t("minecraftVersionPicker.showSnapshots")}</button>
                 <button aria-pressed={showAprilFools} className={`button-secondary focus-ring ${showAprilFools ? "border-[var(--accent)] text-[var(--accent)]" : ""}`} type="button" onClick={() => setShowAprilFools((current) => !current)}>{t("minecraftVersionPicker.showAprilFools")}</button>
               </div>
+              {!multiple && allowClear && <button className="button-secondary focus-ring mt-2" type="button"
+                aria-pressed={!values.length} onClick={() => { onChange([]); setOpen(false); }}>{t(emptyLabelKey)}</button>}
               {multiple && selectedValues.length ? <div className="mt-3 flex max-h-28 flex-wrap gap-2 overflow-y-auto overscroll-contain pr-1">{compressedSelected.map((item) => <button key={`${item.group}:${item.label}`} className="rounded-md border border-[var(--line)] bg-[var(--panel-subtle)] px-2.5 py-1 text-sm font-bold" disabled={disabledSet.has(item.codes[0])} type="button" onClick={() => item.codes.length > 1 ? chooseGroup(item.codes) : choose(item.codes[0])}>{item.label} {disabledSet.has(item.codes[0]) ? t("interaction.locked") : "×"}</button>)}</div> : null}
             </header>
             <div className="focus-scroll min-h-0 flex-1 scroll-pt-32 overflow-y-auto overscroll-contain px-4 pt-0 pb-4 sm:scroll-pt-20 sm:px-5 sm:pb-5">
@@ -181,7 +204,7 @@ export function MinecraftVersionPicker({
                       {versions.map((version) => {
                         const selected = selectedValues.includes(version.code);
                         const optionDisabled = disabledSet.has(version.code);
-                        return <button key={version.code} aria-pressed={selected} className={`focus-ring min-h-11 rounded-md border px-3 py-2 text-left text-sm font-bold ${optionDisabled ? "cursor-not-allowed opacity-50" : selected ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] hover:border-[var(--accent)]"}`} disabled={optionDisabled} type="button" onClick={() => choose(version.code)}><span className="block truncate">{selected && <span aria-hidden="true">✓ </span>}{version.code}{optionDisabled && " · " + t("common.lockedValue")}</span><small className="mt-0.5 block text-[var(--muted)]">{t(`admin.minecraftVersions.types.${version.type}`)}</small></button>;
+                        return <button key={version.code} data-version={version.code} aria-pressed={selected} className={`focus-ring min-h-11 rounded-md border px-3 py-2 text-left text-sm font-bold ${optionDisabled ? "cursor-not-allowed opacity-50" : selected ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--line)] hover:border-[var(--accent)]"}`} disabled={optionDisabled} type="button" onClick={() => choose(version.code)}><span className="block truncate">{selected && <span aria-hidden="true">✓ </span>}{version.code}{optionDisabled && " · " + t("common.lockedValue")}</span><small className="mt-0.5 block text-[var(--muted)]">{t(`admin.minecraftVersions.types.${version.type}`)}</small></button>;
                       })}
                     </div>
                   </section>

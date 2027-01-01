@@ -955,6 +955,7 @@ export const ownMessages = {
     defaultReason: "Изменение локализованного содержимого",
   },
   minecraftVersionPicker: {
+    allVersions: "Все версии",
     title: "Выберите версии Minecraft",
     select: "Выберите версии Minecraft",
     multipleHint: "Выберите одну или несколько версий. Релизы сгруппированы по основным версиям.",
@@ -1334,6 +1335,10 @@ export const ownMessages = {
     },
   },
   blueprints: {
+    dropCover: "Перетащите обложку или нажмите для выбора",
+    fileLimit: "Выберите непустой файл чертежа размером до 32 МиБ.",
+    invalidBytes: "Не удалось проверить файл. Проверьте исходный файл и выберите его снова.",
+    relayFailed: "Загрузка не подтверждена. Проверьте подключение и повторите попытку с тем же файлом.",
     loadFailed: "Не удалось загрузить чертёж. Повторите попытку.",
     kicker: "Постройки Minecraft",
     title: "Библиотека чертежей",
@@ -1420,6 +1425,14 @@ export const ownMessages = {
     },
   },
   favorites: {
+    multiSelect: "Выбрать несколько",
+    selectAll: "Выбрать все",
+    deselectAll: "Снять выделение",
+    selectedCount: "Выбрано · {count}",
+    batchMove: "Переместить в коллекцию",
+    batchRemove: "Убрать выбранные",
+    removeSelected: "Убрать выбранные элементы ({count}) из этой коллекции?",
+    noDestination: "Сначала создайте другую коллекцию для переноса.",
     unsupportedProject: "Этот тип проектов нельзя добавить в избранное.",
     title: "Избранное",
     description: "Сохраняйте моды и другие материалы сайта в одной или нескольких коллекциях.",
@@ -1442,6 +1455,8 @@ export const ownMessages = {
     publicCollections: "Открытые коллекции",
     publicCollectionsDescription: "Открытые коллекции отображаются в профиле и доступны всем.",
     modpackExport: {
+      exactVersion: "Укажите точную версию игры. Файл для 1.21.1 может не работать в 1.21.",
+      compatibility: "Совместимо {count} из {total}",
       savedTask: "Задача экспорта {id} сохранена.",
       open: "Экспортировать как сборку Modrinth",
       title: "Экспорт сборки Modrinth",

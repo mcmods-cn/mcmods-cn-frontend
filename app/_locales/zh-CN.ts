@@ -944,6 +944,7 @@ const zhCN = {
     defaultReason: "编辑本地化内容",
   },
   minecraftVersionPicker: {
+    allVersions: "全部版本",
     title: "选择 Minecraft 版本",
     select: "选择 Minecraft 版本",
     multipleHint: "可以选择一个或多个版本，正式版按照大版本分组显示。",
@@ -1307,6 +1308,10 @@ const zhCN = {
     },
   },
   blueprints: {
+    dropCover: "拖入封面图片或点击选择",
+    fileLimit: "请选择非空且不超过 32 MiB 的蓝图文件。",
+    invalidBytes: "文件校验失败，请检查原文件后重新选择。",
+    relayFailed: "未能确认上传完成。请检查网络连接，使用同一文件重试。",
     loadFailed: "无法读取蓝图，请重试。",
     kicker: "Minecraft 结构",
     title: "蓝图库",
@@ -1381,6 +1386,14 @@ const zhCN = {
     status: { uploading: "上传中", queued: "等待转换", processing: "正在转换", ready: "可用", partial: "部分可用", failed: "转换失败" },
   },
   favorites: {
+    multiSelect: "多选",
+    selectAll: "全选",
+    deselectAll: "取消全选",
+    selectedCount: "已选 {count} 项",
+    batchMove: "批量移动至收藏夹",
+    batchRemove: "批量移除",
+    removeSelected: "从当前收藏夹移除选中的 {count} 项？",
+    noDestination: "请先新建一个收藏夹，再移动收藏。",
     unsupportedProject: "暂不支持收藏此类项目。",
     title: "收藏夹",
     description: "将模组等站内内容保存到一个或多个收藏夹中。",
@@ -1403,6 +1416,8 @@ const zhCN = {
     publicCollections: "公开收藏夹",
     publicCollectionsDescription: "公开收藏夹会展示在用户主页，其他人可以浏览其中保存的内容。",
     modpackExport: {
+      exactVersion: "请选择准确的游戏版本。适用于 1.21.1 的文件可能不兼容 1.21。",
+      compatibility: "共 {total} 项，兼容 {count} 项",
       savedTask: "导出任务 {id} 已保存。",
       open: "导出为 Modrinth 整合包",
       title: "导出 Modrinth 整合包",

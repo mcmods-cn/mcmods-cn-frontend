@@ -177,7 +177,7 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
             </section>
           </div>
 
-          <aside className="space-y-4">
+          <aside className="min-w-0 space-y-4">
             <InfoPanel record={record} />
             {record.links.length ? (
               <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
@@ -187,10 +187,10 @@ function ServerDetailSession({ auth, serverId, preview }: ServerDetailProps & { 
                 </div>
               </section>
             ) : null}
+            {published && <ContentMetricsPanel sidebar publicId={record.id} />}
           </aside>
         </div>
         {published && <><div className="mt-8"><ProjectChangelog targetId={record.id} targetType="minecraft_server" /></div>
-        <ContentMetricsPanel publicId={record.id} />
         <RatingPanel targetId={record.id} targetName={record.name} targetType="minecraft_server" /></>}
       </div>
       {editOpen && canEdit && "declaredMods" in record ? (

@@ -21,6 +21,14 @@ test("revision assets work on the site or the configured API without a bucket wi
   }
 });
 
+test("blueprint relays use the application API and cropped previews use local blobs", () => {
+  const csp = buildContentSecurityPolicy({ nonce: "test", production: true, apiBaseURL: "https://site.example.test" });
+  const connections = directive(csp, "connect-src").split(" ");
+  assert(connections.includes("'self'") && connections.includes("https://site.example.test"));
+  assert(!connections.some(value => value.includes("oss.") || value === "blob:" || value === "https:"));
+  assert(directive(csp, "img-src").split(" ").includes("blob:"));
+});
+
 test("production CSP contains exact browser origins and no broad HTTPS scheme", () => {
   const policy = buildContentSecurityPolicy({
     nonce: "nonce-value",

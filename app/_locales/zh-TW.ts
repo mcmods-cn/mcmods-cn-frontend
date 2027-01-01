@@ -955,6 +955,7 @@ export const ownMessages = {
     defaultReason: "編輯在地化內容",
   },
   minecraftVersionPicker: {
+    allVersions: "全部版本",
     title: "選擇 Minecraft 版本",
     select: "選擇 Minecraft 版本",
     multipleHint: "可以選擇一個或多個版本，正式版按照大版本分組顯示。",
@@ -1334,6 +1335,10 @@ export const ownMessages = {
     },
   },
   blueprints: {
+    dropCover: "拖入封面圖片或按一下選擇",
+    fileLimit: "請選擇非空白且不超過 32 MiB 的藍圖檔案。",
+    invalidBytes: "檔案驗證失敗，請檢查原始檔案後重新選擇。",
+    relayFailed: "無法確認上傳完成。請檢查網路連線，並使用相同檔案重試。",
     loadFailed: "無法讀取藍圖，請重試。",
     kicker: "Minecraft 結構",
     title: "藍圖庫",
@@ -1420,6 +1425,14 @@ export const ownMessages = {
     },
   },
   favorites: {
+    multiSelect: "多選",
+    selectAll: "全選",
+    deselectAll: "取消全選",
+    selectedCount: "已選取 {count} 項",
+    batchMove: "批次移至收藏夾",
+    batchRemove: "批次移除",
+    removeSelected: "要從目前的收藏夾移除選取的 {count} 項嗎？",
+    noDestination: "請先建立另一個收藏夾，再移動收藏。",
     unsupportedProject: "目前無法收藏此類專案。",
     title: "收藏",
     description: "將模組等站內內容儲存到一個或多個收藏夾中。",
@@ -1442,6 +1455,8 @@ export const ownMessages = {
     publicCollections: "公開收藏夾",
     publicCollectionsDescription: "公開收藏夾會展示在個人首頁，其他人可以瀏覽其中儲存的內容。",
     modpackExport: {
+      exactVersion: "請選擇確切的遊戲版本。適用於 1.21.1 的檔案可能不相容於 1.21。",
+      compatibility: "共 {total} 項，相容 {count} 項",
       savedTask: "匯出任務 {id} 已儲存。",
       open: "匯出為 Modrinth 整合包",
       title: "匯出 Modrinth 整合包",

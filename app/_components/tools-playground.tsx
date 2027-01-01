@@ -24,6 +24,7 @@ import {
   type MarkdownDraftConflict,
 } from "../_lib/markdown-draft-save.mts";
 import { createMarkdownEditorSession, editMarkdownEditorSession, synchronizeMarkdownEditorSession } from "../_lib/markdown-editor-session.mts";
+import { blueprintAccept, blueprintUploadError, isBlueprintFile, uploadBlueprintAsset } from "../_lib/blueprint-upload";
 import { markdownForUploadedFile, uploadUserFileToOSS } from "../_lib/oss-upload";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { StickerPicker } from "./sticker-picker";
@@ -451,19 +452,22 @@ function useEditorUploads({ token, uploadSource, textareaRef, markdownRef, fileT
     const start = textareaRef.current?.selectionStart ?? original.length;
     const end = textareaRef.current?.selectionEnd ?? start;
     const inserts: { name: string; snippet: string }[] = [];
+    let uploadFailure = "";
     snapshot(original, files.map(file => file.name));
     try {
       for (const file of files) {
         if (controller.signal.aborted) return;
         try {
-          const record = await uploadUserFileToOSS(file, token, uploadSource, undefined, controller.signal);
           const blueprint = isBlueprintFile(file);
+          const record = blueprint ? await uploadBlueprintAsset(file, token, controller.signal)
+            : await uploadUserFileToOSS(file, token, uploadSource, undefined, controller.signal);
           const id = blueprint ? record.blueprintId || record.blueprint?.id : record.id;
           if (!id) throw new Error(t(blueprint ? "tools.playground.blueprintMissingId" : "tools.playground.uploadMissingUrl"));
           const snippet = blueprint ? `[Bluemap:${id}]` : markdownForUploadedFile(file, `/api/v1/oss/files/${encodeURIComponent(id)}/content`);
           inserts.push({ name: file.name, snippet });
         } catch (error) {
-          if (!controller.signal.aborted) setEditorMessage(cleanPlaygroundError(error, t("tools.playground.operationFailed")));
+          if (!controller.signal.aborted) uploadFailure = isBlueprintFile(file) ? blueprintUploadError(error, t)
+            : cleanPlaygroundError(error, t("tools.playground.operationFailed"));
         }
       }
       if (!sessionActive.current || controller.signal.aborted) return;
@@ -473,7 +477,7 @@ function useEditorUploads({ token, uploadSource, textareaRef, markdownRef, fileT
         setEditorMessage(t("interaction.loose"));
       } else {
         if (inserts.length) commitMarkdown(original.slice(0, start) + "\n" + inserts.map(item => item.snippet).join("\n\n") + "\n" + original.slice(end));
-        setEditorMessage(failed ? t("tools.playground.uploadFailedCount", { count: failed }) : t("tools.playground.uploadInserted"));
+        setEditorMessage(failed ? [t("tools.playground.uploadFailedCount", { count: failed }), uploadFailure].filter(Boolean).join(" ") : t("tools.playground.uploadInserted"));
       }
       snapshot(markdownRef.current, []);
     } finally {
@@ -891,7 +895,7 @@ function ToolsPlaygroundSession({ documentId, embedded = false, describedBy, lab
               ref={blueprintInputRef}
               className="hidden"
               type="file"
-              accept=".nbt,.schem,.schematic,.litematic"
+              accept={blueprintAccept}
               onChange={(event) => {
                 const files = Array.from(event.target.files ?? []);
                 event.target.value = "";
@@ -1206,10 +1210,6 @@ function MediaInsertModal({
       </form>
     </PickerDialog>
   );
-}
-
-function isBlueprintFile(file: File) {
-  return /\.(?:nbt|schem|schematic|litematic)$/i.test(file.name);
 }
 
 

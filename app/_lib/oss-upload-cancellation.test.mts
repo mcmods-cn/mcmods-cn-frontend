@@ -305,6 +305,49 @@ test("F02 preparing and media pressure retry only the issued completion with the
   assert.notEqual(receipt.objectKey, original.objectKey);
 });
 
+test("blueprint reuse accepts a standalone receipt and never sends bytes or registers it again", async t => {
+  const key = crypto.randomUUID();
+  const calls: string[] = [];
+  const blueprint = { id: "blueprint01", disposition: "public", nextAction: "view", canEdit: false };
+  Reflect.set(globalThis, key, async (path: string) => {
+    calls.push(path);
+    return { uploadRequired: false, blueprint };
+  });
+  t.after(() => { Reflect.deleteProperty(globalThis, key); });
+  const upload = await loadUploadModule(`export const apiRequest=globalThis[${JSON.stringify(key)}]`, 'export const computeFileSHA256=async()=>"a".repeat(64)');
+  const result = await upload.uploadBoundFile(new File(["nbt"], "one.nbt"), "session", {
+    root: "/api/v1/users/me/oss/uploads", source: "blueprint", contentType: "application/octet-stream", uploadTransport: "relay",
+  });
+  assert.equal(result.blueprintId, blueprint.id);
+  assert.deepEqual(result.blueprint, blueprint);
+  assert.deepEqual(calls, ["/api/v1/users/me/oss/uploads/presign"]);
+});
+
+test("a stale or mismatched blueprint ticket cannot authorize an upload or completion", async t => {
+  const key = crypto.randomUUID();
+  const calls: string[] = [];
+  const ticket = {
+    method: "PUT", source: "blueprint_cover:b1", sizeBytes: 3, sha256: "a".repeat(64), originalName: "cover.webp",
+    contentType: "image/webp", category: "file", objectKey: "opaque", uploadTransport: "relay",
+    url: "/api/v1/blueprints/uploads/content", headers: { "Content-Type": "application/octet-stream", "X-Upload-Ticket": "fixture" },
+  };
+  let response: unknown;
+  Reflect.set(globalThis, key, async (path: string) => { calls.push(path); return response; });
+  t.after(() => { Reflect.deleteProperty(globalThis, key); });
+  const upload = await loadUploadModule(`export const apiRequest=globalThis[${JSON.stringify(key)}]`, 'export const computeFileSHA256=async()=>"a".repeat(64)');
+  for (const mismatch of [
+    { url: "https://storage.example.test/content" }, { source: "blueprint_cover:b2" }, { headers: {} },
+    { sizeBytes: 4 }, { sha256: "b".repeat(64) }, { uploadTransport: "direct" }, { method: "POST" },
+    { contentType: "image/jpeg" }, { url: "/api/v1/users/me/oss/uploads/content" },
+  ]) {
+    response = { ...ticket, ...mismatch };
+    await assert.rejects(upload.uploadBoundFile(new File(["abc"], "cover.webp", { type: "image/webp" }), "session", {
+      root: "/api/v1/users/me/oss/uploads", source: ticket.source, contentType: ticket.contentType, uploadTransport: "relay",
+    }), /Invalid relay upload ticket/);
+    assert.deepEqual(calls.splice(0), ["/api/v1/users/me/oss/uploads/presign"]);
+  }
+});
+
 test("F02 staged cover receipts do not bind a blueprint or invent access links, and media budgets fence both sides", async t => {
   const key = crypto.randomUUID();
   const file = new File(["abc"], "cover.png", { type: "image/png" });

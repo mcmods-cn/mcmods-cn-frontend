@@ -164,8 +164,7 @@ export function createFavoriteModpackExport(
         loader: preview.loader,
         previewId: preview.previewId,
         previewHash: preview.previewHash,
-        exportCompatibleOnly,
-        confirmCompatibleOnly: exportCompatibleOnly,
+        ...(exportCompatibleOnly ? { exportCompatibleOnly: true, confirmCompatibleOnly: true } : {}),
       }),
     },
     token,
@@ -256,9 +255,9 @@ export function loadFavoriteMembershipSummary(token: string, entityType: string,
   }, token);
 }
 
-export function saveFavoriteMembershipChanges(token: string, entityType: string, entityPublicId: string, addCollectionIds: string[], removeCollectionIds: string[]) {
+export function saveFavoriteMembershipChanges(token: string, entityType: string, entityPublicId: string, addCollectionIds: string[], removeCollectionIds: string[], signal?: AbortSignal) {
   return apiRequest<{ saved: boolean; selected: boolean }>("/api/v1/users/me/favorites", {
-    method: "PATCH",
+    method: "PATCH", signal,
     body: JSON.stringify({ entityType, entityPublicId, addCollectionIds, removeCollectionIds }),
   }, token);
 }

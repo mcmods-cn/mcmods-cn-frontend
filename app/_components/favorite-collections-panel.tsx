@@ -3,7 +3,13 @@
 import { IconButton } from "./ui/icon-button";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { captureAuthenticatedSession } from "../_lib/auth";
+import { invalidateFavoriteReads } from "../_lib/favorite-summary.mts";
+import { FavoriteIdentity, favoriteName } from "./favorite-identity";
+import { Button, Badge } from "./ui/controls";
+import { Dialog } from "./ui/dialog";
+import { Icon } from "./ui/icon";
 import { useI18n } from "../_lib/i18n-provider";
 import { createFavoriteCollection, deleteFavoriteCollection, FavoriteCollection, favoriteItemHref, FavoriteCollectionItem, loadFavoriteMembershipSummary, saveFavoriteMembershipChanges, loadFavoriteCollections, loadFavoriteItems, updateFavoriteCollection } from "../_lib/favorite-api";
 import { FavoriteModpackExport } from "./favorite-modpack-export";
@@ -25,7 +31,8 @@ export function FavoriteCollectionsPanel({ token }: { token: string }) {
   const [newCollectionPublic, setNewCollectionPublic] = useState(false);
   const [savingCollection, setSavingCollection] = useState(false);
   const [message, setMessage] = useState("");
-  const loading = pages.loading;
+  const [changingItems, setChangingItems] = useState(false);
+  const loading = pages.loading || changingItems;
 
   async function saveFolder(action: () => Promise<FavoriteCollection | void>) {
     if (loading || savingCollection) return;
@@ -102,7 +109,7 @@ export function FavoriteCollectionsPanel({ token }: { token: string }) {
         <aside className="grid min-w-0 content-start gap-2">
           {collections.map((collection) => (
             <div className={`flex min-w-0 items-center rounded-lg border ${selectedId === collection.id ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`} key={collection.id}>
-              <button aria-pressed={selectedId === collection.id} className="focus-ring min-w-0 flex-1 rounded-lg px-3 py-3 text-left" type="button" onClick={() => { select(collection); setRenaming(undefined); }}>
+              <button disabled={changingItems} aria-pressed={selectedId === collection.id} className="focus-ring min-w-0 flex-1 rounded-lg px-3 py-3 text-left" type="button" onClick={() => { select(collection); setRenaming(undefined); }}>
                 <span className="block truncate font-bold">{collection.isDefault ? t("favorites.defaultFolder") : collection.name}</span>
                 <span className="text-xs text-[var(--muted)]">{collection.isPublic ? t("favorites.public") : t("favorites.private")}</span>
               </button>
@@ -114,14 +121,10 @@ export function FavoriteCollectionsPanel({ token }: { token: string }) {
                 label={t("common.delete")} tooltip={`${t("common.delete")} · ${collection.name}`} onClick={() => void removeCollection(collection)} />}
             </div>
           ))}
-          <FavoritePages pages={pages} busy={savingCollection} />
+          <FavoritePages pages={pages} busy={savingCollection || changingItems} />
         </aside>
-        <section className="min-w-0 rounded-lg border border-[var(--line)] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="min-w-0 [overflow-wrap:anywhere] font-black">{selected?.isDefault ? t("favorites.defaultFolder") : selected?.name ?? t("favorites.title")}</h3>
-            {selected ? <div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-[var(--line)] px-2 py-1 text-xs font-bold">{selected.isPublic ? t("favorites.public") : t("favorites.private")}</span><FavoriteModpackExport key={selected.id} collectionId={selected.id} collectionName={selected.isDefault ? t("favorites.defaultFolder") : selected.name} initialTaskId={exportTaskId} token={token} /></div> : null}
-          </div>
-          {selected && !selected.isDefault && (renaming?.id === selected.id ?
+        <section className="min-w-0 rounded-xl border border-[var(--line)] p-3 sm:p-4">
+          {selected && !selected.isDefault && renaming?.id === selected.id &&
             <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => {
               event.preventDefault();
               if (renaming.name.trim()) void saveFolder(() => updateFavoriteCollection(token, selected.id, { name: renaming.name.trim() }));
@@ -129,87 +132,203 @@ export function FavoriteCollectionsPanel({ token }: { token: string }) {
               <input className="field min-w-0 flex-1" name="rename" autoComplete="off" aria-label={t("social.rename")} disabled={savingCollection} value={renaming.name} onChange={event => setRenaming({ ...renaming, name: event.target.value })} />
               <button type="submit" className="button-primary" disabled={savingCollection || !renaming.name.trim()}>{t("common.save")}</button>
               <button className="button-secondary focus-ring" type="button" onClick={() => setRenaming(undefined)}>{t("common.cancel")}</button>
-            </form> : <IconButton icon="edit" label={t("social.rename")} onClick={() => setRenaming(selected)} />)}
-          {selected && <CollectionItems key={selected.id} token={token} folder={selected} />}
+            </form>}
+          {selected && <CollectionItems key={selected.id} token={token} folder={selected} exportTaskId={exportTaskId}
+            busy={loading || savingCollection} setBusy={setChangingItems}
+            rename={!selected.isDefault && !renaming ? () => setRenaming(selected) : undefined} />}
         </section>
       </div>
     </section>
   );
 }
 
-type Move = { item: FavoriteCollectionItem; target?: FavoriteCollection; added?: boolean };
+type Item = FavoriteCollectionItem;
+type Move = { item: Item; target?: FavoriteCollection; added?: boolean };
+const itemKey = (item: Item) => item.entityType + ":" + item.entityPublicId;
 
-function CollectionItems({ token, folder }: { token: string; folder: FavoriteCollection }) {
+function CollectionItems({ token, folder, exportTaskId, busy, setBusy, rename }: {
+  token: string; folder: FavoriteCollection; exportTaskId: string;
+  busy: boolean; setBusy: (busy: boolean) => void; rename?: () => void;
+}) {
   const { t } = useI18n();
   const pages = useHistoryPage(true, useCallback((cursor, signal) => loadFavoriteItems(token, folder.id, cursor, signal), [token, folder.id]), t("favorites.loadFailed"));
-  const [moving, setMoving] = useState<FavoriteCollectionItem>();
-  const [undo, setUndo] = useState<Move>();
-  const [saving, setSaving] = useState(false);
+  const operation = useRef<AbortController | null>(null);
+  useEffect(() => () => operation.current?.abort(), []);
+  const [moving, setMoving] = useState<Item[]>();
+  const [undo, setUndo] = useState<Move[]>([]);
   const [error, setError] = useState("");
+  const [multi, setMulti] = useState(false);
+  const [selection, setSelection] = useState(new Map<string, Item>());
+  const [selectedAll, setSelectedAll] = useState(false);
+  const [progress, setProgress] = useState("");
   const items = pages.page?.items ?? [];
+  const locked = busy || pages.loading;
+  const all = selectedAll || (!pages.hasPagination && !!items.length && items.every(item => selection.has(itemKey(item))));
+  const name = folder.isDefault ? t("favorites.defaultFolder") : folder.name;
 
-  async function change({ item, target, added }: Move, revert = false) {
-    if (saving) return;
-    setSaving(true);
+  function clear() {
+    setSelection(new Map());
+    setSelectedAll(false);
+  }
+
+  async function run(work: (signal: AbortSignal, session: ReturnType<typeof captureAuthenticatedSession>) => Promise<void>) {
+    if (locked || operation.current) return;
+    const controller = new AbortController();
+    operation.current = controller;
+    const session = captureAuthenticatedSession(token);
+    const signal = AbortSignal.any([controller.signal, session.signal]);
+    setBusy(true);
     setError("");
     try {
-      const { entityType, entityPublicId } = item;
-      if (target && !revert) {
-        const summary = await loadFavoriteMembershipSummary(token, entityType, [entityPublicId], [target.id]);
-        added = !summary.collectionIdsByEntity[entityPublicId]?.includes(target.id);
-      }
-      // Never undo a membership which predated this move.
-      await saveFavoriteMembershipChanges(token, entityType, entityPublicId,
-        revert ? [folder.id] : target ? [target.id] : [],
-        revert ? target && added ? [target.id] : [] : [folder.id]);
-      setUndo(revert ? undefined : { item, target, added });
-      setMoving(undefined);
-      if (revert) pages.reset();
-      else if (items.length === 1 && pages.canGoBack) pages.previous();
-      else pages.refresh();
+      await work(signal, session);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t("favorites.saveFailed"));
+      if (!signal.aborted) setError(reason instanceof Error ? reason.message : t("favorites.saveFailed"));
     } finally {
-      setSaving(false);
+      operation.current = null;
+      setProgress("");
+      setBusy(false);
     }
   }
 
+  function selectAll() {
+    if (all) return clear();
+    void run(async signal => {
+      const next = new Map<string, Item>();
+      const seen = new Set<string>();
+      let cursor = "";
+      // Select the entire collection, including pages not yet visited. Commit only a complete read.
+      do {
+        if (seen.has(cursor)) throw new Error(t("favorites.loadFailed"));
+        seen.add(cursor);
+        const page = !cursor && pages.pageNumber === 1 && pages.page ? pages.page : await loadFavoriteItems(token, folder.id, cursor, signal);
+        signal.throwIfAborted();
+        for (const item of page.items) next.set(itemKey(item), item);
+        if (page.hasMore && !page.nextCursor) throw new Error(t("favorites.loadFailed"));
+        cursor = page.hasMore ? page.nextCursor : "";
+        setProgress(t("favorites.selectedCount", { count: next.size }));
+      } while (cursor);
+      setSelection(next);
+      setSelectedAll(next.size > 0);
+    });
+  }
+
+  function change(moves: Move[], revert = false) {
+    if (!moves.length) return;
+    setMoving(undefined);
+    void run(async (signal, session) => {
+      const done: Move[] = [];
+      const remaining = new Map(selection);
+      try {
+        // Bound membership reads to one cursor page. Preserve pre-existing destination memberships on undo.
+        for (let start = 0; start < moves.length; start += 20) {
+          const chunk = moves.slice(start, start + 20);
+          const target = chunk[0].target;
+          if (target && !revert) {
+            for (const type of new Set(chunk.map(move => move.item.entityType))) {
+              const group = chunk.filter(move => move.item.entityType === type);
+              const ids = group.map(move => move.item.entityPublicId);
+              const summary = await loadFavoriteMembershipSummary(token, type, ids, [target.id], signal);
+              for (const move of group) move.added = !summary.collectionIdsByEntity[move.item.entityPublicId]?.includes(target.id);
+            }
+          }
+          for (const move of chunk) {
+            signal.throwIfAborted();
+            if (!session.isCurrent()) return;
+            const { item, added } = move;
+            setProgress(`${done.length} / ${moves.length}`);
+            await saveFavoriteMembershipChanges(token, item.entityType, item.entityPublicId,
+              revert ? [folder.id] : target ? [target.id] : [],
+              revert ? target && added ? [target.id] : [] : [folder.id], signal);
+            done.push(move);
+            remaining.delete(itemKey(item));
+          }
+        }
+      } finally {
+        if (done.length && !signal.aborted) {
+          invalidateFavoriteReads(session.signal);
+          setUndo(revert ? moves.slice(done.length) : done);
+          setSelectedAll(false);
+          if (!revert) setSelection(remaining);
+          if (revert || moves.length > 1) pages.reset();
+          else if (items.length === 1 && pages.canGoBack) pages.previous();
+          else pages.refresh();
+        }
+      }
+    });
+  }
+
   return <>
-    {error && <p role="alert">{error}</p>}
-    {undo && <div role="status" className="mt-3 flex flex-wrap items-center gap-2">
-      {undo.target ? t("social.moved", { name: undo.target.name }) : t("social.removed")}
-      <button type="button" className="button-secondary focus-ring" disabled={saving || pages.loading} onClick={() => void change(undo, true)}>{t("social.undo")}</button>
+    <header className="flex min-w-0 flex-wrap items-center gap-2">
+      <h3 className="min-w-0 font-bold">{name}</h3>
+      {rename && <IconButton icon="edit" label={t("social.rename")} disabled={locked} onClick={rename} />}
+      <Badge>{folder.isPublic ? t("favorites.public") : t("favorites.private")}</Badge>
+      <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+        <Button aria-pressed={multi} disabled={locked} onClick={() => { clear(); setMulti(!multi); }}>
+          <Icon name="checkAll" size={16} />{t(multi ? "common.cancel" : "favorites.multiSelect")}
+        </Button>
+        {!multi && <FavoriteModpackExport collectionId={folder.id} collectionName={name} initialTaskId={exportTaskId} token={token} />}
+      </div>
+    </header>
+    {multi && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-[var(--panel-subtle)] p-2">
+      <Button disabled={locked} onClick={selectAll}>{t(all ? "favorites.deselectAll" : "favorites.selectAll")}</Button>
+      <span role="status"><Badge tone="accent">{t("favorites.selectedCount", { count: selection.size })}</Badge></span>
+      <Button disabled={locked || !selection.size} onClick={() => setMoving([...selection.values()])}>
+        <Icon name="folder" size={16} />{t("favorites.batchMove")}
+      </Button>
+      <Button className="text-[var(--danger)]" disabled={locked || !selection.size} onClick={() => {
+        if (window.confirm(t("favorites.removeSelected", { count: selection.size }))) change([...selection.values()].map(item => ({ item })));
+      }}><Icon name="trash" size={16} />{t("favorites.batchRemove")}</Button>
+    </div>}
+    {progress && <p role="status" className="mt-2 text-sm tabular-nums">{progress}</p>}
+    {error && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
+    {!!undo.length && <div role="status" className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      {undo[0].target ? t("social.moved", { name: undo[0].target.isDefault ? t("favorites.defaultFolder") : undo[0].target.name }) : t("social.removed")} · {undo.length}
+      <Button disabled={locked} onClick={() => change(undo, true)}>{t("social.undo")}</Button>
     </div>}
     {pages.page && <p className="mt-3 text-xs text-[var(--muted)]">{items.length ? t("social.pageItems", { count: items.length }) : t("favorites.empty")}</p>}
     <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2">
       {items.map(item => {
-        const title = item.metadata.primaryName || item.metadata.secondaryName || item.metadata.title || item.entityPublicId;
-        return <article key={item.entityType + item.entityPublicId} className="surface interactive-card grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 p-3">
-          <Link className="focus-ring min-w-0 hover:text-[var(--accent)]" title={title} href={favoriteItemHref(item)}>
-            <span className="line-clamp-2 font-bold [overflow-wrap:anywhere]">{title}</span>
-            <span className="mt-1 block text-xs text-[var(--muted)]">{item.entityType} · {item.entityPublicId}</span>
-          </Link>
-          <details className="max-w-28">
-            <summary className="focus-ring cursor-pointer py-1 font-semibold">{t("social.actions")}</summary>
-            <IconButton icon="folder" label={t("social.move")} disabled={saving} onClick={() => setMoving(item)} />
-            <IconButton icon="trash" tone="danger" label={t("social.remove")} disabled={saving} onClick={() => void change({ item })} />
-          </details>
-          <details className="col-span-full min-w-0 text-xs"><summary className="focus-ring cursor-pointer">{t("social.fullName")}</summary>{title}</details>
-          {moving === item && <MoveTargets token={token} source={folder.id} busy={saving} cancel={() => setMoving(undefined)} move={target => void change({ item, target })} />}
+        const key = itemKey(item);
+        const checked = selection.has(key);
+        const title = favoriteName(item);
+        return <article key={key} className={`interactive-card flex min-w-0 items-center gap-1 rounded-xl border p-2 ${checked ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--line)]"}`}>
+          {multi ? <label className="focus-group flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-1" title={title}>
+            <input className="shrink-0 accent-[var(--accent)]" type="checkbox" aria-label={title} checked={checked} disabled={locked}
+              onChange={() => {
+                const next = new Map(selection);
+                if (checked) next.delete(key);
+                else next.set(key, item);
+                setSelection(next);
+                setSelectedAll(false);
+              }} />
+            <FavoriteIdentity item={item} />
+          </label> : <>
+            <Link className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded-lg hover:text-[var(--accent)]" title={title} href={favoriteItemHref(item)}>
+              <FavoriteIdentity item={item} />
+            </Link>
+            <IconButton icon="folder" label={t("social.move")} tooltip={`${t("social.move")} · ${title}`} aria-haspopup="dialog" disabled={locked} onClick={() => setMoving([item])} />
+            <IconButton icon="trash" tone="danger" label={t("social.remove")} tooltip={`${t("social.remove")} · ${title}`} disabled={locked} onClick={() => change([{ item }])} />
+          </>}
         </article>;
       })}
     </div>
-    <FavoritePages pages={pages} busy={saving} />
+    <FavoritePages pages={pages} busy={busy} />
+    {moving && <Dialog aria-label={t("social.move")} className="max-w-md p-4" onDismiss={() => setMoving(undefined)}>
+      <MoveTargets token={token} source={folder.id} busy={locked} cancel={() => setMoving(undefined)}
+        move={target => change(moving.map(item => ({ item, target })))} />
+    </Dialog>}
   </>;
 }
 
 function MoveTargets({ token, source, busy, cancel, move }: { token: string; source: string; busy: boolean; cancel: () => void; move: (target: FavoriteCollection) => void }) {
   const { t } = useI18n();
   const pages = useHistoryPage(true, useCallback((cursor, signal) => loadFavoriteCollections(token, cursor, signal), [token]), t("favorites.loadFailed"));
-  return <fieldset disabled={busy} className="col-span-full grid min-w-0 gap-2">
-    <legend>{t("social.move")}</legend>
-    {pages.page?.items.filter(item => item.id !== source).map(item => <button key={item.id} type="button" className="button-secondary focus-ring min-w-0 whitespace-normal [overflow-wrap:anywhere]" onClick={() => move(item)}>{item.isDefault ? t("favorites.defaultFolder") : item.name}</button>)}
+  const targets = pages.page?.items.filter(item => item.id !== source);
+  return <fieldset disabled={busy} className="grid min-w-0 gap-2">
+    <legend className="mb-3 font-bold">{t("social.move")}</legend>
+    {targets?.map(item => <Button key={item.id} className="min-w-0 whitespace-normal [overflow-wrap:anywhere]" onClick={() => move(item)}>{item.isDefault ? t("favorites.defaultFolder") : item.name}</Button>)}
+    {targets && !targets.length && !pages.hasPagination && <p>{t("favorites.noDestination")}</p>}
     <FavoritePages pages={pages} busy={busy} />
-    <button type="button" className="button-secondary focus-ring" onClick={cancel}>{t("common.cancel")}</button>
+    <Button onClick={cancel}>{t("common.cancel")}</Button>
   </fieldset>;
 }

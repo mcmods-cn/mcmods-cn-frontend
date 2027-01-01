@@ -955,6 +955,7 @@ export const ownMessages = {
     defaultReason: "Edición de contenido localizado",
   },
   minecraftVersionPicker: {
+    allVersions: "Todas las versiones",
     title: "Elige versiones de Minecraft",
     select: "Elige versiones de Minecraft",
     multipleHint: "Elige una o varias versiones. Los lanzamientos se agrupan por versión principal.",
@@ -1334,6 +1335,10 @@ export const ownMessages = {
     },
   },
   blueprints: {
+    dropCover: "Suelta la portada o haz clic para elegirla",
+    fileLimit: "Elige un plano no vacío de hasta 32 MiB.",
+    invalidBytes: "No se pudo verificar el archivo. Revisa el original y vuelve a seleccionarlo.",
+    relayFailed: "No se pudo confirmar la subida. Comprueba la conexión y vuelve a intentarlo con el mismo archivo.",
     loadFailed: "No se pudo cargar el plano. Vuelve a intentarlo.",
     kicker: "Estructuras de Minecraft",
     title: "Biblioteca de planos",
@@ -1420,6 +1425,14 @@ export const ownMessages = {
     },
   },
   favorites: {
+    multiSelect: "Selección múltiple",
+    selectAll: "Seleccionar todo",
+    deselectAll: "Deseleccionar todo",
+    selectedCount: "Selección · {count}",
+    batchMove: "Mover a una colección",
+    batchRemove: "Quitar selección",
+    removeSelected: "¿Quieres quitar los {count} elementos seleccionados de esta colección?",
+    noDestination: "Crea otra colección antes de mover los elementos.",
     unsupportedProject: "Los favoritos no están disponibles para este tipo de proyecto.",
     title: "Favoritos",
     description: "Guarda mods y otros contenidos del sitio en una o varias colecciones.",
@@ -1442,6 +1455,8 @@ export const ownMessages = {
     publicCollections: "Colecciones públicas",
     publicCollectionsDescription: "Las colecciones públicas aparecen en el perfil y cualquiera puede consultarlas.",
     modpackExport: {
+      exactVersion: "Elige la versión exacta del juego. Un archivo para 1.21.1 podría no funcionar con 1.21.",
+      compatibility: "{count} de {total} elementos compatibles",
       savedTask: "Se ha guardado la tarea de exportación {id}.",
       open: "Exportar como modpack de Modrinth",
       title: "Exportar modpack de Modrinth",

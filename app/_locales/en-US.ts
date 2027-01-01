@@ -944,6 +944,7 @@ const en = {
     defaultReason: "Localized content edit",
   },
   minecraftVersionPicker: {
+    allVersions: "All versions",
     title: "Select Minecraft versions",
     select: "Select Minecraft versions",
     multipleHint: "Select one or more versions. Releases are grouped by major version.",
@@ -1307,6 +1308,10 @@ const en = {
     },
   },
   blueprints: {
+    dropCover: "Drop a cover image or click to choose",
+    fileLimit: "Choose a nonempty blueprint of 32 MiB or less.",
+    invalidBytes: "The file could not be verified. Check the original and select it again.",
+    relayFailed: "The upload could not be confirmed. Check your connection and retry with the same file.",
     loadFailed: "The blueprint could not be loaded. Try again.",
     kicker: "Minecraft structures",
     title: "Blueprint library",
@@ -1381,6 +1386,14 @@ const en = {
     status: { uploading: "Uploading", queued: "Queued", processing: "Processing", ready: "Ready", partial: "Ready with warnings", failed: "Failed" },
   },
   favorites: {
+    multiSelect: "Multi-select",
+    selectAll: "Select all",
+    deselectAll: "Deselect all",
+    selectedCount: "{count} selected",
+    batchMove: "Move to collection",
+    batchRemove: "Remove selected",
+    removeSelected: "Remove {count} selected items from this collection?",
+    noDestination: "Create another collection before moving items.",
     unsupportedProject: "Favorites are unavailable for this project type.",
     title: "Favorites",
     description: "Save mods and other site content in one or more collections.",
@@ -1403,6 +1416,8 @@ const en = {
     publicCollections: "Public collections",
     publicCollectionsDescription: "Public collections appear on the user profile and can be browsed by anyone.",
     modpackExport: {
+      exactVersion: "Choose the exact game version. A file for 1.21.1 may not work on 1.21.",
+      compatibility: "{count} of {total} items compatible",
       savedTask: "Export task {id} is saved.",
       open: "Export as Modrinth modpack",
       title: "Export Modrinth modpack",

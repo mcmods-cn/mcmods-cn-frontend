@@ -177,7 +177,8 @@ test("OCT03 FP061 export preview is bound to version and loader, busy modal reta
     assert.equal(await dialog.getByRole("button", { name: "Create modpack", exact: true }).count(), 0, "changing Minecraft version invalidates the previous preview");
     await dialog.locator('button[aria-haspopup="dialog"]').click();
     await page.getByRole("dialog", { name: "Select Minecraft versions", exact: true }).getByRole("button", { name: /^1\.21\s/ }).click();
-    await dialog.getByRole("combobox", { name: "Mod loader", exact: true }).selectOption("fabric");
+    await dialog.getByRole("combobox", { name: "Mod loader", exact: true }).click();
+    await dialog.getByRole("option", { name: "Fabric", exact: true }).click();
     assert.equal(await dialog.getByRole("button", { name: "Create modpack", exact: true }).count(), 0);
     assert.equal(creations, 0);
     await dialog.getByRole("button", { name: "Check compatibility", exact: true }).click();

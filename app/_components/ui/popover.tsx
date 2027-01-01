@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ComponentProps, type FocusEvent, type PointerEvent } from "react";
 
-export function usePopover({ enabled = true, openOnFocus = false }: { enabled?: boolean; openOnFocus?: boolean } = {}) {
+export function usePopover({ enabled = true, openOnFocus = false, previewOnHover = true }: { enabled?: boolean; openOnFocus?: boolean; previewOnHover?: boolean } = {}) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -50,7 +50,7 @@ export function usePopover({ enabled = true, openOnFocus = false }: { enabled?: 
     rootProps: {
       ref: root,
       onPointerEnter(event: PointerEvent<HTMLDivElement>) {
-        if (!enabled || event.pointerType === "touch" || !matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+        if (!previewOnHover || !enabled || event.pointerType === "touch" || !matchMedia("(hover: hover) and (pointer: fine)").matches) return;
         cancel();
         if (!open) timer.current = window.setTimeout(() => setState("preview"), 110);
       },

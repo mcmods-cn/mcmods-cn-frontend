@@ -955,6 +955,7 @@ export const ownMessages = {
     defaultReason: "Modification du contenu localisé",
   },
   minecraftVersionPicker: {
+    allVersions: "Toutes les versions",
     title: "Choisir les versions de Minecraft",
     select: "Choisir les versions de Minecraft",
     multipleHint: "Choisissez une ou plusieurs versions. Les sorties sont regroupées par version majeure.",
@@ -1334,6 +1335,10 @@ export const ownMessages = {
     },
   },
   blueprints: {
+    dropCover: "Déposez la couverture ou cliquez pour la choisir",
+    fileLimit: "Choisissez un plan non vide de 32 Mio maximum.",
+    invalidBytes: "Échec de la vérification. Vérifiez le fichier original et sélectionnez-le à nouveau.",
+    relayFailed: "Envoi non confirmé. Vérifiez votre connexion et réessayez avec le même fichier.",
     loadFailed: "Impossible de charger le plan. Réessayez.",
     kicker: "Structures Minecraft",
     title: "Bibliothèque de plans",
@@ -1420,6 +1425,14 @@ export const ownMessages = {
     },
   },
   favorites: {
+    multiSelect: "Sélection multiple",
+    selectAll: "Tout sélectionner",
+    deselectAll: "Tout désélectionner",
+    selectedCount: "Sélection · {count}",
+    batchMove: "Déplacer vers une collection",
+    batchRemove: "Retirer la sélection",
+    removeSelected: "Retirer les {count} éléments sélectionnés de cette collection ?",
+    noDestination: "Créez une autre collection pour y déplacer les éléments.",
     unsupportedProject: "Les favoris ne sont pas disponibles pour ce type de projet.",
     title: "Favoris",
     description: "Enregistrez des mods et d’autres contenus du site dans une ou plusieurs collections.",
@@ -1442,6 +1455,8 @@ export const ownMessages = {
     publicCollections: "Collections publiques",
     publicCollectionsDescription: "Les collections publiques s’affichent sur le profil et sont accessibles à tous.",
     modpackExport: {
+      exactVersion: "Choisissez la version exacte du jeu. Un fichier pour la version 1.21.1 peut être incompatible avec la 1.21.",
+      compatibility: "{count} éléments compatibles sur {total}",
       savedTask: "Tâche d’export {id} enregistrée.",
       open: "Exporter au format modpack Modrinth",
       title: "Exporter le modpack Modrinth",

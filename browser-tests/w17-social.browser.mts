@@ -687,9 +687,9 @@ test("moving and undoing a favorite preserves an existing membership in the dest
   try {
     await page.goto(fixture.origin + "/user?section=favorites");
     const row = page.locator("article").filter({ hasText: item.metadata.primaryName });
-    await row.getByText("Manage", { exact: true }).click();
+    assert.equal(await row.locator("details").count(), 0);
     await row.getByRole("button", { name: /Move to/ }).click();
-    await row.getByRole("button", { name: "Destination" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Destination" }).click();
     await page.getByText("This collection is empty.").waitFor();
     await page.getByRole("button", { name: "Undo" }).click();
     await row.waitFor();

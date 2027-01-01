@@ -2,11 +2,10 @@
 
 import { IconButton } from "./ui/icon-button";
 import { markLibraryCard, useLibraryLocation, useLibraryPosition } from "./use-library-location";
-import { useNearViewport } from "./use-near-viewport";
+import { BlueprintCover } from "./blueprint-cover";
 import Link from "next/link";
-import Image from "next/image";
 import { FormEvent, useCallback, useEffect, useEffectEvent, useState } from "react";
-import { API_BASE_URL, apiRequest, backendFetch, isBearerAccessToken } from "../_lib/api";
+import { apiRequest } from "../_lib/api";
 import { type BlueprintRequiredMod, type BlueprintSummary } from "../_lib/blueprint-api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { useCursorCollection } from "./use-cursor-collection";
@@ -108,31 +107,6 @@ export function BlueprintRequiredMods({ mods = [], compact = false }: { mods?: B
       {limited && <button className="focus-ring min-h-9 min-w-9 font-bold text-[var(--accent)]" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? t("interaction.collapse") : "+" + (mods.length - 3)}</button>}
     </div> : <p className="mt-2 text-sm text-[var(--muted)]">{t("blueprints.noRequiredMods")}</p>}
   </section>;
-}
-
-function BlueprintCover({ path, token }: { path: string; token?: string }) {
-  const { ref, near } = useNearViewport<HTMLDivElement>();
-  const [source, setSource] = useState("");
-  useEffect(() => {
-    if (!near) return;
-    const controller = new AbortController();
-    let objectURL = "";
-    const headers = new Headers();
-    if (isBearerAccessToken(token)) headers.set("Authorization", `Bearer ${token}`);
-    backendFetch(`${API_BASE_URL}${path}`, { credentials: "include", headers, signal: controller.signal })
-      .then((response) => response.ok && response.status !== 204 ? response.blob() : null)
-      .then((blob) => {
-        if (!blob || controller.signal.aborted) return;
-        objectURL = URL.createObjectURL(blob);
-        setSource(objectURL);
-      })
-      .catch(() => undefined);
-    return () => {
-      controller.abort();
-      if (objectURL) URL.revokeObjectURL(objectURL);
-    };
-  }, [near, path, token]);
-  return <div ref={ref} className="relative aspect-[121/75] bg-[var(--panel-subtle)]">{source ? <Image unoptimized fill alt="" className="object-cover" sizes="(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw" src={source} /> : null}</div>;
 }
 
 export function statusText(t: (key: string) => string, status: string) {

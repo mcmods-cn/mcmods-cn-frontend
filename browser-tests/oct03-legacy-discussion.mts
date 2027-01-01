@@ -81,7 +81,6 @@ test("OCT03 LEGACY016 actual post and comment report buttons share reasons and u
     await page.goto(`${fixture.origin}/discussions/post00001`);
     await page.getByText("Synthetic comment body", { exact: true }).waitFor();
     for (const [index, type, id] of [[0, "discussion", "post00001"], [1, "comment", "comment01"]] as const) {
-      if (index) await page.locator('[data-comment-id="comment01"] details summary').click();
       await page.getByRole("button", { name: "Report", exact: true }).nth(index).click();
       const dialog = page.getByRole("dialog", { name: "Submit report", exact: true });
       await dialog.getByRole("combobox", { name: "Reason", exact: true }).selectOption("spam");

@@ -955,6 +955,7 @@ export const ownMessages = {
     defaultReason: "ローカライズ内容の編集",
   },
   minecraftVersionPicker: {
+    allVersions: "すべてのバージョン",
     title: "Minecraft のバージョンを選択",
     select: "Minecraft のバージョンを選択",
     multipleHint: "複数選択できます。正式版はメジャーバージョンごとに表示されます。",
@@ -1334,6 +1335,10 @@ export const ownMessages = {
     },
   },
   blueprints: {
+    dropCover: "カバー画像をドロップするかクリックして選択",
+    fileLimit: "空でない 32 MiB 以下の設計図ファイルを選択してください。",
+    invalidBytes: "ファイルを検証できませんでした。元のファイルを確認して選び直してください。",
+    relayFailed: "アップロードの完了を確認できません。接続を確認して同じファイルで再試行してください。",
     loadFailed: "設計図を読み込めません。再試行してください。",
     kicker: "Minecraft の構造物",
     title: "設計図ライブラリ",
@@ -1420,6 +1425,14 @@ export const ownMessages = {
     },
   },
   favorites: {
+    multiSelect: "複数選択",
+    selectAll: "すべて選択",
+    deselectAll: "すべて解除",
+    selectedCount: "{count} 件選択中",
+    batchMove: "コレクションに一括移動",
+    batchRemove: "選択項目を削除",
+    removeSelected: "このコレクションから選択した {count} 件を削除しますか？",
+    noDestination: "移動先のコレクションを先に作成してください。",
     unsupportedProject: "この種類のプロジェクトはお気に入りに追加できません。",
     title: "お気に入り",
     description: "MOD などのサイト内コンテンツを 1 つ以上のお気に入りフォルダーに保存できます。",
@@ -1442,6 +1455,8 @@ export const ownMessages = {
     publicCollections: "公開お気に入りフォルダー",
     publicCollectionsDescription: "公開フォルダーはプロフィールに表示され、他のユーザーが中身を閲覧できます。",
     modpackExport: {
+      exactVersion: "正確なゲームバージョンを選択してください。1.21.1 用のファイルは 1.21 で動作しない場合があります。",
+      compatibility: "{total} 件中 {count} 件が対応",
       savedTask: "エクスポートタスク {id} を保存しました。",
       open: "Modrinth MOD パックとしてエクスポート",
       title: "Modrinth MOD パックをエクスポート",

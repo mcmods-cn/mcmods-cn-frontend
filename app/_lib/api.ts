@@ -32,11 +32,11 @@ type ApiEnvelope<T> = {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { onHeaders?: (headers: Headers) => void; parseJSON?: (source: string) => unknown } = {},
+  options: RequestInit & { expectedStatus?: number; onHeaders?: (headers: Headers) => void; parseJSON?: (source: string) => unknown } = {},
   token?: string,
   fetcher?: typeof fetch,
 ): Promise<T> {
-  const { parseJSON, onHeaders, ...request } = options;
+  const { parseJSON, onHeaders, expectedStatus, ...request } = options;
   // Include body consumption in the budget. Long-running jobs use separate polling reads.
   const deadline = AbortSignal.timeout(60_000);
   request.signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
@@ -60,7 +60,10 @@ export async function apiRequest<T>(
   }, fetcher);
 
   if (response.ok) onHeaders?.(response.headers);
-  // DELETE endpoints intentionally return an empty 204 response.
+  if (response.ok && expectedStatus !== undefined && response.status !== expectedStatus) {
+    throw new ApiError("Unexpected API response", response.status, "API_RESPONSE_EMPTY");
+  }
+  // DELETE and verified binary relays intentionally return an empty 204 response.
   if (response.status === 204) return undefined as T;
 
   const body = parseJSON && response.ok ? response.text().then(parseJSON) : response.json();
