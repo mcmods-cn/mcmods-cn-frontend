@@ -189,10 +189,12 @@ test("A scoped file manager can retry a failed follow lookup but a denied lookup
     const denied = page.waitForResponse(r => r.url().endsWith("/follow") && r.status() === 403);
     await retry.click();
     await denied;
-    await header.locator("button[aria-pressed]").waitFor({ state: "detached" });
+    const follow = header.getByRole("button", { name: /^(Follow|Following)$/ });
+    await follow.waitFor({ state: "detached" });
     await header.locator('a[href="' + target + '"]').waitFor();
     assert.equal(await header.getByRole("alert").count(), 0);
-    assert.equal(await header.locator("button[aria-pressed]").count(), 0);
+    assert.equal(await follow.count(), 0);
+    await header.getByRole("button", { name: "Favorite", exact: true }).waitFor();
     assert.equal(lookups, 2);
     await page.reload();
     await header.getByRole("button", { name: "Follow", exact: true }).waitFor();

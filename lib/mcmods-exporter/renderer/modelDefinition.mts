@@ -10,10 +10,18 @@ export interface ModelFace {
   uv?: Vec4
   rotation?: number
   tintindex?: number
+  tint?: string | number
+  color?: string | number
+  emissive?: boolean
+  light_emission?: number
+  forge_data?: { block_light?: number; sky_light?: number; color?: string | number }
+  neoforge_data?: { block_light?: number; sky_light?: number; color?: string | number }
   cullface?: FaceDirection
 }
 
 export interface ModelElement {
+  shade?: boolean
+  light_emission?: number
   from: Vec3
   to: Vec3
   rotation?: { origin: Vec3; axis: 'x' | 'y' | 'z'; angle: number; rescale?: boolean }
@@ -32,10 +40,10 @@ export interface ModelJson {
   flipV?: boolean
   textures?: Record<string, string>
   elements?: ModelElement[]
-  children?: Record<string, ModelJson>
+  children?: Record<string, ModelJson | string> | (ModelJson | string)[]
   item_render_order?: string[]
   visibility?: Record<string, boolean>
-  base?: ModelJson
+  base?: ModelJson | string
   perspectives?: Record<string, ModelJson>
   frame?: ModelElement[]
   bottomLEDs?: ModelElement[]
@@ -100,7 +108,7 @@ export function splitId(id: string): { namespace: string; path: string } {
 export function selectApplies(blockState: BlockStateJson, defaultState: Record<string, string>): ModelApply[] {
   if (blockState.variants) {
     const entries = Object.entries(blockState.variants)
-    const selected = entries.find(([key]) => variantMatches(key, defaultState)) ?? entries[0]
+    const selected = entries.find(([key]) => key && variantMatches(key, defaultState)) ?? entries.find(([key]) => !key) ?? entries[0]
     if (!selected) return []
     const selectedApplies = Array.isArray(selected[1]) ? selected[1].slice(0, 1) : [selected[1]]
     return selectedApplies.flatMap((apply) => expandBlockStateApply(apply, defaultState))
@@ -116,19 +124,21 @@ export function selectApplies(blockState: BlockStateJson, defaultState: Record<s
 function multipartConditionMatches(condition: unknown, state: Record<string, string>): boolean {
   if (!condition || typeof condition !== 'object' || Array.isArray(condition)) return true
   const record = condition as Record<string, unknown>
-  if (Array.isArray(record.OR)) return record.OR.some((entry) => multipartConditionMatches(entry, state))
-  if (Array.isArray(record.AND)) return record.AND.every((entry) => multipartConditionMatches(entry, state))
   return Object.entries(record).every(([property, expected]) => {
-    if (property === 'OR' || property === 'AND') return true
-    if (typeof expected !== 'string') return true
-    return expected.split('|').includes(state[property] ?? '')
+    if (property === 'OR' && Array.isArray(expected)) return expected.some(entry => multipartConditionMatches(entry, state))
+    if (property === 'AND' && Array.isArray(expected)) return expected.every(entry => multipartConditionMatches(entry, state))
+    if (!['string', 'number', 'boolean'].includes(typeof expected)) return false
+    const condition = String(expected)
+    const inverted = condition.startsWith('!')
+    const options = (inverted ? condition.slice(1) : condition).split('|')
+    return options.includes(state[property] ?? '') !== inverted
   })
 }
 
 function expandBlockStateApply(apply: ModelApply, defaultState: Record<string, string>): ModelApply[] {
-  if (apply.type !== 'neoforge:composite') return apply.model ? [apply] : []
+  if (!apply.models || !['neoforge:composite', 'forge:composite', 'minecraft:composite'].includes(apply.type ?? '')) return apply.model ? [apply] : []
   return (apply.models ?? []).flatMap((entry) => {
-    if ('type' in entry && entry.type === 'neoforge:composite') return expandBlockStateApply(entry as ModelApply, defaultState)
+    if ('models' in entry) return expandBlockStateApply(entry as ModelApply, defaultState)
     if ('model' in entry && entry.model) return expandBlockStateApply(entry as ModelApply, defaultState)
     return selectApplies(entry as BlockStateJson, defaultState)
   })
@@ -151,6 +161,7 @@ export async function resolveModel(
   throwIfAborted(signal)
   const location = parseLocation(modelId)
   const canonical = `${location.namespace}:${location.path}`
+  if (visited.size > 64) throw new Error("Model hierarchy too deep")
   if (visited.has(canonical)) throw new Error(`模型 parent 循环引用：${canonical}`)
   visited.add(canonical)
 
@@ -176,18 +187,34 @@ async function resolveModelJson(
   throwIfAborted(signal)
   let parent: ResolvedModel | undefined
   if (current.parent) {
-    parent = await resolveModel(bundle, current.parent, visited, signal)
+    try {
+      parent = await resolveModel(bundle, current.parent, visited, signal)
+    } catch (error) {
+      if (signal?.aborted || !(current.children || current.elements?.length || current.model || current.base)) throw error
+    }
+  }
+  const resolvePart = (part: ModelJson | string, childIdentity: string) => {
+    if (visited.size > 64) throw new Error("Model hierarchy too deep")
+    if (typeof part === 'string') return resolveModel(bundle, part, visited, signal)
+    if (part.model && !part.loader && !part.parent && !part.model.endsWith('.obj')) {
+      return resolveModelJson(bundle, { ...part, parent: part.model, model: undefined }, namespace, visited, childIdentity, signal)
+    }
+    return resolveModelJson(bundle, part, namespace, visited, childIdentity, signal)
   }
   let children = parent?.children ?? []
   if (current.children) {
     children = []
     for (const [name, child] of Object.entries(current.children)) {
       throwIfAborted(signal)
+      if (current.visibility?.[name] === false) continue
       const childIdentity = `${identity}#children/${name}`
       if (visited.has(childIdentity)) throw new Error(`模型 children 循环引用：${childIdentity}`)
       visited.add(childIdentity)
       try {
-        children.push({ name, model: await resolveModelJson(bundle, child, namespace, visited, childIdentity, signal) })
+        children.push({ name, model: await resolvePart(child, childIdentity) })
+      } catch (error) {
+        if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
+        // Runtime-only children may be absent from an otherwise usable composite.
       } finally {
         visited.delete(childIdentity)
       }
@@ -199,7 +226,7 @@ async function resolveModelJson(
     if (visited.has(baseIdentity)) throw new Error(`模型 base 循环引用：${baseIdentity}`)
     visited.add(baseIdentity)
     try {
-      baseModel = await resolveModelJson(bundle, current.base, namespace, visited, baseIdentity, signal)
+      baseModel = await resolvePart(current.base, baseIdentity)
     } finally {
       visited.delete(baseIdentity)
     }
@@ -253,7 +280,7 @@ export function resolveTexture(reference: string, textures: Record<string, strin
     if (seen.has(key)) return undefined
     seen.add(key)
     const next = textures[key]
-    if (!next) return undefined
+    if (!next || typeof next !== "string") return undefined
     value = next
   }
   return value
@@ -275,6 +302,7 @@ function builtinModel(id: string): ModelJson | undefined {
     faces: Object.fromEntries(Object.entries(textures).map(([direction, texture]) => [direction, { texture, cullface: direction }])) as Partial<Record<FaceDirection, ModelFace>>,
   }]
   switch (id) {
+    case 'minecraft:builtin/entity':
     case 'minecraft:block/block': return {}
     case 'minecraft:block/cube': return { elements: cubeFaces({ down: '#down', up: '#up', north: '#north', south: '#south', west: '#west', east: '#east' }) }
     case 'minecraft:block/cube_all': return { elements: cubeFaces({ down: '#all', up: '#all', north: '#all', south: '#all', west: '#all', east: '#all' }) }

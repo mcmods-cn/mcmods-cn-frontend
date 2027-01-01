@@ -71,6 +71,7 @@ export type ModContentSectionResource = {
   similarGroupId?: string;
   revisionId?: string;
   iconPath?: string;
+  iconUrl?: string;
   iconFileId?: string;
   names?: Record<string, string>;
   hasDetailDescription: boolean;
@@ -94,6 +95,8 @@ export type ModContentLayoutSummary = {
 };
 
 export type ModContentSection = {
+  parentId?: string;
+  depth?: number;
   directCount?:number;
   subtreeCount?:number;
   translationsComplete?:boolean;
@@ -163,12 +166,12 @@ export type ModContentLayoutPatchPayload = {
   baseLayoutGeneration?:number;
   removedCategories?:string[];
   categoryChanges?: Array<Pick<ModContentSection, "publicId" | "parentPublicId" | "defaultLocale" | "ordinal" | "localizations">>;
-  resources: Array<Pick<ModContentLayoutSummary, "resourcePublicId" | "sectionPublicId" | "ordinal"> & {
+  resources?: Array<Pick<ModContentLayoutSummary, "resourcePublicId" | "sectionPublicId" | "ordinal"> & {
     similarGroupId?: string;
     advancement?: ModContentLayoutSummary["advancement"];
   }>;
   reason: string;
-  baseRevisionId?: string;
+  baseRevisionId?: string | null;
 };
 
 const modPath = (siteId: string) => `/api/v1/mods/${encodeURIComponent(siteId)}`;
@@ -282,13 +285,14 @@ export async function loadModContentResource(siteId: string, resourceId: string,
 export async function resolveResourceImport(
   current: CatalogResourceVersion, siteId: string, resourceId: string, locale: string, token: string, signal: AbortSignal,
 ): Promise<CatalogResourceVersion> {
+  if (current.sourceRevisionId) return { ...current, revisionId: current.sourceRevisionId };
   if (current.revisionId || current.sourceKind === "manual") return current;
   const versions = await loadResourceVersions(resourceId, locale, token, signal);
-  const match = versions.find(row => row.publicId === current.publicId && row.hasDetail && row.revisionId &&
+  const match = versions.find(row => row.publicId === current.publicId && row.hasDetail && (row.sourceRevisionId || row.revisionId) &&
     (!row.modSiteId || row.modSiteId === (current.modSiteId || siteId)));
   if (!match) return current;
   return {
-    ...current, revisionId: match.revisionId, registry: match.registry || current.registry,
+    ...current, revisionId: match.sourceRevisionId || match.revisionId, registry: match.registry || current.registry,
     objectId: match.objectId || current.objectId, previewPath: match.previewPath, iconPath: match.iconPath,
     iconFileId: current.iconFileId || match.iconFileId, iconSmallFileId: current.iconSmallFileId || match.iconSmallFileId,
     renderFileId: current.renderFileId || match.renderFileId,

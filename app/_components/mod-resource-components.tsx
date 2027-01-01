@@ -24,13 +24,12 @@ import { useI18n } from "../_lib/i18n-provider";
 import { visibleEntryGroups } from "../_lib/mod-definition.mts";
 import type { ModContentEntryField, ModContentEntryType } from "../_lib/mod-content-api";
 import { recipeMaterialMeasure, recipeInputs } from "../_lib/recipe-slot-amount.mts";
-import { RecipeLayout, RecipeResourceVisual, recipeSlotAmountLabel, recipeSlotPresentation } from "./recipe-resource-slot";
+import { RecipeLayout, RecipeSlot, recipeIngredient } from "./recipe-resource-slot";
 import {
   recipeIngredientMergeKey,
   UnifiedRecipeCard,
 } from "./unified-recipe-card";
 import { RecipeEditLink } from "./recipe-edit-link";
-import { useRotatingValue } from "./rotating-resource";
 
 export function ModResourceProperties({
   data,
@@ -547,16 +546,8 @@ function RecipeLayoutCard({ recipe, revisionId }: { recipe: Record<string, unkno
   const sourceMod = stringValue(layout.source_mod_id);
   const sourceVersion = stringValue(layout.source_mod_version);
   const materials = recipeInputs(slots, (slot, item) => {
-    const id = stringValue(item.id) || stringValue(item.rawResourceId) || stringValue(item.item)
-      || stringValue(item.resource_location)
-      || (stringValue(slot.tag) ? `#${stringValue(slot.tag)}` : "?");
-    return {
-      id,
-      name: localizedRecordValue(item.names, minecraftLocale(locale)) || id,
-      ...recipeMaterialMeasure(item),
-      href: modRecipeMaterialHref(slot, item),
-      mergeKey: recipeIngredientMergeKey(slot, item),
-    };
+    const { id, name, href } = recipeIngredient(slot, item, locale);
+    return { id, name, href, ...recipeMaterialMeasure(item), mergeKey: recipeIngredientMergeKey(slot, item) };
   });
   const sourceData = record(layout.source_data);
   const recipeID = stringValue(recipe.recipeId)
@@ -572,7 +563,7 @@ function RecipeLayoutCard({ recipe, revisionId }: { recipe: Record<string, unkno
     ? catalogDirectAssetURL(background) : modExportAssetURL(sourceRevision, background);
   const visual = background || slots.some(slot => slot.coordinates_available !== false)
     ? <RecipeLayout background={backgroundURL} width={width} height={height} baked={containsIngredients}>
-      {show => slots.map((value, index) => <ModRecipeSlot key={index} locale={locale} scale={displayScale} showVisual={show} slot={value} />)}
+      {show => slots.map((value, index) => <RecipeSlot key={index} revisionId={sourceRevision} locale={locale} scale={displayScale} showVisual={show} slot={value} />)}
     </RecipeLayout>
     : <div className="grid min-h-32 place-items-center p-4 text-sm text-slate-700">{String(recipe.type || recipeID || t("mods.exportImport.entry.recipes"))}</div>;
   const editHref = hasPermission(user, "content.write") && recipePublicID
@@ -597,84 +588,6 @@ function RecipeLayoutCard({ recipe, revisionId }: { recipe: Record<string, unkno
     }}
     visual={visual}
   />;
-}
-
-function ModRecipeSlot({
-  slot,
-  scale,
-  locale,
-  showVisual,
-}: {
-  slot: Record<string, unknown>;
-  scale: number;
-  locale: string;
-  showVisual: boolean;
-}) {
-  const alternatives = Array.isArray(slot.alternatives) ? slot.alternatives : [];
-  const { value, ref } = useRotatingValue(alternatives);
-  const item = record(value);
-  if (slot.ingredient_present === false || slot.coordinates_available === false) return null;
-  const itemId = stringValue(item.id) || stringValue(item.rawResourceId) || stringValue(item.item) || stringValue(item.resource_location);
-  const tagId = stringValue(slot.tag) || stringValue(item.tag);
-  // Imported recipe layouts still use tagEntityId; its value is the canonical
-  // public ID. Normalize it at this external-format boundary.
-  const tagPublicId = stringValue(slot.tagPublicId) || stringValue(slot.tagEntityId);
-  const sourceRevisionId = stringValue(item.sourceRevisionId) || stringValue(item.revisionId);
-  const iconPath = stringValue(item.iconPath);
-  const resourceId = tagId ? `#${tagId}` : itemId;
-  const displayName = localizedRecordValue(item.names, minecraftLocale(locale)) || resourceId;
-  const tooltipResourceId = tagId && itemId ? `${itemId} · ${resourceId}` : resourceId;
-  const presentation = recipeSlotPresentation(slot, item, scale);
-  const src = item.unresolved === true ? "" : iconPath && sourceRevisionId
-    ? modExportAssetURL(sourceRevisionId, iconPath) : catalogDirectAssetURL(stringValue(item.iconUrl));
-  const content = <>
-    <RecipeResourceVisual
-      chance={{ candidate: item, slot, locale }}
-      amountLabel={recipeSlotAmountLabel(item)}
-      fallback={tagId ? "#" : "?"}
-      name={displayName}
-      presentation={presentation}
-      resourceId={tooltipResourceId}
-      showVisual={showVisual}
-      src={src}
-    />
-
-  </>;
-  const label = `${displayName || resourceId} (${tooltipResourceId})`;
-  const slotClass = "group focus-ring absolute z-10 hover:z-40 focus-visible:z-40";
-  if (tagId && tagPublicId) {
-    return <Link prefetch={false}
-      ref={ref} aria-label={label}
-      className={slotClass}
-      href={`/mods-tag?publicId=${encodeURIComponent(tagPublicId)}`}
-      style={presentation.style}
-    >{content}</Link>;
-  }
-  if (itemId) {
-    const href = modRecipeMaterialHref(slot, item);
-    if (href) {
-      return <Link prefetch={false} ref={ref} aria-label={label} className={slotClass} href={href} style={presentation.style} target="_blank" rel="noopener noreferrer">{content}</Link>;
-    }
-  }
-  return <span ref={ref} aria-label={label} className="group absolute z-10 hover:z-40 focus-visible:z-40" style={presentation.style} tabIndex={resourceId ? 0 : undefined}>{content}</span>;
-}
-
-function modRecipeMaterialHref(slot: Record<string, unknown>, item: Record<string, unknown>) {
-  const tagId = stringValue(slot.tag) || stringValue(item.tag);
-  if (tagId) {
-    const tagPublicId = stringValue(slot.tagPublicId) || stringValue(slot.tagEntityId);
-    return tagPublicId ? `/mods-tag?publicId=${encodeURIComponent(tagPublicId)}` : undefined;
-  }
-  const itemId = stringValue(item.id) || stringValue(item.rawResourceId) || stringValue(item.item) || stringValue(item.resource_location);
-  const sourceSiteId = stringValue(item.sourceModSiteId);
-  if (!itemId || item.unresolved === true) return undefined;
-  return resourcePath(item.detailUrl)
-    || canonicalImportedResourceHref(
-      sourceSiteId,
-      stringValue(item.sourceVersionPublicId),
-      stringValue(item.publicId),
-    )
-    || undefined;
 }
 
 function canonicalImportedResourceHref(

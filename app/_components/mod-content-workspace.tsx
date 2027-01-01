@@ -4,7 +4,7 @@ import { localizedSectionName } from "../_lib/mod-content-catalog.mts";
 
 import Link from "next/link";
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useId, useRef, useState } from "react";
-import { apiRequest } from "../_lib/api";
+import { ApiError, apiRequest } from "../_lib/api";
 import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage.mts";
 import { normalizeContentLanguage } from "../_lib/content-language";
 import { CompactLocaleTabs } from "./ui/compact-locale-tabs";
@@ -21,6 +21,7 @@ import {
   createModContentSection,
   createModContentTemplate,
   createModContentVersion,
+  loadModContentLayoutSnapshot,
   loadModContentSections,
   loadModContentTemplates,
   loadModContentVersions,
@@ -34,7 +35,6 @@ import {
 } from "../_lib/mod-content-api";
 import { CustomContentTemplateSettings } from "./custom-content-template-settings";
 import {
-  IconExportPanel,
   EmbeddedIconImportPanel,
   ExporterImportPanel,
   importSourceLabel,
@@ -227,7 +227,7 @@ export function ModContentWorkspace({
 
   const selectedVersion = versions.find((item) => item.publicId === selectedVersionId);
   const currentSections = useMemo(
-    () => sections.filter((item) => item.versionPublicId === selectedVersionId && !item.parentPublicId),
+    () => sections.filter((item) => item.versionPublicId === selectedVersionId && !(item.parentPublicId || item.parentId)),
     [sections, selectedVersionId],
   );
 
@@ -675,18 +675,7 @@ export function ModContentWorkspace({
                 version={selectedVersion}
               />
             )}
-            {!editingVersion && importSource === "icon" && (
-              <IconExportPanel
-                subjectId={subjectId}
-                key={selectedVersion.publicId}
-                blocked={busy}
-                onBusyChange={updateImportBusy}
-                siteId={siteId}
-                token={token}
-                version={selectedVersion}
-              />
-            )}
-            {!editingVersion && importSource && importSource !== "icon" && importSource !== "exporter" && (
+            {!editingVersion && importSource && importSource !== "exporter" && (
               <EmbeddedIconImportPanel
                 key={importSource + selectedVersion.publicId}
                 subjectId={subjectId}
@@ -694,7 +683,7 @@ export function ModContentWorkspace({
                 onBusyChange={updateImportBusy}
                 onImported={reload}
                 siteId={siteId}
-                source={importSource}
+                source={importSource === "icon" ? "iconexporter" : importSource}
                 token={token}
                 version={selectedVersion}
               />
@@ -760,28 +749,52 @@ export function ModContentWorkspace({
       section.displayMode === displayMode
     )
       return;
+    const signal = sectionScope.current?.signal;
     sectionMutationInFlight.current = true;
     setBusy(true);
     setMessage("");
-    try {
-      const result = await patchModContentLayout(
-        siteId,
-        section.publicId,
-        {
-          versionPublicId: section.versionPublicId,
-          rootSectionPublicId: section.publicId,
-          displayMode,
-          resources: [],
-          reason: t("modContent.versionEditor.changeDisplayModeReason"),
-          baseRevisionId: section.publishedRevisionId,
-          baseLayoutGeneration: section.layoutGeneration,
-        },
-        token,
+    setReceipt(undefined);
+    const replace = (next: ModContentSection) => setSections(items => items.map(item =>
+      item.publicId === section.publicId && item.versionPublicId === section.versionPublicId ? next : item));
+    const snapshot = async () => {
+      const { section: root } = await loadModContentLayoutSnapshot(
+        siteId, section.publicId, { locale, limit: 1, categoryLimit: 1 }, token, signal,
       );
+      if (root.publicId !== section.publicId || root.versionPublicId !== section.versionPublicId ||
+          !Number.isSafeInteger(root.layoutGeneration)) throw new Error(t("common.loadFailed"));
+      return root;
+    };
+    let confirmed = section;
+    replace({ ...section, displayMode });
+    try {
+      confirmed = await snapshot();
+      if (confirmed.displayMode === displayMode) {
+        replace(confirmed);
+        return;
+      }
+      const result = await patchModContentLayout(siteId, confirmed.publicId, {
+        versionPublicId: confirmed.versionPublicId,
+        rootSectionPublicId: confirmed.publicId,
+        displayMode,
+        reason: t("modContent.versionEditor.changeDisplayModeReason"),
+        baseRevisionId: confirmed.publishedRevisionId ?? null,
+        baseLayoutGeneration: confirmed.layoutGeneration,
+      }, token, signal);
+      if (signal?.aborted) return;
       setReceipt(result);
-      await reload();
+      if (result.reviewStatus === "approved") {
+        confirmed = { ...confirmed, displayMode, publishedRevisionId: result.revisionId };
+        const refreshed = await snapshot();
+        // A delayed read replica must not undo an acknowledged publication.
+        if (refreshed.publishedRevisionId === result.revisionId || refreshed.layoutGeneration! > confirmed.layoutGeneration!)
+          confirmed = refreshed;
+      }
+      replace(confirmed);
     } catch (reason) {
+      if (signal?.aborted) return;
+      replace(confirmed);
       setMessage(errorText(reason));
+      if (reason instanceof ApiError && reason.status === 409) await reload();
     } finally {
       sectionMutationInFlight.current = false;
       setBusy(false);
@@ -988,15 +1001,7 @@ function ContentTypeCard({
           </Link>
           <p className="mt-2 text-xs font-bold text-[var(--muted)]">{presentationLabel}</p>
         </div>
-        <button
-          aria-label={t("common.delete")}
-          className="focus-ring rounded px-2 py-1 text-xs font-bold text-[var(--red)] hover:bg-[var(--panel-subtle)]"
-          disabled={busy}
-          type="button"
-          onClick={onDelete}
-        >
-          {t("common.delete")}
-        </button>
+        <IconButton icon="trash" tone="danger" label={t("common.delete")} disabled={busy} onClick={onDelete} />
       </div>
       {section.templateCode !== "advancement" ? (
         <div

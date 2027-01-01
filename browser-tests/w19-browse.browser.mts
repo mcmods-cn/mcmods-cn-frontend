@@ -132,8 +132,9 @@ test("M-1088 M-1404 approved details show a usable base record during preferred-
     if (request.path === "/api/v1/users/me/content-languages") return { data: { primaryLocale: "ja-JP", secondaryLocale: "fr-FR" } };
     if (request.path === "/api/v1/mods/sample") return { data: record };
     if (request.path === "/api/v1/content/sample001") {
-      assert.equal(request.url.searchParams.get("locale"), "ja-JP");
-      assert.equal(request.url.searchParams.get("secondaryLocale"), "fr-FR");
+      // Project detail prioritizes the active UI locale, then the reader's first preference.
+      assert.equal(request.url.searchParams.get("locale"), "en-US");
+      assert.equal(request.url.searchParams.get("secondaryLocale"), "ja-JP");
       return pending.promise;
     }
     return related(request);
@@ -146,10 +147,10 @@ test("M-1088 M-1404 approved details show a usable base record during preferred-
     assert.ok((await download.boundingBox())!.y < 844);
     assert.equal(await page.locator("[data-project-tab]:visible").count(), 3);
     await fits(page);
-    pending.resolve({ data: { resolution: "secondary", resolvedLocale: "fr-FR", localization: {
-      locale: "fr-FR", name: "Exemple", contentMarkdown: "Introduction française", reviewStatus: "approved", provenance: "human" } } });
-    await page.getByText("Introduction française").waitFor();
-    await page.getByText("Reading in fr-FR").waitFor();
+    pending.resolve({ data: { resolution: "secondary", resolvedLocale: "ja-JP", localization: {
+      locale: "ja-JP", name: "例", contentMarkdown: "日本語の紹介", reviewStatus: "approved", provenance: "human" } } });
+    await page.getByText("日本語の紹介").waitFor();
+    await page.getByText("Reading in ja-JP").waitFor();
     for (const prefix of ["content-metrics/", "ratings/", "projects/sample001/follow", "comment-targets/"]) {
       assert.ok(requests.some(path => path.startsWith("/api/v1/" + prefix)), prefix);
     }

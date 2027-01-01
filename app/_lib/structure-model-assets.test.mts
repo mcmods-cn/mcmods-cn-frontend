@@ -189,7 +189,7 @@ test("a stationary block draws once, wakes for a late material texture and relea
   const loaded = Promise.withResolvers<boolean>();
   const effects: Array<() => () => void> = [];
   const pending = new Map<number, FrameRequestCallback>();
-  const state = { draws: 0, host: { clientWidth: 320, clientHeight: 320, appendChild() {} }, group, loaded, effects };
+  const state = { draws: 0, contextReleased: false, host: { clientWidth: 320, clientHeight: 320, appendChild() {} }, group, loaded, effects };
   const moduleURL = (code: string) => `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
   const fixture = `const f = globalThis[${JSON.stringify(key)}];`;
   Reflect.set(globalThis, key, state);
@@ -211,7 +211,7 @@ test("a stationary block draws once, wakes for a late material texture and relea
   const modules: Record<string, string> = {
     react: moduleURL(`${fixture} export const useEffect=fn=>f.effects.push(fn), useEffectEvent=fn=>fn, useRef=()=>({current:f.host}), useState=x=>[x,()=>{}];`),
     three: moduleURL(`export * from ${JSON.stringify(import.meta.resolve("three"))}; ${fixture}
-      export class WebGLRenderer { domElement={style:{},remove(){},setAttribute(){},addEventListener(){}}; setPixelRatio(){} setClearAlpha(){} setSize(){} render(){ f.draws++; } dispose(){} }`),
+      export class WebGLRenderer { domElement={style:{},remove(){},setAttribute(){},addEventListener(){}}; setPixelRatio(){} setClearAlpha(){} setSize(){} render(){ f.draws++; } dispose(){} forceContextLoss(){ f.contextReleased = true; } }`),
     "three/examples/jsm/controls/OrbitControls.js": moduleURL(`import {EventDispatcher} from ${JSON.stringify(import.meta.resolve("three"))}; export class OrbitControls extends EventDispatcher { target={set(){}}; update(){return false;} dispose(){} }`),
     "@/app/_lib/i18n-provider": moduleURL('export const useI18n=()=>({t:key=>key});'),
     "@/lib/mcmods-exporter/renderer": moduleURL(assets),
@@ -239,6 +239,7 @@ test("a stationary block draws once, wakes for a late material texture and relea
     assert.equal(state.draws, 2);
     assert.equal(pending.size, 0);
   } finally { close(); }
+  assert.equal(state.contextReleased, true);
 });
 
 for (const [height, alpha] of [[16, 255], [8, 255], [16, 128]]) {
@@ -270,3 +271,66 @@ for (const [height, alpha] of [[16, 255], [8, 255], [16, 128]]) {
     } finally { disposeStructureGroup(built.group); }
   });
 }
+
+test("multipart custom loaders preserve valid children, inherited textures, glow and per-face tint", async t => {
+  t.mock.method(THREE.ImageLoader.prototype, "load", () => ({} as HTMLImageElement));
+  const bundle = assets({
+    "assets/test/blockstates/machine.json": { multipart: [
+      { apply: { model: "test:block/absent" } },
+      { when: { AND: [{ lit: true }, { OR: [{ facing: "north|east" }, { active: "true" }] }] },
+        apply: { type: "forge:composite", models: [{ model: "test:block/body", y: 90 }] } },
+      { when: { lit: "false" }, apply: { model: "test:block/lamp" } },
+    ] },
+    "assets/test/models/block/body.json": { loader: "neoforge:composite", textures: { metal: "test:block/metal" },
+      children: { cap: "test:block/lamp", broken: "test:block/missing", nested: {
+        loader: "forge:separate_transforms", base: { parent: "minecraft:block/cube_all", textures: { all: "#metal" } },
+      } } },
+    "assets/test/models/block/lamp.json": { loader: "mekanism:custom", elements: [
+      { from: [1,1,1], to: [15,15,15], faces: { north: { texture: "#metal", tint: "#45a371", emissive: true } } },
+    ] },
+  }, { "assets/test/textures/block/metal.png": "blob:metal" });
+  const model = await buildMinecraftBlockModel(bundle, "test:machine", { lit: "true", facing: "east" });
+  try {
+    assert.equal(model.children.length, 1);
+    assert.equal(model.children[0].rotation.y, -Math.PI / 2);
+    const lamp = model.getObjectByName("cap")!.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    assert.equal(lamp.material.color.getHex(), 0x45a371);
+    assert.equal(lamp.material.emissive.getHex(), 0x45a371);
+    assert.equal(lamp.material.emissiveMap, lamp.material.map);
+    assert.equal(model.getObjectByName("nested")?.children.length, 6);
+  } finally { disposeStructureGroup(model); }
+});
+
+test("a missing mesh falls through to the variant OBJ, and missing geometry rejects cleanly", async () => {
+  const objPath = "compat/mekanism/transmitter.obj";
+  const bundle = assets({ [objPath]: "v 0 0 0\nv 1 0 0\nv 1 1 0\nf 1 2 3" }, {});
+  const model = await buildMinecraftBlockModel(bundle, "mekanism:transmitter", {}, {
+    modelAvailable: true, variants: [{ variantId: "default", meshPath: "missing.mesh.json", uvComplete: true, textures: [], objPath }],
+  });
+  try { assert(model.getObjectByProperty("isMesh", true)); } finally { disposeStructureGroup(model); }
+  await assert.rejects(buildMinecraftBlockModel(bundle, "test:empty"), /geometry/);
+});
+
+test("missing texture references and unmapped entity UVs preserve the actual geometry", async () => {
+  const modelPath = "assets/test/models/block/machine.json";
+  const bundle = assets({
+    [modelPath]: { parent: "minecraft:block/cube_all", textures: { all: "test:block/absent" } },
+  }, {});
+  const block = await buildMinecraftBlockModel(bundle, "test:machine", {}, undefined, undefined, { modelPath });
+  try {
+    const meshes = block.getObjectsByProperty("name", "missing-texture") as THREE.Mesh[];
+    assert.equal(meshes.length, 6);
+    assert(meshes.every(mesh => mesh.geometry.getAttribute("position").count === 4));
+  } finally { disposeStructureGroup(block); }
+  const vertices = [[0,0,0],[1,0,0],[1,1,0],[0,1,0]].map(position => ({ position, normal: [0,0,1] }));
+  const entity = await buildMinecraftBlockModel(bundle, "test:machine", {}, {
+    modelAvailable: true, variants: [{ variantId: "default", uvComplete: false, textures: [], quadCount: 1,
+      uvSpace: "atlas", uvOrigin: "top_left", mesh: { schema_version: "mcmods-uv-quad-mesh/v1", coordinate_space: "block_units",
+        uv_space: "atlas", uv_origin: "top_left", faces: [{ vertices }] } }],
+  });
+  try {
+    const mesh = entity.getObjectByName("missing-texture") as THREE.Mesh;
+    assert.equal(mesh.geometry.getAttribute("position").count, 4);
+    assert.equal(mesh.geometry.getAttribute("uv"), undefined);
+  } finally { disposeStructureGroup(entity); }
+});

@@ -1,3 +1,4 @@
+import type { IconName } from "../_components/ui/icon";
 import type { ModContentSection, ModContentTemplate } from "./mod-content-api.ts";
 import { normalizeContentLanguage } from "./content-language.ts";
 
@@ -5,7 +6,7 @@ export type UnifiedCatalogCategory = {
   key: string;
   title: string;
   description: string;
-  icon: string;
+  icon: IconName;
   tone: string;
   count: number;
   section: ModContentSection;
@@ -32,44 +33,47 @@ const contentTemplateCategoryMap: Record<string, string> = {
   element: "elements",
 };
 
-const contentCategoryAppearance: Record<string, { icon: string; tone: string }> = {
-  itemsBlocks: { icon: "cube", tone: "text-emerald-600 bg-emerald-500/10" },
-  fluids: { icon: "fluid", tone: "text-cyan-700 bg-cyan-500/10" },
-  dimensions: { icon: "database", tone: "text-indigo-700 bg-indigo-500/10" },
-  biomes: { icon: "biome", tone: "text-lime-700 bg-lime-500/10" },
-  entities: { icon: "entity", tone: "text-blue-600 bg-blue-500/10" },
-  enchantments: { icon: "enchantment", tone: "text-violet-600 bg-violet-500/10" },
-  buffs: { icon: "effect", tone: "text-rose-600 bg-rose-500/10" },
-  naturalGeneration: { icon: "biome", tone: "text-green-700 bg-green-500/10" },
-  worldStructures: { icon: "structure", tone: "text-amber-700 bg-amber-500/10" },
-  keybinds: { icon: "keyboard", tone: "text-sky-700 bg-sky-500/10" },
-  achievements: { icon: "achievement", tone: "text-yellow-700 bg-yellow-500/10" },
-  lootTables: { icon: "database", tone: "text-yellow-700 bg-yellow-500/10" },
-  gameSettings: { icon: "database", tone: "text-slate-700 bg-slate-500/10" },
-  industrialMedia: { icon: "fluid", tone: "text-cyan-700 bg-cyan-500/10" },
-  multiblocks: { icon: "structure", tone: "text-orange-700 bg-orange-500/10" },
-  commands: { icon: "code", tone: "text-slate-700 bg-slate-500/10" },
-  skills: { icon: "achievement", tone: "text-violet-700 bg-violet-500/10" },
-  elements: { icon: "effect", tone: "text-rose-700 bg-rose-500/10" },
+const tints = {
+  green: "text-[var(--accent)] bg-[var(--accent-soft)]",
+  blue: "text-[var(--blue)] bg-[color-mix(in_srgb,var(--blue)_10%,var(--panel))]",
+  violet: "text-[var(--violet)] bg-[color-mix(in_srgb,var(--violet)_10%,var(--panel))]",
+  amber: "text-[var(--warning)] bg-[var(--warning-soft)]",
+  red: "text-[var(--red)] bg-[var(--red-soft)]",
+  neutral: "text-[var(--muted)] bg-[var(--panel-subtle)]",
+} as const;
+const contentCategoryAppearance: Record<string, [IconName, keyof typeof tints]> = {
+  itemsBlocks: ["package", "green"], fluids: ["droplets", "blue"], dimensions: ["portal", "violet"],
+  biomes: ["compass", "green"], entities: ["paw", "blue"], enchantments: ["wand", "violet"],
+  buffs: ["bolt", "red"], naturalGeneration: ["mountain", "green"], worldStructures: ["castle", "amber"],
+  keybinds: ["keyboard", "blue"], achievements: ["trophy", "amber"], lootTables: ["gift", "amber"],
+  gameSettings: ["settings", "neutral"], industrialMedia: ["flask", "blue"], multiblocks: ["boxes", "amber"],
+  commands: ["terminal", "neutral"], skills: ["medal", "violet"], elements: ["flame", "red"],
+  items: ["sword", "green"], blocks: ["cube", "green"], gas: ["wind", "blue"], pigment: ["palette", "violet"],
+  slurry: ["beaker", "blue"], tag: ["tag", "neutral"], recipe: ["hammer", "amber"],
+  machine: ["gear", "neutral"], villager_trade: ["store", "green"], creative_tab: ["grid", "violet"],
 };
 
 export function buildCatalogCategories(sections: ModContentSection[], templates: ModContentTemplate[], locale: string, t: (key: string, values?: Record<string, string | number>) => string) {
   const categories: UnifiedCatalogCategory[] = [];
   for (const section of sections) {
-    if (section.parentPublicId) continue;
+    if (section.parentPublicId || section.parentId) continue;
     const code = sectionCode(section);
     const key = code && Object.hasOwn(contentTemplateCategoryMap, code) ? contentTemplateCategoryMap[code] : `custom:${section.publicId}`;
     const template = templates.find((item) => item.publicId === section.templatePublicId);
     const localization = localizedSection(section, template, locale);
-    const appearance = contentCategoryAppearance[key] ?? { icon: "database", tone: "text-emerald-700 bg-emerald-500/10" };
+    const raw = (section.systemKey || section.code || section.templateCode || "").toLowerCase();
+    const extra = raw === "gases" ? "gas" : raw === "slurries" ? "slurry" : raw === "gas" ? raw : raw.replace(/s$/, "");
+    const iconKey = code === "items" || code === "blocks" ? code : code ? key : extra;
+    const [icon, tint] = Object.hasOwn(contentCategoryAppearance, iconKey)
+      ? contentCategoryAppearance[iconKey] : ["folder" as const, "neutral" as const];
     const standardCategory = !key.startsWith("custom:");
     categories.push({
       key: section.publicId,
       title: localizedSectionName(section, locale, t, template),
       description: localization?.summary || (standardCategory ? t(`mods.detail.dataDescriptions.${key}`) : t("mods.detail.dataDescriptions.customPages")),
-      icon: appearance.icon,
-      tone: appearance.tone,
-      count: section.resourceCount,
+      icon,
+      tone: tints[tint],
+      count: section.subtreeCount ?? section.resourceCount,
       section,
     });
   }
@@ -114,7 +118,7 @@ export function localizedSectionName(section: ModContentSection, locale: string,
   const code = sectionCode(section) ?? canonical(name);
   const system = canonical(section.systemKey);
   // User-named categories inherit their parent's template but own their title.
-  if (!code || (section.templateBuiltin === false && !system) || (section.parentPublicId && !system))
+  if (!code || (section.templateBuiltin === false && !system) || ((section.parentPublicId || section.parentId) && !system))
     return name || section.templateCode || section.publicId;
   if (name && !canonical(name)) return name;
   if (code === "items" || code === "blocks") return t(`mods.detail.dataCategories.${code}`);

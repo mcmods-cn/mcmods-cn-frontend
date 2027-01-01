@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgressBar } from "./ui/progress-bar";
 import { useI18n } from "../_lib/i18n-provider";
 import type { ModExportUploadProgress } from "../_lib/mod-export-api";
 import { formatBytes } from "../_lib/oss-upload";
@@ -14,7 +15,7 @@ export function ImportProgress({ label, percent, upload }: { label: string; perc
       eta: formatUploadETA(upload.etaSeconds) || t("editorFlow.calculating"),
     })
     : "";
-  return <div className="mt-4"><div className="flex justify-between gap-3 text-sm font-bold"><span>{label}</span><span>{percent}%</span></div>{details ? <p className="mt-1 text-xs text-[var(--muted)]">{details}{upload?.multipart ? ` · ${t("mods.exportImport.multipartMode")}` : ""}{upload?.retryCount ? ` · ${t("mods.exportImport.retrying", { count: upload.retryCount })}` : ""}{upload?.stalled ? ` · ${t("mods.exportImport.stalled")}` : ""}</p> : null}<div className="mt-2 h-2 overflow-hidden rounded bg-[var(--panel-subtle)]"><div className="ui-progress" style={{ transform: `scaleX(${percent / 100})` }} /></div></div>;
+  return <div className="mt-4"><div className="flex justify-between gap-3 text-sm font-bold"><span>{label}</span><span>{percent}%</span></div>{details ? <p className="mt-1 text-xs text-[var(--muted)]">{details}{upload?.multipart ? ` · ${t("mods.exportImport.multipartMode")}` : ""}{upload?.retryCount ? ` · ${t("mods.exportImport.retrying", { count: upload.retryCount })}` : ""}{upload?.stalled ? ` · ${t("mods.exportImport.stalled")}` : ""}</p> : null}<div className="mt-2 h-2 overflow-hidden rounded bg-[var(--panel-subtle)]"><ProgressBar label={label} value={percent} /></div></div>;
 }
 
 function formatUploadETA(seconds?: number) {

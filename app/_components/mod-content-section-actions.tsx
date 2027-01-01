@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IconLink } from "./ui/icon-button";
 import { useEffect, useState } from "react";
 import type { ModContentMutationResult, ModContentSection } from "../_lib/mod-content-api";
 import { useI18n } from "../_lib/i18n-provider";
@@ -55,17 +55,13 @@ export function ModContentSectionActions({
   return (
     <>
       {canArrange ? (
-        <Link className="button-secondary focus-ring" href={arrangeHref} target={`mcmods-layout-${section.publicId}`}>
-          {t("modContent.sectionActions.arrange")}
-        </Link>
+        <IconLink icon="orderedList" label={t("modContent.sectionActions.arrange")}
+          href={arrangeHref} target={`mcmods-layout-${section.publicId}`} />
       ) : null}
       {canCreateResource ? (
-        <Link
-          className="button-primary focus-ring"
+        <IconLink icon="plus" tone="accent" label={t("modContent.sectionActions.add")}
           href={`/mods/${encodeURIComponent(siteId)}/resources/new?version=${encodeURIComponent(section.versionPublicId)}&section=${encodeURIComponent(section.publicId)}`}
-        >
-          {t("modContent.sectionActions.add")}
-        </Link>
+        />
       ) : null}
       {result ? (
         <span

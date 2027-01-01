@@ -29,29 +29,65 @@ export type CompactResourceGroup = {
 };
 
 export function CompactResourceIndex({ groups, openInNewTab = false }: { groups: CompactResourceGroup[]; openInNewTab?: boolean }) {
-  const ancestors: string[] = [];
-  const paths = groups.map(group => {
-    const depth = Math.max(0, group.depth ?? 0);
-    ancestors.splice(depth);
-    ancestors[depth] = group.label;
-    return ancestors.filter(Boolean).join(" › ");
-  });
-  return <div className="mt-6 divide-y divide-[var(--line)] overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)]">
-    {groups.map((group, index) => <section className="grid grid-cols-1 lg:grid-cols-[minmax(12rem,25%)_minmax(0,1fr)]" key={group.key}>
-      <h2
-        title={paths[index]}
-        className="min-w-0 [overflow-wrap:anywhere] bg-[var(--panel-subtle)] p-4 font-black text-[var(--accent)]"
-        style={{ paddingInlineStart: `${16 + Math.max(0, Math.min(3, group.depth ?? 0)) * 12}px` }}
-      >
-        {(group.depth ?? 0) > 3 && <small className="block font-normal text-[var(--muted)]">{paths[index]}</small>}
-        {group.label}
-      </h2>
-      <div className="flex flex-wrap content-start gap-x-3 gap-y-2 p-4">
-        {clusterSimilarResources(group.entries, (entry) => entry.similarGroupId).map((entries) => entries.length > 1
-          ? <div className="flex flex-wrap gap-1 rounded-lg border-2 border-[var(--accent)] bg-[var(--accent-soft)] p-1" key={`similar-${entries[0].similarGroupId}`} role="group">{entries.map((entry) => <CompactResourceLink entry={entry} key={entry.key} openInNewTab={openInNewTab} />)}</div>
-          : <CompactResourceLink entry={entries[0]} key={entries[0].key} openInNewTab={openInNewTab} />)}
-      </div>
-    </section>)}
+  return <ResourceGroups groups={groups} renderEntries={entries => (
+    <div className="flex min-w-0 flex-wrap content-start gap-x-3 gap-y-2 p-3 sm:p-4">
+      {clusterSimilarResources(entries, entry => entry.similarGroupId).map(group => group.length > 1
+        ? <div className="flex min-w-0 flex-wrap gap-1 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] p-1"
+            key={group[0].key} role="group">{group.map(entry =>
+              <CompactResourceLink entry={entry} key={entry.key} openInNewTab={openInNewTab} />)}</div>
+        : <CompactResourceLink entry={group[0]} key={group[0].key} openInNewTab={openInNewTab} />)}
+    </div>
+  )} />;
+}
+
+type Group<T> = { key: string; label: string; entries: T[]; depth?: number };
+type Branch<T> = Group<T> & { children: Branch<T>[]; path: string };
+
+// Groups arrive in tree order. Keep ancestors with no direct hits so filtering
+// and pagination never promote a grandchild to the top of the page.
+export function ResourceGroups<T>({ groups, collapsible, renderEntries }: {
+  groups: Group<T>[];
+  collapsible?: boolean;
+  renderEntries: (items: T[]) => React.ReactNode;
+}) {
+  const roots: Branch<T>[] = [];
+  const stack: Branch<T>[] = [];
+  for (const group of groups) {
+    stack.length = Math.min(stack.length, group.depth ?? 0);
+    const parent = stack.at(-1);
+    const node = { ...group, children: [], path: parent ? parent.path + " › " + group.label : group.label };
+    (parent?.children ?? roots).push(node);
+    stack.push(node);
+  }
+
+  function branch(node: Branch<T>, depth: number): React.ReactNode {
+    const Heading = (["h2", "h3", "h4", "h5", "h6"] as const)[Math.min(depth, 4)];
+    const heading = <Heading title={node.path}
+      className={`inline min-w-0 font-bold [overflow-wrap:anywhere] ${depth ? "text-base" : "text-lg text-[var(--accent)]"}`}>
+      {node.label}
+    </Heading>;
+    const body = <>
+      {node.entries.length > 0 && renderEntries(node.entries)}
+      {node.children.length > 0 && <div className={depth < 4
+        ? "ms-2 grid min-w-0 gap-3 border-s border-[var(--control-line)] ps-2 sm:ms-4 sm:ps-4"
+        : "grid min-w-0 gap-3"}>
+        {node.children.map(child => branch(child, depth + 1))}
+      </div>}
+    </>;
+    const header = "min-w-0 rounded-lg bg-[var(--panel-subtle)] px-3 py-2 [overflow-wrap:anywhere]";
+    return <section key={node.key} data-section-id={node.key} className="min-w-0">
+      {collapsible ? <details open>
+        <summary className={header + " focus-ring min-h-11 cursor-pointer hover:text-[var(--accent)]"}>{heading}</summary>
+        {body}
+      </details> : <>
+        <div className={header}>{heading}</div>
+        {body}
+      </>}
+    </section>;
+  }
+
+  return <div className="mt-6 grid min-w-0 gap-4 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-2 sm:p-4">
+    {roots.map(root => branch(root, 0))}
   </div>;
 }
 

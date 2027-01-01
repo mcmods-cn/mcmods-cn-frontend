@@ -143,7 +143,21 @@ test("A real vanilla torch flame is painted inside its crafting output slot", {
   assert(archivePath, "MCMODS_TEST_VANILLA_GEOMETRY_ZIP is mandatory on the licensed runner");
   assert.equal(version, "1.20.1", "Provide the approved archive version");
   assert(checksum && /^[a-f0-9]{64}$/i.test(checksum), "An independently pinned SHA-256 is required");
-  const source = await readFile(archivePath);
+  const pixels = await checkVanillaTorch(archivePath, checksum);
+  realVerified++;
+  t.diagnostic(JSON.stringify(pixels));
+});
+
+// A second independently pinned 1.21.1 export can exercise the same pixel
+// checks locally. This does not substitute for the licensed 1.20.1 CI gate.
+const wave2Archive = process.env.MCMODS_WAVE2_VANILLA_ZIP;
+if (wave2Archive) test("Wave 2 · real 1.21.1 torch output and JEI pixel bounds", async t => {
+  const pixels = await checkVanillaTorch(wave2Archive, "cdda2f177971092d5368cf22cbc5670a2f7b150374deb584c5b87a1db1a6fc07");
+  t.diagnostic(JSON.stringify(pixels));
+});
+
+async function checkVanillaTorch(archive: string, checksum: string) {
+  const source = await readFile(archive);
   assert.equal(createHash("sha256").update(source).digest("hex"), checksum.toLowerCase(), "Unexpected vanilla geometry archive");
   const index = "recipes/jei/categories.json", templates = "recipes/jei/templates/minecraft/crafting.json";
   const bindings = "recipes/jei/recipes/minecraft/crafting.json", icon = "icons/items/32/minecraft/torch.png";
@@ -178,6 +192,5 @@ test("A real vanilla torch flame is painted inside its crafting output slot", {
   }
   const pixels = await checkSlot({ canvas: category.canvas, background: images[template.background], icon: images[icon], slot, kind: "item" },
     slot.rect, (r, g, b) => flameColors.has(rgb(r, g, b)));
-  realVerified++;
-  t.diagnostic(JSON.stringify(pixels));
-});
+  return pixels;
+}

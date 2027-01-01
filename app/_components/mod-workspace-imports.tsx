@@ -7,10 +7,9 @@ import { readBrowserStorage, writeBrowserStorage } from "../_lib/browser-storage
 import type { ModContentVersion } from "../_lib/mod-content-api";
 import { ImportProgress } from "./import-progress";
 import { captureAuthenticatedSession } from "../_lib/auth";
-import { uploadUserFileToOSS } from "../_lib/oss-upload";
 import { ModExportImportModal } from "./mod-catalog-data";
 import {
-  cancelModExportJob,
+  cancelCatalogImportJob,
   confirmModExportMODIDMismatch,
   retryCatalogImportJob,
   type CatalogImportSource,
@@ -81,7 +80,7 @@ function stagedFiles(key: string): StagedFile[] {
   return [];
 }
 
-export function IconExportPanel({
+function LegacyIconFiles({
   siteId,
   subjectId,
   token,
@@ -159,49 +158,15 @@ export function IconExportPanel({
       if (!signal.aborted) setBusy(false);
     }
   }
-  const [upload, setUpload] = useState<ModExportUploadProgress | null>(null);
   useEffect(() => {
-    onBusyChange("icon", busy);
+    if (!busy) return;
+    onBusyChange("icon", true);
     return () => onBusyChange("icon", false);
   }, [busy, onBusyChange]);
-  async function uploadFile(file?: File) {
-    if (!file || transfer.current || blocked || version.status !== "active") return;
-    if (!file.name.toLowerCase().endsWith(".zip")) {
-      setMessage(t("modContent.iconImport.zipOnly"));
-      return;
-    }
-    const controller = new AbortController();
-    transfer.current = controller;
-    onBusyChange("icon", true);
-    setBusy(true);
-    setMessage("");
-    setUpload({ phase: "hashing", percent: 0 });
-    try {
-      const uploaded = await uploadUserFileToOSS(
-        file,
-        token,
-        `iconexport:${siteId}:${version.publicId}:preserve`,
-        (loaded, total, metrics) =>
-          setUpload({ phase: "uploading", percent: total > 0 ? Math.round((loaded / total) * 100) : 0, ...metrics }),
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
-      remember([
-        { id: uploaded.id, name: file.name, objectKey: uploaded.objectKey, scanStatus: uploaded.scanStatus || "" },
-        ...stagedFiles(key).filter((item) => item.id !== uploaded.id),
-      ]);
-      setMessage(t("editorFlow.staged"));
-    } catch (reason) {
-      if (!controller.signal.aborted) setMessage(errorText(reason));
-    } finally {
-      transfer.current = null;
-      if (!controller.signal.aborted) setBusy(false);
-    }
-  }
+  if (!files.length) return null;
   return (
     <section className="mt-6">
-      <h3 className="text-lg font-black">{t("modContent.iconImport.title")}</h3>
-      <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">{t("editorFlow.stagedOnly")}</p>
+      <p className="text-sm text-[var(--muted)]">{t("editorFlow.legacyIcons")}</p>
       <Link href="/user?section=files" className="focus-ring underline">
         {t("user.fileManager")}
       </Link>
@@ -229,21 +194,6 @@ export function IconExportPanel({
           </button>
         </article>
       ))}
-      <FileDropZone
-        accept=".zip,application/zip"
-        className="mt-5 min-h-56 p-8"
-        disabled={busy || blocked || version.status !== "active"}
-        hint=".zip"
-        title={busy ? t("modContent.iconImport.uploading") : t("modContent.iconImport.choose")}
-        onFiles={(files) => void uploadFile(files[0])}
-      />
-      {upload && busy ? (
-        <ImportProgress
-          label={t(`mods.exportImport.uploadPhases.${upload.phase}`)}
-          percent={upload.percent}
-          upload={upload}
-        />
-      ) : null}
       {message ? <p className="mt-4 rounded-lg border border-[var(--line)] p-3 text-sm font-bold">{message}</p> : null}
     </section>
   );
@@ -286,6 +236,10 @@ export function EmbeddedIconImportPanel({
   const [upload, setUpload] = useState<ModExportUploadProgress | null>(null);
   const polling = useRef<AbortController | null>(null);
   const transfer = useRef<AbortController | null>(null);
+  const iconsOnly = source === "iconexporter";
+  const uiSource = iconsOnly ? "icon" : source;
+  const [remember, setRemember] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const importerName = importSourceLabel(source);
   const supportsMultipleFiles = source === "iconrenderer" || source === "irr";
   const hintKey =
@@ -296,6 +250,7 @@ export function EmbeddedIconImportPanel({
         : "modContent.catalogImport.hint";
 
   const accepted = (file: File) =>
+    iconsOnly ? /\.zip$/i.test(file.name) && file.size > 0 && file.size <= 128 * 1024 * 1024 :
     supportsMultipleFiles ? /\.(nd)?json$/i.test(file.name) : /\.json$/i.test(file.name);
   async function lookup(cursor = "") {
     if (checking || busy || blocked || inFlight.current) return;
@@ -333,9 +288,9 @@ export function EmbeddedIconImportPanel({
     };
   }, []);
   useEffect(() => {
-    onBusyChange(source, busy);
-    return () => onBusyChange(source, false);
-  }, [busy, onBusyChange, source]);
+    onBusyChange(uiSource, busy);
+    return () => onBusyChange(uiSource, false);
+  }, [busy, onBusyChange, uiSource]);
 
   function clearReceipt(id: string) {
     const saved = readBrowserStorage(receiptKey, true);
@@ -377,21 +332,33 @@ export function EmbeddedIconImportPanel({
       setMessage("");
       return;
     }
+    const pending = completed.reviewStatus === "pending" ||
+      (completed.reviewRequired && (!completed.reviewStatus || completed.reviewStatus === "none"));
+    if (iconsOnly && pending && completed.status === "ready") {
+      writeBrowserStorage(receiptKey + ":previous", initialJob.id, true);
+      setPrevious(initialJob.id);
+    }
     clearReceipt(initialJob.id);
     if (completed.status === "failed")
       throw new Error(
         String(completed.errorDetail.message || completed.errorCode || t("modContent.catalogImport.failed")),
       );
     if (completed.status === "cancelled") throw new Error(t("modContent.catalogImport.cancelled"));
-    const result =
-      completed.status === "partial"
+    if (iconsOnly && completed.reviewStatus === "published" && previous === completed.id) {
+      writeBrowserStorage(receiptKey + ":previous", "", true);
+      setPrevious("");
+    }
+    const result = iconsOnly && (completed.reviewStatus === "rejected" || completed.reviewStatus === "mixed")
+      ? t("modContent.iconImport." + completed.reviewStatus)
+      : completed.status === "partial"
         ? [t("mods.exportImport.stages.partial"), completed.reviewRequired && t("mods.exportImport.reviewNotice")]
             .filter(Boolean)
             .join(" ")
-        : t(completed.reviewRequired ? "modContent.catalogImport.reviewPending" : "modContent.catalogImport.complete");
+        : t(pending ? "modContent.catalogImport.reviewPending" : "modContent.catalogImport.complete");
     try {
       await onImported();
       if (active.current) setMessage(result);
+      if (iconsOnly) setJobs(current => current.filter(row => row.id !== initialJob.id));
     } catch (reason) {
       if (active.current) setMessage(`${result} ${errorText(reason)}`);
     }
@@ -414,7 +381,7 @@ export function EmbeddedIconImportPanel({
       selectedFiles.length > 8
     ) {
       setHeld(selectedFiles);
-      setMessage(
+      setMessage(iconsOnly ? t("modContent.iconImport.zipOnly") :
         t(
           supportsMultipleFiles && selectedFiles.length > 8
             ? "editorFlow.batchSize"
@@ -430,11 +397,13 @@ export function EmbeddedIconImportPanel({
     const signal = AbortSignal.any([controller.signal, session.signal]);
     transfer.current = controller;
     inFlight.current = true;
-    onBusyChange(source, true);
+    onBusyChange(uiSource, true);
     setBusy(true);
     setMessage("");
     setJob(null);
+    setRemember(false);
     setUpload(null);
+    let submitted = false;
     try {
       const file = supportsMultipleFiles
         ? await combineCatalogFiles(selectedFiles, source, importerName, t, signal)
@@ -454,10 +423,11 @@ export function EmbeddedIconImportPanel({
         signal,
       );
       signal.throwIfAborted();
+      submitted = true;
       await monitor(initial);
     } catch (reason) {
       if (!active.current) return;
-      if (reason instanceof Error && !reason.cause) setHeld(selectedFiles);
+      if (!submitted && reason instanceof Error && !reason.cause) setHeld(selectedFiles);
       setUpload(null);
       if (!(reason instanceof DOMException && reason.name === "AbortError")) setMessage(errorText(reason));
     } finally {
@@ -467,14 +437,14 @@ export function EmbeddedIconImportPanel({
     }
   }
 
-  async function retry() {
-    if ((!acceptedId && !job) || checking || inFlight.current || blocked) return;
+  async function retry(reopenId = acceptedId) {
+    if ((!reopenId && !job) || checking || inFlight.current || blocked) return;
     inFlight.current = true;
-    onBusyChange(source, true);
+    onBusyChange(uiSource, true);
     setBusy(true);
     setMessage("");
     try {
-      if (acceptedId) await monitor({ id: acceptedId });
+      if (reopenId) await monitor({ id: reopenId });
       else if (job?.status === "failed" && job.actions?.includes("retry"))
         await monitor(await verifyWrite(() => retryCatalogImportJob(siteId, job.id, token)));
     } catch (reason) {
@@ -488,11 +458,11 @@ export function EmbeddedIconImportPanel({
   async function confirmMODIDMismatch() {
     if (!job?.actions?.includes("confirm") || !job.modidConfirmationRequired || inFlight.current || blocked) return;
     inFlight.current = true;
-    onBusyChange(source, true);
+    onBusyChange(uiSource, true);
     setBusy(true);
     setMessage("");
     try {
-      await monitor(await verifyWrite(() => confirmModExportMODIDMismatch(siteId, job, token)));
+      await monitor(await verifyWrite(() => confirmModExportMODIDMismatch(siteId, job, token, iconsOnly ? remember : undefined)));
     } catch (reason) {
       if (!(reason instanceof DOMException && reason.name === "AbortError")) setMessage(errorText(reason));
     } finally {
@@ -504,11 +474,11 @@ export function EmbeddedIconImportPanel({
   async function cancelMODIDMismatch() {
     if (!job?.actions?.includes("cancel") || inFlight.current || blocked) return;
     inFlight.current = true;
-    onBusyChange(source, true);
+    onBusyChange(uiSource, true);
     setBusy(true);
     setMessage("");
     try {
-      await verifyWrite(() => cancelModExportJob(siteId, job.id, token));
+      await verifyWrite(() => cancelCatalogImportJob(siteId, job.id, token));
       clearReceipt(job.id);
       setJob(null);
       setMessage(t("modContent.catalogImport.cancelled"));
@@ -520,9 +490,29 @@ export function EmbeddedIconImportPanel({
     }
   }
 
+  async function cancelActive() {
+    if (!job?.actions?.includes("cancel") || cancelling) return;
+    setCancelling(true);
+    try {
+      await verifyWrite(() => cancelCatalogImportJob(siteId, job.id, token));
+      // The active poll observes the authoritative terminal state.
+    } catch (reason) {
+      if (active.current) setMessage(errorText(reason));
+    } finally {
+      if (active.current) setCancelling(false);
+    }
+  }
+
+  const matched = job?.errorDetail?.entryCount;
+  const published = job?.status === "ready" && job.reviewStatus === "published";
   const progress = job?.progress ?? upload?.percent ?? 0;
   const phase = job
-    ? t(`modContent.catalogImport.stages.${job.currentStage || job.status}`)
+    ? iconsOnly
+      ? job.currentStage === "review" || job.reviewStatus === "pending"
+        ? t("modContent.catalogImport.stages.review")
+        : job.status === "importing" ? t("modContent.catalogImport.stages.icons")
+          : t(`mods.exportImport.stages.${job.status}`)
+      : t(`modContent.catalogImport.stages.${job.currentStage || job.status}`)
     : upload
       ? t(`mods.exportImport.uploadPhases.${upload.phase}`)
       : "";
@@ -530,15 +520,15 @@ export function EmbeddedIconImportPanel({
     <section className="mt-6">
       <h3 className="text-lg font-black">{t("modContent.catalogImport.title", { importer: importerName })}</h3>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">
-        {t("modContent.catalogImport.description", { importer: importerName, version: version.label })}
+        {t(iconsOnly ? "modContent.iconImport.description" : "modContent.catalogImport.description", { importer: importerName, version: version.label })}
       </p>
-      <ImportOverwriteChoice checked={overwrite} disabled={busy || blocked || !!acceptedId} onChange={setOverwrite} />
+      {!iconsOnly && <ImportOverwriteChoice checked={overwrite} disabled={busy || blocked || !!acceptedId} onChange={setOverwrite} />}
       <FileDropZone
-        accept={supportsMultipleFiles ? ".json,.ndjson" : ".json"}
+        accept={iconsOnly ? ".zip,application/zip" : supportsMultipleFiles ? ".json,.ndjson" : ".json"}
         className="mt-5 min-h-56 p-8"
         disabled={busy || checking || blocked || !!acceptedId || version.status !== "active"}
         hint={
-          t(hintKey, { importer: importerName }) +
+          iconsOnly ? t("modContent.iconImport.hint") : t(hintKey, { importer: importerName }) +
           " " +
           t(supportsMultipleFiles ? "editorFlow.jsonLines" : "editorFlow.jsonSingle") +
           (supportsMultipleFiles ? " " + t("editorFlow.batchSize") : "")
@@ -547,7 +537,7 @@ export function EmbeddedIconImportPanel({
         title={
           busy
             ? t("modContent.catalogImport.processing")
-            : t("modContent.catalogImport.choose", { importer: importerName })
+            : t(iconsOnly ? "modContent.iconImport.choose" : "modContent.catalogImport.choose", { importer: importerName })
         }
         onFiles={(files) => void uploadFile(files)}
       />
@@ -590,6 +580,7 @@ export function EmbeddedIconImportPanel({
             key={item.id}
             disabled={busy || checking || !!acceptedId}
             onClick={() => {
+              if (iconsOnly) return void retry(item.id);
               setJob(null);
               setAcceptedId(item.id);
               writeBrowserStorage(receiptKey, item.id, true);
@@ -625,6 +616,7 @@ export function EmbeddedIconImportPanel({
             type="button"
             disabled={busy}
             onClick={() => {
+              if (iconsOnly) return void retry(previous);
               setJob(null);
               setAcceptedId(previous);
               writeBrowserStorage(receiptKey, previous, true);
@@ -637,6 +629,25 @@ export function EmbeddedIconImportPanel({
       {job || upload ? (
         <ImportProgress label={phase} percent={progress} upload={job ? undefined : (upload ?? undefined)} />
       ) : null}
+      {iconsOnly && job && (
+        <div role="status" className="mt-3 flex flex-wrap items-center gap-3 text-sm tabular-nums">
+          <code className="break-all">{job.id}</code>
+          {job.deduplicated && <span>{t("modContent.iconImport.reused")}</span>}
+          {typeof matched === "number" && <>
+            <span>{t("modContent.iconImport.matched", { count: matched })}</span>
+            {published && <span>{t("modContent.iconImport.updated", { count: matched })}</span>}
+          </>}
+          {busy && job.status !== "confirmation_required" && job.actions?.includes("cancel") &&
+            <button type="button" className="button-secondary focus-ring" disabled={cancelling}
+              onClick={() => void cancelActive()}>{t("common.cancel")}</button>}
+          {job.status === "confirmation_required" && (
+            <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" checked={remember} disabled={busy} onChange={event => setRemember(event.target.checked)} />
+              {t("modContent.iconImport.remember")}
+            </label>
+          )}
+        </div>
+      )}
       {job?.status === "confirmation_required" ? (
         <MODIDConfirmationCard
           busy={busy}
@@ -646,7 +657,7 @@ export function EmbeddedIconImportPanel({
         />
       ) : null}
       {message || (acceptedId && !busy && !job) ? (
-        <div className="mt-4 flex items-center gap-3 rounded-lg border border-[var(--line)] p-3 text-sm font-bold">
+        <div role="status" className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--line)] p-3 text-sm font-bold">
           <p className="min-w-0 flex-1">{message || t("importReceipt.statusUnavailable", { id: acceptedId })}</p>
           {acceptedId || job?.actions?.includes("retry") ? (
             <button className="button-secondary focus-ring" disabled={busy} type="button" onClick={() => void retry()}>
@@ -655,6 +666,8 @@ export function EmbeddedIconImportPanel({
           ) : null}
         </div>
       ) : null}
+      {iconsOnly && <LegacyIconFiles siteId={siteId} subjectId={subjectId} version={version}
+        token={token} blocked={busy || blocked} onBusyChange={onBusyChange} />}
     </section>
   );
 }
@@ -692,6 +705,7 @@ export function importSourceLabel(source: ImportSource | null) {
   switch (source) {
     case "exporter":
       return "mcmods_exporter";
+    case "iconexporter":
     case "icon":
       return "IconExporter";
     case "iconrenderer":

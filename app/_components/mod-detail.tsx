@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ProjectSections } from "./project-sections";
 import { ProjectGallery } from "./project-gallery";
-import { hasPermission, useAuthSnapshot } from "../_lib/auth";
+import { hasPermission, hasProjectEditPermission, useAuthSnapshot } from "../_lib/auth";
 import { ModCatalogEntry } from "../_lib/mod-catalog-data";
 import { useI18n } from "../_lib/i18n-provider";
 import { useCatalogTitle } from "./use-catalog-title";
@@ -24,6 +24,7 @@ import { ProjectChangelog } from "./project-changelog";
 import { ContentMetricsPanel } from "./content-metrics-panel";
 import { ProjectAutoUpdateSettings } from "./project-auto-update-settings";
 import { UnifiedReportButton } from "./unified-report-dialog";
+import { ProjectFavoriteButton } from "./project-favorite-button";
 import { ProjectFollowButton } from "./project-follow-button";
 import { ProjectEditorApplicationButton } from "./project-editor-application";
 import { useProjectDetailTab } from "./use-project-detail-tab";
@@ -37,6 +38,7 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
   const { tab: requested, selectTab } = useProjectDetailTab<DetailTab>(MOD_DETAIL_TABS, "introduction");
   const published = mod.reviewStatus === "approved";
   const tab = published ? requested : "introduction";
+  const [favoriteCount, setFavoriteCount] = useState(mod.stats?.favorites);
   const [info, setInfo] = useState(false);
   const isChinese = locale.startsWith("zh");
   const displayName = translatedName || (isChinese && mod.localizedName ? mod.localizedName : mod.name);
@@ -44,7 +46,7 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
   const secondaryName = displayName === mod.name ? mod.localizedName : mod.name;
   const summary = mod.summary || (mod.descriptionKey ? t(mod.descriptionKey) : "");
   const canManage = hasPermission(user, `project.download.upload.${mod.uniqueId}`);
-  const canEdit = Boolean(user && ([`project.edit.${mod.uniqueId}`, "project.edit"].some((required) => hasPermission(user, required))));
+  const canEdit = hasProjectEditPermission(user, mod.uniqueId);
 
   return (
     <main className="min-h-screen [overflow-wrap:anywhere] bg-[var(--background)] text-[var(--foreground)]">
@@ -53,6 +55,7 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Link className="target-link text-sm font-bold text-[var(--accent)] hover:underline" href="/mods">{t("mods.detail.back")}</Link>
             {published ? <div className="flex flex-wrap items-center gap-2">
+              {token && <ProjectAutoUpdateSettings key={mod.uniqueId} projectId={mod.uniqueId} projectType="mod" token={token} />}
               <IconLink icon="history" href={`/mods/${encodeURIComponent(mod.siteId)}/history`} label={t("mods.detail.history")} />
               <UnifiedReportButton targetAuthor={mod.authors.join("、")} targetId={mod.uniqueId} targetSummary={displayName} targetType="mod" /><ProjectEditorApplicationButton canEdit={canEdit} projectId={mod.uniqueId} projectName={displayName} projectType="mod" returnPath={`/mods/${mod.siteId}`} /><ReviewAwareEditAction canEdit={canEdit} editHref={`/mods/${mod.siteId}/edit`} entityType="mod" publicId={mod.uniqueId} />
             </div> : <div className="flex flex-wrap gap-2">
@@ -76,6 +79,7 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
                     <Icon name="download" />{t("mods.card.viewDownloads")}
                   </Link>
                   <ProjectFollowButton publicId={mod.uniqueId} />
+                  <ProjectFavoriteButton type="mod" publicId={mod.uniqueId} title={displayName} count={favoriteCount} onCountChange={setFavoriteCount} />
                 </>}
                 {canManage && tab !== "downloads" && (
                   <Link prefetch={false} className="button-secondary focus-ring" href={fileManagerHref(mod.uniqueId)}>
@@ -108,10 +112,7 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
             {tab === "tutorial" ? <RelatedCommunityPosts kind="tutorial" modId={mod.uniqueId} /> : null}
             {tab === "issues" ? <RelatedCommunityPosts kind="issue" modId={mod.uniqueId} /> : null}
             {tab === "news" ? <RelatedCommunityPosts kind="news" modId={mod.uniqueId} /> : null}
-            {published && <>
-              {token ? <ProjectAutoUpdateSettings projectId={mod.uniqueId} projectType="mod" token={token} /> : null}
-              <CommentSection targetKey={mod.uniqueId} targetType="mod" />
-            </>}
+            {published && <CommentSection targetKey={mod.uniqueId} targetType="mod" />}
           </div>
           <aside className="min-w-0 space-y-4">
             <button className="button-secondary focus-ring min-h-11 w-full lg:hidden" type="button" aria-expanded={info} onClick={() => setInfo(open => !open)}>{t("mods.detail.compatibility")} · {t("mods.detail.projectInfo")}</button>
@@ -123,7 +124,7 @@ export function ModDetail({ mod, bodyLanguage, translatedName, fallback }: { mod
               </SidebarSection>
             </div>
             {published && <>
-              <RatingPanel sidebar targetId={mod.uniqueId} targetName={displayName} targetType="mod" />
+              <RatingPanel sidebar favoriteCount={favoriteCount} onFavoriteCount={setFavoriteCount} targetId={mod.uniqueId} targetName={displayName} targetType="mod" />
               <ContentMetricsPanel sidebar publicId={mod.uniqueId} />
             </>}
             <div className={info ? "block" : "hidden lg:block"}>

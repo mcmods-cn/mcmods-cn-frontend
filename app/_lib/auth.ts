@@ -512,6 +512,13 @@ function selectedPermissionRule(user: AuthUser, required: string) {
   return selected;
 }
 
+// Mirrors projectPermission for editing and project automation. A project
+// rule overrides the global edit permission, including an explicit denial.
+export function hasProjectEditPermission(user: AuthUser | null | undefined, id: string) {
+  if (!user || !id) return false;
+  return selectedPermissionRule(user, `project.edit.${id}`)?.allow ?? hasPermission(user, "project.edit");
+}
+
 // Mirrors canEditProjectReviewTarget. A scoped denial takes precedence over the parent permission.
 export function canEditProjectTarget(user: AuthUser, kind: string, id: string) {
   if (!id || !kind) return false;

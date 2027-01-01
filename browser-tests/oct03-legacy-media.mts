@@ -228,7 +228,7 @@ for (const collection of ["mods", "modpacks", "plugins"]) test(`the ${collection
   const uploads: string[] = [];
   let actorId = "editor001";
   const browser = await controlled(({ path, body }) => {
-    if (path === "/api/v1/auth/me") return { data: { id: actorId, username: actorId, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [{ code: collection === "modpacks" ? "modpack.create" : "project.create", allow: true, priority: 1 }] } };
+    if (path === "/api/v1/auth/me") return { data: { id: actorId, username: actorId, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [{ code: collection === "modpacks" ? "modpack.create" : collection === "plugins" ? "project.create.plugin" : "project.create", allow: true, priority: 1 }] } };
     if (path === "/api/v1/creator-roles") return { data: { items: [] } };
     if (path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
     if (path === ticketPath) { uploads.push(JSON.parse(body).originalName); return held.promise; }

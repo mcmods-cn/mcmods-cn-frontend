@@ -38,6 +38,7 @@ export type OSSFileRecord = {
 };
 
 export type OSSDirectUploadTicket = {
+  uploadTransport?: "relay" | "direct";
   method?: string;
   url?: string;
   accessUrl?: string;
@@ -120,12 +121,14 @@ type BoundUpload = {
   source: string;
   contentType?: string;
   fields?: Record<string, string>;
+  uploadTransport?: "relay";
   session?: ReturnType<typeof captureAuthenticatedSession>;
   signal?: AbortSignal;
   onProgress?: Parameters<typeof putFileToOSS>[2];
   authorizeTicket?: Parameters<typeof uploadUserFileToOSS>[5];
   onReceipt?: (discard: () => void) => void;
   onRegistered?: (record: OSSFileRecord) => void;
+  onTransferring?: () => void;
   onConfirming?: () => void;
   onReused?: (record: OSSFileRecord) => void;
 };
@@ -167,7 +170,8 @@ export async function uploadBoundFile(file: File, token: string, options: BoundU
     root.endsWith("/evidence/uploads") ? root : root + "/presign", {
       method: "POST", signal,
       body: JSON.stringify({
-        originalName: file.name, contentType: file.type || options.contentType || "application/octet-stream",
+        originalName: file.name, contentType: options.uploadTransport ? options.contentType : file.type || options.contentType || "application/octet-stream",
+        uploadTransport: options.uploadTransport,
         sizeBytes: file.size, sha256, category, source, ...fields,
       }),
     }, token);
@@ -192,7 +196,30 @@ export async function uploadBoundFile(file: File, token: string, options: BoundU
       }
       try {
         signal.throwIfAborted();
-        await putFileToOSS(ticket, file, onProgress, { signal });
+        if (options.uploadTransport === "relay") {
+          options.onTransferring?.();
+          const path = root + "/content";
+          if (ticket.uploadTransport !== "relay" || ticket.url !== path || ticket.method !== "PUT" ||
+              !new Headers(ticket.headers).has("X-Upload-Ticket") || ticket.multipart) {
+            throw new Error("Invalid relay upload ticket");
+          }
+          // A relay returns an empty 204. A failed PUT must never enter completion recovery.
+          for (let attempt = 0; ; attempt++) {
+            try {
+              await withVerifiedSession(token, session, () => apiRequest<void>(path, {
+                method: "PUT", headers: ticket!.headers, body: file, redirect: "error", signal,
+              }, token), signal);
+              break;
+            } catch (error) {
+              signal.throwIfAborted();
+              if (attempt || !(error instanceof TypeError) ||
+                  (ticket.expiresAt && Date.parse(ticket.expiresAt) <= Date.now())) throw error;
+              await uploadRetryDelay(500, signal);
+            }
+          }
+        } else {
+          await putFileToOSS(ticket, file, onProgress, { signal });
+        }
         break;
       } catch (error) {
         if (!ticket.multipart && error instanceof OSSPutUnconfirmed) break;
@@ -282,8 +309,10 @@ function ossUploadCompletionPayload(ticket: OSSDirectUploadTicket, multipartActi
     sha256: ticket.sha256,
     category: ticket.category,
     source: ticket.source,
-    multipartUploadId: ticket.multipart?.uploadId || "",
-    multipartAction: ticket.multipart ? multipartAction : "",
+    ...(ticket.source === "iconexporter" ? {} : {
+      multipartUploadId: ticket.multipart?.uploadId || "",
+      multipartAction: ticket.multipart ? multipartAction : "",
+    }),
   };
 }
 

@@ -18,6 +18,7 @@ export type BackendModpackMod = {
 };
 
 export type BackendModpackRecord = {
+  stats?: ModCatalogEntry["stats"];
   id: string;
   siteId: string;
   primaryName: string;

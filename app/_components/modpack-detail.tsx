@@ -4,7 +4,7 @@ import { Icon } from "./ui/icon";
 import { IconLink } from "./ui/icon-button";
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { apiRequest } from "../_lib/api";
 import { useAuthSnapshot } from "../_lib/auth";
 import { modpackIconURL, modpackModIconURL, type BackendModpackRecord } from "../_lib/modpack-api";
@@ -23,6 +23,7 @@ import { ReviewAwareEditAction } from "./review-edit-lock";
 import { RatingPanel } from "./rating-panel";
 import { ProjectChangelog } from "./project-changelog";
 import { ContentMetricsPanel } from "./content-metrics-panel";
+import { ProjectFavoriteButton } from "./project-favorite-button";
 import { ProjectFollowButton } from "./project-follow-button";
 import { ProjectEditorApplicationButton } from "./project-editor-application";
 import { UnifiedReportButton } from "./unified-report-dialog";
@@ -51,6 +52,7 @@ export function ModpackDetailLoader({ siteId }: { siteId: string }) {
 
 function ModpackDetail({ record, token }: { record: BackendModpackRecord; token: string }) {
   const { locale, t } = useI18n();
+  const [favoriteCount, setFavoriteCount] = useState(record.stats?.favorites);
   const published = record.reviewStatus === "approved";
   const { tab: requested, selectTab } = useProjectDetailTab<ModpackTab>(MODPACK_DETAIL_TABS, "introduction");
   const tab = published ? requested : "introduction";
@@ -70,6 +72,7 @@ function ModpackDetail({ record, token }: { record: BackendModpackRecord; token:
             <Icon name="download" />{t("mods.card.viewDownloads")}
           </Link>
           <ProjectFollowButton publicId={record.id} />
+          <ProjectFavoriteButton type="modpack" publicId={record.id} title={displayName} count={favoriteCount} onCountChange={setFavoriteCount} />
         </div>}
         <p className="mt-4 max-w-4xl text-sm leading-7 text-[var(--muted)] sm:text-base">{summary}</p></div></div>
     </div></header>
@@ -92,7 +95,7 @@ function ModpackDetail({ record, token }: { record: BackendModpackRecord; token:
       <aside className="min-w-0 space-y-4">
         <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4"><h2 className="font-black">{t("mods.detail.projectInfo")}</h2><div className="mt-4 grid gap-3"><Detail label={t("mods.detail.siteId")} value={record.siteId} /><Detail label={t("mods.detail.uniqueId")} value={record.id} /><Detail label={t("modpacks.detail.modCount")} value={String(record.mods.length)} /><Detail label={t("mods.detail.license")} value={record.license} /></div></section>
         {published && <>
-          <RatingPanel sidebar targetId={record.id} targetName={displayName} targetType="modpack" />
+          <RatingPanel sidebar favoriteCount={favoriteCount} onFavoriteCount={setFavoriteCount} targetId={record.id} targetName={displayName} targetType="modpack" />
           <ContentMetricsPanel sidebar publicId={record.id} />
         </>}
         <ProjectLinks links={record.links} />

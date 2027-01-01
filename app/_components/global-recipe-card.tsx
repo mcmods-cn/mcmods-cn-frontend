@@ -1,16 +1,13 @@
 "use client";
 
-import { apiRecord as record, apiStringRecord as recordStrings } from "../_lib/api-normalizers.ts";
+import { apiRecord as record } from "../_lib/api-normalizers.ts";
 import { useState } from "react";
-import { normalizeInternalPath } from "../_lib/navigation";
-import Link from "next/link";
 import { useAuthSnapshot } from "../_lib/auth";
-import { catalogAssetURL, catalogDirectAssetURL, type GlobalRecipe, localizedCatalogName } from "../_lib/global-catalog-api";
+import { catalogAssetURL, catalogDirectAssetURL, type GlobalRecipe } from "../_lib/global-catalog-api";
 import { useI18n } from "../_lib/i18n-provider";
 import { RecipeEditLink } from "./recipe-edit-link";
 import { recipeMaterialMeasure, recipeInputs } from "../_lib/recipe-slot-amount.mts";
-import { RecipeLayout, RecipeResourceVisual, recipeSlotAmountLabel, recipeSlotPresentation } from "./recipe-resource-slot";
-import { useRotatingValue } from "./rotating-resource";
+import { RecipeLayout, RecipeSlot, recipeIngredient } from "./recipe-resource-slot";
 import { recipeIngredientMergeKey, UnifiedRecipeCard } from "./unified-recipe-card";
 
 export function GlobalRecipeCard({ recipe, editHref }: { recipe: GlobalRecipe; editHref?: string }) {
@@ -28,14 +25,8 @@ export function GlobalRecipeCard({ recipe, editHref }: { recipe: GlobalRecipe; e
   const sourceVersion = typeof layout.source_mod_version === "string" ? layout.source_mod_version : "";
   const [choices, setChoices] = useState<Record<number, number>>({});
   const materials = recipeInputs(slots, (slot, item) => {
-    const id = String(item.id || item.rawResourceId || item.item || item.resource_location || slot.tag || "?");
-    return {
-      id,
-      name: localizedCatalogName(recordStrings(item.names), locale, id),
-      ...recipeMaterialMeasure(item),
-      href: globalRecipeMaterialHref(slot, item),
-      mergeKey: recipeIngredientMergeKey(slot, item),
-    };
+    const { id, name, href } = recipeIngredient(slot, item, locale);
+    return { id, name, href, ...recipeMaterialMeasure(item), mergeKey: recipeIngredientMergeKey(slot, item) };
   });
   const layoutKind = typeof layout.layout_kind === "string" ? layout.layout_kind : "unknown";
   const recipeType = typeof layout.underlying_recipe_type_id === "string" ? layout.underlying_recipe_type_id : "";
@@ -44,7 +35,7 @@ export function GlobalRecipeCard({ recipe, editHref }: { recipe: GlobalRecipe; e
     ? catalogDirectAssetURL(background) : catalogAssetURL(recipe.revisionId, background);
   const visual = <RecipeLayout background={backgroundURL} width={width} height={height} baked={contains}>
     {show => slots.map((slot, index) => slot.coordinates_available === false ? null :
-      <RecipeSlot key={index} choice={choices[index]} locale={locale} scale={displayScale} showVisual={show} slot={slot} />)}
+      <RecipeSlot key={index} revisionId={recipe.revisionId} choice={choices[index]} locale={locale} scale={displayScale} showVisual={show} slot={slot} />)}
   </RecipeLayout>;
   return <div className="min-w-0"><UnifiedRecipeCard canvas={{ width, height }} badge={t(`globalCatalog.recipeLayoutKinds.${layoutKind}`)} editAction={user && editHref ? <RecipeEditLink className="button-secondary focus-ring px-3 py-1.5 text-sm" href={editHref}>{t("common.edit")}</RecipeEditLink> : undefined} materials={materials} note={recipe.note} recipeId={recipe.recipeId} recipeType={recipeType} recipeTypeHref={recipe.recipeTypePublicId ? `/recipe-types?publicId=${encodeURIComponent(recipe.recipeTypePublicId)}` : undefined} source={sourceMod ? `${sourceMod}${sourceVersion ? `@${sourceVersion}` : ""}` : ""} sourceHref={recipe.modSiteId ? `/mods/${encodeURIComponent(recipe.modSiteId)}` : undefined} technicalInfo={{ recipeIdSource: recipe.recipeIdSource, templateId: templateID, fingerprint: recipe.semanticFingerprint }} visual={visual} />
     {slots.map((slot, index) => {
@@ -58,55 +49,10 @@ export function GlobalRecipeCard({ recipe, editHref }: { recipe: GlobalRecipe; e
             if (previous[index] === i) delete next[index];
             else next[index] = i;
             return next;
-          })}>{localizedCatalogName(recordStrings(item.names), locale, String(item.id || i + 1))}</button>)}
+          })}>{recipeIngredient(slot, item, locale).name}</button>)}
       </fieldset>;
     })}
   </div>;
-}
-
-function RecipeSlot({ choice, slot, scale, locale, showVisual }: { choice?: number; slot: Record<string, unknown>; scale: number; locale: string; showVisual: boolean }) {
-  const alternatives = Array.isArray(slot.alternatives) ? slot.alternatives : [];
-  const { value, ref } = useRotatingValue(choice === undefined ? alternatives : [alternatives[choice]]);
-  const item = record(value);
-  if (!Object.keys(item).length) return null;
-  const itemId = String(item.id || item.rawResourceId || item.item || item.resource_location || "");
-  const tagId = typeof slot.tag === "string" ? slot.tag : typeof item.tag === "string" ? item.tag : "";
-  const sourceRevisionId = typeof item.sourceRevisionId === "string" ? item.sourceRevisionId : "";
-  const iconPath = typeof item.iconPath === "string" ? item.iconPath : "";
-  const tagPublicId = typeof slot.tagPublicId === "string" ? slot.tagPublicId : "";
-  const resourceId = tagId ? `#${tagId}` : itemId;
-  const displayName = localizedCatalogName(recordStrings(item.names), locale, itemId || resourceId);
-  const tooltipResourceId = tagId && itemId ? `${itemId} · ${resourceId}` : resourceId;
-  const presentation = recipeSlotPresentation(slot, item, scale);
-  const src = item.unresolved !== true && iconPath && sourceRevisionId ? catalogAssetURL(sourceRevisionId, iconPath) : "";
-  const content = <><RecipeResourceVisual chance={{ candidate: item, slot, locale }} amountLabel={recipeSlotAmountLabel(item)} fallback={tagId ? "#" : "?"} name={displayName} presentation={presentation} resourceId={tooltipResourceId} showVisual={showVisual} src={src} /></>;
-  const label = `${displayName || resourceId} (${tooltipResourceId})`;
-  const slotClass = "group focus-ring absolute z-10 hover:z-40 focus-visible:z-40";
-  if (tagId && tagPublicId) return <Link prefetch={false} ref={ref} aria-label={label} className={slotClass} href={`/mods-tag?publicId=${encodeURIComponent(tagPublicId)}`} style={presentation.style}>{content}</Link>;
-  const detailUrl = canonicalRecipeResourceHref(item);
-  if (itemId && detailUrl) return <Link prefetch={false} ref={ref} aria-label={label} className={slotClass} href={detailUrl} target="_blank" rel="noopener noreferrer" style={presentation.style}>{content}</Link>;
-  return <span ref={ref} aria-label={label} className="group absolute z-10 hover:z-40 focus-visible:z-40" style={presentation.style} tabIndex={resourceId ? 0 : undefined}>{content}</span>;
-}
-
-function globalRecipeMaterialHref(slot: Record<string, unknown>, item: Record<string, unknown>) {
-  const tagId = typeof slot.tag === "string" ? slot.tag : typeof item.tag === "string" ? item.tag : "";
-  if (tagId) {
-    const tagPublicId = typeof slot.tagPublicId === "string" ? slot.tagPublicId : "";
-    return tagPublicId ? `/mods-tag?publicId=${encodeURIComponent(tagPublicId)}` : undefined;
-  }
-  const itemId = String(item.id || "");
-  if (!itemId) return undefined;
-  return canonicalRecipeResourceHref(item) || undefined;
-}
-
-function canonicalRecipeResourceHref(item: Record<string, unknown>) {
-  if (item.unresolved === true) return "";
-  if (typeof item.detailUrl === "string" && item.detailUrl) return normalizeInternalPath(item.detailUrl);
-  const siteId = typeof item.sourceModSiteId === "string" ? item.sourceModSiteId : "";
-  const versionId = typeof item.sourceVersionPublicId === "string" ? item.sourceVersionPublicId : "";
-  const resourceId = typeof item.publicId === "string" ? item.publicId : "";
-  if (!siteId || !versionId || !resourceId) return "";
-  return `/mods/${encodeURIComponent(siteId)}/resources/${encodeURIComponent(resourceId)}?version=${encodeURIComponent(versionId)}`;
 }
 
 function numberValue(value: unknown, fallback: number) { if (value === null || value === undefined || value === "") return fallback; const parsed = Number(value); return Number.isFinite(parsed) ? parsed : fallback; }

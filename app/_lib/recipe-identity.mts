@@ -22,14 +22,19 @@ export function recipeIngredientMergeKey(slot: Record<string, unknown>, selected
 
 function recipeAlternativeIdentity(value: Record<string, unknown>) {
   const kind = firstRecipeIdentityString(
+    value.ingredientKind,
     value.kind,
     value.kindCode,
     value.sourceRegistry,
     value.ingredient_kind,
     value.ingredient_type,
+    value.visualType,
   );
   const resource = firstRecipeIdentityString(
+    value.resourcePublicId,
+    value.publicId,
     value.id,
+    value.rawResourceId,
     value.item,
     value.resource_location,
     value.unique_id,
