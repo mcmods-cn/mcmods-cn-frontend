@@ -4,8 +4,10 @@ import { scheduleVisible } from "../_lib/job-polling.mts";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { withAdminWriteLock } from "../_lib/checked-admin-write.mts";
 import { apiRequest } from "../_lib/api";
-import { hasPermission, useAuthSnapshot } from "../_lib/auth";
+import { hasPermission, hasProjectEditPermission, useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
+import { Dialog } from "./ui/dialog";
+import { IconButton } from "./ui/icon-button";
 import { useEditorWrite } from "./editor/use-editor-write";
 
 type Source = {
@@ -57,11 +59,18 @@ type AutomationData = {
 
 const updateIntervals: UpdateInterval[] = ["week", "month", "quarter", "half_year", "year", "never"];
 
+function runStatusLabel(value: string, t: (key: string) => string) {
+  return ["never", "pending", "running", "completed", "dead_letter"].includes(value)
+    ? t("projectAutomation.runStates." + value) : value;
+}
+
 type SettingsProps = { projectType: string; projectId: string; token: string };
 
 export function ProjectAutoUpdateSettings(props: SettingsProps) {
   const { user } = useAuthSnapshot();
-  const scoped = hasPermission(user, `project.edit.${props.projectId}`) || hasPermission(user, "admin.*");
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const scoped = hasProjectEditPermission(user, props.projectId) || hasPermission(user, "admin.*");
   const allowed = (permission: string) => scoped || hasPermission(user, permission);
   const canRead = allowed("project.auto_update.view");
   const canWrite = canRead && allowed("project.auto_update.configure");
@@ -70,8 +79,14 @@ export function ProjectAutoUpdateSettings(props: SettingsProps) {
   const canReadLogs = allowed("project.auto_update.view_logs");
   const canOverride = hasPermission(user, "project.auto_update.redistribution_override");
   if (!canRead && !canReadLogs && !canBind && !canRun) return null;
+  const modal = props.projectType === "mod";
+  if (modal && !scoped && !canWrite && !canBind && !canRun) return null;
   return (
-    <ProjectAutoUpdateSettingsSession
+    <>
+    {modal && <IconButton icon="gear" label={t("projectAutomation.title")} aria-haspopup="dialog"
+      expanded={open} onClick={() => setOpen(true)} />}
+    {(!modal || open) && <ProjectAutoUpdateSettingsSession
+      close={modal ? () => setOpen(false) : undefined}
       key={`${user?.id || "guest"}:${props.token}:${props.projectType}:${props.projectId}:${canRead}${canReadLogs}${canOverride}${canWrite}${canBind}${canRun}`}
       {...props}
       canRead={canRead}
@@ -80,11 +95,13 @@ export function ProjectAutoUpdateSettings(props: SettingsProps) {
       canRun={canRun}
       canReadLogs={canReadLogs}
       canOverride={canOverride}
-    />
+    />}
+    </>
   );
 }
 
 function ProjectAutoUpdateSettingsSession({
+  close,
   projectType,
   projectId,
   token,
@@ -95,6 +112,7 @@ function ProjectAutoUpdateSettingsSession({
   canReadLogs,
   canOverride,
 }: SettingsProps & {
+  close?: () => void;
   canRead: boolean;
   canWrite: boolean;
   canBind: boolean;
@@ -105,6 +123,7 @@ function ProjectAutoUpdateSettingsSession({
   const { t } = useI18n();
   const [data, setData] = useState<AutomationData>();
   const [drafts, setDrafts] = useState<Partial<Record<UpdateKind, Partial<Setting>>>>({});
+  const bindingForm = useRef<HTMLFormElement>(null);
   const [binding, setBinding] = useState("modrinth");
   const [queued, setQueued] = useState<{ id: string; kind: UpdateKind }>();
   const [conflicts, setConflicts] = useState<Setting[]>([]);
@@ -315,9 +334,21 @@ function ProjectAutoUpdateSettingsSession({
     setDrafts((current) => ({ ...current, [kind]: { ...current[kind], ...values } }));
   }
 
-  return (
-    <section className="mt-6 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
-      <h2 className="text-xl font-black">{t("projectAutomation.title")}</h2>
+  function dismiss() {
+    if (saving) return;
+    const unbound = bindingForm.current && new FormData(bindingForm.current);
+    if ((changedKinds.some(kind => drafts[kind]) || unbound?.get("url") || unbound?.get("versions")) &&
+        !window.confirm(t("common.discardChangesConfirm"))) return;
+    close?.();
+  }
+  const content = (
+    <section className={close ? "min-w-0 [overflow-wrap:anywhere]" : "mt-6 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5"}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-xl font-bold" tabIndex={close ? -1 : undefined} data-initial-focus={close ? true : undefined}>
+          {t("projectAutomation.title")}
+        </h2>
+        {close && <IconButton icon="close" label={t("common.close")} disabled={saving} onClick={dismiss} />}
+      </div>
       <p className="mt-2 text-sm text-[var(--muted)]">{t("projectAutomation.description")}</p>
       {queued && (
         <p role="status" className="break-all">
@@ -372,7 +403,7 @@ function ProjectAutoUpdateSettingsSession({
         </div>
       )}
       {canBind && (
-        <form className="mt-5 flex flex-wrap gap-2" onSubmit={bind}>
+        <form ref={bindingForm} className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap" onSubmit={bind}>
           <select
             aria-label={t("projectAutomation.source")}
             disabled={saving}
@@ -388,7 +419,7 @@ function ProjectAutoUpdateSettingsSession({
           <input
             aria-label={t("projectAutomation.sourceUrl")}
             disabled={saving}
-            className="field min-w-64 flex-1"
+            className="field w-full sm:min-w-64 sm:flex-1"
             name="url"
             required
             type="url" inputMode="url" spellCheck={false} autoComplete="off"
@@ -434,7 +465,7 @@ function ProjectAutoUpdateSettingsSession({
                     <div>
                       <h3 className="font-black">{t(`projectAutomation.kinds.${item.updateKind}`)}</h3>
                       <p className="mt-1 text-xs text-[var(--muted)]">
-                        {item.lastStatus}
+                        {runStatusLabel(item.lastStatus, t)}
                         {item.lastError ? ` · ${item.lastError}` : ""}
                       </p>
                     </div>
@@ -443,7 +474,7 @@ function ProjectAutoUpdateSettingsSession({
                       disabled={
                         saving ||
                         loading ||
-              !!conflicts.length ||
+                        !!conflicts.length ||
                         invalidSetting(item, data.sources, canOverride) ||
                         !canRun ||
                         !item.sourceType ||
@@ -584,6 +615,10 @@ function ProjectAutoUpdateSettingsSession({
       {canReadLogs && <AutomationHistory base={base} token={token} version={historyVersion} />}
     </section>
   );
+  return close ? <Dialog aria-label={t("projectAutomation.title")} aria-busy={saving}
+    onDismiss={dismiss} className="focus-scroll w-[min(48rem,100vw-2rem)] overflow-y-auto overscroll-contain">
+    {content}
+  </Dialog> : content;
 }
 
 function sameConfiguration(a: AutomationData, b: AutomationData, kind: UpdateKind, requestedSource?: string) {
@@ -713,7 +748,7 @@ function RunPages({ base, token }: { base: string; token: string }) {
         >
           <summary className="focus-ring cursor-pointer">
             {run.createdAt ? new Date(run.createdAt).toLocaleString() : t("mods.detail.notProvided")} ·{" "}
-            {t("projectAutomation.kinds." + run.updateKind)} · {run.status} · {run.id}
+            {t("projectAutomation.kinds." + run.updateKind)} · {runStatusLabel(run.status, t)} · {run.id}
             {run.startedAt &&
               run.finishedAt &&
               " · " + Math.round((Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000) + "s"}

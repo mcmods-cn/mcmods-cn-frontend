@@ -19,6 +19,7 @@ type Props = {
   blockId: string;
   blockstatePath?: string;
   objPath?: string;
+  modelPath?: string;
   label?: string;
   blockEntityModel?: ExportedBlockEntityModel;
   blockState?: Record<string, unknown>;
@@ -26,7 +27,7 @@ type Props = {
   className?: string;
 };
 
-export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, blockState, className, onFallback, blockstatePath, objPath, label }: Props) {
+export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, blockState, className, onFallback, blockstatePath, objPath, modelPath, label }: Props) {
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
@@ -35,7 +36,7 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
 
   const fail = useEffectEvent((key: string) => {
     setLoading(false);
-    if (onFallback) onFallback();
+    if (onFallback && key === "preview.model") onFallback();
     else setError(key);
   });
 
@@ -46,6 +47,7 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
     const controller = new AbortController();
     let frames: ReturnType<typeof createRenderFrames> | undefined;
     let model: THREE.Group | undefined;
+    let hadGeometry = false;
     setLoading(true);
     setError("");
 
@@ -61,26 +63,35 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       controls?.dispose();
       if (model) { disposeStructureGroup(model); model = undefined; }
       renderer?.dispose();
+      renderer?.forceContextLoss();
       renderer?.domElement.remove();
       renderer = undefined;
       controls = undefined;
       observer = undefined;
     };
     const normalizedState = Object.fromEntries(
-      Object.entries(blockState ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+      Object.entries(blockState ?? {}).filter(([, value]) => ["string", "boolean", "number"].includes(typeof value))
+        .map(([key, value]) => [key, String(value)]),
     );
-    void buildMinecraftBlockModel(assetSource, blockId, normalizedState, blockEntityModel, controller.signal, { blockstatePath, objPath }).then((built) => {
+    void buildMinecraftBlockModel(assetSource, blockId, normalizedState, blockEntityModel, controller.signal, { blockstatePath, objPath, modelPath }).then((built) => {
       if (cancelled) { disposeStructureGroup(built); return; }
       model = built;
-      if (!built.getObjectByProperty("isMesh", true)) throw new Error("Empty model");
+      built.traverseVisible(child => {
+        if (child instanceof THREE.Mesh && child.geometry.getAttribute("position")?.count >= 3) hadGeometry = true;
+      });
+      if (!hadGeometry) throw new Error("Empty model");
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(36, 1, 0.01, 1000);
-      const activeRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+      const activeRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
       renderer = activeRenderer;
       activeRenderer.outputColorSpace = THREE.SRGBColorSpace;
 
       activeRenderer.setClearAlpha(0);
       const canvas = activeRenderer.domElement;
+      canvas.addEventListener("webglcontextlost", event => {
+        event.preventDefault();
+        if (!cancelled) { frames?.dispose(); setLoading(false); setError("preview.model"); }
+      }, { signal: controller.signal });
       canvas.tabIndex = 0;
       canvas.setAttribute("aria-label", label || blockId);
       canvas.setAttribute("role", "img");
@@ -110,6 +121,7 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
         camera.position.setFromSpherical(orbit).add(activeControls.target);
         activeControls.update();
       }, { signal: controller.signal });
+      activeControls.enablePan = false;
       activeControls.dampingFactor = 0.08;
       activeControls.target.set(0, 0, 0);
       scene.add(new THREE.HemisphereLight(0xffffff, 0x52605a, 2.4));
@@ -136,7 +148,7 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       // Fit the entire bounding sphere, including corners swept during orbit.
       const radius = Math.max(size.length() / 2, 0.01);
       const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
-      const distance = radius * 1.1 / Math.sin(halfFov);
+      const distance = radius * 1.04 / Math.sin(Math.atan(Math.tan(halfFov) * Math.min(1, camera.aspect)));
       camera.position.set(1.35, 1.05, 1.55).setLength(distance);
       activeControls.minDistance = radius * 0.25;
       activeControls.maxDistance = radius * 20;
@@ -152,21 +164,39 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       });
       frames = renderFrames;
       activeControls.addEventListener("change", renderFrames.request);
-      const ready = [...meshTextures(built)].map(texture => modelTextureReady(texture).then(ok => {
+      const textures = [...meshTextures(built)];
+      const ready = textures.map(texture => modelTextureReady(texture).then(ok => {
         if (!cancelled) renderFrames.request();
         return ok;
       }));
       renderFrames.request();
       return Promise.all(ready).then(results => {
         if (cancelled) return;
-        if (results.includes(false) || built.getObjectByProperty("name", "missing-texture")) return fail("preview.texture");
+        if (results.includes(false) || built.getObjectByProperty("name", "missing-texture")) {
+          // Preserve orbit and the usable geometry when only a texture failed.
+          const failed = new Set(textures.filter((_, i) => !results[i]));
+          built.traverse(child => {
+            if (!(child instanceof THREE.Mesh)) return;
+            for (const material of [child.material].flat()) {
+              for (const [key, value] of Object.entries(material)) {
+                if (value instanceof THREE.Texture && failed.has(value)) {
+                  material[key] = null;
+                  material.needsUpdate = true;
+                }
+              }
+            }
+          });
+          failed.forEach(texture => texture.dispose());
+          renderFrames.request();
+          return fail("preview.texture");
+        }
         setLoading(false);
       });
     }).catch(() => {
+      controller.abort();
       release();
-      if (!cancelled) {
-        fail("preview.model");
-      }
+      if (!cancelled && hadGeometry) { setLoading(false); setError("preview.model"); }
+      else if (!cancelled) fail("preview.model");
     });
 
     return () => {
@@ -174,7 +204,7 @@ export function BlockModelCanvas({ assetSource, blockId, blockEntityModel, block
       controller.abort();
       release();
     };
-  }, [assetSource, blockId, blockEntityModel, blockState, retry, blockstatePath, objPath, label]);
+  }, [assetSource, blockId, blockEntityModel, blockState, retry, blockstatePath, objPath, modelPath, label]);
 
   return <div className={className} style={{ minWidth: 0, minHeight: className ? undefined : 320, position: "relative" }}>
     <div ref={hostRef} className="absolute inset-0" />

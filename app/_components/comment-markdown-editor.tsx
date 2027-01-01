@@ -198,8 +198,8 @@ export function CommentMarkdownEditor({
       onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
       onDrop={dropFiles}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] p-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="focus-scroll flex min-w-0 items-center justify-between gap-2 overflow-x-auto overscroll-x-contain border-b border-[var(--line)] [scrollbar-width:thin]">
+        <div className="flex shrink-0 items-center gap-1">
           <StickerPicker disabled={disabled || mode === "preview"} inputRef={textareaRef} value={value} onInsert={updateText} />
           <Select name="heading" density="compact"
             aria-label={t("mods.comments.editor.fontSize")}
@@ -244,7 +244,7 @@ export function CommentMarkdownEditor({
           {dragging ? <div className="pointer-events-none absolute inset-2 grid place-items-center rounded-md border-2 border-dashed border-[var(--accent)] bg-[var(--panel)]/95 text-sm font-black text-[var(--accent)]">{t("mods.comments.editor.dropFiles")}</div> : null}
         </div>
       ) : (
-        <div className="markdown-preview min-h-32 p-4 text-sm leading-7">
+        <div className="markdown-preview min-h-24 p-2 text-sm leading-6">
           <MarkdownRenderer commentFloorLinks emptyText={t("mods.comments.editor.previewEmpty")} markdown={value} />
         </div>
       )}
@@ -276,7 +276,7 @@ export function CommentMarkdownEditor({
           ))}
         </div>
       ) : null}
-      <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-3 pb-3 text-xs leading-5 text-[var(--muted)]">
+      <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-2 pb-2 text-xs leading-4 text-[var(--muted)]">
         <span id={hintId}>{t("mods.comments.markdownHint")}</span>
         <span>{t("mods.comments.editor.dropHint")}</span>
       </div>

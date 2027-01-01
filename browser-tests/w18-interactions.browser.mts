@@ -119,7 +119,7 @@ test("M-373 M-374 M-156 mobile quoted replies, targets, table and plain fenced c
       return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
     });
     assert(contrast >= 4.5, String(contrast));
-    assert.equal(await child.getByRole("button", { name: "Report" }).count(), 0);
+    assert.equal(await child.locator("[data-comment-actions]").getByRole("button", { name: "Report" }).count(), 1);
     await child.getByRole("button", { name: "Add reaction" }).click();
     await inViewport(page.getByRole("dialog"));
     await page.keyboard.press("Escape");
@@ -162,8 +162,7 @@ test("M-148 M-149 M-350 independent reply drafts, branch cursors and edit confli
     await first.getByRole("button", { name: /Load .* replies/ }).click();
     await page.getByText("Comment body 5", { exact: true }).waitFor();
     assert.deepEqual(cursors, [null, null]);
-    await first.locator("summary").click();
-    await first.locator("details").getByRole("button", { name: "Edit", exact: true }).click();
+    await first.locator("[data-comment-actions]").getByRole("button", { name: "Edit", exact: true }).click();
     const local = first.getByLabel("Local changes");
     await local.fill("Local revision");
     await first.getByRole("button", { name: "Save", exact: true }).click();
@@ -196,7 +195,6 @@ test("M-240 M-375 report field focus, dirty dismissal, receipt, safe viewport an
   const { page } = browser;
   try {
     const child = page.locator('[data-comment-id="post2"]');
-    await child.locator("summary").click();
     const trigger = child.getByRole("button", { name: "Report", exact: true });
     await trigger.click();
     const dialog = page.getByRole("dialog");
@@ -819,15 +817,17 @@ test("M-1313 blueprint bytes, registration, metadata retry and public reuse resp
     if (route.endsWith("/uploads/presign")) {
       signs++;
       const input = JSON.parse(body);
-      assert.equal(input.source, "blueprint_library");
+      assert.equal(input.source, "blueprint");
+      assert.equal(input.uploadTransport, "relay");
       if (signs > 1) return { data: { uploadRequired: false, file: { id: "publicfile" },
         blueprint: { id, status: "ready", canEdit: false, disposition: "public", nextAction: "view" }, blueprintId: id } };
-      return { data: { ...input, uploadRequired: true, method: "PUT", objectKey: "objects/test.nbt", url: "https://api.example.test/objects/test.nbt" } };
+      return { data: { ...input, uploadRequired: true, method: "PUT", objectKey: "objects/test.nbt", url: "/api/v1/blueprints/uploads/content",
+        category: "blueprint", headers: { "Content-Type": "application/octet-stream", "X-Upload-Ticket": "synthetic" } } };
     }
-    if (route === "/objects/test.nbt") {
+    if (route === "/api/v1/blueprints/uploads/content") {
       assert.equal(method, "PUT");
       uploads++;
-      return { data: {} };
+      return { status: 204 };
     }
     if (route.endsWith("/uploads/complete")) {
       assert.equal(JSON.parse(body).objectKey, "objects/test.nbt");
@@ -858,7 +858,7 @@ test("M-1313 blueprint bytes, registration, metadata retry and public reuse resp
   }
   try {
     await upload("example");
-    await page.locator('main progress[value="4096"][max="4096"]').waitFor();
+    await page.locator('main [role="progressbar"][aria-valuenow="4096"][aria-valuemax="4096"]').waitFor();
     completed.resolve();
     await page.getByText(/Saving title, description and cover/).waitFor();
     metadata.resolve();

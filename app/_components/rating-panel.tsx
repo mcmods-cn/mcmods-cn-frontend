@@ -22,6 +22,8 @@ import {
 } from "../_lib/rating-api";
 
 type RatingPanelProps = {
+  favoriteCount?: number;
+  onFavoriteCount?: (count: number) => void;
   sidebar?: boolean;
   targetType: RatingTargetType;
   targetId: string;
@@ -33,7 +35,7 @@ export function RatingPanel({ targetType, targetId, ...props }: RatingPanelProps
   return <RatingPanelContent key={`${user?.id || "guest"}:${targetType}:${targetId}:${token}`} targetType={targetType} targetId={targetId} {...props} />;
 }
 
-function RatingPanelContent({ targetType, targetId, targetName, sidebar = false }: RatingPanelProps) {
+function RatingPanelContent({ targetType, targetId, targetName, favoriteCount, onFavoriteCount, sidebar = false }: RatingPanelProps) {
   const { locale, t } = useI18n();
   const { ready, token, user } = useAuthSnapshot();
   const [summary, setSummary] = useState<RatingSummary | null>(null);
@@ -53,13 +55,16 @@ function RatingPanelContent({ targetType, targetId, targetName, sidebar = false 
     setError("");
     try {
       const value = await getRatingSummary(targetType, targetId, token, controller.signal);
-      if (request === summaryRequest.current) setSummary(value);
+      if (request === summaryRequest.current) {
+        setSummary(value);
+        if (Number.isSafeInteger(value.engagement?.favorites)) onFavoriteCount?.(value.engagement.favorites);
+      }
     } catch (reason) {
       if (request === summaryRequest.current) setError(reason instanceof Error ? reason.message : t("ratings.loadFailed"));
     } finally {
       if (request === summaryRequest.current) setLoading(false);
     }
-  }, [t, targetId, targetType, token]);
+  }, [onFavoriteCount, t, targetId, targetType, token]);
 
   const cancelSummary = useCallback(() => {
     summaryRequest.current++;
@@ -129,7 +134,7 @@ function RatingPanelContent({ targetType, targetId, targetName, sidebar = false 
           <dl className={sidebar ? "mt-3 grid gap-1 border-t border-[var(--line)] pt-3 text-sm" : "mt-5 grid grid-cols-2 gap-2 text-left text-xs"}>
             <Metric sidebar={sidebar} label={t("ratings.heat")} value={formatNumber(summary.heatScore, locale)} />
             <Metric sidebar={sidebar} label={t("ratings.views")} value={formatNumber(summary.engagement.views, locale)} />
-            <Metric sidebar={sidebar} label={t("ratings.favorites")} value={formatNumber(summary.engagement.favorites, locale)} />
+            <Metric sidebar={sidebar} label={t("ratings.favorites")} value={formatNumber(favoriteCount ?? summary.engagement.favorites, locale)} />
             <Metric sidebar={sidebar} label={t("ratings.downloads")} value={formatNumber(summary.engagement.downloads, locale)} />
             <Metric sidebar={sidebar} label={t("ratings.comments")} value={formatNumber(summary.engagement.comments, locale)} />
           </dl>

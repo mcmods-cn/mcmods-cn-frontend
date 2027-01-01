@@ -5,13 +5,17 @@ import { captureAuthenticatedSession, useAuthSnapshot } from "../_lib/auth";
 import { favoritePageKey, favoriteRetryDelay, invalidateFavoriteReads, readFavoritePage } from "../_lib/favorite-summary.mts";
 import { loadFavoriteMembershipSummary } from "../_lib/favorite-api";
 import { useI18n } from "../_lib/i18n-provider";
+import type { SimpleProjectType } from "../_lib/simple-project-api";
 import { IconButton } from "./ui/icon-button";
 
 type Page = { key: string; values: Map<string, boolean>; failed?: boolean; retry?: number };
 
-export function useFavoriteStatus(type: "mod" | "modpack" | "blueprint", ids: string[]) {
+export function useFavoriteStatus(type: "mod" | "modpack" | "blueprint" | SimpleProjectType, ids: string[]) {
   const { token, user, generation } = useAuthSnapshot();
   const actor = user?.id;
+  // The membership API only accepts these three target types. Do not open
+  // a picker or probe unsupported projects with a request that always fails.
+  const supported = type === "mod" || type === "modpack" || type === "blueprint";
   const page = favoritePageKey(ids);
   const key = JSON.stringify([actor, generation, type, page]);
   const [state, setState] = useState<Page>();
@@ -19,7 +23,7 @@ export function useFavoriteStatus(type: "mod" | "modpack" | "blueprint", ids: st
   const writes = useRef(new Map<string, boolean>());
 
   useEffect(() => {
-    if (!token || !actor || page === "[]") return;
+    if (!supported || !token || !actor || page === "[]") return;
     const session = captureAuthenticatedSession(token, actor);
     let active = true;
     let attempt = 0;
@@ -75,7 +79,7 @@ export function useFavoriteStatus(type: "mod" | "modpack" | "blueprint", ids: st
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", read);
     };
-  }, [actor, key, page, revision, token, type]);
+  }, [actor, key, page, revision, supported, token, type]);
 
   const visible = state?.key === key ? state : undefined;
   function commit(id: string, selected: boolean) {
@@ -90,6 +94,7 @@ export function useFavoriteStatus(type: "mod" | "modpack" | "blueprint", ids: st
     });
   }
   return {
+    unsupported: !supported,
     value: (id: string) => visible?.values.get(id),
     commit,
     notice: visible?.failed && <FavoriteNotice retry={visible.retry} refresh={() => refresh(value => value + 1)} />,

@@ -62,43 +62,86 @@ export async function buildMinecraftBlockModel(
   defaultState: Record<string, string> = {},
   blockEntityModel?: ExportedBlockEntityModel,
   signal?: AbortSignal,
-  paths?: { blockstatePath?: string; objPath?: string },
+  paths?: { blockstatePath?: string; objPath?: string; modelPath?: string },
 ): Promise<THREE.Group> {
   throwIfAborted(signal)
   const { namespace, path } = splitId(blockId)
-  if (blockEntityModel?.modelAvailable && blockEntityModel.variants.length) {
-    try {
-      return await createExportedBlockEntityGroup(bundle, blockId, defaultState, blockEntityModel, signal)
-    } catch (error) {
-      if (isAbortError(error)) throw error
-      if (blockEntityModel.modelSource === 'minecraft_chest_layer') throw error
-      // Some runtime renderers export atlas-space UVs that cannot be used
-      // without the original atlas transform. Fall back to the block model.
+  if (blockEntityModel?.variants.length) {
+    const wanted = defaultState.type ?? defaultState.chest_type
+    const priority = (v: ExportedBlockEntityVariant) => v.variantId === wanted ? 0 :
+      v.variantId === 'single' || v.variantId === 'default' ? 1 : 2
+    const variants = blockEntityModel.variants.slice().sort((a, b) => priority(a) - priority(b))
+    const untextured: ExportedBlockEntityVariant[] = []
+    for (const variant of variants) {
+      if (!variant.uvComplete || !variant.textures.some(entry => !entry.uv_transform_required && bundle.url(entry.path))) {
+        untextured.push(variant)
+        continue
+      }
+      try {
+        return await createExportedBlockEntityGroup(bundle, blockId, defaultState, blockEntityModel, variant, signal)
+      } catch (error) {
+        if (isAbortError(error)) throw error
+        throwIfAborted(signal)
+      }
     }
+    for (const variant of variants) {
+      if (!variant.objPath || !bundle.has(variant.objPath)) continue
+      try {
+        const texture = variant.textures?.find(entry => !entry.uv_transform_required && bundle.has(entry.path))
+        return await createIndexedObjGroup(bundle, variant.objPath, namespace, signal, undefined, texture?.path)
+      } catch (error) {
+        if (isAbortError(error)) throw error
+        throwIfAborted(signal)
+      }
+    }
+    // Preserve captured geometry when neither a mapped variant nor an OBJ
+    // is available. An atlas without its transform cannot be sampled safely.
+    for (const variant of untextured) {
+      try {
+        return await createExportedBlockEntityGroup(bundle, blockId, defaultState, blockEntityModel, variant, signal)
+      } catch (error) {
+        if (isAbortError(error)) throw error
+        throwIfAborted(signal)
+      }
+    }
+    if (blockEntityModel.modelSource === 'minecraft_chest_layer') throw new Error('Chest mesh unavailable')
   }
-  if (paths?.objPath) return createIndexedObjGroup(bundle, paths.objPath, namespace, signal)
   if (namespace === 'minecraft' && isVanillaChest(path)) {
     return createVanillaChestGroup(bundle, path, defaultState, signal)
   }
   const blockStatePath = paths?.blockstatePath || `assets/${namespace}/blockstates/${path}.json`
-  const blockState = await bundle.json<BlockStateJson>(blockStatePath, signal)
-  throwIfAborted(signal)
-  const applies = selectApplies(blockState, defaultState)
-  if (!applies.length) throw new Error(`blockstate 没有可渲染 model：${blockStatePath}`)
-
   const result = new THREE.Group()
   try {
-    for (let index = 0; index < applies.length; index++) {
+    let applies: ReturnType<typeof selectApplies> = []
+    if (bundle.has(blockStatePath)) {
+      try {
+        const blockState = await bundle.json<BlockStateJson>(blockStatePath, signal)
+        applies = selectApplies(blockState, defaultState)
+      } catch (error) {
+        if (isAbortError(error)) throw error
+      }
+    }
+    const direct = paths?.modelPath?.match(/^assets\/([^/]+)\/models\/(.+)\.json$/)
+    if (!applies.length && direct) applies.push({ model: direct[1] + ':' + direct[2] })
+    for (const apply of applies) {
       throwIfAborted(signal)
-      const apply = applies[index]!
       if (!apply.model) continue
-      const model = await resolveModel(bundle, apply.model, new Set(), signal)
-      const modelGroup = await createModelGroup(bundle, model, blockId, defaultState, signal)
-      throwIfAborted(signal)
-      modelGroup.rotation.order = 'YXZ'
-      modelGroup.rotation.x = THREE.MathUtils.degToRad(-(apply.x ?? 0))
-      modelGroup.rotation.y = THREE.MathUtils.degToRad(-(apply.y ?? 0))
-      result.add(modelGroup)
+      try {
+        const model = await resolveModel(bundle, apply.model, new Set(), signal)
+        const modelGroup = await createModelGroup(bundle, model, blockId, defaultState, signal)
+        result.add(modelGroup)
+        modelGroup.rotation.order = 'YXZ'
+        modelGroup.rotation.x = THREE.MathUtils.degToRad(-(apply.x ?? 0))
+        modelGroup.rotation.y = THREE.MathUtils.degToRad(-(apply.y ?? 0))
+      } catch (error) {
+        if (isAbortError(error)) throw error
+        // An unexported multipart overlay must not discard the other parts.
+      }
+    }
+    throwIfAborted(signal)
+    if (!result.getObjectByProperty('isMesh', true)) {
+      if (paths?.objPath) return await createIndexedObjGroup(bundle, paths.objPath, namespace, signal)
+      throw new Error('No renderable block geometry')
     }
     return result
   } catch (error) {
@@ -112,16 +155,24 @@ async function createExportedBlockEntityGroup(
   blockId: string,
   defaultState: Record<string, string>,
   model: ExportedBlockEntityModel,
+  variant: ExportedBlockEntityVariant,
   signal?: AbortSignal,
 ): Promise<THREE.Group> {
   throwIfAborted(signal)
-  const requestedVariant = defaultState.type ?? defaultState.chest_type
-  const variant = model.variants.find((entry) => entry.variantId === requestedVariant && entry.uvComplete)
-    ?? model.variants.find((entry) => entry.variantId === 'single' && entry.uvComplete)
-    ?? model.variants.find((entry) => entry.variantId === 'default' && entry.uvComplete)
-    ?? model.variants.find((entry) => entry.uvComplete)
-  if (!variant) throw new Error('exported block entity model has no complete UV variant')
-  const mesh = variant.mesh ?? await bundle.mesh?.<NonNullable<ExportedBlockEntityVariant['mesh']>>(variant.meshSha256 ?? '', signal)
+  type Mesh = NonNullable<ExportedBlockEntityVariant['mesh']>
+  let mesh = variant.mesh
+  if (!mesh && variant.meshSha256 && bundle.mesh) {
+    try {
+      mesh = await bundle.mesh<Mesh>(variant.meshSha256, signal)
+    } catch (error) {
+      if (isAbortError(error)) throw error
+      throwIfAborted(signal)
+    }
+  }
+  if (!mesh && variant.meshPath && bundle.has(variant.meshPath)) {
+    mesh = await bundle.json<Mesh>(variant.meshPath, signal)
+  }
+  throwIfAborted(signal)
   if (!mesh) throw new Error('Mesh missing')
   const faces = mesh.faces ?? []
   if (
@@ -129,13 +180,11 @@ async function createExportedBlockEntityGroup(
     || mesh.coordinate_space !== 'block_units'
     || mesh.uv_space !== variant.uvSpace
     || mesh.uv_origin !== variant.uvOrigin
-    || faces.length !== variant.quadCount
+    || !faces.length || faces.length !== variant.quadCount || faces.length > 262144
   ) throw new Error('exported block entity mesh metadata is invalid')
-  const texture = variant.textures.find((entry) => entry.appearance === 'default' && !entry.uv_transform_required)
-    ?? variant.textures.find((entry) => !entry.uv_transform_required)
-  if (!texture?.path) throw new Error('exported block entity model requires an unavailable atlas UV transform')
-  const textureURL = bundle.url(texture.path)
-  if (!textureURL) throw new Error(`exported block entity texture is missing: ${texture.path}`)
+  const usable = variant.uvComplete
+    ? variant.textures.filter(entry => !entry.uv_transform_required && bundle.url(entry.path)) : []
+  const texture = usable.find(entry => entry.appearance === 'default') ?? usable[0]
 
   const positions: number[] = []
   const uvs: number[] = []
@@ -147,7 +196,9 @@ async function createExportedBlockEntityGroup(
     if (face.vertices.length !== 4) throw new Error('exported block entity mesh contains a non-quad face')
     const offset = positions.length / 3
     for (const vertex of face.vertices) {
-      if (vertex.position.length !== 3 || vertex.uv.length !== 2 || vertex.normal.length !== 3) {
+      if (vertex.position.length !== 3 || vertex.normal.length !== 3 ||
+          !vertex.position.every(Number.isFinite) || !vertex.normal.every(Number.isFinite) ||
+          (texture && (vertex.uv?.length !== 2 || !vertex.uv.every(Number.isFinite)))) {
         throw new Error('exported block entity mesh contains an invalid vertex')
       }
       positions.push(
@@ -155,25 +206,47 @@ async function createExportedBlockEntityGroup(
         (vertex.position[1]! - 0.5) * 16,
         (vertex.position[2]! - 0.5) * 16,
       )
-      const textureV = variant.uvOrigin === 'top_left' ? 1 - vertex.uv[1]! : vertex.uv[1]!
-      uvs.push(vertex.uv[0]!, textureV)
+      if (texture) {
+        const textureV = variant.uvOrigin === 'top_left' ? 1 - vertex.uv[1]! : vertex.uv[1]!
+        uvs.push(vertex.uv[0]!, textureV)
+      }
       normals.push(vertex.normal[0]!, vertex.normal[1]!, vertex.normal[2]!)
     }
     indices.push(offset, offset + 1, offset + 2, offset, offset + 2, offset + 3)
   }
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  if (texture) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
   geometry.setIndex(indices)
   geometry.computeBoundingBox()
   geometry.computeBoundingSphere()
 
-  const map = new ModelTextureLoader(bundle, signal).load(texture.path)
+  const group = new THREE.Group()
+  const cube = model.modelSource === 'mekanism_static_compat' && variant.meshPath === 'compat/mekanism/energy_cube.mesh.json'
+  const ports = usable.find(entry => entry.path.endsWith('/models/ports.png'))
+  const leds = usable.find(entry => entry.path.endsWith('/models/ports_led.png'))
+  if (!texture) {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.86 }))
+    mesh.name = 'missing-texture'
+    group.add(mesh)
+  } else if (cube && ports && leds) {
+    addEnergyCubeSurfaces(group, geometry, new ModelTextureLoader(bundle, signal), texture.path, ports.path, leds.path)
+  } else {
+    group.add(new THREE.Mesh(geometry, blockEntityMaterial(bundle, texture.path, signal)))
+  }
+  if (isVanillaChest(splitId(blockId).path)) group.rotation.y = chestFacingRotation(defaultState.facing)
+  group.userData.blockEntityRenderer = model.modelSource
+  group.userData.blockEntityVariant = variant.variantId
+  return group
+}
+
+function blockEntityMaterial(bundle: AssetSource, path: string, signal?: AbortSignal) {
+  const map = new ModelTextureLoader(bundle, signal).load(path)
   map.colorSpace = THREE.SRGBColorSpace
   map.magFilter = THREE.NearestFilter
   map.minFilter = THREE.NearestMipmapNearestFilter
-  const material = new THREE.MeshStandardMaterial({
+  return new THREE.MeshStandardMaterial({
     map,
     transparent: true,
     alphaTest: 0.05,
@@ -181,12 +254,57 @@ async function createExportedBlockEntityGroup(
     metalness: 0,
     side: THREE.DoubleSide,
   })
-  const group = new THREE.Group()
-  group.add(new THREE.Mesh(geometry, material))
-  if (isVanillaChest(splitId(blockId).path)) group.rotation.y = chestFacingRotation(defaultState.facing)
-  group.userData.blockEntityRenderer = model.modelSource
-  group.userData.blockEntityVariant = variant.variantId
-  return group
+}
+
+// The static energy cube supplies normalized quads for the shell, corner
+// caps and 8×8 ports. Each sheet is a 16-unit atlas, not a full face.
+// Keep the supplied geometry and never remap a captured renderer's UVs.
+function addEnergyCubeSurfaces(
+  group: THREE.Group, geometry: THREE.BufferGeometry, loader: ModelTextureLoader,
+  framePath: string, portsPath: string, lightPath: string,
+) {
+  function sheet(path: string, x: number, y: number, width: number, height: number) {
+    const map = loader.load(path)
+    map.colorSpace = THREE.SRGBColorSpace
+    map.magFilter = THREE.NearestFilter
+    map.minFilter = THREE.NearestFilter
+    map.generateMipmaps = false
+    map.offset.set(x / 16, 1 - (y + height) / 16)
+    map.repeat.set(width / 16, height / 16)
+    return map
+  }
+  const positions = geometry.getAttribute('position')
+  const indices: number[][] = [[], [], []]
+  for (let start = 0; start < positions.count; start += 4) {
+    const a = new THREE.Vector3().fromBufferAttribute(positions, start)
+    const width = a.distanceTo(new THREE.Vector3().fromBufferAttribute(positions, start + 1))
+    const height = a.distanceTo(new THREE.Vector3().fromBufferAttribute(positions, start + 3))
+    const surface = width === 8 && height === 8 ? 2 : width === 3 && height === 3 ? 1 : 0
+    indices[surface].push(start, start + 1, start + 2, start, start + 2, start + 3)
+  }
+  geometry.setIndex(indices.flat())
+  let offset = 0
+  for (const [i, batch] of indices.entries()) {
+    geometry.addGroup(offset, batch.length, i)
+    offset += batch.length
+  }
+  const material = (map: THREE.Texture) => new THREE.MeshStandardMaterial({
+    map, roughness: .86, alphaTest: .05, side: THREE.DoubleSide,
+  })
+  const shell = material(sheet(framePath, 0, 6, 12, 10))
+  const caps = material(sheet(framePath, 0, 0, 3, 3))
+  const ports = material(sheet(portsPath, 0, 0, 8, 8))
+  group.add(new THREE.Mesh(geometry, [shell, caps, ports]))
+  if (indices[2].length) {
+    const lights = new THREE.BufferGeometry()
+    lights.setAttribute('position', positions)
+    lights.setAttribute('uv', geometry.getAttribute('uv'))
+    lights.setIndex(indices[2])
+    group.add(new THREE.Mesh(lights, new THREE.MeshBasicMaterial({
+      map: sheet(lightPath, 8, 8, 8, 8), alphaTest: .5, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    })))
+  }
 }
 
 async function createModelGroup(
@@ -197,79 +315,99 @@ async function createModelGroup(
   signal?: AbortSignal,
 ): Promise<THREE.Group> {
   throwIfAborted(signal)
-  if (model.loader === 'forge:obj' || model.loader === 'neoforge:obj' || model.loader === 'porting_lib:obj') {
+  if (model.objModel?.endsWith('.obj') || model.loader === 'forge:obj' || model.loader === 'neoforge:obj' || model.loader === 'porting_lib:obj') {
     return createForgeObjGroup(bundle, model, signal)
   }
-  if (model.loader === 'forge:composite' || model.loader === 'neoforge:composite' || model.loader === 'porting_lib:composite') {
+  if (model.children.length || model.loader === 'forge:composite' || model.loader === 'neoforge:composite' || model.loader === 'porting_lib:composite') {
     return createForgeCompositeGroup(bundle, model, blockId, blockState, signal)
   }
   if (model.loader === 'forge:separate_transforms' || model.loader === 'neoforge:separate_transforms') {
     if (!model.baseModel) throw new Error(`${model.loader} 模型缺少 base`)
-    return createModelGroup(bundle, model.baseModel, blockId, blockState, signal)
+    return createModelGroup(bundle, { ...model.baseModel, textures: { ...model.textures, ...model.baseModel.textures } }, blockId, blockState, signal)
   }
   if (model.loader === 'forge:empty' || model.loader === 'neoforge:empty' || model.loader === 'porting_lib:empty') {
     return new THREE.Group()
   }
-  const elements = model.loader === 'mekanism:energy_cube'
+  const elements = model.loader === 'mekanism:energy_cube' && model.customElementGroups.frame?.length
     ? mekanismEnergyCubeElements(model)
     : model.elements
   const group = new THREE.Group()
   const materialCache = new Map<string, THREE.MeshStandardMaterial>()
-  for (let elementIndex = 0; elementIndex < elements.length; elementIndex++) {
-    abortCheckpoint(signal, elementIndex)
-    const element = elements[elementIndex]!
-    for (const direction of directions) {
-      const face = element.faces[direction]
-      if (!face) continue
-      const textureId = resolveTexture(face.texture, model.textures)
-      if (!textureId) { group.name = "missing-texture"; continue }
-      const textureLocation = parseLocation(textureId)
-      const texturePath = `assets/${textureLocation.namespace}/textures/${textureLocation.path}.png`
-      const url = bundle.url(texturePath)
-      if (!url) { group.name = "missing-texture"; continue }
-      const tint = minecraftTintColor(blockId, textureId, face.tintindex, blockState)
-      const materialKey = `${texturePath}|${tint ?? 'none'}`
-      let material = materialCache.get(materialKey)
-      if (!material) {
-        const texture = new ModelTextureLoader(bundle, signal).load(texturePath, (loaded) => {
-          const target = materialCache.get(materialKey)
-          // Only opaque independent planes can drop the back/front ordering.
-          if (target?.opacity === 1 && hasSmallOpaqueImage(loaded.image)) {
-            target.forceSinglePass = true
-            target.needsUpdate = true
+  try {
+    for (let elementIndex = 0; elementIndex < elements.length; elementIndex++) {
+      abortCheckpoint(signal, elementIndex)
+      const element = elements[elementIndex]!
+      for (const direction of directions) {
+        const face = element.faces[direction]
+        if (!face) continue
+        const textureId = resolveTexture(face.texture || '', model.textures) ?? ''
+        const textureLocation = parseLocation(textureId)
+        const texturePath = `assets/${textureLocation.namespace}/textures/${textureLocation.path}.png`
+        const mapped = !!textureId && !!bundle.url(texturePath)
+        const data = face.neoforge_data ?? face.forge_data
+        const raw = face.tint ?? face.color ?? data?.color
+        const tint = typeof raw === 'number' ? raw & 0xffffff
+          : typeof raw === 'string' && /^#?[0-9a-f]{6}$/i.test(raw) ? parseInt(raw.replace('#', ''), 16)
+          : minecraftTintColor(blockId, textureId, face.tintindex, blockState)
+        const glow = face.emissive ? 1 : THREE.MathUtils.clamp(Math.max(
+          face.light_emission ?? 0, element.light_emission ?? 0, data?.block_light ?? 0, data?.sky_light ?? 0,
+        ) / 15, 0, 1)
+        const materialKey = [texturePath, tint, glow].join('|')
+        let material = materialCache.get(materialKey)
+        if (!material) {
+          const texture = mapped ? new ModelTextureLoader(bundle, signal).load(texturePath, (loaded) => {
+            const target = materialCache.get(materialKey)
+            // Only opaque independent planes can drop the back/front ordering.
+            if (target?.opacity === 1 && hasSmallOpaqueImage(loaded.image)) {
+              target.forceSinglePass = true
+              target.needsUpdate = true
+            }
+          }) : null
+          if (texture) {
+            texture.colorSpace = THREE.SRGBColorSpace
+            texture.magFilter = THREE.NearestFilter
+            texture.minFilter = THREE.NearestMipmapNearestFilter
           }
-        })
-        texture.colorSpace = THREE.SRGBColorSpace
-        texture.magFilter = THREE.NearestFilter
-        texture.minFilter = THREE.NearestMipmapNearestFilter
-        material = new THREE.MeshStandardMaterial({
-          map: texture,
-          transparent: true,
-          alphaTest: 0.05,
-          roughness: 0.86,
-          metalness: 0,
-          side: THREE.DoubleSide,
-          color: tint ?? 0xffffff,
-        })
-        materialCache.set(materialKey, material)
-        // Late PNG completion must not analyze an already disposed material.
-        material.addEventListener('dispose', () => materialCache.delete(materialKey))
+          material = new THREE.MeshStandardMaterial({
+            map: texture,
+            transparent: true,
+            alphaTest: 0.05,
+            roughness: 0.86,
+            metalness: 0,
+            side: THREE.DoubleSide,
+            color: tint ?? 0xffffff,
+            emissive: glow ? tint ?? 0xffffff : 0,
+            emissiveMap: glow ? texture : null,
+            emissiveIntensity: glow,
+          })
+          materialCache.set(materialKey, material)
+          // Late PNG completion must not analyze an already disposed material.
+          material.addEventListener('dispose', () => materialCache.delete(materialKey))
+        }
+        const geometry = faceGeometry(element, direction, face)
+        const mesh = new THREE.Mesh(geometry, material)
+        if (!mapped) mesh.name = 'missing-texture'
+        if (face.cullface) mesh.userData.cullFace = face.cullface
+        if (!element.rotation && element.from.every(v => v === 0) && element.to.every(v => v === 16)) {
+          mesh.userData.fullFace = direction
+        }
+        group.add(mesh)
       }
-      const geometry = faceGeometry(element, direction, face)
-      const mesh = new THREE.Mesh(geometry, material)
-      if (face.cullface) mesh.userData.cullFace = face.cullface
-      if (!element.rotation && element.from.every(v => v === 0) && element.to.every(v => v === 16)) {
-        mesh.userData.fullFace = direction
-      }
-      group.add(mesh)
     }
+  } catch (error) {
+    disposeMeshResources(group)
+    for (const material of materialCache.values()) {
+      material.map?.dispose()
+      material.dispose()
+    }
+    throw error
   }
   if (!group.children.length) {
     disposeMeshResources(group)
     if (model.loader) {
       throw new Error(`模型使用自定义 loader：${model.loader}；该 loader 不是标准 Minecraft elements/faces 模型`)
     }
-    throw new Error('模型没有可渲染的 faces，或导出包缺少引用贴图')
+    throw new Error('模型没有可渲染的 faces')
   }
   return group
 }
@@ -286,10 +424,12 @@ async function createForgeCompositeGroup(
   const group = new THREE.Group()
   const failures: string[] = []
   for (const child of model.children) {
-    throwIfAborted(signal)
     if (model.visibility[child.name] === false) continue
     try {
-      const childGroup = await createModelGroup(bundle, child.model, blockId, blockState, signal)
+      throwIfAborted(signal)
+      const childGroup = await createModelGroup(bundle, {
+        ...child.model, textures: { ...model.textures, ...child.model.textures },
+      }, blockId, blockState, signal)
       childGroup.name = child.name
       group.add(childGroup)
     } catch (error) {

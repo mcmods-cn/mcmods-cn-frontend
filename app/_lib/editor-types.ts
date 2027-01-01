@@ -92,6 +92,7 @@ export type CatalogResourceVersion = {
   modVersion: string;
   sourceKind: "manual" | "import";
   hasDetail: boolean;
+  sourceRevisionId?: string;
   revisionId: string;
   registry: string;
   objectId?: string;

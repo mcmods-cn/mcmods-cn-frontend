@@ -22,6 +22,17 @@ import { formatBytes } from "../_lib/oss-upload";
 import { useAuthSnapshot } from "../_lib/auth";
 import { useI18n } from "../_lib/i18n-provider";
 import { MinecraftVersionPicker } from "./minecraft-version-picker";
+import { ChoiceSelect } from "./ui/choice-select";
+import { minecraftLoaderCodeKey } from "../_lib/minecraft-version-selection.mts";
+
+const packLoaders = [
+  { value: "neoforge", label: "NeoForge" },
+  { value: "fabric", label: "Fabric" },
+  { value: "forge", label: "Forge" },
+];
+function loaderName(code: string) {
+  return packLoaders.find(item => item.value === minecraftLoaderCodeKey(code))?.label ?? code;
+}
 
 type Props = {
   token: string;
@@ -49,7 +60,7 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
   const [historyHasMore, setHistoryHasMore] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [minecraftVersions, setMinecraftVersions] = useState<string[]>([]);
-  const [loader, setLoader] = useState<"neoforge" | "fabric" | "forge">("neoforge");
+  const [loader, setLoader] = useState("neoforge");
   const [preview, setPreview] = useState<FavoriteModpackExportPreview | null>(null);
   const [detail, setDetail] = useState<FavoriteModpackExportDetail | null>(null);
   const [unreadTaskId, setUnreadTaskId] = useState("");
@@ -150,7 +161,7 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
     const timer = window.setTimeout(() => {
       setPreview(null);
       setError(t("social.expired"));
-    }, Math.max(0, Date.parse(preview.expiresAt) - Date.now()));
+    }, Math.min(2_147_483_647, Math.max(0, Date.parse(preview.expiresAt) - Date.now())));
     return () => window.clearTimeout(timer);
   }, [preview, t]);
 
@@ -169,7 +180,7 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
       const next = origin?.source === "original_snapshot"
         ? await rebuildFavoriteModpackExportPreview(token, origin.taskId, origin.source)
         : await preflightFavoriteModpackExport(token, activeCollectionId, selectedVersion, loader);
-      if (next.collectionId !== activeCollectionId || (origin && next.rebuildSource !== origin.source) || next.minecraftVersion !== selectedVersion || next.loader !== loader) throw new Error(t("social.expired"));
+      if (next.collectionId !== activeCollectionId || (origin && next.rebuildSource !== origin.source) || next.minecraftVersion !== selectedVersion || minecraftLoaderCodeKey(next.loader) !== loader) throw new Error(t("social.expired"));
       setPreview(next);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t("favorites.modpackExport.preflightFailed"));
@@ -182,7 +193,7 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
 
   async function createExport() {
     if (!preview || unreadTaskId || busy || mutationInFlight.current) return;
-    if (preview.collectionId !== activeCollectionId || preview.minecraftVersion !== selectedVersion || preview.loader !== loader
+    if (preview.collectionId !== activeCollectionId || preview.minecraftVersion !== selectedVersion || minecraftLoaderCodeKey(preview.loader) !== loader
       || !(Date.parse(preview.expiresAt) > Date.now()) || preview.items.some(item => item.reasonCode === "REQUIRED_DEPENDENCY_UNRESOLVED")) {
       setPreview(null);
       setError(t("social.expired"));
@@ -201,8 +212,10 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
       setAutoTask(id);
       setPreview(null);
     } catch (reason) {
-      if (reason instanceof ApiError && reason.code?.startsWith("MODPACK_EXPORT_PREVIEW_")) setPreview(null);
-      setError(reason instanceof Error ? reason.message : t("favorites.modpackExport.createFailed"));
+      if (reason instanceof ApiError && reason.code?.startsWith("MODPACK_EXPORT_PREVIEW_")) {
+        setPreview(null);
+        setError(t("social.expired"));
+      } else setError(reason instanceof Error ? reason.message : t("favorites.modpackExport.createFailed"));
     } finally {
       mutationInFlight.current = false;
       setWriting(false);
@@ -252,7 +265,7 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
       const next = await rebuildFavoriteModpackExportPreview(token, detail.task.id, source);
       if (next.collectionId !== detail.task.collectionId || next.rebuildSource !== source) throw new Error(t("social.expired"));
       setMinecraftVersions([next.minecraftVersion]);
-      setLoader(next.loader);
+      setLoader(minecraftLoaderCodeKey(next.loader));
       setOrigin({ name: next.collectionName, id: next.collectionId, taskId: detail.task.id, source });
       setShowHistory(false);
       setUnreadTaskId("");
@@ -344,7 +357,7 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
           tabIndex={-1}
           aria-busy={busy}
           aria-labelledby={titleId}
-          className="surface fixed inset-0 m-auto max-h-[92vh] w-[calc(100%_-_1.5rem)] max-w-5xl overflow-y-auto rounded-xl p-4 backdrop:bg-black/55 md:p-6"
+          className="surface fixed inset-0 m-auto max-h-[92vh] w-[calc(100%_-_1.5rem)] max-w-5xl overflow-y-auto overscroll-contain rounded-2xl p-4 [overflow-wrap:anywhere] backdrop:bg-black/55 md:p-6"
           onKeyDown={event => {
             // A write disables all controls. Keep focus inside the modal until it completes.
             if (writing && event.key === "Tab") {
@@ -375,35 +388,26 @@ function FavoriteModpackExportSession({ token, collectionId, collectionName, ini
             {busy && <p role="status">{t("common.loading")}</p>}
             {(origin || detail || unreadTaskId) && <button className="button-secondary focus-ring mt-2" type="button" onClick={resetContext}>{t("social.returnFolder", { name: collectionName })}</button>}
             {!detail && !showHistory && !unreadTaskId ? (
-              <div className="mt-5 grid gap-4 md:grid-cols-2">
+              <div className="mt-5 grid grid-cols-1 gap-4 text-sm font-semibold md:grid-cols-2">
                 <fieldset className="contents" disabled={origin?.source === "original_snapshot"}>
-                <label className="grid gap-2 font-bold">
-                  {t("favorites.modpackExport.minecraftVersion")}
-                  <MinecraftVersionPicker
-                    multiple={false}
-                    values={minecraftVersions}
-                    onChange={(values) => {
-                      setMinecraftVersions(values.slice(0, 1));
-                      setPreview(null);
-                    }}
-                  />
-                </label>
-                <label className="grid gap-2 font-bold">
-                  {t("favorites.modpackExport.loader")}
-                  <select
-                    className="field"
-                    value={loader}
-                    onChange={(event) => {
-                      setPreview(null); setLoader(event.target.value as typeof loader);
-                    }}
-                  >
-                    <option value="neoforge">NeoForge</option>
-                    <option value="fabric">Fabric</option>
-                    <option value="forge">Forge</option>
-                  </select>
-                </label>
+                  <label className="grid min-w-0 gap-1">
+                    {t("favorites.modpackExport.minecraftVersion")}
+                    <MinecraftVersionPicker
+                      multiple={false}
+                      label={t("favorites.modpackExport.minecraftVersion")}
+                      values={minecraftVersions}
+                      onChange={values => {
+                        setMinecraftVersions(values.slice(0, 1));
+                        setError("");
+                        setPreview(null);
+                      }}
+                    />
+                  </label>
+                  <ChoiceSelect name="packLoader" label={t("favorites.modpackExport.loader")} options={packLoaders}
+                    value={loader} onChange={value => { setPreview(null); setError(""); setLoader(value); }} />
                 </fieldset>
-                <div className="md:col-span-2 flex justify-end">
+                <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-2">
+                  <p className="min-w-0 flex-1 basis-56 text-sm font-normal text-[var(--muted)]">{t("favorites.modpackExport.exactVersion")}</p>
                   <button className="button-primary focus-ring" disabled={!selectedVersion || busy} type="button" onClick={() => void inspect()}>
                     {busy ? t("common.loading") : t("favorites.modpackExport.preflight")}
                   </button>
@@ -520,7 +524,11 @@ function ExportPreview({ preview, busy, onCreate }: { preview: FavoriteModpackEx
   const dependencies = preview.items.filter((item) => item.resultType === "auto_dependency");
   const omitted = preview.items.filter((item) => item.resultType === "skipped" || item.resultType === "failed");
   return (
-    <div className="mt-6 grid gap-4">
+    <div className="mt-4 grid grid-cols-1 gap-3">
+      <p role="status" className={`rounded-lg p-3 text-sm font-semibold tabular-nums ${omitted.length || !successful.length ? "bg-[var(--warning-soft)] text-[var(--warning)]" : "bg-[var(--accent-soft)] text-[var(--accent)]"}`}>
+        Minecraft {preview.minecraftVersion} · {loaderName(preview.loader)} {preview.loaderVersion} ·{" "}
+        {t("favorites.modpackExport.compatibility", { count: preview.exportedModCount, total: preview.collectionItemCount })}
+      </p>
       <SummaryGrid values={[
         [t("favorites.modpackExport.collectionItems"), preview.collectionItemCount],
         [t("favorites.modpackExport.exported"), preview.exportedModCount],
@@ -528,18 +536,15 @@ function ExportPreview({ preview, busy, onCreate }: { preview: FavoriteModpackEx
         [t("favorites.modpackExport.skipped"), preview.skippedItemCount],
         [t("favorites.modpackExport.failed"), preview.failedItemCount],
       ]} />
-      <p className="rounded-lg border border-[var(--line)] bg-[var(--panel-subtle)] p-3 text-sm font-bold">
-        Minecraft {preview.minecraftVersion} · {preview.loader} {preview.loaderVersion}
-      </p>
       <ExportItemGroup items={successful} title={t("favorites.modpackExport.exportedItems")} />
       <ExportItemGroup items={dependencies} title={t("favorites.modpackExport.autoDependencies")} />
       <ExportItemGroup items={omitted} title={t("favorites.modpackExport.omittedItems")} />
-      {successful.length + dependencies.length === 0 ? (
+      {successful.length === 0 ? (
         <p className="text-sm font-bold text-[var(--red)]">{t("favorites.modpackExport.noCompatibleMods")}</p>
       ) : null}
       <div className="flex justify-end">
-        <button className="button-primary focus-ring" disabled={busy || omitted.some(item => item.reasonCode === "REQUIRED_DEPENDENCY_UNRESOLVED") || successful.length + dependencies.length === 0} type="button" onClick={onCreate}>
-          {omitted.length ? t("favorites.modpackExport.exportCompatible") : t("favorites.modpackExport.create")}
+        <button className="button-primary focus-ring" disabled={busy || omitted.some(item => item.reasonCode === "REQUIRED_DEPENDENCY_UNRESOLVED") || successful.length === 0} type="button" onClick={onCreate}>
+          {preview.allowCompatibleOnly || preview.failedItemCount + preview.skippedItemCount > 0 ? t("favorites.modpackExport.exportCompatible") : t("favorites.modpackExport.create")}
         </button>
       </div>
     </div>
@@ -651,7 +656,7 @@ function ExportItemGroup({ items, title }: { items: FavoriteModpackExportItem[];
   const { t } = useI18n();
   if (!items.length) return null;
   return (
-    <details className="rounded-lg border border-[var(--line)]" open={items.some((item) => item.resultType === "failed")}>
+    <details className="rounded-lg border border-[var(--line)]" open={items.some(item => item.resultType === "failed" || item.resultType === "skipped")}>
       <summary className="cursor-pointer p-3 font-black">{title} ({items.length})</summary>
       <div className="grid gap-2 border-t border-[var(--line)] p-3 md:grid-cols-2">
         {items.map((item, index) => (

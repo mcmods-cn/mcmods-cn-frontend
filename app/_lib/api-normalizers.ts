@@ -30,7 +30,7 @@ export function normalizeCatalogResourceVersions(value: unknown): CatalogResourc
       modVersion: apiText(source.modVersion),
       sourceKind: source.sourceKind === "manual" ? "manual" as const : "import" as const,
       hasDetail: source.hasDetail === true,
-      revisionId: apiText(source.revisionId),
+      revisionId: apiText(source.sourceRevisionId) || apiText(source.revisionId),
       registry: apiText(source.registry),
       objectId: apiText(source.objectId) || undefined,
       iconSmallFileId: apiText(source.iconSmallFileId) || undefined,

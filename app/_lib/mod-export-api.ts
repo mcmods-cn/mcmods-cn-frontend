@@ -128,7 +128,7 @@ export type ModExportUploadProgress = {
   multipart?: boolean;
 };
 
-export type CatalogImportSource = "iconrenderer" | "letmeseesee" | "irr";
+export type CatalogImportSource = "iconexporter" | "iconrenderer" | "letmeseesee" | "irr";
 
 export type ModExportImportOptions = {
   targetVersionPublicId: string;
@@ -296,8 +296,12 @@ export async function uploadEmbeddedIconCatalog(
 ) {
   onProgress({ phase: "hashing", percent: 0 });
   const root = `/api/v1/mods/${encodeURIComponent(siteId)}/catalog-imports`;
+  const iconsOnly = source === "iconexporter";
   const record = await uploadBoundFile(file, token, {
-    root: root + "/uploads", session, signal, source, category: "catalog-import-staging", contentType: "application/json",
+    root: root + "/uploads", session, signal, source, category: "catalog-import-staging",
+    contentType: iconsOnly ? "application/zip" : "application/json",
+    onTransferring: () => onProgress({ phase: "uploading", percent: 0 }),
+    uploadTransport: iconsOnly ? "relay" : undefined,
     onProgress: (loaded, total, metrics) => onProgress({
       phase: "uploading", percent: total > 0 ? Math.round(loaded / total * 100) : 0, ...metrics,
     }),
@@ -305,7 +309,7 @@ export async function uploadEmbeddedIconCatalog(
   });
   signal.throwIfAborted();
   const job = await withVerifiedSession(token, session, () =>
-    submitImportJob(root, { ossFileId: record.id, source, ...options }, token, signal), signal);
+    submitImportJob(root, { ossFileId: record.id, source, ...(iconsOnly ? { targetVersionPublicId: options.targetVersionPublicId } : options) }, token, signal), signal);
   onProgress({ phase: "importing", percent: 100 });
   return job;
 }
@@ -337,12 +341,15 @@ export function retryModExportJob(siteId: string, jobId: string, token: string) 
   }, token);
 }
 
-export function confirmModExportMODIDMismatch(siteId: string, job: ModExportJob, token: string) {
+export function confirmModExportMODIDMismatch(siteId: string, job: ModExportJob, token: string, rememberCombination?: boolean) {
   return submitImportJob(`/api/v1/mods/${encodeURIComponent(siteId)}/export-imports/${encodeURIComponent(job.id)}/confirm-modid`, {
-    confirmModidMismatch: true, analysisHash: job.modidAnalysisHash,
+    confirmModidMismatch: true, analysisHash: job.modidAnalysisHash, rememberCombination,
   }, token);
 }
 
+export function cancelCatalogImportJob(siteId: string, jobId: string, token: string) {
+  return apiRequest<ModExportJob>(`/api/v1/mods/${encodeURIComponent(siteId)}/catalog-imports/${encodeURIComponent(jobId)}/cancel`, { method: "POST" }, token);
+}
 export function retryCatalogImportJob(siteId: string, jobId: string, token: string) {
   return apiRequest<ModExportJob>(`/api/v1/mods/${encodeURIComponent(siteId)}/catalog-imports/${encodeURIComponent(jobId)}/retry`, {
     method: "POST",

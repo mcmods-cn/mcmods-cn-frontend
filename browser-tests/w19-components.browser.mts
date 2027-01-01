@@ -13,7 +13,7 @@ const t=(key,params={})=>String(key.split(".").reduce((node,k)=>node?.[k],messag
 exports.useI18n=()=>({locale:"en-US",t});`;
 const common = {
   "../_lib/i18n-provider": i18n, "../../_lib/i18n-provider": i18n,
-  "next/link": 'module.exports="a";', "next/image": 'module.exports=({unoptimized, ...props})=>require("react").createElement("img",props);',
+  "next/link": 'module.exports=({prefetch,...props})=>require("react").createElement("a",props);', "next/image": 'module.exports=({unoptimized, ...props})=>require("react").createElement("img",props);',
 };
 const icons = {
   "./resource-icons": "app/_components/resource-icons.tsx",
@@ -44,14 +44,15 @@ test("M-371 M-1523 advancement parent paths adapt to a phone and linked desktop 
     assert.equal(await board.getByRole("link").count(), 4);
     assert.match(await board.innerText(), /→/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
-    const path = page.locator("h2[title]").last();
+    const path = page.locator("h6[title]").last();
     assert.match(await path.getAttribute("title") ?? "", /Depth0.*Depth6/);
-    assert.equal(await path.evaluate(node => getComputedStyle(node).paddingInlineStart), "52px");
+    assert.equal(await page.locator("section[data-section-id] section[data-section-id]").count(), 6);
+    assert.ok((await path.boundingBox())!.x > (await page.locator("h2[title]").first().boundingBox())!.x);
     await page.setViewportSize({ width: 1280, height: 840 });
-    await board.locator("svg:visible").waitFor();
+    await board.locator("svg.absolute:visible").waitFor();
     const rects = await board.locator("a:visible").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
     assert.equal(rects.length, 4);
-    assert.equal(await board.locator("svg path").count(), 3);
+    assert.equal(await board.locator("svg.absolute path").count(), 3);
     for (const a of rects) for (const b of rects) if (a !== b) {
       assert.ok(a.right <= b.left || a.bottom <= b.top || a.left >= b.right || a.top >= b.bottom);
     }

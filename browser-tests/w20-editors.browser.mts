@@ -609,7 +609,7 @@ test("M-203 M-731 M-1396 M-1402 workspace retries read, distinguishes ZIP storag
     await page.getByText("Read failure").first().waitFor();
     assert.equal(await page.locator('main input[type="file"]').count(), 0);
     await page.getByRole("button", { name: "Retry" }).first().click();
-    await page.getByText(/stores the IconExporter ZIP only/).waitFor();
+    await page.getByText(/previously stored ZIP/).waitFor();
     await page.getByRole("button", { name: "Download stored file" }).waitFor();
     assert.equal(jobs, 0);
     await fits(page);

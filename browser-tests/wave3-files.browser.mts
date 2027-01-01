@@ -39,6 +39,9 @@ const records = {
 };
 const detail: APIHandler = ({ path, url }) => {
   if (path === "/api/v1/site/config") return { data: { siteName: "MCMods" } };
+  if (path === "/api/v1/minecraft/versions") return { data: {
+    versions: ["1.21.1", "1.21", "1.20.1"].map(code => ({ code, type: "release" })), loaders: [],
+  } };
   if (path.endsWith("/wave-three")) return { data: { ...records, projectType: path.split("/").at(-2),
     localizations: path.includes("/content-projects/") ? [{ locale: "en-US", name: "Wave Three", summary: "Adventure", bodyMarkdown: "Overview" }] : [] } };
   if (path === "/api/v1/content/" + projectId) return { status: 404, error: "No translation" };
@@ -125,21 +128,95 @@ test("Wave 3 sidebar fits all project families in eight locales, both themes and
   }
 });
 
+test("12 · picker clear and listbox keyboard behavior in both themes, locales and mobile reflow", async () => {
+  for (const locale of ["zh-CN", "en-US"] as const) {
+    const { page, close } = await fixture.page(detail, { locale, role: "guest", reducedMotion: "reduce" });
+    const { ownMessages } = await loadLocaleDictionary(locale);
+    const all = readMessage(ownMessages, "minecraftVersionPicker.allVersions")!;
+    try {
+      await page.goto(fixture.origin + "/mods/wave-three?tab=downloads");
+      await page.getByText(file.fileName, { exact: true }).waitFor();
+      const form = page.locator("main form").filter({ has: page.locator('[name="channel"]') });
+      const picker = form.locator('button[aria-haspopup="dialog"]');
+      for (const colorScheme of ["dark", "light"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.waitForFunction(dark => document.documentElement.classList.contains("dark") === dark, colorScheme === "dark");
+        for (const width of [1440, 1280, 390]) {
+          await page.setViewportSize({ width, height: width === 390 ? 844 : width === 1440 ? 900 : 800 });
+          await picker.press("Enter");
+          await page.locator('dialog [data-version="1.20.1"]').click();
+          assert.match(await picker.innerText(), /1\.20\.1/);
+          await picker.press("Enter");
+          await page.getByRole("dialog").getByRole("button", { name: all, exact: true }).click();
+          assert((await picker.innerText()).includes(all));
+          for (const name of ["loader", "channel", "source"]) {
+            const field = form.locator(`button[name="${name}"]`);
+            await field.press("End");
+            const list = form.locator('[data-open="true"] [role="listbox"]');
+            await list.waitFor();
+            const info = await list.evaluate(el => {
+              const box = el.getBoundingClientRect();
+              const probe = document.createElement("span");
+              probe.style.backgroundColor = "var(--floating)";
+              document.body.appendChild(probe);
+              const theme = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return { width: box.width, left: box.left, right: box.right, height: box.height, theme,
+                actual: getComputedStyle(el.parentElement!).backgroundColor };
+            });
+            assert.equal(info.actual, info.theme, JSON.stringify({ locale, width, name, info }));
+            assert(info.width > 0 && info.right <= width && info.left >= 0 && info.height > 0, JSON.stringify(info));
+            if (process.env.W3_PREVIEW && width === 1280 && name === "loader" && locale === "zh-CN") {
+              await page.screenshot({ path: "node_modules/.cache/w3/options-" + colorScheme + ".png" });
+            }
+            await field.press("Escape");
+            assert.equal(await field.getAttribute("aria-expanded"), "false");
+            assert(await field.evaluate(node => document.activeElement === node));
+          }
+          const loader = form.locator('[name="loader"]');
+          await loader.press("f");
+          await loader.press("Enter");
+          assert.equal(await loader.getAttribute("value"), "fabric", [locale, colorScheme, width].join(" "));
+          await loader.press("Home");
+          await loader.press("Enter");
+          assert.equal(await loader.getAttribute("value"), "");
+          await fits(page);
+        }
+      }
+      await page.emulateMedia({ forcedColors: "active" });
+      const channel = form.locator("button[name=channel]");
+      await channel.press("ArrowDown");
+      await channel.press("ArrowDown");
+      await channel.press("Enter");
+      assert.equal(await channel.getAttribute("value"), "beta");
+      await channel.press("Space");
+      await channel.press("Tab");
+      assert.equal(await channel.getAttribute("aria-expanded"), "false");
+    } finally { await close(); }
+  }
+});
+
 test("Wave 3 one version field, loader, channel, build and source narrow files and support history and copy", async () => {
   const { page, close } = await fixture.page(detail, { ...phone, role: "guest", permissions: ["clipboard-read", "clipboard-write"] });
   try {
     await page.goto(fixture.origin + "/mods/wave-three?tab=downloads");
     await page.getByText(file.fileName, { exact: true }).waitFor();
     const form = page.getByRole("form", { name: "Project files" });
-    assert.equal(await form.getByRole("combobox", { name: "Minecraft version" }).count(), 1);
-    assert.equal(await form.locator('[name="loader"]').count(), 1);
-    assert.equal(await form.locator('#file-loaders option[value="forge" i]').count(), 1);
+    const version = form.getByRole("button", { name: /Minecraft version/ });
+    assert.equal(await version.count(), 1);
+    assert.equal(await form.getByRole("combobox").count(), 3);
+    assert.equal(await form.locator("select, datalist, input[list]").count(), 0);
     assert.equal(await page.locator('main input[type="file"], main a[href^="/manage/files"]').count(), 0);
     assert.equal(await page.getByText(/Search all pages by exact/).count(), 0);
-    await form.locator('[name="version"]').fill("1.21.1");
-    await form.locator('[name="loader"]').fill("forge");
-    await form.locator('[name="channel"]').selectOption("beta");
-    await form.locator('[name="source"]').selectOption("internal");
+    await version.tap();
+    await page.locator('dialog [data-version="1.21.1"]').tap();
+    for (const [name, option] of [["loader", "forge"], ["channel", "Beta"], ["source", "On-site download"]]) {
+      await form.locator(`[name="${name}"]`).tap();
+      const choice = form.getByRole("option", { name: new RegExp("^" + option + "$", "i") });
+      await choice.waitFor();
+      assert.equal(await choice.count(), 1);
+      await choice.tap();
+    }
     await form.locator('[name="build"]').fill("2.0-B");
     await form.getByRole("button", { name: "Search" }).tap();
     await page.waitForURL(/fileMC=1.21.1/);
@@ -153,7 +230,7 @@ test("Wave 3 one version field, loader, channel, build and source narrow files a
     await page.getByText(file.fileName, { exact: true }).waitFor();
     await page.goBack();
     await page.getByText(beta.fileName, { exact: true }).waitFor();
-    assert.equal(await form.locator('[name="loader"]').inputValue(), "forge");
+    assert.equal(await form.locator('[name="loader"]').getAttribute("value"), "forge");
     assert.equal(await form.locator('[name="build"]').inputValue(), "2.0-B");
     assert.equal(await page.getByText(file.fileName, { exact: true }).count(), 0);
   } finally { await close(); }
@@ -189,10 +266,12 @@ test("A scoped file manager can retry a failed follow lookup but a denied lookup
     const denied = page.waitForResponse(r => r.url().endsWith("/follow") && r.status() === 403);
     await retry.click();
     await denied;
-    await header.locator("button[aria-pressed]").waitFor({ state: "detached" });
+    const follow = header.getByRole("button", { name: /^(Follow|Following)$/ });
+    await follow.waitFor({ state: "detached" });
     await header.locator('a[href="' + target + '"]').waitFor();
     assert.equal(await header.getByRole("alert").count(), 0);
-    assert.equal(await header.locator("button[aria-pressed]").count(), 0);
+    assert.equal(await follow.count(), 0);
+    await header.getByRole("button", { name: "Favorite", exact: true }).waitFor();
     assert.equal(lookups, 2);
     await page.reload();
     await header.getByRole("button", { name: "Follow", exact: true }).waitFor();

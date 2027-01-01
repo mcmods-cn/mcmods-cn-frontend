@@ -5,10 +5,7 @@ import { fixture, stamp, controlled, settle, comment, comments, postReads } from
 
 async function openAction(page: import("playwright").Page, name: string) {
   const card = page.locator('[data-comment-id="comment01"]');
-  const menu = card.locator("details").filter({ has: page.locator("summary") }).first();
-  await menu.waitFor();
-  if (!await menu.evaluate(node => node.hasAttribute("open"))) await menu.locator("summary").click();
-  await menu.getByRole("button", { name, exact: true }).click();
+  await card.getByRole("button", { name, exact: true }).click();
 }
 const commentDraft = (page: import("playwright").Page) => page.locator("#edit-comment01");
 const commitEdit = (page: import("playwright").Page) => commentDraft(page).locator("xpath=ancestor::form[1]").locator("button[type=submit]");
@@ -386,7 +383,6 @@ test("independent comment reactions finish out of order and copying a branch can
     await page.getByRole("button",{name:"👍 2",exact:true}).waitFor();
     assert.equal(await page.getByRole("button",{name:"❤️ 2",exact:true}).count(),1);
     assert.deepEqual(writes,["thumbs_up","heart"]);
-    await page.locator('[data-comment-id="comment01"] details summary').click();
     const share=page.getByRole("button",{name:"Share branch",exact:true});
     await share.click();
     await page.getByText("Copy failed. Please copy the text manually.",{exact:true}).waitFor();

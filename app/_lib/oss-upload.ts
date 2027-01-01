@@ -38,6 +38,7 @@ export type OSSFileRecord = {
 };
 
 export type OSSDirectUploadTicket = {
+  uploadTransport?: "relay" | "direct";
   method?: string;
   url?: string;
   accessUrl?: string;
@@ -116,16 +117,19 @@ export async function uploadUserFileToOSS(
 
 type BoundUpload = {
   root: string;
-  category: string;
+  category?: string;
   source: string;
   contentType?: string;
   fields?: Record<string, string>;
+  uploadTransport?: "relay";
   session?: ReturnType<typeof captureAuthenticatedSession>;
   signal?: AbortSignal;
   onProgress?: Parameters<typeof putFileToOSS>[2];
   authorizeTicket?: Parameters<typeof uploadUserFileToOSS>[5];
   onReceipt?: (discard: () => void) => void;
   onRegistered?: (record: OSSFileRecord) => void;
+  onHashProgress?: (loaded: number, total: number) => void;
+  onTransferring?: () => void;
   onConfirming?: () => void;
   onReused?: (record: OSSFileRecord) => void;
 };
@@ -158,8 +162,9 @@ export async function uploadBoundFile(file: File, token: string, options: BoundU
   const { root, category, source, onProgress, fields } = options;
   const session = options.session ?? captureAuthenticatedSession(token);
   const signal = options.signal ? AbortSignal.any([options.signal, session.signal]) : session.signal;
-  const sha256 = await computeFileSHA256(file, { signal });
+  const sha256 = await computeFileSHA256(file, { signal, onProgress: options.onHashProgress });
   signal.throwIfAborted();
+  const blueprint = source === "blueprint";
   const scope = source.startsWith("sticker-upload:") ? "sticker-upload" : source;
   const key = "mcmods:upload:" + JSON.stringify([session.subjectId, root, category, scope, file.name, sha256]);
   const endpoint = root + "/complete";
@@ -167,7 +172,8 @@ export async function uploadBoundFile(file: File, token: string, options: BoundU
     root.endsWith("/evidence/uploads") ? root : root + "/presign", {
       method: "POST", signal,
       body: JSON.stringify({
-        originalName: file.name, contentType: file.type || options.contentType || "application/octet-stream",
+        originalName: file.name, contentType: options.uploadTransport ? options.contentType : file.type || options.contentType || "application/octet-stream",
+        uploadTransport: options.uploadTransport,
         sizeBytes: file.size, sha256, category, source, ...fields,
       }),
     }, token);
@@ -184,15 +190,53 @@ export async function uploadBoundFile(file: File, token: string, options: BoundU
     for (let renewal = 0; ; renewal++) {
       ticket = await presign();
       if (ticket.uploadRequired === false) {
-        if (!ticket.file?.id) throw new Error("Missing reusable upload record");
-        const reused = normalizeUploadResult(ticket.file, ticket);
+        // A deduplicated blueprint can have a navigation receipt without a new OSS file.
+        const fileRecord = ticket.file ?? (blueprint && (ticket.blueprintId || ticket.blueprint?.id)
+          ? { id: "", blueprintId: ticket.blueprintId, blueprint: ticket.blueprint } as OSSFileRecord : undefined);
+        if (!fileRecord || (!fileRecord.id && !(blueprint && (fileRecord.blueprintId || fileRecord.blueprint?.id)))) {
+          throw new Error("Missing reusable upload record");
+        }
+        const reused = normalizeUploadResult(fileRecord, ticket);
         options.onRegistered?.(reused);
         options.onReused?.(reused);
         return reused;
       }
       try {
         signal.throwIfAborted();
-        await putFileToOSS(ticket, file, onProgress, { signal });
+        if (options.uploadTransport === "relay") {
+          options.onTransferring?.();
+          const isBlueprintUpload = blueprint || source.startsWith("blueprint_cover:");
+          // Only a local, known endpoint may receive the user's session and ticket.
+          const path = isBlueprintUpload ? "/api/v1/blueprints/uploads/content" : root + "/content";
+          const headers = new Headers(ticket.headers);
+          if (ticket.uploadTransport !== "relay" || ticket.url !== path || ticket.method !== "PUT" ||
+              !headers.get("X-Upload-Ticket") || ticket.multipart ||
+              (isBlueprintUpload && (headers.get("Content-Type") !== "application/octet-stream" || typeof ticket.category !== "string" ||
+                ticket.source !== source || ticket.sizeBytes !== file.size || ticket.sha256 !== sha256 ||
+                ticket.contentType !== options.contentType || !ticket.objectKey || !ticket.originalName))) {
+            throw new Error("Invalid relay upload ticket");
+          }
+          const report = createUploadReporter(file.size, false, onProgress);
+          // Fetch provides no intermediate byte count. Report only confirmed bytes.
+          // A failed PUT must never enter completion recovery.
+          for (let attempt = 0; ; attempt++) {
+            try {
+              report(0, attempt, false, true);
+              await withVerifiedSession(token, session, () => apiRequest<void>(path, {
+                method: "PUT", headers, body: file, redirect: "error", expectedStatus: 204, signal,
+              }, token), signal);
+              report(file.size, attempt, false, true);
+              break;
+            } catch (error) {
+              signal.throwIfAborted();
+              if (attempt || !(error instanceof TypeError) ||
+                  (ticket.expiresAt && Date.parse(ticket.expiresAt) <= Date.now())) throw error;
+              await uploadRetryDelay(500, signal);
+            }
+          }
+        } else {
+          await putFileToOSS(ticket, file, onProgress, { signal });
+        }
         break;
       } catch (error) {
         if (!ticket.multipart && error instanceof OSSPutUnconfirmed) break;
@@ -213,7 +257,7 @@ export async function uploadBoundFile(file: File, token: string, options: BoundU
     const record = await completeOSSUpload<OSSFileRecord>(endpoint, ticket, token, signal,
       write => withVerifiedSession(token, session, async () => {
         const result = await write();
-        if (!result?.id) throw new Error("Missing upload receipt");
+        if (!result?.id && !(blueprint && (result?.blueprintId || result?.blueprint?.id))) throw new Error("Missing upload receipt");
         const verified = normalizeUploadResult(result, ticket);
         options.onRegistered?.(verified);
         return verified;
@@ -282,8 +326,10 @@ function ossUploadCompletionPayload(ticket: OSSDirectUploadTicket, multipartActi
     sha256: ticket.sha256,
     category: ticket.category,
     source: ticket.source,
-    multipartUploadId: ticket.multipart?.uploadId || "",
-    multipartAction: ticket.multipart ? multipartAction : "",
+    ...(ticket.source === "iconexporter" || ticket.source === "blueprint" || ticket.source?.startsWith("blueprint_cover:") ? {} : {
+      multipartUploadId: ticket.multipart?.uploadId || "",
+      multipartAction: ticket.multipart ? multipartAction : "",
+    }),
   };
 }
 

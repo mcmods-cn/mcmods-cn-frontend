@@ -4,7 +4,7 @@ import { IconLink } from "./ui/icon-button";
 
 import { apiRecord as record } from "../_lib/api-normalizers.ts";
 import Link from "next/link";
-import { collectSectionCategories } from "../_lib/mod-content-category-tree.mts";
+import { collectSectionCategories, createModContentCategoryTree } from "../_lib/mod-content-category-tree.mts";
 import { useSearchParams } from "next/navigation";
 import { createContext, useContext } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +21,7 @@ import {
   type ModContentSectionResource,
   type ModContentTemplate,
 } from "../_lib/mod-content-api";
+import { apiImageURL } from "../_lib/api-image-url.mts";
 import { modExportAssetURL } from "../_lib/mod-export-api";
 import { groupSectionResources } from "../_lib/mod-content-layout-groups.mts";
 import { clusterSimilarResources } from "../_lib/similar-resource-groups";
@@ -29,7 +30,7 @@ import { ModContentSectionActions } from "./mod-content-section-actions";
 import {
   AdvancementResourceIndex,
   CompactResourceIndex,
-  type CompactResourceGroup,
+  ResourceGroups,
   type ResourceIndexEntry,
 } from "./mod-resource-indexes";
 import { SectionResourceIcon } from "./resource-icons";
@@ -319,7 +320,7 @@ function ModContentSectionSession({ siteId, sectionId }: { siteId: string; secti
               {versionLabel || section.versionPublicId} · {t("modContent.sectionPage.entryCount", { count: total })}
             </p>
           </div>
-          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <input
               className="field min-w-0 flex-1 sm:w-80"
               type="search"
@@ -415,11 +416,7 @@ function ModContentSectionSession({ siteId, sectionId }: { siteId: string; secti
             </div>
           ) : section.templateCode === "advancement" ? (
             <AdvancementResourceIndex entries={indexedAdvancements} />
-          ) : section.displayMode === "compact" ? (
-            <CompactResourceIndex
-              groups={compactResourceGroups(siteId, section, categories, resourcesBySection, locale, t, sourceQuery)}
-            />
-          ) : categories.length ? (
+          ) : section.displayMode === "compact" || categories.length ? (
             <CategorizedSectionResources
               categories={categories}
               locale={locale}
@@ -534,52 +531,7 @@ function layoutSummaryIndexEntry(
   };
 }
 
-function compactResourceGroups(
-  siteId: string,
-  root: ModContentSection,
-  categories: ModContentSection[],
-  resourcesBySection: ReadonlyMap<string, ModContentSectionResource[]>,
-  locale: string,
-  t: (key: string) => string,
-  sourceQuery: (id: string) => string,
-): CompactResourceGroup[] {
-  const orderedSections = [root, ...categories];
-  const sectionsByPublicId = new Map(orderedSections.map((section) => [section.publicId, section]));
-  return orderedSections.flatMap((section) => {
-    const sectionEntries = resourcesBySection.get(section.publicId);
-    if (!sectionEntries?.length) return [];
-    return [
-      {
-        key: section.publicId,
-        label: localizedSectionName(section, locale, t),
-        entries: sectionEntries.map((resource) =>
-          sectionResourceIndexEntry(siteId, root, resource, locale, sourceQuery),
-        ),
-        depth: sectionDepth(section, root.publicId, sectionsByPublicId),
-      },
-    ];
-  });
-}
-
-function sectionDepth(section: ModContentSection, rootPublicId: string, sections: Map<string, ModContentSection>) {
-  let result = 0;
-  let parentPublicId = section.parentPublicId;
-  const visited = new Set<string>();
-  while (parentPublicId && parentPublicId !== rootPublicId && !visited.has(parentPublicId)) {
-    visited.add(parentPublicId);
-    result += 1;
-    parentPublicId = sections.get(parentPublicId)?.parentPublicId || "";
-  }
-  return result;
-}
-
-function CategorizedSectionResources({
-  siteId,
-  root,
-  categories,
-  resourcesBySection,
-  locale,
-}: {
+function CategorizedSectionResources({ siteId, root, categories, resourcesBySection, locale }: {
   siteId: string;
   root: ModContentSection;
   categories: ModContentSection[];
@@ -587,33 +539,33 @@ function CategorizedSectionResources({
   locale: string;
 }) {
   const { t } = useI18n();
-  const ordered = [root, ...categories];
-  const categoryMap = new Map(ordered.map((category) => [category.publicId, category]));
-  return (
-    <div className="mt-6 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)]">
-      {ordered.map((category) => {
-        const entries = resourcesBySection.get(category.publicId);
-        if (!entries?.length) return null;
-        const categoryName = category.publicId === root.publicId ? "" : localizedSectionName(category, locale, t);
-        return (
-          <section
-            className="grid border-b border-[var(--line)] last:border-b-0 md:grid-cols-[180px_minmax(0,1fr)]"
-            key={category.publicId}
-          >
-            <h2
-              className="self-start px-4 py-5 text-sm font-black text-[var(--muted)]"
-              style={{ paddingInlineStart: `${16 + sectionDepth(category, root.publicId, categoryMap) * 18}px` }}
-            >
-              {categoryName || "—"}
-            </h2>
-            <div className="flex flex-wrap content-start gap-2 p-3 md:border-l md:border-[var(--line)]">
-              <SectionResourceCollection compact locale={locale} resources={entries} section={root} siteId={siteId} />
-            </div>
-          </section>
-        );
-      })}
+  const sourceQuery = useContext(SourceQuery);
+  const nodes = new Map(categories.filter(row => row.versionPublicId === root.versionPublicId &&
+    row.publicId !== root.publicId).map(row => [row.publicId, {
+      ...row, parentPublicId: row.parentPublicId || row.parentId || root.publicId,
+    }]));
+  const tree = createModContentCategoryTree(root.publicId, [...nodes.values()]);
+  const visible = new Set(resourcesBySection.keys());
+  for (const node of [...tree.ordered].reverse()) {
+    if (visible.has(node.publicId)) visible.add(node.parentPublicId);
+  }
+  const groups = [root, ...tree.ordered].filter(node => visible.has(node.publicId)).map(node => ({
+    key: node.publicId,
+    label: localizedSectionName(node, locale, t),
+    entries: resourcesBySection.get(node.publicId) ?? [],
+    depth: tree.depths.get(node.publicId),
+  }));
+  if (root.displayMode === "compact") {
+    return <CompactResourceIndex groups={groups.map(group => ({
+      ...group,
+      entries: group.entries.map(resource => sectionResourceIndexEntry(siteId, root, resource, locale, sourceQuery)),
+    }))} />;
+  }
+  return <ResourceGroups groups={groups} collapsible renderEntries={entries => (
+    <div className="grid min-w-0 gap-2 py-3 sm:grid-cols-2 xl:grid-cols-3">
+      <SectionResourceCollection locale={locale} resources={entries} section={root} siteId={siteId} />
     </div>
-  );
+  )} />;
 }
 
 function SectionResourceCollection({
@@ -750,12 +702,16 @@ function sectionResourceIndexEntry(
 }
 
 function sectionResourceIconURL(resource: ModContentSectionResource) {
+  const icon = apiImageURL(resource.iconUrl);
+  if (icon) return icon;
   if (resource.iconFileId)
     return modContentResourceAssetURL(resource.resourcePublicId, resource.versionPublicId, "icon-small");
   return resource.revisionId && resource.iconPath ? modExportAssetURL(resource.revisionId, resource.iconPath) : "";
 }
 
 function sectionResourceIconURLs(resource: ModContentSectionResource) {
+  const icon = apiImageURL(resource.iconUrl);
+  if (icon) return [icon];
   const previews = Array.isArray(resource.definition?.previewResources) ? resource.definition.previewResources : [];
   const previewURLs = previews.flatMap((value) => {
     const preview = record(value);

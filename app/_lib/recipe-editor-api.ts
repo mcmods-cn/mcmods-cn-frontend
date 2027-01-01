@@ -1,6 +1,6 @@
 import { localizedCatalogResourceName } from "./content-language";
 import { catalogQueryLocales } from "./global-catalog-api";
-import { apiRecord as objectValue, apiText as stringValue } from "./api-normalizers.ts";
+import { apiRecord as objectValue, apiText as stringValue, apiStringRecord } from "./api-normalizers.ts";
 import { apiRequest } from "./api";
 import { unresolvedPublicID } from "./resource-selection.mts";
 import { catalogRegistryForKind } from "./catalog-resource-identifiers";
@@ -107,18 +107,26 @@ export async function loadRecipe(publicId: string, token = "", signal?: AbortSig
           const item = objectValue(candidate);
           const canonicalId = stringValue(item.canonicalId) || stringValue(item.id) || stringValue(item.rawResourceId) || stringValue(item.resourcePublicId);
           const rawIdentifier = stringValue(item.rawResourceId);
-          const unresolved = item.unresolved === true || Boolean(rawIdentifier);
+          const publicId = stringValue(item.resourcePublicId) || stringValue(item.publicId);
+          const unresolved = item.unresolved === true || (!publicId && Boolean(rawIdentifier));
           const probability = optionalNumber(item.probability);
           const kind = stringValue(item.kindCode) || stringValue(item.kind);
           const registry = stringValue(item.registry) || catalogRegistryForKind(kind) || "";
-          const publicId = stringValue(item.resourcePublicId) || stringValue(item.publicId);
+          const names = apiStringRecord(item.names);
+          const displayName = stringValue(item.displayName) || stringValue(item.name);
+          const site = stringValue(item.modSiteId) || stringValue(item.sourceModSiteId);
+          const version = stringValue(item.versionPublicId) || stringValue(item.sourceVersionPublicId);
           return {
             resource: {
               publicId: publicId || (unresolved && kind && rawIdentifier ? unresolvedPublicID(kind, rawIdentifier, registry) : ""),
               id: canonicalId,
               registry,
               kind,
-              names: stringValue(item.name) ? { [stringValue(row.defaultLocale) || "en-US"]: stringValue(item.name) } : {},
+              names: Object.keys(names).length || !displayName ? names : { [stringValue(row.defaultLocale) || "en-US"]: displayName },
+              resolvedName: displayName || undefined,
+              detailUrl: stringValue(item.detailUrl) || (site && version && publicId
+                ? `/mods/${encodeURIComponent(site)}/resources/${encodeURIComponent(publicId)}?version=${encodeURIComponent(version)}`
+                : undefined),
               iconUrl: stringValue(item.iconUrl) || undefined,
               unresolved,
               rawIdentifier: unresolved ? rawIdentifier || canonicalId : undefined,

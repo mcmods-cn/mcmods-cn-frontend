@@ -154,8 +154,9 @@ function ModContentResourceDetailSession({
     versionDetail?.defaultLocale || "en-US",
   );
 
+  const metrics = <ContentMetricsPanel sidebar pageKey={current ? `version:${current.publicId}` : "detail"} publicId={resourceId} />;
   return (
-    <main className="min-h-screen bg-[var(--background)] px-4 py-7 text-[var(--foreground)]">
+    <main className="min-h-screen bg-[var(--background)] px-4 py-7 text-[var(--foreground)] [overflow-wrap:anywhere]">
       <article className="mx-auto max-w-6xl">
         <header className="border-b border-[var(--line)] pb-5">
           <Link className="font-bold text-[var(--accent)] hover:underline" href={`/mods/${encodeURIComponent(siteId)}`}>
@@ -227,14 +228,18 @@ function ModContentResourceDetailSession({
           />
         ) : null}
         {!current || !versionDetail ? (
-          <section className="mt-8 rounded-lg border border-dashed border-[var(--red)] bg-[var(--panel)] p-8 text-center">
-            <h2 className="text-xl font-black">{current?.label}</h2>
-            <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
-              {t(!current && versionId ? "modContent.versionNotListed" : "modContent.versionContentMissing")}
-            </p>
-          </section>
+          <div className="mt-6 grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <section className="min-w-0 rounded-lg border border-dashed border-[var(--red)] bg-[var(--panel)] p-8 text-center">
+              <h2 className="text-xl font-black">{current?.label}</h2>
+              <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
+                {t(!current && versionId ? "modContent.versionNotListed" : "modContent.versionContentMissing")}
+              </p>
+            </section>
+            <aside className="min-w-0">{metrics}</aside>
+          </div>
         ) : (
           <ResourcePresentation
+            metrics={metrics}
             canonicalId={detail.canonicalId}
             siteId={siteId}
             current={current}
@@ -256,7 +261,6 @@ function ModContentResourceDetailSession({
             )}
           </ResourcePresentation>
         )}
-        <ContentMetricsPanel pageKey={current ? `version:${current.publicId}` : "detail"} publicId={resourceId} />
         {current && versionDetail ? (
           <CommentSection targetKey={`${resourceId}~${current.publicId}`} targetType="mod_resource" />
         ) : null}
@@ -344,6 +348,7 @@ function similarResourceName(resource: ModContentSimilarResource, locale: string
 }
 
 function ResourcePresentation({
+  metrics,
   canonicalId,
   children,
   current: selected,
@@ -358,6 +363,7 @@ function ResourcePresentation({
 }: {
   canonicalId: string;
   children: ReactNode;
+  metrics: ReactNode;
   current: CatalogResourceVersion;
   siteId: string;
   definition: Record<string, unknown>;
@@ -408,8 +414,8 @@ function ResourcePresentation({
   const detailError = loaded?.failed;
 
   return (
-    <div className="mt-6 grid gap-7 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="order-2 min-w-0 lg:order-1">
+    <div className="mt-6 grid grid-cols-1 gap-7 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="min-w-0">
         {children}
         {registry === "loot_tables" ? <ModLootTableView data={definition} /> : null}
         {(!loaded || detailError) && (
@@ -441,7 +447,7 @@ function ResourcePresentation({
               revisionId, registry, resourceId, objectId, minecraftLocale(locale), token, signal, query,
             )} />)}
       </div>
-      <aside className="order-1 min-w-0 lg:order-2 lg:self-start">
+      <aside className="min-w-0 space-y-4 lg:self-start">
         <ResourcePreview key={revisionId || current.publicId} current={current} entry={entryDetail} name={name}
           objectId={objectId} resourceId={resourceId} blockState={defaultBlockState} token={token} />
         <dl className="mt-4 grid gap-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4 text-sm">
@@ -464,6 +470,7 @@ function ResourcePresentation({
           ) : null}
         </dl>
         <CollapsibleResourceProperties data={definition} entryType={schemaEntryType} registry={registry} />
+        {metrics}
       </aside>
     </div>
   );

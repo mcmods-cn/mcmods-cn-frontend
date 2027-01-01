@@ -1,6 +1,7 @@
 export function recipeSlotAmountLabel(candidate: Record<string, unknown>): string {
   if (typeof candidate.amount_text === "string" && candidate.amount_text.trim()) return candidate.amount_text;
-  const amount = typeof candidate.amount === "number" ? candidate.amount : candidate.count;
+  const raw = candidate.amount ?? candidate.count;
+  const amount = typeof raw === "string" && raw.trim() ? Number(raw) : raw;
   if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) return "";
   const unit = typeof candidate.unit === "string" ? candidate.unit : typeof candidate.amount_unit === "string" ? candidate.amount_unit : "";
   return amount === 1 && !unit ? "" : `${amount}${unit ? ` ${unit}` : ""}`;
@@ -68,7 +69,9 @@ export function recipeInputs(
   describe: (slot: Record<string, unknown>, item: Record<string, unknown>) => RecipeMaterial,
 ): RecipeMaterial[] {
   return slots.flatMap(slot => {
-    if (slot.ingredient_present === false || (slot.role ?? slot.semantic_role) !== "input") return [];
+    const role = String(slot.semantic_role || slot.role || "").toLowerCase();
+    if (slot.ingredient_present === false || (role !== "input" &&
+        (["output", "byproduct", "catalyst"].includes(role) || String(slot.role).toLowerCase() !== "input"))) return [];
     const candidates: Record<string, unknown>[] = Array.isArray(slot.alternatives)
       ? slot.alternatives.filter(item => item && typeof item === "object") : [];
     const tag = slot.tag || slot.item_tag_equivalent || candidates.find(item => item.tag)?.tag;

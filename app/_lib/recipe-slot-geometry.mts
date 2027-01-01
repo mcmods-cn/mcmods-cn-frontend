@@ -7,20 +7,23 @@ export type RecipeSlotPresentation = {
   visualStyle: { left: number; top: number; width: number; height: number };
 };
 
-const tankIngredientMarkers = ["fluid", "chemical", "gas", "infuse", "pigment", "slurry"];
+const tankIngredientMarkers = ["fluid", "chemical", "gas", "infus", "pigment", "slurry"];
 
 export function recipeSlotPresentation(slot: UnknownRecord, alternative: UnknownRecord, scale: number): RecipeSlotPresentation {
   const descriptor = [
+    alternative.visualType, alternative.visual_type, slot.visualType, slot.visual_type,
+    alternative.ingredientKind, slot.ingredientKind, slot.kind,
+    alternative.ingredientType, slot.ingredientType, alternative.registry,
     alternative.ingredient_kind,
     slot.ingredient_kind,
     alternative.kind,
-    alternative.kindCode,
+    alternative.kindCode, alternative.type,
     alternative.ingredient_type,
     slot.ingredient_type,
   ].filter((value): value is string => typeof value === "string").join(" ").toLowerCase();
   const tank = tankIngredientMarkers.some((marker) => descriptor.includes(marker));
-  const rect = record(slot.rect);
-  const visualRect = record(slot.visual_rect);
+  const rect = record(slot.rect ?? slot);
+  const visualRect = record(slot.visual_rect ?? slot.visualRect);
   const selectedRect = numberValue(visualRect.width, 0) > 0 && numberValue(visualRect.height, 0) > 0 ? visualRect : rect;
   return {
     tank,

@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useAuthSnapshot } from "../_lib/auth";
-import { Badge, Button, Input, Select, Skeleton } from "./ui/controls";
+import { Badge, Button, Input, Skeleton } from "./ui/controls";
+import { ChoiceSelect } from "./ui/choice-select";
+import { MinecraftVersionPicker, useMinecraftVersionConfig } from "./minecraft-version-picker";
 import { Icon } from "./ui/icon";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { filteredFilePage, uniqueLoaders } from "../_lib/project-file-filter.mts";
@@ -201,7 +203,11 @@ function ProjectDownloadsSession({
     [filtered, version, loader, t],
   );
   const versions = uniqueOptions(suggestedVersions, data?.versions ?? []);
-  const loaders = uniqueLoaders(suggestedLoaders, data?.loaders ?? []);
+  const [draftVersion, setDraftVersion] = useState(version);
+  const [draftLoader, setDraftLoader] = useState(loader);
+  const [draftChannel, setDraftChannel] = useState(channel);
+  const { config } = useMinecraftVersionConfig();
+  const loaders = uniqueLoaders(suggestedLoaders, data?.loaders ?? [], config?.loaders.map(item => item.code) ?? [], [draftLoader]);
   const hasMoreForSelection = more.length > 0;
 
   function issued(file: ProjectFile) {
@@ -237,34 +243,30 @@ function ProjectDownloadsSession({
           onSubmit={event => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
-            const value = (name: string) => String(fields.get(name) ?? "").trim();
-            updateFilters({ fileMC: value("version"), fileLoader: value("loader"), fileChannel: value("channel"),
-              fileSource: value("source"), build: value("build") });
+            updateFilters({ fileMC: draftVersion, fileLoader: draftLoader, fileChannel: draftChannel,
+              fileSource: source, build: String(fields.get("build") ?? "").trim() });
           }}
-          onReset={() => updateFilters({ fileMC: "", fileLoader: "", fileChannel: "", fileSource: "", build: "" })}>
+          onReset={() => {
+            setDraftVersion("");
+            setDraftLoader("");
+            setDraftChannel("");
+            updateFilters({ fileMC: "", fileLoader: "", fileChannel: "", fileSource: "", build: "" });
+          }}>
           <label className="grid min-w-0 gap-1">{t("mods.detail.downloads.minecraftVersion")}
-            <Input name="version" list="file-versions" autoComplete="off" spellCheck={false}
-              maxLength={100} defaultValue={version} placeholder={t("common.all")} />
-            <datalist id="file-versions">{versions.map(item => <option key={item} value={item} />)}</datalist>
+            <MinecraftVersionPicker multiple={false} allowClear label={t("mods.detail.downloads.minecraftVersion")}
+              emptyLabelKey="minecraftVersionPicker.allVersions" config={config} extraCodes={versions}
+              values={draftVersion ? [draftVersion] : []} onChange={values => setDraftVersion(values[0] ?? "")} />
           </label>
-          <label className="grid min-w-0 gap-1">{t("mods.detail.downloads.loader")}
-            <Input name="loader" list="file-loaders" autoComplete="off" spellCheck={false}
-              maxLength={100} defaultValue={loader} placeholder={t("mods.detail.downloads.allLoaders")} />
-            <datalist id="file-loaders">{loaders.map(item => <option key={item} value={item} />)}</datalist>
-          </label>
-          <label className="grid min-w-0 gap-1">{t("mods.detail.downloads.releaseChannel")}
-            <Select name="channel" defaultValue={channel}>
-              <option value="">{t("common.all")}</option>
-              {channels.map(item => <option key={item} value={item}>{t(`mods.detail.downloads.channels.${item}`)}</option>)}
-            </Select>
-          </label>
-          <label className="grid min-w-0 gap-1">{t("mods.detail.downloads.source")}
-            <Select name="source" value={source} onChange={event => updateFilters({ fileSource: event.target.value })}>
-              {sourceOptions.map(item => <option key={item} value={item}>
-                {item ? t(`mods.detail.downloadSources.${item}`) : t("mods.detail.downloads.allSources")}
-              </option>)}
-            </Select>
-          </label>
+          <ChoiceSelect name="loader" label={t("mods.detail.downloads.loader")} value={draftLoader} onChange={setDraftLoader}
+            options={[{ value: "", label: t("mods.detail.downloads.allLoaders") },
+              ...loaders.map(item => ({ value: item, label: item }))]} />
+          <ChoiceSelect name="channel" label={t("mods.detail.downloads.releaseChannel")} value={draftChannel} onChange={setDraftChannel}
+            options={[{ value: "", label: t("common.all") },
+              ...channels.map(item => ({ value: item, label: t(`mods.detail.downloads.channels.${item}`) }))]} />
+          <ChoiceSelect name="source" label={t("mods.detail.downloads.source")} value={source}
+            onChange={value => updateFilters({ fileSource: value })}
+            options={sourceOptions.map(item => ({ value: item,
+              label: item ? t(`mods.detail.downloadSources.${item}`) : t("mods.detail.downloads.allSources") }))} />
           <label className="grid min-w-0 gap-1">{t("releases.findBuild")}
             <Input name="build" type="search" autoComplete="off" spellCheck={false} maxLength={256}
               defaultValue={build} placeholder="1.2.0-beta…" />

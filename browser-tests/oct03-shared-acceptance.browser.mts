@@ -790,7 +790,8 @@ test("download source failures preserve other files and resume the exact provide
     await page.getByText("curseforge-first · 1.0", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Load more files", exact: true }).click();
     await page.getByText("Modrinth is temporarily unavailable.", { exact: true }).waitFor();
-    await page.getByRole("combobox", { name: "Download source" }).selectOption("modrinth");
+    await page.getByRole("combobox", { name: "Download source" }).click();
+    await page.getByRole("option", { name: "Modrinth", exact: true }).click();
     await page.getByText("modrinth-first · 1.0", { exact: true }).waitFor();
     assert.equal(await page.getByText("No downloadable files match these filters.", { exact: true }).count(), 0);
     await retry("Modrinth").click();

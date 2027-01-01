@@ -32,6 +32,7 @@ import { RatingPanel } from "./rating-panel";
 import { ContentMetricsPanel } from "./content-metrics-panel";
 import { ProjectAutoUpdateSettings } from "./project-auto-update-settings";
 import { UnifiedReportButton, type ReportTargetType } from "./unified-report-dialog";
+import { ProjectFavoriteButton } from "./project-favorite-button";
 import { ProjectFollowButton } from "./project-follow-button";
 import { ProjectEditorApplicationButton } from "./project-editor-application";
 import { ProjectDetailLoadFeedback, useProjectDetailQuery } from "./project-detail-load-boundary";
@@ -117,15 +118,16 @@ function SimpleProjectDetail({ record, token }: { record: SimpleProjectRecord; t
               </p>
             </div>
           </div>
-        </div>
-      </header>
-      <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
-        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="mt-4 flex flex-wrap items-center gap-2">
           <Link className="button-primary" href={`${simpleProjectConfig(record.projectType).path}/${encodeURIComponent(record.siteId)}?tab=downloads`}>
             <Icon name="download" />{t("mods.card.viewDownloads")}
           </Link>
           <ProjectFollowButton publicId={record.id} />
+          {record.reviewStatus === "approved" && <ProjectFavoriteButton type={record.projectType} publicId={record.id} title={name} />}
+          </div>
         </div>
+      </header>
+      <div className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
         <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5">
           <h2 className="text-xl font-black">{t("mods.detail.compatibility")}</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -149,7 +151,7 @@ function SimpleProjectDetail({ record, token }: { record: SimpleProjectRecord; t
         <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0">
             <ProjectContent {...{ tab, record, token, localization, locale }} />
-            {token ? (
+            {token && record.projectType !== "addon" ? (
               <ProjectAutoUpdateSettings projectId={record.id} projectType={record.projectType} token={token} />
             ) : null}
             <CommentSection targetKey={record.id} targetType={record.projectType} />

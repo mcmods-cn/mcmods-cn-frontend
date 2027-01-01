@@ -902,6 +902,8 @@ test("four community resource cards share one rotation clock, release it and res
 test("resource properties display reported zero, fractional and missing values distinctly", async () => {
   const similarVersions: string[] = [];
   const browser = await controlled(({ path, url }) => {
+    if (path === "/api/v1/mods/fixture-mod/content-sections") return { data: { items: [rootSection] } };
+    if (/^\/api\/v1\/catalog\/resources\/resource0[12]\/versions$/.test(path)) return { data: { versions: [] } };
     if (path.startsWith("/api/v1/mods/fixture-mod/content-resources/") && !path.endsWith("/similar")) {
       const numeric = path.endsWith("/resource01");
       const resource = resourceSnapshot("minecraft.item", numeric ? { health: 0, armor: 0.5 } : {

@@ -26,6 +26,7 @@ export type BlueprintSummary = {
   createdAt: string;
   updatedAt: string;
   coverUrl?: string;
+  coverFileId?: string;
   coverGenerated?: boolean;
   uploader: BlueprintUploader;
   requiredMods: BlueprintRequiredMod[];

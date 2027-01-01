@@ -1,9 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Root, Element, Text } from "hast";
-import { recipeIngredientMergeKey as key } from "./recipe-identity.mts";
+import { recipeDisplaySource, recipeIngredientMergeKey as key } from "./recipe-identity.mts";
 import { protectCustomSyntax, rehypeMcmodsExtensions } from "./markdown-extensions.mts";
 import { previewBlocks } from "./markdown-preview-position.mts";
+
+test("a flowing fluid can use only its resolved source sibling for presentation", () => {
+  const flowing = { id: "mekanism:flowing_brine", kind: "fluid", ingredient_kind: "fluid", unresolved: true, amount: 10 };
+  const source = { id: "mekanism:brine", visualType: "fluid", unresolved: false, resourcePublicId: "fluid0001",
+    detailUrl: "/mods/mek/resources/fluid0001?version=version01", iconUrl: "/api/v1/catalog/resources/fluid0001/icon" };
+  const gas = { ...source, visualType: "chemical" };
+  const slot = { alternatives: [gas, flowing, source] };
+  const identity = key(slot, flowing);
+  assert.equal(recipeDisplaySource(slot, flowing), source);
+  assert.equal(key(slot, flowing), identity);
+  for (const other of [gas, { ...source, id: "example:brine" }, { ...source, unresolved: true }, { ...source, detailUrl: "" }]) {
+    assert.equal(recipeDisplaySource({ alternatives: [flowing, other] }, flowing), flowing);
+  }
+  for (const candidate of [{ ...flowing, unresolved: false }, { ...flowing, kind: "chemical" }, { ...flowing, id: "mekanism:unknown" }]) {
+    assert.equal(recipeDisplaySource(slot, candidate), candidate);
+  }
+});
 
 test("recipe ingredient keys preserve structure and types, including delimiters inside tags and variants", () => {
   const variant = (components: unknown) => key({}, { id: "stone", components });

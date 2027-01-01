@@ -2,12 +2,9 @@
 
 import { safeImageURL } from "../_lib/recipe-image";
 import { recipeMaterialMeasure, ingredientGroup, type RecipeMaterial } from "../_lib/recipe-slot-amount.mts";
-import { catalogResourceIconURL } from "../_lib/editor-api";
-import { localizedCatalogName } from "../_lib/global-catalog-api";
 import { useI18n } from "../_lib/i18n-provider";
 import type { RecipeCandidate, RecipeRecord, RecipeTemplateRecord, RecipeTemplateSlot } from "../_lib/recipe-editor-types";
-import { RecipeResourceVisual, recipeSlotAmountLabel, recipeSlotPresentation } from "./recipe-resource-slot";
-import { useRotatingValue } from "./rotating-resource";
+import { RecipeSlot, recipeIngredient } from "./recipe-resource-slot";
 import { UnifiedRecipeCard } from "./unified-recipe-card";
 
 export function CanonicalRecipeCard({ recipe, template }: { recipe: RecipeRecord; template: RecipeTemplateRecord }) {
@@ -16,8 +13,7 @@ export function CanonicalRecipeCard({ recipe, template }: { recipe: RecipeRecord
   const materials: RecipeMaterial[] = inputs.flatMap((slot) => {
     const candidates = recipe.bindings[slot.slotKey]?.candidates ?? [];
     return ingredientGroup(candidates.map(candidate => ({
-      id: candidate.resource.id || candidate.resource.rawIdentifier || candidate.resource.publicId || "?",
-      name: localizedCatalogName(candidate.resource.names, locale, candidate.resource.id || candidate.resource.rawIdentifier || "?"),
+      ...recipeIngredient(slot, candidate.resource, locale, t),
       ...recipeMaterialMeasure(candidate),
       mergeKey: candidate.resource.publicId || candidate.resource.id || candidate.resource.rawIdentifier,
     })));
@@ -34,18 +30,7 @@ export function CanonicalRecipeCard({ recipe, template }: { recipe: RecipeRecord
 }
 
 function CanonicalRecipeSlot({ binding, locale, scale, slot }: { binding: RecipeCandidate[]; locale: string; scale: number; slot: RecipeTemplateSlot }) {
-  const { value: candidate, ref } = useRotatingValue(binding);
-  if (!candidate) return null;
-  const resource = candidate.resource;
-  const icon = catalogResourceIconURL(resource.iconUrl);
-  const left = slot.rect.x * scale;
-  const top = slot.rect.y * scale;
-  const width = slot.rect.width * scale;
-  const height = slot.rect.height * scale;
-  const name = resource.id || resource.rawIdentifier || resource.publicId;
-  const presentation = recipeSlotPresentation(slot, candidate, scale);
-  return <span ref={ref} tabIndex={0} className="focus-ring absolute z-10" style={{ left, top, width, height }}>
-    <RecipeResourceVisual amountLabel={recipeSlotAmountLabel(candidate)} fallback="?" name={localizedCatalogName(resource.names, locale, name)}
-      presentation={presentation} resourceId={name} showVisual src={icon} chance={{ candidate, slot, locale }} />
-  </span>;
+  const alternatives = binding.map(({ resource, ...candidate }) => ({ ...resource, ...candidate }));
+  if (!alternatives.length) return null;
+  return <RecipeSlot slot={{ ...slot.definition, ...slot, alternatives }} scale={scale} locale={locale} showVisual />;
 }

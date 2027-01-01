@@ -45,7 +45,7 @@ function recordViewOnce(publicId: string, pageKey: string, viewer: string, token
 
 type MetricsProps = { publicId: string; pageKey?: string; sidebar?: boolean };
 
-export function ContentMetricsPanel({ publicId, pageKey = "detail", sidebar = false }: MetricsProps) {
+export function ContentMetricsPanel({ publicId, pageKey = "detail", sidebar = true }: MetricsProps) {
   const { locale } = useI18n();
   const { token, user } = useAuthSnapshot();
   return (
@@ -108,7 +108,7 @@ function ContentMetricsPanelContent({ publicId, pageKey, sidebar }: Required<Met
   ] as const;
 
   return (
-    <section data-content-metrics="" className={`min-w-0 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 tabular-nums ${sidebar ? "" : "mt-8 sm:p-6"}`}>
+    <section data-content-metrics="" className={`min-w-0 [overflow-wrap:anywhere] rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4 tabular-nums ${sidebar ? "" : "mt-8 sm:p-6"}`}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className={sidebar ? "text-[1.0625rem] leading-6 font-bold text-balance" : "text-xl font-bold"}>{labels.title}</h2>

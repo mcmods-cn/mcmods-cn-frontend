@@ -206,7 +206,7 @@ test("loot table DOM links a valid detail path or encoded canonical identity and
       "../_lib/loot-table-model": "app/_lib/loot-table-model.ts", "../_lib/navigation": "app/_lib/navigation.ts",
     }, { "next/image": "", "next/link": 'module.exports="a";', "../_lib/i18n-provider": translate, "../_lib/auth": "",
       "../_lib/mod-export-api": "exports.minecraftLocale=id=>id;", "../_lib/content-language": 'exports.localizedCatalogResourceName=()=>"";',
-      "../_lib/global-catalog-api": "", "./resource-icons": "", "../_lib/recipe-slot-amount.mts": "", "./recipe-resource-slot": "", "./unified-recipe-card": "", "./recipe-edit-link": "", "./rotating-resource": "",
+      "../_lib/global-catalog-api": "", "./resource-icons": "exports.SectionResourceIcon=()=>null;", "../_lib/recipe-slot-amount.mts": "", "./recipe-resource-slot": "", "./unified-recipe-card": "", "./recipe-edit-link": "", "./rotating-resource": "",
     }, `
       const sources={direct:{detailUrl:"/mods/one/resources/x"}, encoded:{detailUrl:"https://example.invalid",sourceModSiteId:"a/b",sourceVersionPublicId:"v 1",publicId:"res?"}};
       ["/%2foutside.test","//outside.test","https://outside.test/x","javascript:void(0)",""].forEach((detailUrl,i)=>sources["plain"+i]={detailUrl});
@@ -230,8 +230,8 @@ test("failed skin and block renderer constructors release owned resources and le
       "@/lib/mcmods-exporter/renderer/renderFrames.mts": "lib/mcmods-exporter/renderer/renderFrames.mts", "@/app/_lib/skin-texture-access.mts": "app/_lib/skin-texture-access.mts",
       "./deployment-env.mts": "app/_lib/deployment-env.mts",
     }, { "@/app/_lib/i18n-provider": translate, "three/examples/jsm/controls/OrbitControls.js": "",
-      "@/lib/mcmods-exporter/renderer": "exports.buildMinecraftBlockModel=async()=>({});exports.disposeStructureGroup=()=>window.disposed++;",
-      three: 'exports.Scene=class {};exports.PerspectiveCamera=class {position={set(){}}};exports.WebGLRenderer=class {constructor(){window.constructed++;throw Error("Controlled WebGL failure")}};',
+      "@/lib/mcmods-exporter/renderer": "exports.buildMinecraftBlockModel=async()=>({traverseVisible(visit){visit(new (require(\"three\").Mesh)())},getObjectByProperty(){return true}});exports.disposeStructureGroup=()=>window.disposed++;",
+      three: 'exports.Mesh=class {geometry={getAttribute(){return {count:3}}}};exports.Scene=class {};exports.PerspectiveCamera=class {position={set(){}}};exports.WebGLRenderer=class {constructor(){window.constructed++;throw Error("Controlled WebGL failure")}};',
     }, `
       window.disposed=0;window.constructed=0;
       root.render(h(React.Fragment,null,h("a",{href:"#after-preview"},"Continue"),h(require("skin").SkinViewerCanvas,{}),h(require("block").BlockModelCanvas,{assetSource:{},blockId:"stone"})));

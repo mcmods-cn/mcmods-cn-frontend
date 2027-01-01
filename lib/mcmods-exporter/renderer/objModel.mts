@@ -19,6 +19,7 @@ export function createForgeObjGroup(bundle: AssetSource, model: ResolvedModel, s
 export async function createIndexedObjGroup(
   bundle: AssetSource, objPath: string, namespace: string, signal?: AbortSignal,
   model?: Pick<ResolvedModel, 'mtlOverride' | 'textures' | 'visibility' | 'flipV'>,
+  fallbackTexture?: string,
 ): Promise<THREE.Group> {
   throwIfAborted(signal)
   if (!bundle.has(objPath)) throw new Error(`导出包缺少 OBJ：${objPath}`)
@@ -56,7 +57,14 @@ export async function createIndexedObjGroup(
       uv.needsUpdate = true
     })
   }
-  normalizeObjToBlock(object)
+  try {
+    normalizeObjToBlock(object)
+  } catch (error) {
+    disposeMeshResources(object)
+    throw error
+  }
+  const textureLoader = new ModelTextureLoader(bundle, signal)
+  let fallback: THREE.Texture | undefined
   object.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return
     const materials = Array.isArray(child.material) ? child.material : [child.material]
@@ -66,10 +74,15 @@ export async function createIndexedObjGroup(
         material.transparent = true
         material.alphaTest = 0.05
         material.shininess = 5
-        if (material.map) {
-          material.map.colorSpace = THREE.SRGBColorSpace
-          material.map.magFilter = THREE.NearestFilter
-          material.map.minFilter = THREE.NearestMipmapNearestFilter
+        if (!material.map && fallbackTexture && bundle.has(fallbackTexture)) {
+          material.map = fallback ??= textureLoader.load(fallbackTexture)
+        }
+        if (material.emissiveMap && !material.emissive.getHex()) material.emissive.set(0xffffff)
+        for (const map of [material.map, material.emissiveMap]) {
+          if (!map) continue
+          map.colorSpace = THREE.SRGBColorSpace
+          map.magFilter = THREE.NearestFilter
+          map.minFilter = THREE.NearestMipmapNearestFilter
         }
       }
     })
@@ -109,8 +122,13 @@ function bindMaterialTextures(
       // MTLLoader owns option parsing and filenames containing spaces.
       const reference = materials.getTextureParams(value, {}).url
       const resolved = reference.startsWith('#') ? resolveTexture(reference, textures) : reference
-      const path = resolved && resolveTextureAssetPath(resolved, mtlPath, namespace)
-      if (path && bundle.has(path)) urls.set(reference, path)
+      const normalized = resolved?.replaceAll('\\', '/')
+      const path = normalized && [
+        resolveTextureAssetPath(normalized, mtlPath, namespace),
+        resolveTextureAssetPath(ensureExtension(normalized, '.png'), mtlPath, namespace),
+        resolveTextureAssetPath(namespace + ':' + normalized, mtlPath, namespace),
+      ].find(candidate => bundle.has(candidate))
+      if (path) urls.set(reference, path)
       else delete info[key]
     }
   }
@@ -122,6 +140,7 @@ function bindMaterialTextures(
 }
 
 function resolveTextureAssetPath(reference: string, basePath: string, namespace: string): string {
+  if (reference.startsWith('assets/')) return normalizeAssetPath(ensureExtension(reference, '.png'))
   if (reference.includes(':')) {
     const location = parseLocation(reference)
     const path = location.path.startsWith('textures/') ? location.path : `textures/${location.path}`

@@ -140,7 +140,7 @@ const support: APIHandler = ({ path, url }) => {
   if (path.endsWith("/stickers")) return { data: { packs: [] } };
   if (path.endsWith("/markdown/config")) return { data: {} };
   if (path.endsWith("/minecraft/versions"))
-    return { data: { versions: [{ code: "1.21", type: "release" }], loaders: [] } };
+    return { data: { versions: [{ code: "1.21", type: "release" }, { code: "older", type: "release" }], loaders: [] } };
   if (path.endsWith("/creator-roles") || path.endsWith("/users/me/drafts"))
     return { data: { items: [], id: "draft0001", version: 1, updatedAt: stamp } };
   if (path.endsWith("/plugin001/follow")) return { data: { followed: false, notificationsEnabled: false } };
@@ -155,14 +155,15 @@ test("M-207 M-742 M-1529 real Next server filter walks sparse pages without cred
   try {
     await page.goto(fixture.origin + "/plugins/sample?tab=downloads");
     await page.getByText("current.jar", { exact: true }).waitFor();
-    assert.equal(await page.locator('main input[name="version"]').count(), 1);
-    assert.equal(await page.locator('main input[name="loader"]').count(), 1);
-    await page.locator('input[name="version"]').fill("older");
-    await page.locator('input[name="loader"]').fill("paper");
+    const form = page.getByRole("form", { name: "Project files" });
+    await form.getByRole("button", { name: /Minecraft version/ }).click();
+    await page.locator('dialog [data-version="older"]').click();
+    await form.locator('button[name="loader"]').click();
+    await form.getByRole("option", { name: "paper", exact: true }).click();
     const first = page.waitForResponse(
       (r) => r.url().includes("/api/project-files?") && r.url().includes("source=internal"),
     );
-    await page.locator('form:has(input[name="version"]) button[type=submit]').click();
+    await form.locator("button[type=submit]").click();
     const response = await first;
     assert.equal(response.status(), 200);
     const data = (await response.json()).data;

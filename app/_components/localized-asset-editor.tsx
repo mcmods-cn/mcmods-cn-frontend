@@ -11,6 +11,9 @@ import type { LocalizedContentFields, LocalizationVersion } from "../_lib/editor
 import { useI18n, type Locale } from "../_lib/i18n-provider";
 import { loadSkin, type SkinModel, type SkinTexture, type SkinVisibility, updateSkin } from "../_lib/skin-api";
 import type { BlueprintDetailRecord } from "../_lib/blueprint-api";
+import { blueprintUploadError, uploadBlueprintAsset } from "../_lib/blueprint-upload";
+import { BlueprintCoverField, type CoverDraft } from "./blueprint-cover-field";
+import { ProgressBar } from "./ui/progress-bar";
 import {
   assetReceiptMessage,
   localizedAssetContentPayload,
@@ -42,6 +45,13 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
   const [versions, setVersions] = useState<LocalizationVersion<LocalizedContentFields>[]>([]);
   const [skin, setSkin] = useState<SkinTexture | null>(null);
   const [blueprint, setBlueprint] = useState<BlueprintDetailRecord | null>(null);
+  const [cover, setCover] = useState<CoverDraft | null>();
+  const [savedCover, setSavedCover] = useState<File | null>();
+  const [coverDirty, setCoverDirty] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const upload = useRef<AbortController | null>(null);
+  const stagedCover = useRef<{ file: File; id: string } | null>(null);
+  useEffect(() => () => upload.current?.abort(), []);
   const [tags, setTags] = useState("");
   const [visibility, setVisibility] = useState<SkinVisibility>("public");
   const [model, setModel] = useState<SkinModel>("default");
@@ -116,7 +126,7 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
   }, [kind, loadAttempt, locale, publicId, ready, t, token]);
 
   const recovery = useAssetDraft(`${user?.id}:${kind}:${publicId}`, !!user && !loading && !!(skin || blueprint),
-    versions, defaultLocale, { tags: parseTags(tags), visibility, model, reason: reason.trim() }, false, saving || markdownBusy,
+    versions, defaultLocale, { tags: parseTags(tags), visibility, model, reason: reason.trim() }, coverDirty, saving || markdownBusy,
     (items, language) => { setVersions(items); setDefaultLocale(language); setSelectedLocale(language); });
   const selected = versions.find((item) => item.locale === selectedLocale) ?? {
     locale: selectedLocale,
@@ -150,6 +160,10 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
     savingRef.current = true;
     setSaving(true);
     setMessage("");
+    const controller = new AbortController();
+    upload.current = controller;
+    let coverFileId = blueprint?.coverFileId;
+    let transferring = false;
     try {
       let receipt: unknown;
       const content = localizedAssetContentPayload(defaultLocale, versions);
@@ -168,32 +182,57 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
           token,
         );
       } else if (kind === "blueprint" && blueprint) {
+        if (coverDirty && cover) {
+          if (stagedCover.current?.file !== cover.file) {
+            transferring = true;
+            setUploadingCover(true);
+            const result = await uploadBlueprintAsset(cover.file, token, controller.signal, undefined, publicId);
+            controller.signal.throwIfAborted();
+            stagedCover.current = { file: cover.file, id: result.id };
+            transferring = false;
+            setUploadingCover(false);
+          }
+          coverFileId = stagedCover.current.id;
+        } else if (cover === null) coverFileId = "";
         receipt = await apiRequest(
           `/api/v1/blueprints/${encodeURIComponent(publicId)}`,
           {
-            method: "PUT",
+            method: "PUT", signal: controller.signal,
             body: JSON.stringify({
               baseRevisionId: blueprint.publishedRevisionId ?? "",
-            title: defaultVersion.fields.name.trim(),
+              title: defaultVersion.fields.name.trim(),
               description: defaultVersion.fields.contentMarkdown,
               reason: reason.trim() || t("assetEditor.defaultReason"),
               ...content,
+              ...(coverDirty ? { coverFileId, expectedCoverFileId: blueprint.coverFileId ?? "" } : {}),
             }),
           },
           token,
         );
       }
       if (blueprint && receipt && typeof receipt === "object" && "revisionId" in receipt &&
-          typeof receipt.revisionId === "string" && "updated" in receipt && receipt.updated)
-        setBlueprint({ ...blueprint, publishedRevisionId: receipt.revisionId });
+          typeof receipt.revisionId === "string" && "updated" in receipt && receipt.updated) {
+        setBlueprint({ ...blueprint, coverFileId, publishedRevisionId: receipt.revisionId });
+        if (coverDirty) {
+          // The same editor can submit a second revision without remounting.
+          setSavedCover(cover?.file ?? null);
+          setCover(undefined);
+          stagedCover.current = null;
+        }
+      }
+      setCoverDirty(false);
       recovery.accept();
       setMessage(t(assetReceiptMessage(receipt, kind, publicId)));
     } catch (error) {
-      if (error instanceof ApiError && error.code === "BLUEPRINT_METADATA_CHANGED") {
+      if (controller.signal.aborted) return;
+      if (transferring) setMessage(blueprintUploadError(error, t));
+      else if (error instanceof ApiError && error.code === "BLUEPRINT_METADATA_CHANGED") {
         setConflict(true);
         setMessage(t("drafts.revisionConflict"));
       } else setMessage(error instanceof Error ? error.message : t("assetEditor.saveFailed"));
     } finally {
+      upload.current = null;
+      setUploadingCover(false);
       savingRef.current = false;
       setSaving(false);
     }
@@ -261,7 +300,7 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
         )}
         {conflict && <button type="button" className="button-secondary" onClick={() => window.location.reload()}>{t("common.refresh")}</button>}
         {recovery.notice}
-        <fieldset disabled={saving || recovery.pending}>
+        <fieldset className="min-w-0" disabled={saving || recovery.pending}>
           <div className="mt-6">
             <ContentLanguageSwitcher defaultLocale={defaultLocale}
               errorIds={errorIds}
@@ -270,7 +309,18 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
               onChange={setSelectedLocale}
             />
           </div>
-          <section className="mt-5 grid gap-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
+          {blueprint && <div className="mt-5">
+            <BlueprintCoverField token={token} disabled={saving || recovery.pending || conflict}
+              existing={savedCover === undefined ? blueprint.coverUrl : savedCover ?? undefined} draft={cover} onChange={next => {
+                setCover(next);
+                setCoverDirty(next !== undefined);
+                stagedCover.current = null;
+              }} />
+            {uploadingCover && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--line)]">
+              <ProgressBar label={t("blueprints.uploadPage.cover")} />
+            </div>}
+          </div>}
+          <section className="mt-5 grid grid-cols-1 gap-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-5">
             <label className="text-sm font-bold">
               {t("assetEditor.name")} ({selectedLocale})
               <input
@@ -357,7 +407,7 @@ function LocalizedAssetEditorForm({ kind, publicId }: { kind: AssetKind; publicI
             onClick={() => void save()}>{t("assetEditor.submit")}</Button>
         </div>
         {message ? (
-          <p className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold">
+          <p role="status" className="mt-4 rounded-lg border border-[var(--line)] bg-[var(--panel)] p-3 text-sm font-bold">
             {message}
           </p>
         ) : null}

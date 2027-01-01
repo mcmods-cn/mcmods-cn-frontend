@@ -13,10 +13,12 @@ export function FloatingTooltip({
   children,
   content,
   className = "",
+  directTouch = false,
 }: {
   children: React.ReactNode;
   content: React.ReactNode;
   className?: string;
+  directTouch?: boolean;
 }) {
   const tooltipId = useId();
   const anchorRef = useRef<HTMLSpanElement>(null);
@@ -51,7 +53,7 @@ export function FloatingTooltip({
     let touched = false;
     const press = (event: PointerEvent) => { touched = event.pointerType === "touch"; };
     const click = (event: MouseEvent) => {
-      if (!touched || armed.current || event.detail === 0) return;
+      if (directTouch || !touched || armed.current || event.detail === 0) return;
       event.preventDefault();
       event.stopPropagation();
       armed.current = true;
@@ -70,7 +72,7 @@ export function FloatingTooltip({
       trigger.removeEventListener("pointerdown", press);
       trigger.removeEventListener("click", click, true);
     };
-  }, [tooltipId]);
+  }, [directTouch, tooltipId]);
 
   const open = !!position;
   useEffect(() => {

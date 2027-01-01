@@ -177,7 +177,8 @@ test("OCT03 FP061 export preview is bound to version and loader, busy modal reta
     assert.equal(await dialog.getByRole("button", { name: "Create modpack", exact: true }).count(), 0, "changing Minecraft version invalidates the previous preview");
     await dialog.locator('button[aria-haspopup="dialog"]').click();
     await page.getByRole("dialog", { name: "Select Minecraft versions", exact: true }).getByRole("button", { name: /^1\.21\s/ }).click();
-    await dialog.getByRole("combobox", { name: "Mod loader", exact: true }).selectOption("fabric");
+    await dialog.getByRole("combobox", { name: "Mod loader", exact: true }).click();
+    await dialog.getByRole("option", { name: "Fabric", exact: true }).click();
     assert.equal(await dialog.getByRole("button", { name: "Create modpack", exact: true }).count(), 0);
     assert.equal(creations, 0);
     await dialog.getByRole("button", { name: "Check compatibility", exact: true }).click();
@@ -228,7 +229,7 @@ for (const collection of ["mods", "modpacks", "plugins"]) test(`the ${collection
   const uploads: string[] = [];
   let actorId = "editor001";
   const browser = await controlled(({ path, body }) => {
-    if (path === "/api/v1/auth/me") return { data: { id: actorId, username: actorId, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [{ code: collection === "modpacks" ? "modpack.create" : "project.create", allow: true, priority: 1 }] } };
+    if (path === "/api/v1/auth/me") return { data: { id: actorId, username: actorId, roleCodes: [], permissionVersion: 1, rbacVersion: 1, permissionRules: [{ code: collection === "modpacks" ? "modpack.create" : collection === "plugins" ? "project.create.plugin" : "project.create", allow: true, priority: 1 }] } };
     if (path === "/api/v1/creator-roles") return { data: { items: [] } };
     if (path === "/api/v1/minecraft/versions") return { data: { versions: [], loaders: [] } };
     if (path === ticketPath) { uploads.push(JSON.parse(body).originalName); return held.promise; }

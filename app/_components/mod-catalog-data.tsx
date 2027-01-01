@@ -1,7 +1,7 @@
 "use client";
 
 import { withVerifiedSession } from "../_lib/verified-session-write";
-import Link from "next/link";
+import { IconLink } from "./ui/icon-button";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { computeFileSHA256 } from "../_lib/oss-upload";
@@ -35,7 +35,7 @@ import { loadModContentSections, loadModContentTemplates, loadModContentVersions
 import { exportPhase, exportActions, partCheckpoint, separateRemoteJob } from "../_lib/export-session.mts";
 import { ImportProgress } from "./import-progress";
 import { useI18n } from "../_lib/i18n-provider";
-import { IconFont } from "./iconfont";
+import { Icon } from "./ui/icon";
 import { FileDropZone } from "./file-drop-zone";
 import { MODIDConfirmationCard } from "./modid-confirmation-card";
 
@@ -100,7 +100,7 @@ function ModCatalogDataSession({ siteId, token, canEdit, target }: Props & {targ
   return <section className="space-y-4">
     <header className="flex flex-wrap items-center gap-3 border-b border-[var(--line)] pb-3">
       <div className="min-w-0 flex-1"><h2 className="text-lg font-black">{t("mods.exportImport.catalogTitle")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("mods.exportImport.description")}</p></div>
-      {canEdit ? <Link className="button-primary focus-ring" href={`/mods/${encodeURIComponent(siteId)}/data/edit`}>{t("mods.exportImport.importAction")}</Link> : null}
+      {canEdit ? <IconLink icon="edit" label={t("mods.exportImport.importAction")} href={`/mods/${encodeURIComponent(siteId)}/data/edit`} /> : null}
     </header>
     {message ? <p role="alert" className="rounded-lg border border-[var(--red)] p-3 text-sm font-bold text-[var(--red)]">{message}<button className="button-secondary focus-ring ml-3" type="button" onClick={() => setLoadAttempt(value => value + 1)}>{t("common.retry")}</button></p> : null}
     {target && target!==contentVersionId && !contentVersions.some(item=>item.publicId===target) && <p role="status">{t("modContent.versionNotListed")} · {target}</p>}
@@ -116,7 +116,7 @@ function ModCatalogDataSession({ siteId, token, canEdit, target }: Props & {targ
 
 function UnifiedCategoryCard({ category, onClick }: { category: UnifiedCatalogCategory; onClick: () => void }) {
   const { t } = useI18n();
-  const content = <><span className="flex items-start gap-3"><span className={`grid h-10 w-10 shrink-0 place-items-center rounded-md text-xl ${category.tone}`}><IconFont name={category.icon} fallback={category.title.slice(0, 1).toUpperCase()} /></span><span className="min-w-0"><strong className="block text-lg">{category.title}</strong><small className="mt-2 block line-clamp-2 leading-6 text-[var(--muted)]">{category.description}</small></span></span><span className="mt-4 block text-xs font-bold text-[var(--muted)]">{t("mods.detail.entries", { count: category.count })}</span></>;
+  const content = <><span className="flex items-start gap-3"><span className={`grid h-10 w-10 shrink-0 place-items-center rounded-md text-xl ${category.tone}`}><Icon name={category.icon} size={20} /></span><span className="min-w-0"><strong className="block text-lg">{category.title}</strong><small className="mt-2 block line-clamp-2 leading-6 text-[var(--muted)]">{category.description}</small></span></span><span className="mt-4 block text-xs font-bold text-[var(--muted)]">{t("mods.detail.entries", { count: category.count })}</span></>;
   const className = "focus-ring relative min-h-36 overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--panel)] p-4 text-left interactive-card";
   return <button className={`${className} hover:border-[var(--accent)]`} type="button" onClick={onClick}>{content}</button>;
 }
